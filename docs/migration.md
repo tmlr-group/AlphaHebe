@@ -39,8 +39,13 @@
 
 ## Pending acceptance gates
 
-- Publish default branch, verify remote SHA, and verify a real recursive clone.
-- Configure/run CI; private Diana checkout needs `ALPHADIANA_READ_TOKEN`.
+- Configure the repository secret `ALPHADIANA_READ_TOKEN` with Contents: read on
+  private AlphaDiana, then rerun and pass the Diana integration CI job.
+- Only after that job passes may the README readiness status change to ready.
+
+No further repository permission/visibility changes or upstream patches are part
+of this delivery. The task's existing GitHub identity can read both repositories;
+the Actions job's default token cannot read the other private repository.
 
 ## AlphaDiana pin and discovery
 
@@ -94,6 +99,32 @@ Apollo-specific capability fixture with the equivalent neutral object.
 - Installed extra names are now `gepa`, `optimize-anything`, `textgrad`, `skillopt`.
 
 ## Standalone validation ledger
+
+Implementation commit `0ae76080282df8547c887a56dd9025c6d293897a` was published to
+the target's `main` and independently verified through the GitHub API. Its four
+phase commits retain their original hashes; publication used a non-force Git push.
+
+A fresh **recursive Git clone from GitHub**, with no local object cache, produced
+that exact HEAD and clean Diana checkout `d82e767486104da65506b46a3c73528542355727`.
+README installation in a new Python 3.12 environment passed, and imports resolved
+only inside that clone (AlphaApollo was absent). Its base+Diana suite passed
+**263 tests, 11 explicit optional-dependency skips**, plus Ruff checks. The optional
+methods were separately exercised below and in CI; these skips do not stand in for
+the runtime checks. The exact README offline command completed one bounded trial,
+independent promotion to score 1.0, durable records and portable export. Its tests
+also check source/configuration reconstruction and linked replay in new processes.
+
+[GitHub validation run](https://example.invalid/private-reference)
+at the implementation commit passed core jobs on Python **3.10, 3.12 and 3.13**
+and the **optional-methods** job, including official AFlow. The only failed job,
+`diana-integration`, stopped at the explicit missing-secret check before running
+tests. Its integration tests passed locally, but that is not a CI success claim.
+
+The publishing machine's native Git/LibreSSL failed its network handshake despite
+valid credentials. A task-local certificate-verifying Python HTTP transport carried
+the normal Git smart-HTTP push and recursive clone; it did not use snapshot-copy
+publication or embed credentials. No special transport is shipped or required by
+AlphaHebe on hosts with working Git HTTPS; GitHub's normal checkout jobs succeeded.
 
 The latest full local suite passed **307 tests, zero skips** on Python 3.12 with
 all optional methods installed and `ALPHAHEBE_AFLOW_ROOT` pointing to the official
