@@ -81,7 +81,7 @@ def optimize_anything(
     except (ImportError, AttributeError) as exc:
         raise ImportError(
             "OptimizeAnything requires a GEPA build with the public multi-engine "
-            "OptimizeAnythingConfig API; install '.[alphahebe-optimize-anything]'"
+            "OptimizeAnythingConfig API; install '.[optimize-anything]'"
         ) from exc
 
     config = OptimizeAnythingConfig(

@@ -1,20 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import replace
+import copy
+import hashlib
 from pathlib import Path
 
 import pytest
 
-from alphaapollo.applications.optimization.adapters.workflow.mutation import (
-    WorkflowMutationPolicy,
-    validate_workflow_candidate,
-)
-from alphaapollo.workflows.config import (
-    ResourceConfig,
-    RunConfig,
-    config_digest,
-    parse_run_config,
-)
 from alphahebe.control import (
     ArtifactVersion,
     ExecutionEvidence,
@@ -22,47 +13,33 @@ from alphahebe.control import (
     WorkflowCandidateProposal,
     WorkflowOptimizationController,
 )
+from alphahebe.integrations.diana.artifacts import (
+    DianaAgentConfigCodec,
+    validate_configuration_candidate,
+)
+from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 
 
-def _config(tmp_path: Path) -> RunConfig:
-    return parse_run_config(
-        {
-            "version": 1,
-            "workflow": {
-                "version": 1,
-                "name": "seed-workflow",
-                "roles": [
-                    {
-                        "id": "solver",
-                        "target": "solver",
-                        "system_prompt": "seed",
-                        "tools": [],
-                    }
-                ],
-                "steps": [{"id": "solve", "kind": "agent", "role": "solver", "output": True}],
-                "entry_step": "solve",
-            },
-            "dataset": {"path": "tasks.jsonl"},
-            "runtimes": {"solver": {"type": "alphaapollo", "options": {}}},
-            "verifiers": {},
-            "environment": {"type": "circle_packing", "options": {}},
-            "output": {"directory": "output", "format": "jsonl"},
-        },
-        base_dir=tmp_path,
-    )
+def config_digest(config: dict) -> str:
+    return hashlib.sha256(DianaAgentConfigCodec().dump(config).content).hexdigest()
 
 
-def _rename(config: RunConfig, name: str) -> RunConfig:
-    return replace(config, workflow=replace(config.workflow, name=name))
+def _config(tmp_path: Path) -> dict:
+    return {
+        "name": "direct_llm",
+        "version": "fixed-model-v1",
+        "config": {"workflow_name": "seed", "system_prompt": "seed", "model": "fixed", "tools": []},
+    }
 
 
-def _replace_role(config: RunConfig, **changes: object) -> RunConfig:
-    role = replace(config.workflow.roles[0], **changes)
-    return replace(config, workflow=replace(config.workflow, roles=(role,)))
+def _rename(config: dict, name: str) -> dict:
+    candidate = copy.deepcopy(config)
+    candidate["config"]["workflow_name"] = name
+    return candidate
 
 
 class _Adapter:
-    def __init__(self, incumbent: RunConfig, scores: dict[str, float | Exception]) -> None:
+    def __init__(self, incumbent: dict, scores: dict[str, float | Exception]) -> None:
         digest = config_digest(incumbent)
         self.seed = ArtifactVersion("v-seed", None, "artifact://seed", digest)
         self.configs = {self.seed.artifact_ref: incumbent}
@@ -70,26 +47,26 @@ class _Adapter:
         self.materialized: list[str] = []
         self.evaluated: list[str] = []
 
-    def read_config(self, version: ArtifactVersion) -> RunConfig:
+    def read_config(self, version: ArtifactVersion) -> dict:
         return self.configs[version.artifact_ref]
 
     @staticmethod
-    def candidate_digest(candidate: RunConfig) -> str:
+    def candidate_digest(candidate: dict) -> str:
         return config_digest(candidate)
 
     @staticmethod
     def validate_candidate(
-        incumbent: RunConfig,
-        candidate: RunConfig,
+        incumbent: dict,
+        candidate: dict,
         mutation_policy: object,
     ) -> None:
-        assert isinstance(mutation_policy, WorkflowMutationPolicy)
-        validate_workflow_candidate(incumbent, candidate, mutation_policy)
+        assert isinstance(mutation_policy, StructuredMutationPolicy)
+        validate_configuration_candidate(incumbent, candidate, mutation_policy)
 
     def materialize_workflow(
         self,
         parent: ArtifactVersion,
-        candidate: RunConfig,
+        candidate: dict,
         candidate_id: str,
     ) -> ArtifactVersion:
         self.materialized.append(candidate_id)
@@ -148,20 +125,14 @@ class _IterativeOptimizer:
         )
 
 
-@pytest.fixture(autouse=True)
-def _native_validation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "alphaapollo.applications.optimization.adapters.workflow.mutation.validate_composition_config",
-        lambda _candidate: None,
-    )
-
-
 def _controller(optimizer, adapter: _Adapter, *, max_trials: int = 1):  # noqa: ANN001, ANN202
     return WorkflowOptimizationController(
         optimizer,
         adapter,
         budget=TrialBudget(max_trials=max_trials),
-        mutation_policy=WorkflowMutationPolicy(frozenset({"workflow.name"})),
+        mutation_policy=StructuredMutationPolicy(
+            frozenset({ConfigSelector(("config", "workflow_name"))})
+        ),
         search_collector=adapter,
         promotion_collector=adapter,
     )
@@ -279,10 +250,8 @@ def test_frozen_run_envelope_change_fails_before_materialization(tmp_path: Path)
 
         def optimize(self, incumbent, *, budget, run_trial):  # noqa: ANN001, ANN201
             del budget, run_trial
-            candidate = replace(
-                incumbent,
-                runtimes={"solver": ResourceConfig("fake", {"response": "changed"})},
-            )
+            candidate = copy.deepcopy(incumbent)
+            candidate["name"] = "optimizer-selected-harness"
             return WorkflowCandidateProposal(
                 self.method_id,
                 config_digest(incumbent),
@@ -296,7 +265,7 @@ def test_frozen_run_envelope_change_fails_before_materialization(tmp_path: Path)
     assert result.promoted is False
     assert result.reason == "invalid_proposal"
     assert result.candidate is not None
-    assert "frozen RunConfig fields" in str(result.candidate.error)
+    assert "outside its mutation allowlist" in str(result.candidate.error)
     assert adapter.materialized == []
     assert adapter.evaluated == []
 
@@ -307,11 +276,8 @@ def test_disallowed_workflow_field_change_fails_closed(tmp_path: Path) -> None:
 
         def optimize(self, incumbent, *, budget, run_trial):  # noqa: ANN001, ANN201
             del budget, run_trial
-            role = replace(incumbent.workflow.roles[0], system_prompt="changed")
-            candidate = replace(
-                incumbent,
-                workflow=replace(incumbent.workflow, roles=(role,)),
-            )
+            candidate = copy.deepcopy(incumbent)
+            candidate["config"]["system_prompt"] = "changed"
             return WorkflowCandidateProposal(
                 self.method_id,
                 config_digest(incumbent),
@@ -324,7 +290,7 @@ def test_disallowed_workflow_field_change_fails_closed(tmp_path: Path) -> None:
 
     assert result.reason == "invalid_proposal"
     assert result.candidate is not None
-    assert "workflow.roles" in str(result.candidate.error)
+    assert "outside its mutation allowlist" in str(result.candidate.error)
 
 
 def test_invalid_candidate_that_has_no_digest_still_returns_a_rejection(tmp_path: Path) -> None:
@@ -347,65 +313,26 @@ def test_invalid_candidate_that_has_no_digest_still_returns_a_rejection(tmp_path
     assert result.reason == "invalid_proposal"
     assert result.candidate is not None
     assert result.candidate.artifact_digest is None
-    assert (
-        result.candidate.error == "TypeError: incumbent and candidate must be RunConfig instances"
-    )
+    assert "Agent material requires exactly" in result.candidate.error
     assert adapter.materialized == []
     assert adapter.evaluated == []
 
 
-def test_role_prompt_authority_changes_only_the_selected_inline_prompt(tmp_path: Path) -> None:
+def test_prompt_authority_changes_only_selected_slot(tmp_path: Path) -> None:
     incumbent = _config(tmp_path)
-    candidate = _replace_role(incumbent, system_prompt="changed prompt")
-    policy = WorkflowMutationPolicy(
-        frozenset(),
-        mutable_role_prompts=frozenset({"solver"}),
-    )
-
-    validate_workflow_candidate(incumbent, candidate, policy)
-
-
-def test_role_prompt_authority_rejects_other_role_fields(tmp_path: Path) -> None:
-    incumbent = _config(tmp_path)
-    policy = WorkflowMutationPolicy(
-        frozenset(),
-        mutable_role_prompts=frozenset({"solver"}),
-    )
-    candidates = {
-        "model": _replace_role(incumbent, model="optimizer-selected-model"),
-        "tools": _replace_role(incumbent, tools=("bash",)),
-        "prompt_ref": _replace_role(
-            incumbent,
-            system_prompt=None,
-            prompt_ref="roles.model_default",
-        ),
-    }
-
-    for field_name, candidate in candidates.items():
-        with pytest.raises(ValueError, match=rf"roles\[solver\].{field_name}"):
-            validate_workflow_candidate(incumbent, candidate, policy)
-
-
-def test_role_prompt_authority_rejects_role_identity_changes(tmp_path: Path) -> None:
-    incumbent = _config(tmp_path)
-    role = replace(incumbent.workflow.roles[0], id="renamed")
-    step = replace(incumbent.workflow.steps[0], role="renamed")
-    candidate = replace(
-        incumbent,
-        workflow=replace(incumbent.workflow, roles=(role,), steps=(step,)),
-    )
-    policy = WorkflowMutationPolicy(
-        frozenset({"workflow.steps"}),
-        mutable_role_prompts=frozenset({"solver"}),
-    )
-
-    with pytest.raises(ValueError, match="workflow.roles"):
-        validate_workflow_candidate(incumbent, candidate, policy)
-
-
-def test_coarse_role_field_authority_is_not_a_supported_policy() -> None:
-    with pytest.raises(ValueError, match="workflow.roles"):
-        WorkflowMutationPolicy(frozenset({"workflow.roles"}))
+    candidate = copy.deepcopy(incumbent)
+    candidate["config"]["system_prompt"] = "changed"
+    policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+    validate_configuration_candidate(incumbent, candidate, policy)
+    for key, value in {"model": "other", "tools": ["bash"]}.items():
+        changed = copy.deepcopy(candidate)
+        changed["config"][key] = value
+        with pytest.raises(PermissionError, match="outside its mutation allowlist"):
+            validate_configuration_candidate(incumbent, changed, policy)
+    renamed = copy.deepcopy(candidate)
+    renamed["name"] = "other-harness"
+    with pytest.raises(PermissionError, match="outside its mutation allowlist"):
+        validate_configuration_candidate(incumbent, renamed, policy)
 
 
 def test_stale_and_unchanged_proposals_retain_incumbent(tmp_path: Path) -> None:
@@ -466,7 +393,7 @@ def test_materialized_candidate_must_match_validated_proposal(
 
     def corrupt_materialization(
         parent: ArtifactVersion,
-        candidate: RunConfig,
+        candidate: dict,
         candidate_id: str,
     ) -> ArtifactVersion:
         digest = config_digest(candidate)
@@ -495,7 +422,7 @@ def test_materialization_exception_is_auditable_and_retains_incumbent(tmp_path: 
 
     def fail_materialization(
         parent: ArtifactVersion,
-        candidate: RunConfig,
+        candidate: dict,
         candidate_id: str,
     ) -> ArtifactVersion:
         del parent, candidate, candidate_id
@@ -517,7 +444,7 @@ def test_trial_materialization_binding_is_checked_before_execution(tmp_path: Pat
 
     def wrong_parent(
         parent: ArtifactVersion,
-        candidate: RunConfig,
+        candidate: dict,
         candidate_id: str,
     ) -> ArtifactVersion:
         return ArtifactVersion(

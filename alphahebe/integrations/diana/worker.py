@@ -1,0 +1,130 @@
+"""Private subprocess boundary running the actual pinned AlphaDiana pipeline."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib
+import json
+import re
+import sys
+from dataclasses import asdict, replace
+from pathlib import Path
+
+from alphahebe.integrations.diana.artifacts import canonical_bytes
+from alphahebe.integrations.diana.provenance import verify_runtime
+
+
+def run_request(request: dict) -> dict:
+    runtime = verify_runtime()
+    from alphadiana.engine.config.experiment_config import ExperimentConfig
+    from alphadiana.engine.runner import Runner
+    from alphadiana.harness.base import Agent
+    from alphadiana.harness.registry import AgentRegistry
+
+    for module in request.get("imports", []):
+        importlib.import_module(module)
+    native = copy.deepcopy(request["evaluation"])
+    material = request["agent"]
+    config = ExperimentConfig(
+        **native,
+        agent_name=material["name"],
+        agent_version=material["version"],
+        agent_config=material["config"],
+        output_dir=request["output_dir"],
+        run_id=request["execution_id"],
+        redo_all=True,
+    )
+    runner = Runner(config)
+    try:
+        runner.setup()
+        tasks = runner.benchmark.load_tasks(config.benchmark_config)
+        ids = [task.task_id for task in tasks]
+        if (
+            not ids
+            or len(ids) != len(set(ids))
+            or any(
+                not isinstance(value, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value)
+                for value in ids
+            )
+        ):
+            raise ValueError("Benchmark requires unique, safe task identities")
+        task_records = []
+        for task in tasks:
+            record = asdict(task)
+            record["attachments"] = {
+                name: hashlib.sha256(content).hexdigest()
+                for name, content in task.attachments.items()
+            }
+            task_records.append(record)
+        dataset_digest = hashlib.sha256(canonical_bytes(task_records)).hexdigest()
+        # Freeze the exact tasks measured; loading a remote dataset a second time
+        # could otherwise silently measure a different revision.
+        runner.benchmark.load_tasks = lambda _settings: copy.deepcopy(tasks)
+        original_class = type(runner.agent)
+        public_keys = frozenset(request.get("public_metadata_keys", ()))
+
+        class PublicBoundary(Agent):
+            """Also guards agents recreated by AlphaDiana's lifecycle machinery."""
+
+            def __init__(self, delegate=None):
+                self.delegate = delegate if delegate is not None else original_class()
+
+            @property
+            def name(self):
+                return self.delegate.name
+
+            @property
+            def version(self):
+                return self.delegate.version
+
+            @version.setter
+            def version(self, value):
+                self.delegate.version = value
+
+            def setup(self, settings):
+                self.delegate.setup(settings)
+
+            def solve(self, task, sandbox=None):
+                public = replace(
+                    task,
+                    ground_truth=None,
+                    metadata={
+                        k: copy.deepcopy(v) for k, v in task.metadata.items() if k in public_keys
+                    },
+                    attachments=copy.deepcopy(task.attachments),
+                )
+                return self.delegate.solve(public, sandbox)
+
+            def teardown(self):
+                self.delegate.teardown()
+
+            def __getattr__(self, name):
+                return getattr(self.delegate, name)
+
+        AgentRegistry.register(config.agent_name, PublicBoundary)
+        runner.agent = PublicBoundary(runner.agent)
+        summary = runner.run()
+        records = runner.result_store.load()
+        return {
+            "runtime": runtime,
+            "summary": asdict(summary),
+            "records": records,
+            "manifest": runner.result_store.load_manifest(),
+            "dataset_digest": dataset_digest,
+        }
+    finally:
+        runner.teardown()
+
+
+def main() -> None:
+    request_path, result_path = map(Path, sys.argv[1:])
+    request = json.loads(request_path.read_text())
+    result = run_request(request)
+    with result_path.open("x") as output:
+        json.dump(result, output, allow_nan=False)
+
+
+if __name__ == "__main__":
+    main()

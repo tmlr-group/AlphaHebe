@@ -11,13 +11,7 @@ import pytest
 
 pytest.importorskip("gepa")
 
-from alphaapollo.applications.optimization.generation_sampling import GenerationMessageLLM
-from alphaapollo.common.generation import (
-    BATCH_EXECUTION_CLIENT_CONCURRENT,
-    POLICY_SOURCE_REMOTE_ENGINE,
-    BackendCapabilities,
-    OpenAICompatibleGenerationBackend,
-)
+from alphahebe.integrations.openai import OpenAIMessageLLM, TransportCapabilities
 from alphahebe.methods.gepa.reflection.combee import (
     AlphaHebeComBEEReflectionLM,
     build_reflection_template,
@@ -25,6 +19,8 @@ from alphahebe.methods.gepa.reflection.combee import (
 )
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
+
+BATCH_EXECUTION_CLIENT_CONCURRENT = "client_concurrent"
 
 
 class _RecordingLM:
@@ -424,11 +420,7 @@ def test_require_concurrent_transport_fails_closed() -> None:
 
 def test_require_concurrent_transport_accepts_truthful_capability() -> None:
     lm = _RecordingLM()
-    lm.capabilities = BackendCapabilities(
-        token_native=False,
-        logprobs=False,
-        tool_calls=False,
-        policy_source=POLICY_SOURCE_REMOTE_ENGINE,
+    lm.capabilities = TransportCapabilities(
         batch_execution=BATCH_EXECUTION_CLIENT_CONCURRENT,
         max_concurrency=2,
     )
@@ -586,13 +578,10 @@ def test_end_to_end_n16_has_real_map_overlap_budget_and_reloadable_state(tmp_pat
 
     completions = DelayedCompletions()
     client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-    backend = OpenAICompatibleGenerationBackend(
+    reflection = OpenAIMessageLLM(
         base_url="http://fake/v1",
-        client_factory=lambda **_: client,
+        client=client,
         max_concurrency=4,
-    )
-    reflection = GenerationMessageLLM(
-        backend,
         model="reflection-model",
         temperature=0.0,
         max_tokens=128,

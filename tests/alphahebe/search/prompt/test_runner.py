@@ -76,37 +76,18 @@ def test_load_examples_rejects_invalid_path_specs(spec, message, tmp_path) -> No
         _load_examples(spec, base_dir=tmp_path)
 
 
-def test_example_config_declares_disjoint_aime_splits() -> None:
-    """The example config must stay coherent now that gold is not bundled.
-
-    The referenced file is a prepared-dataset build output, so it is absent in a
-    clean checkout; the split ranges are asserted structurally instead of by
-    loading rows.
-    """
-
-    config_path = Path(__file__).parents[4] / "examples/aime/optimization/prompt_search.yaml"
-    root = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+def test_example_config_declares_disjoint_public_splits() -> None:
+    config_path = Path(__file__).parents[4] / "examples/prompt_search.yaml"
+    root = yaml.safe_load(config_path.read_text())
     cfg = root["alphahebe"]["prompt_search"]
-
-    train = cfg["data"]["train"]
-    val = cfg["data"]["val"]
-
-    assert train["stop"] - train["start"] == 20
-    assert val["stop"] - val["start"] == 10
-    assert train["stop"] <= val["start"], "train and val ranges must not overlap"
+    train, val = cfg["data"]["train"], cfg["data"]["val"]
+    assert train["stop"] <= val["start"]
     assert not Path(train["path"]).is_absolute()
-    assert "data_preprocess" not in train["path"], "gold is no longer shipped in the package"
-    assert cfg["batch_size"] == 3
-    assert cfg["budget"]["max_tokens"] == 32768
-    assert cfg["budget"]["wall_time_s"] == 7200
-    assert cfg["endpoint"]["request_timeout_s"] == 7200
-    assert cfg["endpoint"]["model_source"] == "Qwen/Qwen3.5-27B"
-    assert cfg["endpoint"]["enable_thinking"] is False
-    assert cfg["reflection_endpoint"]["enable_thinking"] is True
-    assert cfg["seed_text"] == (
-        "You are a careful mathematician. Solve the problem step by step and put the "
-        "final answer in \\boxed{...}. Only the boxed value is graded."
-    )
+    train_rows = _load_examples(train, base_dir=config_path.parent)
+    val_rows = _load_examples(val, base_dir=config_path.parent)
+    assert len(train_rows) == 2 and len(val_rows) == 1
+    assert {row["problem"] for row in train_rows}.isdisjoint(row["problem"] for row in val_rows)
+    assert all(set(row) == {"problem"} for row in train_rows + val_rows)
 
 
 def test_optimizer_extras_are_separate_from_model_learning() -> None:

@@ -131,6 +131,14 @@ class SourceWorkspaceMaterializer:
         self._revision = revision
         self._policy = policy
 
+    @property
+    def revision(self) -> str:
+        return self._revision
+
+    @property
+    def policy(self) -> SourceMutationPolicy:
+        return self._policy
+
     def load(self, source: object) -> SourceTree:
         if isinstance(source, SourceTree):
             tree = source

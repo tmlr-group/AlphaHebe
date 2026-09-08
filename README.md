@@ -3,7 +3,93 @@
 Independent artifact optimization with bounded mutation, protected promotion
 evidence, and durable version history.
 
-This checkout is being migrated from AlphaApollo PR #455. The AlphaDiana runtime
-and evaluation integration is not yet complete; this is not a ready release.
+AlphaHebe owns candidate search, bounded materialization, independent promotion,
+and reproducible artifact history. The pinned **AlphaDiana Git submodule** runs
+target harnesses and evaluates their results. AlphaApollo is not an installation
+or runtime dependency.
 
-See [migration status](docs/migration.md) for the provenance and outstanding gates.
+**Delivery status:** implementation and local validation are in progress. The
+repository is not declared ready until clean-install, publication and CI gates
+in [migration status](docs/migration.md) have passed.
+
+## Install
+
+Both repositories are private; your GitHub identity needs read access to both.
+Use Python 3.12 for the currently locally validated runtime environment.
+
+```bash
+git clone --recurse-submodules https://example.invalid/private-reference
+cd AlphaHebe
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e './third_party/alphadiana[agents]'
+python -m pip install -e '.[dev,diana]'
+```
+
+For an existing checkout, use `git submodule update --init --recursive`.
+Do not install a floating PyPI or Git version of Diana over the pinned checkout:
+execution checks the imported package's exact Git revision and clean state.
+See [integration boundaries](docs/integration.md) for pin upgrades and limitations.
+
+## Run an offline optimization
+
+No model API key, GPU, paid endpoint or AlphaApollo checkout is required.
+
+```bash
+python examples/offline_source.py --output runs/offline-source
+python -m alphahebe.runs runs/offline-source/history inspect offline-source
+```
+
+This is a **constructed fixture**, not a GEPA/AFlow benchmark or a certification
+of another production framework. It uses AlphaDiana's real Runner, harness plugin
+and exact-match scorer. A bounded source edit gets one search evaluation; a
+separate held-out evaluation compares the baseline and candidate. The active
+checkout is never edited. Output must be a new directory.
+
+`summary.json` identifies the baseline, selected artifact, execution and promotion.
+`selected/` contains the portable payload plus its manifest. Every tested source
+version is stored in the CAS, including the search trial that was not itself the
+final promotion execution.
+
+## Inspect, export and replay
+
+Replace the two IDs with values from the inspection output or `summary.json`:
+
+```bash
+python -m alphahebe.runs runs/offline-source/history export VERSION_ID runs/exported-version
+python -m alphahebe.integrations.diana.replay \
+  runs/offline-source/history EXECUTION_ID \
+  runs/offline-source/private/promotion.json \
+  --output runs/offline-source/private/replay --key replay-1 --trust-source
+```
+
+Choose a **promotion** execution for the promotion envelope above. Search trials
+need their original search envelope. Replay creates a new linked record; it does
+not overwrite the old result or silently substitute a changed runtime, dataset,
+configuration or artifact. Source replay rebuilds a temporary workspace from the
+CAS, so the original Git checkout is not needed. Exact artifact reconstruction
+does not promise identical stochastic model outputs or in-flight runtime resume.
+
+`private/` contains evaluator inputs and raw Diana results. Do not publish it or
+give it to optimization methods. `--trust-source` acknowledges trusted local code:
+temporary workspaces and process groups are **not an OS security sandbox**.
+
+## Develop
+
+```bash
+python -m pytest tests -q -rs
+ruff check alphahebe tests examples
+ruff format --check alphahebe tests examples
+python -m build
+```
+
+GEPA/ComBEE, OptimizeAnything, TextGrad and SkillOpt keep their optional upstream
+dependencies; AFlow keeps its explicit upstream checkout contract. Base installs
+do not import these packages eagerly. See the [capability/migration matrix](docs/migration.md)
+for what is retained, what is exercised, and which integrations need explicit
+model/adapter bindings. A placeholder directory does not advertise tool optimization.
+
+- [Architecture and provider integration](docs/integration.md)
+- [Source provenance and validation ledger](docs/migration.md)
+- [Package module map](alphahebe/README.md)
+- [Development rules](AGENTS.md)
