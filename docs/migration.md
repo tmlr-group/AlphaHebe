@@ -31,8 +31,30 @@
 - Verify persisted versions and replay in a fresh process.
 - Complete standalone documentation, clean installation, CI, review and publication.
 
+## AlphaDiana pin and discovery
+
+The GitHub main commit observed during migration is
+`d82e767486104da65506b46a3c73528542355727`. Its gitlink is recorded in
+`third_party/alphadiana`; checkout and execution verification remain pending.
+The upstream has separate `harness`, `engine`, `benchmarks`, `scorer`, and
+`analysis` packages. An older available checkout uses different paths and must
+not be treated as the pinned API.
+
+The target repository was verified empty through the GitHub refs API (HTTP 409,
+"Git Repository is empty"). A repository-scoped issue search in AlphaDiana for
+`AlphaHebe` returned no matches. Source main comparison is still pending because
+of intermittent GitHub transport failures.
+
 ## Initial source validation
 
 The source commit's artifact, run, integration, prompt controller, recording and
 control contract tests were run in a dedicated Python 3.12 environment: 54 passed.
 This is source baseline evidence, not verification of the new runtime integration.
+
+The same 54 tests also passed in the extracted directory without AlphaApollo
+installed. Editable package installation and the runs CLI from outside the
+checkout passed. The 40 GEPA engine contract tests passed after replacing an
+Apollo-specific capability fixture with the equivalent neutral object.
+
+Full-suite discovery exposed four Apollo-dependent test modules and two outdated
+example/packaging assertions. These are migration work, not approved exclusions.

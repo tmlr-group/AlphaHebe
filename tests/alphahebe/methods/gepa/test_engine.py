@@ -8,10 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphaapollo.common.generation import (
-    POLICY_SOURCE_REMOTE_ENGINE,
-    BackendCapabilities,
-)
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import UnscorableTaskSample
 
@@ -656,12 +652,7 @@ def test_adaptive_combee_rejects_sequential_backend_before_creating_run(
 
     reflection = RecordingLLM("candidate")
     reflection.run_identity = {"model": "sequential-reflection"}
-    reflection.capabilities = BackendCapabilities(
-        token_native=False,
-        logprobs=False,
-        tool_calls=False,
-        policy_source=POLICY_SOURCE_REMOTE_ENGINE,
-    )
+    reflection.capabilities = SimpleNamespace(batch_execution="sequential")
     run_dir = tmp_path / "must-not-exist"
     with pytest.raises(ValueError, match="concurrent reflection transport"):
         optimize_text(

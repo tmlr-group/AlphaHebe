@@ -1,0 +1,3 @@
+[submodule "third_party/alphadiana"]
+	path = third_party/alphadiana
+	url = https://example.invalid/private-reference

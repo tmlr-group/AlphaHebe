@@ -1,0 +1,20 @@
+# AlphaHebe development
+
+AlphaHebe owns optimization, artifact mutation, promotion control and durable
+history. AlphaDiana provides harness execution and evaluation through the pinned
+Git submodule at `third_party/alphadiana`.
+
+- Keep target-specific imports at the integration boundary; core methods,
+  artifacts, search, control, evidence and runs remain provider-neutral.
+- Do not edit the AlphaDiana submodule or change its pin as an incidental fix.
+  An upstream change needs explicit authority and a published upstream commit.
+- Preserve protected evaluation boundaries, source-workspace isolation, artifact
+  digests, lineage and replay identity.
+- Do not introduce AlphaApollo runtime dependencies or combine project names in
+  module filenames.
+- Put shared private primitives in `_internal/`; business logic belongs to its
+  owning domain. Avoid compatibility shims for this unreleased internal migration.
+- Run focused tests, then the full suite and `ruff check alphahebe tests` plus
+  `ruff format --check alphahebe tests`. Report missing checks honestly.
+- Check fresh installation and exact submodule provenance before claiming ready.
+- Preserve user changes and never force-push or rewrite existing history.
