@@ -1,5 +1,9 @@
 # GEPA + ComBEE in AlphaApollo
 
+> Historical method design and AlphaApollo commands, retained for provenance.
+> This is not a runnable standalone recipe. See [migration support and tested
+> upstream pins](../migration.md) and [current installation](../../README.md).
+
 AlphaApollo keeps `gepa==0.1.4` pinned and implements the newer ComBEE behavior
 behind that release's `ReflectionLM` and `BatchSampler` extension points. Standard
 GEPA remains the default. ComBEE changes reflection and feedback sampling only; it

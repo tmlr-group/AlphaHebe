@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from math import inf
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -49,6 +50,9 @@ def test_frontend_records_engine_and_delegates_evaluation(monkeypatch) -> None:
     )
 
     assert evaluated == ["child"]
+    output_dir = calls["config"].pop("output_dir")
+    assert Path(output_dir).name == "evaluations"
+    assert not Path(output_dir).parent.exists(), "Unrequested transient output must be cleaned"
     assert calls["config"] == {
         "engine": "gepa",
         "max_evals": 3,

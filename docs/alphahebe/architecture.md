@@ -1,5 +1,10 @@
 # AlphaHebe artifact-search architecture
 
+> Historical AlphaApollo integration design, retained from source commit
+> `4709ef52b34a21cd57ec50c7669e787bd0ea56e3`. Apollo package paths below are not
+> standalone installation instructions. Current ownership is documented in
+> [the integration guide](../integration.md) and [module map](../../alphahebe/README.md).
+
 AlphaHebe and AlphaApollo are independent modules. AlphaHebe owns the
 provider-neutral candidate lifecycle; AlphaApollo owns executable Workflow schemas,
 environments, model calls, and execution. The only package allowed to import both is

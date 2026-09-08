@@ -12,6 +12,31 @@ from importlib.resources import files
 from pathlib import Path
 
 
+def plugin_identity(imports: tuple[str, ...]) -> dict[str, str]:
+    """Identify plugin Python code, including sibling modules in its package.
+
+    Non-code resources and remote services remain declared evaluation inputs;
+    this does not attest an arbitrary dependency graph or a running model.
+    """
+    result = {}
+    for name in imports:
+        if not name or any(not part.isidentifier() for part in name.split(".")):
+            raise ValueError("Plugin imports must be Python module names")
+        package = name.split(".")[0]
+        spec = importlib.util.find_spec(package)
+        if spec is None or not spec.origin or spec.origin in {"built-in", "frozen"}:
+            raise ValueError(f"Plugin {package} requires an inspectable installed source")
+        origin = Path(spec.origin).resolve()
+        root = origin.parent
+        paths = sorted(root.rglob("*.py")) if spec.submodule_search_locations else [origin]
+        digest = hashlib.sha256()
+        for path in paths:
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+        result[package] = digest.hexdigest()
+    return result
+
+
 def implementation_identity() -> dict:
     """Fingerprint installed result-affecting code, including editable changes."""
     root = Path(__file__).resolve().parents[2]

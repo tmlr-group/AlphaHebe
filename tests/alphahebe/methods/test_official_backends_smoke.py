@@ -8,9 +8,6 @@ import pytest
 
 from alphahebe.search.compute import ComputeBudget
 
-pytest.importorskip("gepa.optimize_anything")
-pytest.importorskip("skillopt.datasets.base")
-
 RUN_IDENTITY = {"test_endpoint": "official-backend-smoke"}
 
 
@@ -108,6 +105,7 @@ def _budget() -> ComputeBudget:
 
 
 def test_official_gepa_one_step_improves_candidate() -> None:
+    pytest.importorskip("gepa.optimize_anything")
     from alphahebe.methods.gepa.engine import optimize_text
 
     best, extras = optimize_text(
@@ -128,6 +126,7 @@ def test_official_gepa_one_step_improves_candidate() -> None:
 
 
 def test_official_gepa_reflection_budget_stops_run() -> None:
+    pytest.importorskip("gepa.optimize_anything")
     from alphahebe.methods.gepa.engine import optimize_text
 
     best, extras = optimize_text(
@@ -153,6 +152,7 @@ def test_official_gepa_reflection_budget_stops_run() -> None:
 
 
 def test_official_gepa_resumes_bound_state(tmp_path) -> None:
+    pytest.importorskip("gepa.optimize_anything")
     from alphahebe.methods.gepa.engine import optimize_text
 
     run_dir = tmp_path / "gepa-resume"
@@ -172,13 +172,18 @@ def test_official_gepa_resumes_bound_state(tmp_path) -> None:
         optimizer_config={"run_dir": str(run_dir)},
         **common,
     )
+    # Budgets are part of the frozen manifest, not an implicit resume override.
+    with pytest.raises(ValueError, match="current run identity"):
+        optimize_text(
+            budget=ComputeBudget(
+                task_calls=10, reflection_calls=0, verify_calls=10, wall_time_s=60
+            ),
+            steps=2,
+            optimizer_config={"run_dir": str(run_dir), "resume": True},
+            **common,
+        )
     resumed, extras = optimize_text(
-        budget=ComputeBudget(
-            task_calls=10,
-            reflection_calls=0,
-            verify_calls=10,
-            wall_time_s=60,
-        ),
+        budget=_budget(),
         steps=2,
         optimizer_config={"run_dir": str(run_dir), "resume": True},
         **common,
@@ -186,10 +191,12 @@ def test_official_gepa_resumes_bound_state(tmp_path) -> None:
 
     assert first == "improved prompt"
     assert resumed == "improved prompt"
-    assert extras["calls"]["reflection"] == 0
+    assert extras["best_val"] == 1.0
+    assert extras["calls"]["reflection"] <= _budget().reflection_calls
 
 
 def test_official_skillopt_one_step_reaches_accept_new_best(tmp_path) -> None:
+    pytest.importorskip("skillopt.datasets.base")
     from alphahebe.methods.skillopt.optimizer import optimize_text
 
     best, extras = optimize_text(
@@ -213,6 +220,7 @@ def test_official_skillopt_one_step_reaches_accept_new_best(tmp_path) -> None:
 
 
 def test_official_skillopt_resumes_from_runtime_state(tmp_path) -> None:
+    pytest.importorskip("skillopt.datasets.base")
     from alphahebe.methods.skillopt.optimizer import optimize_text
 
     run_dir = tmp_path / "skillopt-resume"
@@ -244,6 +252,7 @@ def test_official_skillopt_resumes_from_runtime_state(tmp_path) -> None:
 
 
 def test_official_skillopt_reflects_on_success_and_failure(tmp_path) -> None:
+    pytest.importorskip("skillopt.datasets.base")
     from alphahebe.methods.skillopt.optimizer import optimize_text
 
     reflection = MixedSkillOptReflectionLLM()
@@ -281,6 +290,7 @@ def test_official_skillopt_reflects_on_success_and_failure(tmp_path) -> None:
 
 
 def test_official_skillopt_reflection_budget_stops_run(tmp_path) -> None:
+    pytest.importorskip("skillopt.datasets.base")
     from alphahebe.methods.skillopt.optimizer import optimize_text
 
     best, extras = optimize_text(
@@ -305,3 +315,37 @@ def test_official_skillopt_reflection_budget_stops_run(tmp_path) -> None:
     assert best == "seed prompt"
     assert extras["stop_reason"].startswith("budget_exceeded")
     assert extras["calls"]["reflection"] == 0
+
+
+def test_official_optimize_anything_frontend_delegates_bounded_trials(tmp_path, monkeypatch):
+    pytest.importorskip("gepa.optimize_anything")
+    from gepa.utils.stop_condition import MaxCandidateProposalsStopper
+
+    from alphahebe.methods import OptimizeAnythingRequest, optimize_anything
+
+    monkeypatch.chdir(tmp_path)
+    evaluated = []
+
+    def evaluate(candidate):
+        evaluated.append(candidate)
+        return float("improved" in candidate), {"feedback": "public measured feedback"}
+
+    result = optimize_anything(
+        OptimizeAnythingRequest(
+            "seed",
+            "Improve measured score",
+            "gepa",
+            4,
+            engine_config={
+                "reflection": {"reflection_lm": lambda _: "```improved prompt```"},
+                "stop_callbacks": [MaxCandidateProposalsStopper(1)],
+            },
+            run_dir=str(tmp_path / "engine"),
+        ),
+        evaluate_trial=evaluate,
+    )
+    assert result.engine == "gepa" and result.frontend == "optimize_anything"
+    assert result.candidate == "improved prompt" and result.score == 1
+    assert 1 <= len(evaluated) <= 4
+    assert (tmp_path / "engine/evaluations").is_dir()
+    assert not (tmp_path / "outputs").exists()

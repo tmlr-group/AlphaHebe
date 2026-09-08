@@ -1,5 +1,10 @@
 # Circle Packing GEPA versus GEPA + ComBEE protocol
 
+> Historical AlphaApollo experiment protocol. Its source-branch commands and
+> measurements are not standalone AlphaHebe validation. See
+> [current validation and limitations](../migration.md); do not run these old
+> commands as installation instructions for this repository.
+
 This protocol turns the experiment summarized in PR #335 into a repeatable,
 fail-closed run on the current PR branch. It generates 16 matched search arms,
 runs them in a frozen AB/BA order, and independently reevaluates three checkpoints

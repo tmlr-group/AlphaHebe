@@ -1,0 +1,176 @@
+"""Negative identity and process-lifetime regressions (no model service calls)."""
+
+import json
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from alphahebe.artifacts import ArtifactPayload
+from alphahebe.evidence import ExecutionEvidence
+from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.provenance import plugin_identity, verify_runtime
+from alphahebe.integrations.diana.replay import replay_execution
+from alphahebe.runs import RunRepository
+
+
+def envelope(**kwargs):
+    return EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {"problems": [{"id": "one", "problem": "Q", "answer": "private"}]},
+        },
+        **kwargs,
+    )
+
+
+def test_credential_injection_cannot_override_artifact_configuration():
+    with pytest.raises(ValueError, match="only inject credential fields"):
+        envelope(credential_env={"system_prompt": "PRIVATE_PROMPT"})
+
+
+def test_plugin_code_identity_tracks_sibling_changes(tmp_path, monkeypatch):
+    root = tmp_path / "constructed_plugin"
+    root.mkdir()
+    (root / "__init__.py").write_text("")
+    sibling = root / "implementation.py"
+    sibling.write_text("answer = 1\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    before = plugin_identity(("constructed_plugin.implementation",))
+    sibling.write_text("answer = 2\n")
+    assert plugin_identity(("constructed_plugin.implementation",)) != before
+    with pytest.raises(ValueError, match="module names"):
+        plugin_identity(("../private",))
+
+
+def test_worker_refuses_changed_implementation_before_native_execution(monkeypatch):
+    from alphahebe.integrations.diana import worker
+
+    monkeypatch.setattr(worker, "verify_runtime", lambda: {})
+    with pytest.raises(RuntimeError, match="implementation changed"):
+        worker.run_request({"implementation": {"code_digest": "obsolete"}})
+
+
+def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):
+    import alphahebe.integrations.diana.provenance as provenance
+
+    monkeypatch.setattr(provenance.importlib.util, "find_spec", lambda _: None)
+    with pytest.raises(RuntimeError, match="Install the pinned"):
+        verify_runtime()
+    root = tmp_path / "wrong-runtime"
+    root.mkdir()
+    (root / ".git").mkdir()
+    monkeypatch.setattr(
+        provenance.importlib.util,
+        "find_spec",
+        lambda _: SimpleNamespace(
+            origin=str(root / "alphadiana/__init__.py"),
+        ),
+    )
+    monkeypatch.setattr(provenance.subprocess, "check_output", lambda *_, **__: "0" * 40)
+    with pytest.raises(RuntimeError, match="does not match"):
+        verify_runtime()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")
+@pytest.mark.parametrize("mode", ["timeout", "normal-exit"])
+def test_owned_worker_group_cleans_descendants_on_all_exit_paths(tmp_path, monkeypatch, mode):
+    executor = DianaExecutor(tmp_path / "private", envelope(timeout_seconds=2))
+    pid_file = tmp_path / "owned-child.pid"
+    script = (
+        "import subprocess,sys,time,pathlib; "
+        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid)); "
+        + ("time.sleep(60)" if mode == "timeout" else "sys.exit(0)")
+    )
+    actual_popen = subprocess.Popen
+
+    def spawn(args, *positional, **options):
+        if "alphahebe.integrations.diana.worker" in args:
+            args = [sys.executable, "-c", script]
+        return actual_popen(args, *positional, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(
+            {
+                "name": "direct_llm",
+                "version": "fixture",
+                "config": {},
+            }
+        ),
+        candidate_id="candidate",
+    )
+    assert result.status == "failed"
+    assert "private" not in result.error.replace("private run", "")
+    assert not list((tmp_path / "private").rglob("request.json"))
+    assert pid_file.exists(), "The owned descendant was not started; cleanup was not exercised"
+    pid = int(pid_file.read_text())
+    observed = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
+    # A killed orphan can briefly remain as a zombie until its OS reaper runs.
+    assert not observed.stdout.strip() or observed.stdout.strip().startswith("Z"), observed.stdout
+
+
+def history(tmp_path):
+    repository = RunRepository(tmp_path / "history")
+    repository.create_run("unit", {})
+    attempt = repository.record_attempt(
+        run_id="unit",
+        method_id="fixture",
+        status="proposed",
+        idempotency_key="attempt",
+    )
+    version = repository.commit_artifact(
+        run_id="unit",
+        attempt_id=attempt.attempt_id,
+        payload=ArtifactPayload(b"fixture", "prompt", "fixture", "text/plain", "v1", "text", "1"),
+        idempotency_key="version",
+    )
+    original = repository.begin_execution(
+        run_id="unit",
+        artifact_version_id=version.version_id,
+        envelope={"identity": "fixed", "authority": "promotion", "candidate_id": "candidate"},
+        idempotency_key="original",
+    )
+    repository.finish_execution(
+        original.execution_id,
+        status="complete",
+        trajectory_refs=("dataset://sha256/" + "a" * 64,),
+    )
+    return repository, version, repository.get_execution(original.execution_id)
+
+
+def test_replay_identity_drift_is_rejected_before_creating_execution(tmp_path):
+    repository, _, original = history(tmp_path)
+    with pytest.raises(ValueError, match="identity differs"):
+        replay_execution(
+            repository,
+            original.execution_id,
+            SimpleNamespace(identity={"identity": "changed"}),
+            idempotency_key="replay",
+        )
+    assert len(repository.list_executions("unit")) == 1
+
+
+def test_replay_dataset_drift_fails_without_rewriting_original(tmp_path):
+    repository, version, original = history(tmp_path)
+    old_record = json.dumps(original.envelope, default=dict)
+    executor = SimpleNamespace(
+        identity={"identity": "fixed"},
+        execute=lambda *_, **__: ExecutionEvidence(
+            "candidate",
+            "complete",
+            artifact_digest=version.artifact_digest,
+            score=1,
+            trajectory_refs=("dataset://sha256/" + "b" * 64,),
+        ),
+    )
+    with pytest.raises(ValueError, match="dataset differs"):
+        replay_execution(repository, original.execution_id, executor, idempotency_key="replay")
+    assert repository.get_execution(original.execution_id) == original
+    assert json.dumps(original.envelope, default=dict) == old_record
+    assert repository.list_executions("unit")[-1].status == "failed"

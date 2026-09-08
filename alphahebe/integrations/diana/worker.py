@@ -12,11 +12,19 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.provenance import verify_runtime
+from alphahebe.integrations.diana.provenance import (
+    implementation_identity,
+    plugin_identity,
+    verify_runtime,
+)
 
 
 def run_request(request: dict) -> dict:
     runtime = verify_runtime()
+    if request["implementation"] != implementation_identity() or request[
+        "plugin_code"
+    ] != plugin_identity(tuple(request.get("imports", ()))):
+        raise RuntimeError("Execution implementation changed after its identity was recorded")
     from alphadiana.engine.config.experiment_config import ExperimentConfig
     from alphadiana.engine.runner import Runner
     from alphadiana.harness.base import Agent

@@ -7,6 +7,8 @@ __pycache__/
 build/
 dist/
 .coverage
+logs/
+outputs/
 runs/
 !alphahebe/runs/
 !tests/alphahebe/runs/
