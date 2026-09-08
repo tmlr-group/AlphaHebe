@@ -1,0 +1,119 @@
+"""Persist executions collected through AlphaHebe's existing evidence boundary."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from dataclasses import asdict
+from typing import Literal
+
+from alphahebe.artifacts import ArtifactVersion
+from alphahebe.control.contracts import EvidenceCollector
+from alphahebe.evidence import ExecutionEvidence
+from alphahebe.runs import IdempotencyConflict, RepositoryError, RunRepository
+
+
+class RepositoryEvidenceCollector:
+    """Decorate one collector with idempotent execution lifecycle records."""
+
+    def __init__(
+        self,
+        collector: EvidenceCollector,
+        repository: RunRepository,
+        *,
+        run_id: str,
+        authority: Literal["search", "promotion"],
+        envelope: Mapping[str, object],
+    ) -> None:
+        if authority not in {"search", "promotion"}:
+            raise ValueError("authority must be search or promotion")
+        self._collector = collector
+        self._repository = repository
+        self._run_id = run_id
+        self._authority = authority
+        self._envelope = dict(envelope)
+        self._execution_ids: dict[str, str] = {}
+
+    def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:
+        reservation = self._repository.reserve_execution(
+            run_id=self._run_id,
+            artifact_version_id=version.version_id,
+            envelope={
+                **self._envelope,
+                "authority": self._authority,
+                "candidate_id": candidate_id,
+            },
+            idempotency_key=f"{self._authority}:{candidate_id}:execution",
+        )
+        execution = reservation.execution
+        if not reservation.created:
+            if execution.status == "pending":
+                raise RepositoryError(
+                    "execution is already pending; reconcile it explicitly before retrying"
+                )
+            raise IdempotencyConflict(
+                "execution already finished; create an explicit linked replay instead"
+            )
+        self._execution_ids[candidate_id] = execution.execution_id
+        try:
+            evidence = self._collector.collect(version, candidate_id)
+            _validate_evidence_identity(evidence, version, candidate_id)
+            evidence_digest = _evidence_digest(evidence)
+        except Exception as exc:
+            self._repository.finish_execution(
+                execution.execution_id,
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
+        status = "complete" if evidence.status == "complete" else "failed"
+        self._repository.finish_execution(
+            execution.execution_id,
+            status=status,
+            evidence_ref=(
+                f"evidence://sha256/{evidence_digest}" if self._authority == "search" else None
+            ),
+            protected_evidence_ref=(
+                f"protected-evidence://sha256/{evidence_digest}"
+                if self._authority == "promotion"
+                else None
+            ),
+            trajectory_refs=evidence.trajectory_refs,
+            cost=asdict(evidence.cost),
+            error=(evidence.error if status == "failed" else None),
+        )
+        return evidence
+
+    def execution_id_for(self, candidate_id: str) -> str:
+        try:
+            return self._execution_ids[candidate_id]
+        except KeyError as exc:
+            raise ValueError(f"no execution was collected for {candidate_id!r}") from exc
+
+
+def _evidence_digest(evidence: ExecutionEvidence) -> str:
+    serialized = json.dumps(
+        asdict(evidence),
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def _validate_evidence_identity(
+    evidence: object,
+    version: ArtifactVersion,
+    candidate_id: str,
+) -> None:
+    if not isinstance(evidence, ExecutionEvidence):
+        raise TypeError("collector must return ExecutionEvidence")
+    if evidence.candidate_id != candidate_id:
+        raise ValueError(f"collector returned {evidence.candidate_id!r} for {candidate_id!r}")
+    if evidence.artifact_digest != version.artifact_digest:
+        raise ValueError("execution evidence does not match the requested artifact version")
+
+
+__all__ = ["RepositoryEvidenceCollector"]

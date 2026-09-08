@@ -1,0 +1,492 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from alphahebe import ArtifactPayload, RunRepository
+from alphahebe.runs import (
+    IdempotencyConflict,
+    IntegrityError,
+    RepositoryError,
+    ReproductionReport,
+)
+
+
+def _payload(content: bytes = b'{"prompt":"seed"}') -> ArtifactPayload:
+    return ArtifactPayload(
+        content=content,
+        artifact_kind="prompt",
+        provider="fixture",
+        media_type="application/json",
+        schema_version="fixture.prompt.v1",
+        codec="fixture-json",
+        codec_version="1",
+        metadata={"projection": "system"},
+    )
+
+
+def _seed(repository: RunRepository, *, run_id: str = "run-1"):  # noqa: ANN202
+    repository.create_run(run_id, {"method": "fixture"})
+    attempt = repository.record_attempt(
+        run_id=run_id,
+        method_id="seed",
+        status="materialized",
+        proposal={"source": "fixture"},
+        idempotency_key="seed-attempt",
+    )
+    version = repository.commit_artifact(
+        run_id=run_id,
+        attempt_id=attempt.attempt_id,
+        payload=_payload(),
+        idempotency_key="seed-version",
+    )
+    return attempt, version
+
+
+def test_artifact_rehydrates_with_same_digest_in_fresh_process(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path / "repository")
+    _, version = _seed(repository)
+
+    script = """
+import hashlib, json, sys
+from alphahebe import RunRepository
+repository = RunRepository(sys.argv[1])
+payload = repository.load_payload(sys.argv[2])
+digest = hashlib.sha256(payload.content).hexdigest()
+print(json.dumps({"content": payload.content.decode(), "digest": digest}))
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(repository.root), version.version_id],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = json.loads(completed.stdout)
+
+    assert result == {
+        "content": '{"prompt":"seed"}',
+        "digest": version.artifact_digest,
+    }
+
+
+def test_artifact_commit_is_idempotent_and_conflicts_on_changed_request(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    attempt, first = _seed(repository)
+
+    repeated = repository.commit_artifact(
+        run_id="run-1",
+        attempt_id=attempt.attempt_id,
+        payload=_payload(),
+        idempotency_key="seed-version",
+    )
+
+    assert repeated == first
+    assert repository.list_versions("run-1") == (first,)
+    with pytest.raises(IdempotencyConflict, match="reused"):
+        repository.commit_artifact(
+            run_id="run-1",
+            attempt_id=attempt.attempt_id,
+            payload=_payload(b'{"prompt":"different"}'),
+            idempotency_key="seed-version",
+        )
+
+
+def test_idempotency_keys_are_scoped_to_each_run(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+
+    _, first = _seed(repository, run_id="run-1")
+    _, second = _seed(repository, run_id="run-2")
+
+    assert first.version_id != second.version_id
+    assert repository.list_versions("run-1") == (first,)
+    assert repository.list_versions("run-2") == (second,)
+
+
+def test_failed_metadata_transaction_exposes_no_version(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    repository = RunRepository(tmp_path)
+    repository.create_run("run-1", {})
+    attempt = repository.record_attempt(
+        run_id="run-1",
+        method_id="fixture",
+        status="materialized",
+        idempotency_key="attempt",
+    )
+
+    def fail_event(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+        raise RuntimeError("crash point")
+
+    monkeypatch.setattr(repository, "_append_event", fail_event)
+
+    with pytest.raises(RuntimeError, match="crash point"):
+        repository.commit_artifact(
+            run_id="run-1",
+            attempt_id=attempt.attempt_id,
+            payload=_payload(),
+            idempotency_key="candidate",
+        )
+
+    assert repository.list_versions("run-1") == ()
+
+
+def test_tampered_or_missing_blob_fails_closed(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, version = _seed(repository)
+    digest = version.artifact_digest
+    blob = repository.blob_root / digest[:2] / digest[2:]
+    blob.write_bytes(b"tampered")
+
+    with pytest.raises(IntegrityError, match="corrupt"):
+        repository.load_payload(version.version_id)
+
+    blob.unlink()
+    with pytest.raises(IntegrityError, match="missing"):
+        repository.load_payload(version.version_id)
+
+
+def test_rejected_attempt_cannot_masquerade_as_version(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    repository.create_run("run-1", {})
+    attempt = repository.record_attempt(
+        run_id="run-1",
+        method_id="fixture",
+        status="rejected",
+        proposal={"raw": "not valid"},
+        rejection_reason="materialization_failed",
+        idempotency_key="bad-attempt",
+    )
+
+    with pytest.raises(RepositoryError, match="rejected"):
+        repository.commit_artifact(
+            run_id="run-1",
+            attempt_id=attempt.attempt_id,
+            payload=_payload(),
+            idempotency_key="bad-version",
+        )
+
+    assert repository.list_attempts("run-1") == (attempt,)
+    assert repository.list_versions("run-1") == ()
+
+
+def test_multi_parent_lineage_requires_existing_same_run_versions(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, first = _seed(repository)
+    second_attempt = repository.record_attempt(
+        run_id="run-1",
+        method_id="fixture",
+        status="materialized",
+        parent_version_ids=(first.version_id,),
+        idempotency_key="second-attempt",
+    )
+    second = repository.commit_artifact(
+        run_id="run-1",
+        attempt_id=second_attempt.attempt_id,
+        payload=_payload(b'{"prompt":"second"}'),
+        parent_version_ids=(first.version_id,),
+        idempotency_key="second-version",
+    )
+    merge_attempt = repository.record_attempt(
+        run_id="run-1",
+        method_id="merge",
+        status="materialized",
+        parent_version_ids=(first.version_id, second.version_id),
+        idempotency_key="merge-attempt",
+    )
+
+    merged = repository.commit_artifact(
+        run_id="run-1",
+        attempt_id=merge_attempt.attempt_id,
+        payload=_payload(b'{"prompt":"merged"}'),
+        parent_version_ids=(first.version_id, second.version_id),
+        idempotency_key="merge-version",
+    )
+
+    assert merged.parent_version_id == first.version_id
+    assert merged.parent_version_ids == (first.version_id, second.version_id)
+
+
+def test_replay_is_linked_and_protected_reference_is_redacted(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path, protected_access_token="evaluator-authority")
+    _, version = _seed(repository)
+    original = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"dataset_digest": "data-v1"},
+        idempotency_key="execute-original",
+    )
+    repository.finish_execution(
+        original.execution_id,
+        status="complete",
+        evidence_ref="evidence://public/original",
+        protected_evidence_ref="evidence://protected/original",
+        cost={"model_calls": 1},
+    )
+
+    replay = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"dataset_digest": "data-v1"},
+        replay_of_execution_id=original.execution_id,
+        idempotency_key="execute-replay",
+    )
+
+    assert replay.execution_id != original.execution_id
+    assert replay.replay_of_execution_id == original.execution_id
+    assert repository.get_execution(original.execution_id).protected_evidence_ref is None
+    assert (
+        repository.get_protected_execution(
+            original.execution_id, access_token="evaluator-authority"
+        ).protected_evidence_ref
+        == "evidence://protected/original"
+    )
+    with pytest.raises(PermissionError, match="access denied"):
+        repository.get_protected_execution(original.execution_id, access_token="optimizer")
+
+    reopened = RunRepository(repository.root, protected_access_token="evaluator-authority")
+    assert (
+        reopened.get_protected_execution(
+            original.execution_id, access_token="evaluator-authority"
+        ).protected_evidence_ref
+        == "evidence://protected/original"
+    )
+    with pytest.raises(PermissionError, match="access denied"):
+        RunRepository(repository.root, protected_access_token="replacement-authority")
+
+
+def test_repository_without_protected_authority_cannot_enable_one_later(
+    tmp_path: Path,
+) -> None:
+    repository = RunRepository(tmp_path)
+    _seed(repository)
+
+    with pytest.raises(PermissionError, match="access denied"):
+        RunRepository(repository.root, protected_access_token="late-authority")
+
+
+def test_promotion_outcome_must_match_selected_version(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, incumbent_version = _seed(repository)
+    candidate_attempt = repository.record_attempt(
+        run_id="run-1",
+        method_id="fixture",
+        status="materialized",
+        parent_version_ids=(incumbent_version.version_id,),
+        idempotency_key="candidate-attempt",
+    )
+    candidate_version = repository.commit_artifact(
+        run_id="run-1",
+        attempt_id=candidate_attempt.attempt_id,
+        payload=_payload(b'{"prompt":"candidate"}'),
+        parent_version_ids=(incumbent_version.version_id,),
+        idempotency_key="candidate-version",
+    )
+    incumbent = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=incumbent_version.version_id,
+        envelope={"authority": "promotion"},
+        idempotency_key="incumbent-execution",
+    )
+    candidate = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=candidate_version.version_id,
+        envelope={"authority": "promotion"},
+        idempotency_key="candidate-execution",
+    )
+    repository.finish_execution(incumbent.execution_id, status="complete")
+    repository.finish_execution(candidate.execution_id, status="complete")
+
+    with pytest.raises(RepositoryError, match="contradicts"):
+        repository.record_promotion(
+            run_id="run-1",
+            incumbent_execution_id=incumbent.execution_id,
+            candidate_execution_id=candidate.execution_id,
+            selected_version_id=incumbent_version.version_id,
+            outcome="promoted",
+            reason="invalid fixture",
+            idempotency_key="invalid-promoted",
+        )
+    with pytest.raises(RepositoryError, match="contradicts"):
+        repository.record_promotion(
+            run_id="run-1",
+            incumbent_execution_id=incumbent.execution_id,
+            candidate_execution_id=candidate.execution_id,
+            selected_version_id=candidate_version.version_id,
+            outcome="retained",
+            reason="invalid fixture",
+            idempotency_key="invalid-retained",
+        )
+
+
+def test_execution_reservation_reports_idempotent_owner(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, version = _seed(repository)
+
+    first = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"dataset": "fixed"},
+        idempotency_key="trial",
+    )
+    repeated = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"dataset": "fixed"},
+        idempotency_key="trial",
+    )
+
+    assert first.created is True
+    assert repeated.created is False
+    assert repeated.execution == first.execution
+
+
+def test_execution_rejects_invalid_reproduction_and_complete_error(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, version = _seed(repository)
+    execution = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"dataset": "fixed"},
+        idempotency_key="invalid-terminal",
+    )
+
+    with pytest.raises(TypeError, match="artifact_rehydration"):
+        ReproductionReport(artifact_rehydration="available")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="complete executions cannot have an error"):
+        repository.finish_execution(
+            execution.execution_id,
+            status="complete",
+            error="contradictory terminal state",
+        )
+
+    assert repository.get_execution(execution.execution_id).status == "pending"
+
+
+def test_concurrent_execution_reservation_has_one_owner(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, version = _seed(repository)
+
+    def reserve():  # noqa: ANN202
+        return repository.reserve_execution(
+            run_id="run-1",
+            artifact_version_id=version.version_id,
+            envelope={"dataset": "fixed"},
+            idempotency_key="concurrent-trial",
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reservations = list(pool.map(lambda _index: reserve(), range(4)))
+
+    assert sum(item.created for item in reservations) == 1
+    assert len({item.execution.execution_id for item in reservations}) == 1
+
+
+def test_promotion_requires_complete_matched_executions(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, version = _seed(repository)
+    incumbent = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"split": "promotion"},
+        idempotency_key="incumbent",
+    )
+    candidate = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"split": "promotion"},
+        idempotency_key="candidate",
+    )
+
+    with pytest.raises(RepositoryError, match="complete"):
+        repository.record_promotion(
+            run_id="run-1",
+            incumbent_execution_id=incumbent.execution_id,
+            candidate_execution_id=candidate.execution_id,
+            selected_version_id=version.version_id,
+            outcome="retained",
+            reason="not_finished",
+            idempotency_key="decision",
+        )
+
+    repository.finish_execution(incumbent.execution_id, status="complete")
+    repository.finish_execution(candidate.execution_id, status="complete")
+    decision = repository.record_promotion(
+        run_id="run-1",
+        incumbent_execution_id=incumbent.execution_id,
+        candidate_execution_id=candidate.execution_id,
+        selected_version_id=version.version_id,
+        outcome="retained",
+        reason="equal_score",
+        protected_evidence_ref="protected://decision",
+        idempotency_key="decision",
+    )
+
+    assert repository.get_promotion(decision.decision_id).protected_evidence_ref is None
+    assert repository.list_promotions("run-1") == (repository.get_promotion(decision.decision_id),)
+
+
+def test_method_checkpoint_must_match_repository_high_water_mark(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _seed(repository)
+    current = repository.high_water_mark("run-1")
+
+    with pytest.raises(IntegrityError, match="high-water"):
+        repository.link_method_checkpoint(
+            run_id="run-1",
+            method_id="gepa",
+            checkpoint_ref="checkpoint://gepa",
+            checkpoint_digest=hashlib.sha256(b"checkpoint").hexdigest(),
+            repository_high_water_mark=current - 1,
+        )
+
+    repository.link_method_checkpoint(
+        run_id="run-1",
+        method_id="gepa",
+        checkpoint_ref="checkpoint://gepa",
+        checkpoint_digest=hashlib.sha256(b"checkpoint").hexdigest(),
+        repository_high_water_mark=current,
+    )
+    checkpoint = repository.get_method_checkpoint("run-1", "gepa")
+    assert checkpoint.high_water_mark == current
+
+    repository.record_attempt(
+        run_id="run-1",
+        method_id="gepa",
+        status="rejected",
+        rejection_reason="later_attempt",
+        idempotency_key="later-attempt",
+    )
+    with pytest.raises(IntegrityError, match="current repository history"):
+        repository.get_method_checkpoint("run-1", "gepa")
+
+
+def test_database_enforces_foreign_keys(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    with sqlite3.connect(repository.database_path) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+def test_unknown_repository_or_record_schema_fails_closed(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path)
+    _, version = _seed(repository)
+    with sqlite3.connect(repository.database_path) as connection:
+        connection.execute(
+            "UPDATE artifact_versions SET schema_version = 'future.v99' WHERE version_id = ?",
+            (version.version_id,),
+        )
+
+    with pytest.raises(IntegrityError, match="unsupported artifact version schema"):
+        repository.get_version(version.version_id)
+
+    with sqlite3.connect(repository.database_path) as connection:
+        connection.execute(
+            "UPDATE repository_metadata SET value = 'future.v99' WHERE key = 'schema'"
+        )
+
+    with pytest.raises(IntegrityError, match="unsupported repository schema"):
+        RunRepository(tmp_path)

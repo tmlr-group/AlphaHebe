@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alphahebe"
+version = "0.1.0"
+description = "Provider-neutral artifact optimization with durable, reproducible search history"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = ["pyyaml>=6,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff==0.15.6", "build>=1,<2"]
+textgrad = ["textgrad==0.1.8"]
+gepa = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"]
+optimize-anything = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"]
+skillopt = ["skillopt @ git+https://github.com/microsoft/SkillOpt.git@e4ea6a6771e797ef820cdd8bfea64c57e0481065"]
+
+[project.urls]
+Repository = "https://example.invalid/private-reference"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["alphahebe*"]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers --import-mode=importlib"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP"]
+isort = {known-first-party = ["alphahebe"]}
