@@ -1,0 +1,125 @@
+# Provider boundary and reproducibility
+
+```text
+AlphaHebe method → bounded artifact mutation → AlphaDiana Runner → native scorer
+       ↑                    │                         │
+ public search feedback     └── versions / CAS        └── private raw evidence
+                                                        ↓
+                               independent promotion → selected version / history
+```
+
+Core `artifacts`, `search`, `methods`, `control`, `evidence` and `runs` are provider
+neutral. Diana-specific imports live only in `integrations/diana`. Optimizer-model
+reflection/proposal traffic can use `integrations/openai.py`; that transport does
+not run target agents or replace Diana's evaluator.
+
+## Configuration-based targets
+
+`DianaAgentConfigCodec` loads a native `ExperimentConfig`, an agent mapping, or a
+YAML/JSON file into the same canonical material:
+
+```yaml
+name: direct_llm
+version: immutable-model-deployment-id
+config:
+  model: deployed-model-name
+  api_base: https://your-endpoint.example/v1
+  system_prompt: Solve the task.
+  temperature: 0
+```
+
+Native input contributes only agent name/version/config. Benchmark, scorer,
+credentials and execution output paths are not candidate material. A
+`ConfigurationArtifactAdapter` binds explicit `ConfigSelector`s under `config`;
+it serves both prompt and Workflow controller ports. Reconstructing every change
+from the allowlist is mandatory, not merely checking that a diff mentions an
+allowed field. Configuration adapters do not assume AlphaApollo's RunConfig.
+
+Credentials are referenced by environment-variable **names** in an evaluator-owned
+`EvaluationEnvelope.credential_env`, for example `api_key: OPENAI_API_KEY`. Values
+are injected into a private launch request and that request is removed on exit.
+Never put credentials in candidate config or source files. Unknown evaluator
+settings fail through Diana's native configuration rather than being ignored.
+
+## Hard-coded/source-based targets
+
+`SourceArtifactAdapter` reuses `SourceWorkspaceMaterializer`: a clean exact Git
+revision is loaded into an immutable source tree; only allowlisted string symbols
+or whole files can change. Git metadata, evaluator/tests paths, secret-sensitive
+files, unsupported modes and invalid Python are refused according to its policy.
+The complete retained tree, modes, source revision, parent versions and mutation
+digests are persisted, not just a transient checkout path.
+
+`SourceDianaExecutor` exports each version into a new temporary directory. Its
+AlphaHebe-owned Diana plugin runs a configured JSON-stdio command. The input is
+`{task_id, problem, metadata}`; output must contain `answer`, with optional
+`trajectory` and `token_usage`. `{python}` in argv resolves to the current interpreter.
+The command and source policy are part of the execution identity.
+
+This plugin is explicitly for **trusted local code**. It refuses an unsupported
+requested sandbox rather than ignoring it. Process-group termination and workspace
+cleanup handle ordinary failures but do not confine malicious code, prevent network
+access, or defeat a process deliberately escaping its group. Untrusted generated
+programs require a separately reviewed Diana sandbox/harness integration.
+
+## Evaluation and evidence
+
+The worker uses the pinned native `Runner.setup/run/teardown` and native scorer.
+It loads the benchmark once, checks safe unique task IDs, fingerprints all resolved
+task fields (attachments by content hash), and executes that frozen task list.
+The agent receives no `ground_truth`; metadata is allowlisted and attachments are
+copied. Scoring still receives the original private task. This is a logical
+information-flow boundary between trusted components, not a security boundary
+against arbitrary code running as the same OS user.
+
+Empty, failed, incomplete, duplicate or wrong task/sample evidence cannot produce
+a passing result. The collector projects only score, success, reported token usage,
+wall time and opaque references into AlphaHebe. Raw records and provider diagnostics
+remain under the caller's private output root. The public history stores a dataset
+digest, not benchmark answers. Unknown model/tool-call costs retain the existing
+canonical zero defaults but are explicitly marked **unavailable** in `cost_coverage`;
+they are not measured zeros and must not be used as a measured compute-cost objective.
+
+Methods see `SearchTrialFeedback`; final selection uses separate
+`ExecutionEvidence` collected by the promotion authority. Search scores, including
+an optimizer's reported best, never replace the final gate. Use separate search
+and held-out promotion bindings; the offline example demonstrates this composition.
+
+## Replay identity and limitations
+
+The public envelope records the imported Diana pin, Hebe code-content fingerprint,
+Python and principal runtime dependency versions, evaluation-config digest, declared
+plugin names, source command/policy where applicable, and credential environment
+names. Resolved dataset fingerprints are compared by the final gate and replay.
+Mutable external model deployments must have an operator-provided immutable version;
+the adapter cannot remotely attest model weights from a deployment name.
+
+Replay requires the original evaluator-owned envelope file and any referenced
+credentials/services. It checks exact installed implementation identity and CAS
+content, rebuilds the version, and creates a linked execution with independent
+evidence. Missing original materials, changed identities or an unavailable provider
+are errors, not a request to fall back to a different configuration. Runtime resume
+and stochastic numerical equivalence are not promised.
+
+Old AlphaApollo-backed records retain their original codecs and evidence identity.
+Generic history can be inspected and portable payloads exported. This independent
+Diana replay command does **not** pretend to run an old Apollo Workflow; use the
+original provider/version for those records or explicitly create a new migration
+run with separate lineage. Do not rewrite their digests in place.
+
+## Submodule lifecycle
+
+The Gitlink and packaged `integrations/diana/pin.json` identify
+`d82e767486104da65506b46a3c73528542355727` of
+`https://example.invalid/private-reference`. The Apache-2.0 license remains
+in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
+
+Initialize with `git submodule update --init --recursive`. For an intentional
+upgrade, fetch an approved upstream commit inside the submodule, check it out,
+update the packaged pin in the **same reviewed commit**, and rerun integration,
+replay and clean-install checks. To return to the superproject's recorded version,
+use `git submodule update --init --recursive`; do not discard dirty submodule work.
+No runtime startup operation pulls latest or edits upstream code.
+
+Private-repository CI needs repository secret `ALPHADIANA_READ_TOKEN`, restricted
+to Contents: read on alphadiana. Do not paste a token into chat, YAML or source.

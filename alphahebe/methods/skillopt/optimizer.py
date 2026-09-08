@@ -250,9 +250,7 @@ def _run(
         from skillopt.envs.base import EnvAdapter
     except ModuleNotFoundError as exc:
         if exc.name and exc.name.split(".", 1)[0] == "skillopt":
-            raise ImportError(
-                "SkillOpt optimizer requires: pip install -e '.[alphahebe-skillopt]'"
-            ) from exc
+            raise ImportError("SkillOpt optimizer requires: pip install -e '.[skillopt]'") from exc
         raise
 
     meter = ComputeMeter(budget)

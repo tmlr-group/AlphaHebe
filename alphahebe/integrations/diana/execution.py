@@ -1,0 +1,295 @@
+"""Bounded isolated AlphaDiana execution and narrow evidence projection."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from alphahebe._internal.immutable import freeze_mapping
+from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
+from alphahebe.evidence import ExecutionCost, ExecutionEvidence
+from alphahebe.integrations.diana.artifacts import (
+    DianaAgentConfigCodec,
+    canonical_bytes,
+    reject_inline_secrets,
+)
+from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
+from alphahebe.runs import RunRepository
+
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_EXECUTION_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,255}$")
+
+
+@dataclass(frozen=True)
+class EvaluationEnvelope:
+    """Evaluator-owned immutable inputs; never handed to an optimization method."""
+
+    configuration: dict[str, Any]
+    imports: tuple[str, ...] = ()
+    public_metadata_keys: tuple[str, ...] = ()
+    timeout_seconds: float = 120.0
+    credential_env: dict[str, str] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self):
+        forbidden = {
+            "agent_name",
+            "agent_version",
+            "agent_config",
+            "output_dir",
+            "run_id",
+            "redo_all",
+        }
+        if forbidden.intersection(self.configuration):
+            raise ValueError(
+                "Evaluation configuration may not override artifact or execution identity"
+            )
+        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
+            raise ValueError("Evaluation timeout must be positive and finite")
+        reject_inline_secrets(self.configuration)
+        canonical_bytes(self.configuration)
+        if "benchmark_name" not in self.configuration or "scorer_name" not in self.configuration:
+            raise ValueError("Evaluation requires benchmark_name and scorer_name")
+        samples = self.configuration.get("num_samples", 1)
+        if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
+            raise ValueError("num_samples must be a positive integer")
+        if self.configuration.get("benchmark_name") == "custom":
+            tasks = self.configuration.get("benchmark_config", {}).get("problems", [])
+            ids = [task.get("id") for task in tasks]
+            if (
+                not ids
+                or len(ids) != len(set(ids))
+                or any(not isinstance(value, str) or not _ID.fullmatch(value) for value in ids)
+            ):
+                raise ValueError("Custom evaluation requires nonempty, unique, safe task IDs")
+        if any(not name.isidentifier() for name in self.credential_env.values()):
+            raise ValueError("Credential references must name environment variables")
+        if set(self.credential_env) - {"api_key", "token", "password", "authorization", "secret"}:
+            raise ValueError(
+                "credential_env may only inject credential fields, not artifact settings"
+            )
+        object.__setattr__(self, "imports", tuple(self.imports))
+        object.__setattr__(self, "public_metadata_keys", tuple(self.public_metadata_keys))
+        object.__setattr__(self, "configuration", freeze_mapping(self.configuration))
+        object.__setattr__(self, "credential_env", freeze_mapping(self.credential_env))
+
+    def public_identity(self) -> dict:
+        # Digests identify protected data without persisting it in public history.
+        return {
+            "evaluation_digest": hashlib.sha256(
+                canonical_bytes(dict(self.configuration))
+            ).hexdigest(),
+            "imports": list(self.imports),
+            "public_metadata_keys": list(self.public_metadata_keys),
+            "timeout_seconds": self.timeout_seconds,
+            "credential_env_names": dict(self.credential_env),
+        }
+
+
+class DianaExecutor:
+    """Run each candidate in a fresh evaluator process with its own private outputs."""
+
+    def __init__(self, output_root: str | Path, envelope: EvaluationEnvelope):
+        self.root = Path(output_root).resolve()
+        self.envelope = envelope
+        self.runtime = verify_runtime()
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.identity = {
+            **envelope.public_identity(),
+            "runtime": self.runtime,
+            "implementation": implementation_identity(),
+            "cost_coverage": {
+                "wall_seconds": "measured",
+                "tokens": "provider-reported; absent values use canonical zero defaults",
+                "model_calls": "unavailable; canonical zero default is not measured zero",
+                "tool_calls": "unavailable; canonical zero default is not measured zero",
+            },
+        }
+        self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
+
+    def execute(self, payload: ArtifactPayload, *, candidate_id: str) -> ExecutionEvidence:
+        material = DianaAgentConfigCodec().load(payload)
+        return self._execute_material(payload, material, candidate_id=candidate_id)
+
+    def _execute_material(
+        self, payload: ArtifactPayload, material: dict, *, candidate_id: str
+    ) -> ExecutionEvidence:
+        if not _EXECUTION_LABEL.fullmatch(candidate_id):
+            raise ValueError("candidate_id must be a safe label")
+        artifact_digest = hashlib.sha256(payload.content).hexdigest()
+        execution_id = uuid.uuid4().hex
+        destination = self.root / execution_id
+        destination.mkdir(mode=0o700)
+        request_path, result_path = destination / "request.json", destination / "result.json"
+        request = {
+            "agent": material,
+            "evaluation": dict(self.envelope.configuration),
+            "imports": list(self.envelope.imports),
+            "public_metadata_keys": list(self.envelope.public_metadata_keys),
+            "output_dir": str(destination / "traces"),
+            "execution_id": execution_id,
+        }
+        # Only explicitly selected credential values enter the private worker request.
+        for field_name, env_name in self.envelope.credential_env.items():
+            value = os.environ.get(env_name)
+            if not value:
+                raise ValueError(
+                    f"Required credential environment variable {env_name} is unavailable"
+                )
+            material["config"][field_name] = value
+        with request_path.open("x") as output:
+            output.write(canonical_bytes(request).decode())
+        started = time.monotonic()
+        process_env = {
+            key: value
+            for key, value in os.environ.items()
+            if key
+            in {
+                "PATH",
+                "HOME",
+                "TMPDIR",
+                "LANG",
+                "LC_ALL",
+                "SYSTEMROOT",
+            }
+        }
+        try:
+            with (destination / "worker.log").open("xb") as log:
+                process = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-m",
+                        "alphahebe.integrations.diana.worker",
+                        str(request_path),
+                        str(result_path),
+                    ],
+                    cwd=destination,
+                    stdout=log,
+                    stderr=log,
+                    env=process_env,
+                    start_new_session=True,
+                )
+                try:
+                    returncode = process.wait(timeout=self.envelope.timeout_seconds)
+                except BaseException:
+                    if process.poll() is None:
+                        if os.name == "posix":
+                            os.killpg(process.pid, signal.SIGKILL)
+                        else:
+                            process.kill()
+                        process.wait()
+                    raise
+                finally:
+                    # A child can outlive a normally exited worker, or a source
+                    # harness can time out inside Diana. Own the entire group.
+                    if os.name == "posix":
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+            if returncode != 0:
+                raise RuntimeError("AlphaDiana worker failed; inspect its private execution log")
+            result = json.loads(result_path.read_text())
+            if result["runtime"] != self.runtime:
+                raise RuntimeError("Worker runtime provenance mismatch")
+            dataset_digest = result["dataset_digest"]
+            if not isinstance(dataset_digest, str) or not re.fullmatch(
+                "[0-9a-f]{64}", dataset_digest
+            ):
+                raise RuntimeError("Worker did not identify its resolved dataset")
+            resolved_evaluator = hashlib.sha256(
+                canonical_bytes(
+                    {
+                        "configuration": self.evaluator_digest,
+                        "dataset": dataset_digest,
+                    }
+                )
+            ).hexdigest()
+            rows = result["records"]
+            summary = result["summary"]
+            if not rows or summary["failed"] or summary["completed"] != len(rows):
+                raise RuntimeError("AlphaDiana produced incomplete evaluation evidence")
+            plan = result["manifest"]
+            expected = {
+                (task_id, sample)
+                for task_id in plan["expected_task_ids"]
+                for sample in range(plan["num_samples"])
+            }
+            actual = [(row["task_id"], row.get("sample_index", 0)) for row in rows]
+            if (
+                len(expected) != plan["expected_sample_count"]
+                or len(actual) != len(expected)
+                or set(actual) != expected
+            ):
+                raise RuntimeError("AlphaDiana task/sample identity or cardinality mismatch")
+            rewards = tuple(float(row["score"]) for row in rows)
+            if not all(math.isfinite(reward) for reward in rewards):
+                raise ValueError("AlphaDiana returned non-finite rewards")
+            score = float(summary["mean_score"])
+            if not math.isfinite(score):
+                raise ValueError("AlphaDiana returned a non-finite score")
+            tokens = summary["total_tokens"]
+            return ExecutionEvidence(
+                candidate_id,
+                "complete",
+                artifact_digest=artifact_digest,
+                execution_digest=hashlib.sha256(
+                    canonical_bytes(
+                        {
+                            "artifact": artifact_digest,
+                            "evaluator": resolved_evaluator,
+                            "execution_id": execution_id,
+                        }
+                    )
+                ).hexdigest(),
+                evaluator_digest=resolved_evaluator,
+                score=score,
+                rewards=rewards,
+                successes=tuple(bool(row["correct"]) for row in rows),
+                trajectory_refs=(f"diana://{execution_id}", f"dataset://sha256/{dataset_digest}"),
+                cost=ExecutionCost(
+                    prompt_tokens=int(tokens.get("prompt_tokens", 0)),
+                    completion_tokens=int(tokens.get("completion_tokens", 0)),
+                    wall_seconds=time.monotonic() - started,
+                ),
+            )
+        except Exception as exc:
+            # Private provider error messages can contain task answers or secrets.
+            return ExecutionEvidence(
+                candidate_id,
+                "failed",
+                artifact_digest=artifact_digest,
+                evaluator_digest=self.evaluator_digest,
+                error=(
+                    f"AlphaDiana execution failed ({type(exc).__name__}); "
+                    f"private run {execution_id}"
+                ),
+                cost=ExecutionCost(wall_seconds=time.monotonic() - started),
+            )
+        finally:
+            # Credentials are needed only to launch the worker, never for replay storage.
+            request_path.unlink(missing_ok=True)
+
+
+class DianaEvidenceCollector:
+    def __init__(self, repository: RunRepository, executor: DianaExecutor):
+        self.repository = repository
+        self.executor = executor
+
+    def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:
+        if self.repository.get_version(version.version_id) != version:
+            raise ValueError("Artifact version identity mismatch")
+        return self.executor.execute(
+            self.repository.load_payload(version.version_id),
+            candidate_id=candidate_id,
+        )

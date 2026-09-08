@@ -401,9 +401,7 @@ def optimize_text(
         )
     except ModuleNotFoundError as exc:
         if exc.name and exc.name.split(".", 1)[0] == "gepa":
-            raise ImportError(
-                "GEPA optimizer requires: pip install -e '.[alphahebe-gepa]'"
-            ) from exc
+            raise ImportError("GEPA optimizer requires: pip install -e '.[gepa]'") from exc
         raise
 
     installed_gepa_version = distribution_version("gepa")
