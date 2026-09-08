@@ -8,9 +8,12 @@ and reproducible artifact history. The pinned **AlphaDiana Git submodule** runs
 target harnesses and evaluates their results. AlphaApollo is not an installation
 or runtime dependency.
 
-**Delivery status:** implementation and local validation are in progress. The
-repository is not declared ready until clean-install, publication and CI gates
-in [migration status](docs/migration.md) have passed.
+**Delivery status: Not ready — one CI access gate remains.** The implementation is
+published on `main`; recursive GitHub clone, clean installation, real Diana
+optimization/replay and optional methods have passed validation. GitHub core and
+optional-method jobs pass, but Diana integration CI requires the repository secret
+`ALPHADIANA_READ_TOKEN` (Contents: read on private alphadiana). See the
+[validation ledger](docs/migration.md). Do not paste credentials into source or chat.
 
 ## Install
 
