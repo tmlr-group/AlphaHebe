@@ -10,7 +10,13 @@ from pathlib import Path
 
 import yaml
 
-from alphahebe.artifacts import ArtifactPayload, ArtifactVersion, PromptPatch, RolePromptTarget
+from alphahebe.artifacts import (
+    ArtifactMutation,
+    ArtifactPayload,
+    ArtifactVersion,
+    PromptPatch,
+    RolePromptTarget,
+)
 from alphahebe.artifacts.prompt.proposal import text_digest
 from alphahebe.integrations.structured import (
     BoundedStructuredConfigMaterializer,
@@ -107,6 +113,9 @@ class DianaAgentConfigCodec:
 class ConfigurationArtifactAdapter:
     """Prompt and Workflow controller ports over one native configuration codec."""
 
+    artifact_name = "AgentConfiguration"
+    operator_name = "BoundedConfigurationEdit"
+
     def __init__(
         self,
         repository: RunRepository,
@@ -181,6 +190,48 @@ class ConfigurationArtifactAdapter:
 
     def candidate_digest(self, candidate: dict) -> str:
         return hashlib.sha256(self.codec.dump(candidate).content).hexdigest()
+
+    def validate_artifact(self, candidate: dict) -> None:
+        self.codec.validate(candidate)
+
+    def artifact_digest(self, candidate: dict) -> str:
+        return self.candidate_digest(candidate)
+
+    def serialize_artifact(self, candidate: dict) -> str:
+        return self.codec.dump(candidate).content.decode()
+
+    def deserialize_artifact(self, serialized: str) -> dict:
+        candidate = json.loads(serialized)
+        self.codec.validate(candidate)
+        return candidate
+
+    def parse_artifact(self, parent: dict, serialized: str) -> tuple[dict, ArtifactMutation]:
+        """Validate a complete serialized proposal before it can reach execution."""
+        candidate = self.deserialize_artifact(serialized)
+        self.validate_candidate(parent, candidate, self.policy)
+        changed = [
+            selector
+            for selector in sorted(self.policy.allowed_selectors, key=repr)
+            if self.codec.read(parent, selector) != self.codec.read(candidate, selector)
+        ]
+        if not changed:
+            raise ValueError("Candidate configuration must differ from its parent")
+        return candidate, ArtifactMutation(
+            kind="configuration",
+            paths=tuple(json.dumps(list(selector.path)) for selector in changed),
+        )
+
+    def operator_description(self) -> str:
+        paths = [list(item.path) for item in sorted(self.policy.allowed_selectors, key=repr)]
+        return f"Edit only these allowlisted configuration paths: {json.dumps(paths)}."
+
+    def proposal_instructions(self) -> str:
+        return (
+            "Return the complete agent configuration as JSON in <graph>. "
+            "Keep name, version and every non-allowlisted field unchanged. "
+            "Put all changes in the configuration; leave <prompt> empty. "
+            + self.operator_description()
+        )
 
     def validate_candidate(self, incumbent: dict, candidate: dict, mutation_policy: object) -> None:
         if mutation_policy != self.policy:

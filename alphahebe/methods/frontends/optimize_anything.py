@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from math import isfinite
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 TextCandidate = str | Mapping[str, str]
@@ -84,19 +87,28 @@ def optimize_anything(
             "OptimizeAnythingConfig API; install '.[optimize-anything]'"
         ) from exc
 
-    config = OptimizeAnythingConfig(
-        engine=request.engine,
-        max_evals=request.max_evals,
-        engine_config=dict(request.engine_config),
-        run_dir=request.run_dir,
-    )
-    result = upstream_optimize(
-        request.seed_candidate,
-        evaluator=evaluate_trial,
-        objective=request.objective,
-        background=request.background,
-        config=config,
-    )
+    with ExitStack() as resources:
+        output_root = (
+            Path(request.run_dir).resolve()
+            if request.run_dir is not None
+            else Path(resources.enter_context(TemporaryDirectory(prefix="alphahebe-oa-")))
+        )
+        # OA distinguishes engine state from evaluator logs. Bind both instead
+        # of allowing its default to write into the caller's active checkout.
+        config = OptimizeAnythingConfig(
+            engine=request.engine,
+            max_evals=request.max_evals,
+            engine_config=dict(request.engine_config),
+            run_dir=request.run_dir,
+            output_dir=str(output_root / "evaluations"),
+        )
+        result = upstream_optimize(
+            request.seed_candidate,
+            evaluator=evaluate_trial,
+            objective=request.objective,
+            background=request.background,
+            config=config,
+        )
     candidate = result.best_candidate
     _validate_candidate(candidate, field_name="result.best_candidate")
     score = result.best_score

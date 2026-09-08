@@ -24,7 +24,11 @@ from alphahebe.integrations.diana.artifacts import (
     canonical_bytes,
     reject_inline_secrets,
 )
-from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
+from alphahebe.integrations.diana.provenance import (
+    implementation_identity,
+    plugin_identity,
+    verify_runtime,
+)
 from alphahebe.runs import RunRepository
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -108,6 +112,7 @@ class DianaExecutor:
             **envelope.public_identity(),
             "runtime": self.runtime,
             "implementation": implementation_identity(),
+            "plugin_code": plugin_identity(envelope.imports),
             "cost_coverage": {
                 "wall_seconds": "measured",
                 "tokens": "provider-reported; absent values use canonical zero defaults",
@@ -138,6 +143,8 @@ class DianaExecutor:
             "public_metadata_keys": list(self.envelope.public_metadata_keys),
             "output_dir": str(destination / "traces"),
             "execution_id": execution_id,
+            "implementation": self.identity["implementation"],
+            "plugin_code": self.identity["plugin_code"],
         }
         # Only explicitly selected credential values enter the private worker request.
         for field_name, env_name in self.envelope.credential_env.items():

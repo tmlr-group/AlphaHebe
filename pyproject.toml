@@ -15,9 +15,10 @@ dependencies = ["pyyaml>=6,<7"]
 dev = ["pytest>=8,<10", "ruff==0.15.6", "build>=1,<2"]
 diana = ["datasets>=2,<6", "httpx>=0.24,<1", "requests>=2.28,<3", "openai>=1,<4"]
 textgrad = ["textgrad==0.1.8"]
-gepa = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"]
-optimize-anything = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"]
+gepa = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407", "cloudpickle==3.1.2"]
+optimize-anything = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407", "cloudpickle==3.1.2"]
 skillopt = ["skillopt @ git+https://github.com/microsoft/SkillOpt.git@e4ea6a6771e797ef820cdd8bfea64c57e0481065"]
+aflow = ["aiofiles==24.1.0", "numpy>=2,<3", "pandas>=2,<4", "pydantic>=2,<3", "openai>=1,<4", "tenacity>=9,<10"]
 
 [project.urls]
 Repository = "https://example.invalid/private-reference"

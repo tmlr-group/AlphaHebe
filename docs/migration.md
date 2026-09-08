@@ -15,7 +15,7 @@
 | --- | --- |
 | AlphaHebe artifacts, methods, search, control, evidence, runs | Same package and contracts |
 | AlphaApollo native Workflow codec and composition | Target-owned codec plus AlphaDiana integration |
-| AlphaApollo generation-backed sampling | AlphaDiana-backed sampling adapter |
+| AlphaApollo generation-backed optimizer sampling | Neutral OpenAI-compatible reflection/proposal transport; target execution remains in Diana |
 | AlphaApollo execution and evaluation collection | AlphaDiana runtime/evaluation via pinned submodule |
 | Structured-config and source-workspace materialization | Existing AlphaHebe mechanisms, preserved |
 | SQLite and content-addressed run storage | Existing AlphaHebe runs package, preserved |
@@ -30,18 +30,15 @@
 | Source workspace | Existing pinned source snapshot and mutation logic, with isolated Diana JSON-stdio execution |
 | Actual runtime and scorer | Pinned native Diana Runner and scorer exercised for configuration and source fixtures |
 | Inspection/export/linked replay | New-process tests cover baseline and candidate; source demo replays after its original checkout is gone |
-| GEPA and ComBEE | Existing engine/reflection contracts preserved; independent neutral reflection transport added; optional upstream validation still pending |
-| OptimizeAnything | Existing generic frontend and explicit engine selection preserved; optional upstream API validation pending |
-| AFlow | Existing official-upstream search adapter and Workflow method retained; callers still supply its artifact adapter and upstream checkout |
-| TextGrad / SkillOpt | Existing methods and optional dependency pins retained; optional upstream validation pending |
+| GEPA and ComBEE | Real pinned GEPA backend and concurrent ComBEE fixtures passed; neutral reflection transport replaces Apollo transport |
+| OptimizeAnything | Generic frontend with explicit GEPA engine; real pinned upstream API smoke passed, evaluator outputs remain in an owned directory |
+| AFlow | Real pinned official search controller passed with the new bounded configuration serialization port; source targets require a caller-owned serialization adapter |
+| TextGrad / SkillOpt | Real optional upstream packages installed and their existing offline method tests passed |
 | Tool artifact/search | Existing documented placeholders only; not advertised as a completed optimizer pipeline |
 | Apollo native Workflow codec and execution | Remain owned by Apollo; not copied into this repository |
 
 ## Pending acceptance gates
 
-- Final risk-based code review, negative-path regressions and optional upstream checks.
-- Finish standalone documentation and audit inherited notes for obsolete Apollo commands.
-- Build/install from a clean environment and validate documented commands there.
 - Publish default branch, verify remote SHA, and verify a real recursive clone.
 - Configure/run CI; private Diana checkout needs `ALPHADIANA_READ_TOKEN`.
 
@@ -96,9 +93,40 @@ Apollo-specific capability fixture with the equivalent neutral object.
   concurrent fixture uses `OpenAIMessageLLM`; optional GEPA is still needed to run it.
 - Installed extra names are now `gepa`, `optimize-anything`, `textgrad`, `skillopt`.
 
-Latest completed local full-suite run at this work-in-progress point: **253 passed,
-3 skipped** (GEPA/OptimizeAnything and TextGrad packages not installed). The source
-workflow-search CLI demo and service-free new-process replay subsequently passed
-their additional test. These are local development results, not a final-HEAD or CI
-readiness claim. Runtime tests use real Diana with explicitly constructed lightweight
-harness/model fixtures; no production framework or paid model certification is claimed.
+## Standalone validation ledger
+
+The latest full local suite passed **307 tests, zero skips** on Python 3.12 with
+all optional methods installed and `ALPHAHEBE_AFLOW_ROOT` pointing to the official
+source pin below. This includes actual Diana configuration/source execution,
+new-process replay, failed-worker/descendant cleanup, changed plugin identity,
+mutation authority and protected evidence regressions. It is local evidence, not
+a substitute for final-commit GitHub CI.
+
+A separate clean wheel environment (not editable AlphaHebe) passed **17 tests**
+from outside the repository with no AlphaApollo import available. Its one skip
+is the optional AFlow checkout smoke, which passed in the full environment above.
+Both the sdist and wheel built successfully with isolated build dependencies.
+
+Optional upstream snapshots actually exercised:
+
+- GEPA / OptimizeAnything: `gepa-ai/gepa@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407`.
+- SkillOpt: `microsoft/SkillOpt@e4ea6a6771e797ef820cdd8bfea64c57e0481065`.
+- TextGrad: PyPI `textgrad==0.1.8`.
+- AFlow: `FoundationAgents/AFlow@3f457218fc716093fe53f6df8a5d5e6379d66346`;
+  the smoke test also verifies the full upstream Python source digest.
+
+These checks use deterministic constructed model/scoring fixtures. They verify
+method/backend contracts, not optimization quality on a production benchmark.
+Diana's E2E tests substitute only a lightweight target/model, not its Runner or
+scorer. AFlow deliberately retains upstream search orchestration while injecting
+Hebe-controlled artifact execution; it is not an upstream benchmark-parity claim.
+
+Methods still require explicit task/sampler/scorer and model bindings. The
+programmatic `run_prompt_search` interface is preserved; this migration does not
+claim an automatic all-harness YAML runner. Tool optimization remains a placeholder.
+
+Review used the source repository's `write-clear-code` ownership/fail-closed rules
+and `review-pr` risk-based checklist. Corrections include strict GEPA resume-budget
+identity (rather than weakening it to satisfy an obsolete test), owned
+OptimizeAnything output directories, forbidden serialized path proposals, and
+execution-time checks of recorded implementation/plugin code.

@@ -1,5 +1,10 @@
 # Durable AlphaHebe runs
 
+> Retained source design. Generic durable-record contracts remain applicable;
+> Apollo-specific examples require the original provider. For current Diana
+> commands and old-record limitations see [the integration guide](../integration.md)
+> and [standalone README](../../README.md).
+
 AlphaHebe records optimizer proposals, provider-native artifacts, executions, and
 promotion decisions in one `RunRepository`. The default local backend combines a
 SQLite transaction log with SHA-256 content-addressed blobs. It is the canonical

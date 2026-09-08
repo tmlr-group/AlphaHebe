@@ -35,6 +35,15 @@ it serves both prompt and Workflow controller ports. Reconstructing every change
 from the allowlist is mandatory, not merely checking that a diff mentions an
 allowed field. Configuration adapters do not assume AlphaApollo's RunConfig.
 
+The same adapter supplies complete JSON serialization and bounded parsing for
+AFlow. Set its `method_id="aflow"`, pass it to `AFlowWorkflowOptimizer`, and bind
+the resulting optimizer to `WorkflowOptimizationController` with independent
+search and promotion collectors. AFlow never receives evaluator configuration.
+Install `.[aflow]` and provide an unmodified official checkout at
+`3f457218fc716093fe53f6df8a5d5e6379d66346` via `aflow_root`. To reproduce the offline
+upstream smoke, set `ALPHAHEBE_AFLOW_ROOT` to that checkout and run
+`python -m pytest tests/integrations/diana/test_aflow.py -q`.
+
 Credentials are referenced by environment-variable **names** in an evaluator-owned
 `EvaluationEnvelope.credential_env`, for example `api_key: OPENAI_API_KEY`. Values
 are injected into a private launch request and that request is removed on exit.
@@ -89,8 +98,14 @@ and held-out promotion bindings; the offline example demonstrates this compositi
 
 The public envelope records the imported Diana pin, Hebe code-content fingerprint,
 Python and principal runtime dependency versions, evaluation-config digest, declared
-plugin names, source command/policy where applicable, and credential environment
+plugin names and their installed top-level package Python-source digests, source
+command/policy where applicable, and credential environment
 names. Resolved dataset fingerprints are compared by the final gate and replay.
+The worker checks the recorded Hebe/plugin identity again before native execution.
+Plugin non-code resources and external dependency graphs are not transitively
+attested: declare result-affecting resources as fixed evaluation inputs. A
+single-file module is fingerprinted by its file content; namespace-only plugins
+without a concrete installed entry file are refused.
 Mutable external model deployments must have an operator-provided immutable version;
 the adapter cannot remotely attest model weights from a deployment name.
 
