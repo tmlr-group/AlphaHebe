@@ -117,7 +117,7 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
         candidate_id="candidate",
     )
     assert result.status == "failed"
-    assert len(cleaned) == (1 if harness == "hebe_opencode" else 0)
+    assert len(cleaned) == (1 if harness == "hebe_opencode" else 0), result.error
     assert "private" not in result.error.replace("private run", "")
     assert not list((tmp_path / "private").rglob("request.json"))
     assert pid_file.exists(), "The owned descendant was not started; cleanup was not exercised"
@@ -125,6 +125,29 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
     observed = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
     # A killed orphan can briefly remain as a zombie until its OS reaper runs.
     assert not observed.stdout.strip() or observed.stdout.strip().startswith("Z"), observed.stdout
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")
+def test_container_cleanup_is_attempted_when_process_group_cleanup_fails(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana import opencode_worker
+
+    executor = DianaExecutor(tmp_path / "private", envelope())
+    cleaned = []
+    monkeypatch.setattr(opencode_worker, "cleanup_worker", cleaned.append)
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda *a, **k: SimpleNamespace(pid=123, wait=lambda **k: 0)
+    )
+
+    def denied(*args):
+        raise PermissionError("process cleanup denied")
+
+    monkeypatch.setattr(os, "killpg", denied)
+    result = executor.execute(
+        DianaAgentConfigCodec().dump({"name": "hebe_opencode", "version": "1", "config": {}}),
+        candidate_id="candidate",
+    )
+    assert result.status == "failed" and "PermissionError" in result.error
+    assert len(cleaned) == 1
 
 
 def history(tmp_path):

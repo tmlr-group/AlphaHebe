@@ -128,26 +128,28 @@ class ApolloTrainingBackend:
             finally:
                 # TERM allows nested Diana workers and Ray shutdown to run their
                 # owned cleanup before the bounded hard-kill fallback.
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        pass
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait()
-                if request.algorithm == "grpo" and self.harness is not None:
-                    from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+                finally:
+                    if request.algorithm == "grpo" and self.harness is not None:
+                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
-                    # Also reclaim after outer timeout, when the Ray driver itself
-                    # could not execute its collector's finally block.
-                    for lease in (output / "native" / "sampling").glob(
-                        "step-*/opencode-worker.json"
-                    ):
-                        cleanup_worker(lease.parent)
+                        # Also reclaim after outer timeout or process cleanup failure,
+                        # when the Ray driver's collector finally could not run.
+                        for lease in (output / "native" / "sampling").glob(
+                            "step-*/opencode-worker.json"
+                        ):
+                            cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)

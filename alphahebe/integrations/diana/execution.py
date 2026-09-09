@@ -212,15 +212,17 @@ class DianaExecutor:
                 finally:
                     # A child can outlive a normally exited worker, or a source
                     # harness can time out inside Diana. Own the entire group.
-                    if os.name == "posix":
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                    if material["name"] == "hebe_opencode":
-                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+                    try:
+                        if os.name == "posix":
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                    finally:
+                        if material["name"] == "hebe_opencode":
+                            from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
-                        cleanup_worker(destination)
+                            cleanup_worker(destination)
             if returncode != 0:
                 raise RuntimeError("AlphaDiana worker failed; inspect its private execution log")
             result = json.loads(result_path.read_text())
