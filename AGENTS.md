@@ -1,5 +1,17 @@
 # AlphaHebe development
 
+## Development skills
+
+Reuse the development skills in the pinned `alphadiana/.agents/skills/`:
+`prepare-contribution`, `review-pr`, `write-clear-code`, and `review-fix-loop`.
+Read the chosen `SKILL.md` and its required references before use. Resolve sibling
+skills relative to that directory, while applying AlphaHebe's own instructions,
+GitHub target, code contracts, and validation commands. If submodules are absent,
+initialize the pinned Diana checkout before using these paths. Do not fall back
+silently to `alphaapollo/.agents/skills/` or alter Diana as an incidental fix.
+
+## Architecture and validation
+
 AlphaHebe owns optimization, artifact mutation, promotion control and durable
 history. AlphaDiana provides harness execution and evaluation through the pinned
 Git submodule at `alphadiana/` in the repository root.
