@@ -130,6 +130,10 @@ The Gitlink and packaged `integrations/diana/pin.json` identify
 in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
 
 Initialize with `git submodule update --init --recursive`. For an intentional
+editable installation from the root-level checkout, use
+`python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'`.
+The explicit mode avoids namespace shadowing by the outer `alphadiana/` directory.
+For an intentional
 upgrade, fetch an approved upstream commit inside the submodule, check it out,
 update the packaged pin in the **same reviewed commit**, and rerun integration,
 replay and clean-install checks. To return to the superproject's recorded version,
