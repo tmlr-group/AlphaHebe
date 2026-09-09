@@ -1,8 +1,8 @@
 # SFT / GRPO model optimization
 
 The native SFT and GRPO training paths and durable Diana evaluation lifecycle
-have real offline smoke evidence. Final branch verification and PR publication
-are still in progress; CI completion is not an acceptance requirement.
+have real offline smoke evidence and local regression/clean-install verification.
+CI completion is not an acceptance requirement.
 
 ## Ownership
 
@@ -218,6 +218,31 @@ Both full lifecycle smokes passed on 2026-09-09: actual parameter changes were
 about 0.0020014; independent comparison retained the baseline on a tie; exported
 model reload and linked candidate evaluation replay completed in new processes.
 These results are correctness evidence, not a claim of improved held-out quality.
+
+### Final verification ledger
+
+The implementation at `ec06f68a6cc78793a1e90aaf074e899c9676f914` passed the following
+checks. Later documentation-only commits do not change the measured runtime.
+The installed Hebe `.py`/`.json` implementation digest was identical locally and
+on the training host:
+`f0a6019a3d307fba10de0518adfede8894260c235b015d71834eb96edb3a547a`.
+
+| Check | Observed result |
+| --- | --- |
+| Full regression, including optional methods | 465 passed, zero skips |
+| Clean noneditable wheel, model contracts/controller/history tests | 93 passed |
+| Core/model interface imports in that clean environment | No torch, Ray, Apollo, verl or Diana installed |
+| SFT full lifecycle, `sft-lifecycle-02` | Two updates; loss 2.3157692 → 2.2592897; maximum weight change 0.0020013582 |
+| GRPO full lifecycle, `grpo-lifecycle-03` | Two sample/update rounds; maximum weight change 0.0020013554; native advantages and token masks agree exactly |
+| Independent checkpoint-vs-live GRPO log probabilities | Maximum absolute errors 0.00200558 / 0.00294852 across the two rounds |
+| Both lifecycle runs | Baseline retained on a tie; **trained candidate** exported/reloaded and its Diana evaluation replayed in fresh processes |
+| Cleanup | Owned training processes exited and selected GPU memory returned to its pre-test idle level |
+
+The real-run directories retain job requests, sampled batches, native metrics,
+checkpoints, checksummed receipts and the durable history. They are private local
+artifacts, not committed weights or publicly downloadable benchmark results.
+The example commands above reproduce the procedure in the documented environments;
+they do not promise bitwise equivalence on a different hardware/software stack.
 
 The isolated test setup installs standalone Hebe **noneditable**, then Apollo,
 its verl and Diana **editable with `editable_mode=compat`**. Verified imports put
