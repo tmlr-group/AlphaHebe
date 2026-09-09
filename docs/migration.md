@@ -57,7 +57,7 @@ the Actions job's default token cannot read the other private repository.
 
 The GitHub main commit observed during migration is
 `d82e767486104da65506b46a3c73528542355727`. Its gitlink is recorded in
-`third_party/alphadiana`. The actual checkout is initialized and clean, and the
+`alphadiana/` at the repository root. The actual checkout is initialized and clean, and the
 runtime import is verified against this exact Git revision before execution.
 The upstream has separate `harness`, `engine`, `benchmarks`, `scorer`, and
 `analysis` packages. An older available checkout uses different paths and must

@@ -60,7 +60,7 @@ def verify_runtime() -> dict[str, str]:
     pin = json.loads(files(__package__).joinpath("pin.json").read_text())
     spec = importlib.util.find_spec("alphadiana")
     if spec is None or spec.origin is None:
-        raise RuntimeError("Install the pinned third_party/alphadiana checkout first")
+        raise RuntimeError("Install the pinned alphadiana/ checkout first")
     root = Path(spec.origin).resolve().parent.parent
     if not (root / ".git").exists():
         raise RuntimeError("AlphaDiana must be installed from its pinned Git checkout")

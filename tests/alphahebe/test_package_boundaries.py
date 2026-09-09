@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import ast
+import configparser
 from pathlib import Path
 
 _REPOSITORY_ROOT = Path(__file__).parents[2]
 _ALPHAHEBE_ROOT = _REPOSITORY_ROOT / "alphahebe"
+
+
+def test_diana_submodule_is_declared_at_repository_root() -> None:
+    modules = configparser.ConfigParser()
+    modules.read(_REPOSITORY_ROOT / ".gitmodules")
+    assert modules.sections() == ['submodule "alphadiana"']
+    assert modules['submodule "alphadiana"']["path"] == "alphadiana"
+    assert modules['submodule "alphadiana"']["url"] == (
+        "https://example.invalid/private-reference"
+    )
 
 
 def _imported_modules(path: Path) -> tuple[str, ...]:
