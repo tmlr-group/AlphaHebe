@@ -46,7 +46,7 @@ class DianaCollector:
     ):
         self.checkpoint = checkpoint
         self.plan = plan
-        self.envelope = envelope
+        self.envelope = harness.envelope(envelope) if harness is not None else envelope
         self.output = output
         self.tokenizer = tokenizer
         self.prompt_length = prompt_length

@@ -61,3 +61,71 @@ def test_invalid_live_harness_is_not_ignored(harness):
 def test_implicit_padding_is_not_used_to_complete_groups():
     with pytest.raises(ValueError, match="microbatch"):
         run_request({**request(), "micro_batch_size": 3})
+
+
+def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, monkeypatch):
+    import os
+
+    model = os.environ.get("ALPHAHEBE_TEST_MODEL")
+    if model is None:
+        pytest.skip("requires the pinned native runtime and a cached model")
+    ray = pytest.importorskip("ray")
+    torch = pytest.importorskip("torch")
+    from omegaconf import OmegaConf
+
+    from alphahebe.integrations.huggingface import capture_checkpoint
+
+    checkpoint = capture_checkpoint(model)
+    value = request()
+    value["checkpoint"] = asdict(checkpoint)
+    value["sampling_plan"]["policy"] = asdict(checkpoint.policy)
+    value["training_envelope"] = {
+        "configuration": {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {"problems": [{"id": "task", "problem": "Q", "answer": "A"}]},
+        }
+    }
+    value["output_dir"] = str(tmp_path / "native")
+    value["harness"] = {"name": "hebe_opencode"}
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(ray, "is_initialized", lambda: False)
+
+    class BeforeLaunch(Exception):
+        pass
+
+    def stop(**kwargs):
+        raise BeforeLaunch
+
+    monkeypatch.setattr(ray, "init", stop)
+    monkeypatch.setattr(ray, "shutdown", lambda: None)
+    with pytest.raises(BeforeLaunch):
+        run_request(value)
+    config = OmegaConf.load(tmp_path / "native" / "resolved-config.yaml")
+    assert config.actor_rollout_ref.rollout.dtype == "float16"
+    assert config.actor_rollout_ref.rollout.enable_prefix_caching is False
+    assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp16"
+    assert config.actor_rollout_ref.actor.ppo_mini_batch_size == value["micro_batch_size"]
+
+
+def test_live_collector_keeps_declared_harness_imports(tmp_path):
+    pytest.importorskip("ray")
+    pytest.importorskip("verl")
+    from alphahebe.integrations.apollo.diana_collector import DianaCollector
+    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+
+    envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "exact_match"})
+    harness = ModelHarnessConfig("hebe_opencode", imports=("declared_plugin",))
+    collector = DianaCollector(
+        checkpoint=None,
+        plan=None,
+        envelope=envelope,
+        output=tmp_path,
+        tokenizer=None,
+        prompt_length=32,
+        harness=harness,
+    )
+    assert collector.envelope.imports == harness.envelope(envelope).imports
+    assert "declared_plugin" in collector.envelope.imports
