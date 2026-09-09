@@ -103,9 +103,11 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     with pytest.raises(BeforeLaunch):
         run_request(value)
     config = OmegaConf.load(tmp_path / "native" / "resolved-config.yaml")
-    assert config.actor_rollout_ref.rollout.dtype == "float16"
+    assert config.actor_rollout_ref.rollout.dtype == "float32"
     assert config.actor_rollout_ref.rollout.enable_prefix_caching is False
-    assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp16"
+    assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
+    assert config.actor_rollout_ref.model.override_config.attn_implementation == "sdpa"
+    assert config.actor_rollout_ref.model.enable_gradient_checkpointing is True
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == value["micro_batch_size"]
 
 

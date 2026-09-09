@@ -157,13 +157,16 @@ def run_request(request):
         "trainer.balance_batch": False,
     }
     if harness is not None:
-        # Long tool contexts amplify BF16 inference/training kernel differences.
-        # Use matching FP16 compute with the native FSDP loss scaler; retain the
-        # strict likelihood gate rather than treating mismatched rows as on-policy.
-        overrides["actor_rollout_ref.rollout.dtype"] = "float16"
+        # Long tool contexts amplify reduced-precision inference/training
+        # differences. Keep the first live adapter in FP32 and retain the strict
+        # likelihood gate; throughput tuning needs separate parity evidence.
+        overrides["actor_rollout_ref.rollout.dtype"] = "float32"
+        overrides["actor_rollout_ref.rollout.gpu_memory_utilization"] = 0.2
         overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
+        overrides["actor_rollout_ref.model.enable_gradient_checkpointing"] = True
+        overrides["actor_rollout_ref.model.override_config"] = {"attn_implementation": "sdpa"}
         overrides["actor_rollout_ref.actor.fsdp_config.mixed_precision"] = {
-            "param_dtype": "fp16",
+            "param_dtype": "fp32",
             "reduce_dtype": "fp32",
             "buffer_dtype": "fp32",
         }

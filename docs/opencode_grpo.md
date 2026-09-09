@@ -38,8 +38,10 @@ owner of task projection, agent execution and scoring; no Apollo agent loop or
 replacement trainer is introduced. Plugin declarations alone do not establish
 native-token or on-policy eligibility.
 
-The multi-turn trainer pairs FP16 rollout with native FP16 FSDP mixed precision
-and loss scaling. Prefix caching is disabled for this path. The native actor
+The first multi-turn trainer uses FP32 rollout and native FP32 FSDP compute,
+SDPA actor attention and gradient checkpointing. vLLM selects a compatible
+FP32 attention backend; prefix caching is disabled. This correctness baseline
+costs more memory and compute than reduced precision. The native actor
 recomputes full contexts; every round must still pass the recorded 0.05 maximum
 log-probability difference bound. This is a numerical rejection bound, not
 bitwise equivalence or a guarantee that every model/context will pass it.
