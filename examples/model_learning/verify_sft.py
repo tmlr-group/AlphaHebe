@@ -18,11 +18,12 @@ from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo.provenance import verify_runtime
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.search.model.selection import SFTDataset, SFTSelection
 
 
 def main():
@@ -61,7 +62,12 @@ def main():
     batch = DianaTrainingSampler(output / "private-training", training).sample(
         payload(baseline), plan, algorithm="sft"
     )
-    data = json.dumps(batch.to_dict(), sort_keys=True, allow_nan=False).encode()
+    dataset = SFTDataset(
+        batch,
+        SFTSelection("all_valid"),
+        hashlib.sha256(canonical_bytes(training.public_identity())).hexdigest(),
+    )
+    data = canonical_bytes(dataset.to_dict())
     batch_path = output / "authorized-batch.json"
     batch_path.write_bytes(data)
     request = {

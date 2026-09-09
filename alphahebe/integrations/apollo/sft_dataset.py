@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import Dataset
 
-from alphahebe.search.model.sampling import TrainingBatch
+from alphahebe.search.model.selection import SFTDataset
 
 
 class NativeTokenDataset(Dataset):
@@ -22,8 +22,7 @@ class NativeTokenDataset(Dataset):
         paths = [parquet_files] if isinstance(parquet_files, str) else list(parquet_files)
         if len(paths) != 1:
             raise ValueError("SFT requires one complete, authorized training batch")
-        batch = TrainingBatch.from_dict(json.loads(Path(paths[0]).read_text()))
-        batch.validate_for("sft")
+        batch = SFTDataset.from_dict(json.loads(Path(paths[0]).read_text()))
         self.rows = []
         for sample in batch.samples:
             for turn in sample.turns:

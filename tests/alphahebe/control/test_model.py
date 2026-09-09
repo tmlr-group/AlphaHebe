@@ -14,6 +14,7 @@ from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.models import export_model, load_exported_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
@@ -38,6 +39,7 @@ def training_request(tmp_path):
         0.001,
         2,
         64,
+        data_selection=SFTSelection("all_valid"),
     )
 
 
@@ -268,10 +270,30 @@ def test_training_binding_cannot_change_mid_job(training_request, tmp_path):
         ("algorithm", "ppo"),
         ("learning_rate", float("nan")),
         ("total_steps", True),
-        ("micro_batch_size", 3),
+        ("micro_batch_size", 0),
         ("max_prompt_tokens", 0),
     ],
 )
 def test_invalid_training_request(training_request, field, value):
     with pytest.raises(ValueError):
         replace(training_request, **{field: value})
+
+
+def test_sft_requires_explicit_selection_and_grpo_rejects_it(training_request):
+    with pytest.raises(ValueError, match="explicit data_selection"):
+        replace(training_request, data_selection=None)
+    with pytest.raises(ValueError, match="GRPO groups"):
+        replace(training_request, algorithm="grpo")
+    assert replace(training_request, micro_batch_size=3).micro_batch_size == 3
+    with pytest.raises(ValueError, match="microbatches"):
+        replace(training_request, algorithm="grpo", data_selection=None, micro_batch_size=3)
+
+
+def test_harness_mismatch_fails_before_creating_run(training_request, tmp_path):
+    trainer = ConstructedTrainer(tmp_path)
+    trainer.public_identity = {"harness_digest": "a" * 64}
+    evaluator = ConstructedEvaluator()
+    evaluator.public_identity = {"harness_digest": "b" * 64}
+    repository = RunRepository(tmp_path / "history")
+    with pytest.raises(ValueError, match="same configured harness"):
+        ModelOptimizationController(repository, trainer, evaluator).run("run", training_request)

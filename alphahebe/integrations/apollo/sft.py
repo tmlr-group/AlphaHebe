@@ -17,7 +17,7 @@ from pathlib import Path
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo.provenance import verify_runtime
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
-from alphahebe.search.model.sampling import TrainingBatch
+from alphahebe.search.model.selection import SFTDataset
 
 
 def run_request(request: dict) -> dict:
@@ -53,9 +53,8 @@ def run_request(request: dict) -> dict:
     content = data_path.read_bytes()
     if hashlib.sha256(content).hexdigest() != request["batch_sha256"]:
         raise ValueError("training data differs from the authorized batch digest")
-    batch = TrainingBatch.from_dict(json.loads(content))
-    batch.validate_for("sft")
-    if batch.plan.policy != checkpoint.policy:
+    batch = SFTDataset.from_dict(json.loads(content))
+    if batch.source.plan.policy != checkpoint.policy:
         raise ValueError("first-version SFT requires samples from the bound base policy")
     rows = sum(len(sample.turns) for sample in batch.samples)
     batch_size = request["batch_size"]

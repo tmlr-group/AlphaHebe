@@ -42,6 +42,7 @@ def evaluator_fixture(tmp_path, monkeypatch):
             pass
 
         def _run_material(self, payload, material, *, candidate_id):
+            self.observed_material = material
             plan = material["config"]["hebe_sampling"]
             capture = {
                 "tokens_native": True,
@@ -106,6 +107,26 @@ def test_foreign_loaded_policy_is_rejected(evaluator_fixture):
     evaluator.executor.wrong_policy = True
     with pytest.raises(ValueError, match="attest"):
         evaluator.collect(version, "candidate")
+
+
+def test_configured_harness_is_used_for_model_evaluation(evaluator_fixture):
+    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+
+    repository, version, original = evaluator_fixture
+    evaluator = model_evaluation.DianaModelEvaluator(
+        repository,
+        original.output_root,
+        original.envelope,
+        task_ids=original.task_ids,
+        max_new_tokens=4,
+        harness=ModelHarnessConfig("constructed_multi_turn", config={"max_turns": 3}),
+    )
+    evaluator.collect(version, "candidate")
+    material = evaluator.executor.observed_material
+    assert material["name"] == "constructed_multi_turn"
+    assert material["config"]["max_turns"] == 3
+    assert material["config"]["hebe_checkpoint_contract"] == "v1"
+    assert evaluator.public_identity["harness_digest"] != original.public_identity["harness_digest"]
 
 
 def test_wrong_protected_task_set_is_rejected(evaluator_fixture):

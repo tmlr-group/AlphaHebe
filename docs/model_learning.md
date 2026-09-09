@@ -4,6 +4,11 @@ The native SFT and GRPO training paths and durable Diana evaluation lifecycle
 have real offline smoke evidence and local regression/clean-install verification.
 CI completion is not an acceptance requirement.
 
+SFT now requires explicit harness configuration and trajectory selection; see
+[Configurable SFT and selection](sft_selection.md) for the current API, migration,
+data lineage and capability limits. The numerical ledger below describes the
+earlier baseline implementation, not a substitute for testing these changes.
+
 ## Ownership
 
 - AlphaHebe chooses algorithm, training tasks, group size, sampling settings,
@@ -219,7 +224,7 @@ about 0.0020014; independent comparison retained the baseline on a tie; exported
 model reload and linked candidate evaluation replay completed in new processes.
 These results are correctness evidence, not a claim of improved held-out quality.
 
-### Final verification ledger
+### Baseline implementation verification ledger
 
 The implementation at `ec06f68a6cc78793a1e90aaf074e899c9676f914` passed the following
 checks. Later documentation-only commits do not change the measured runtime.

@@ -34,9 +34,17 @@ def project_training_batch(plan: SamplingPlan, result: dict, *, algorithm: str) 
         raise ValueError("Diana sampled tasks differ from the sampling plan")
     samples = []
     for row in result["records"]:
+        if (
+            row.get("score_status") != "valid_scored"
+            or row.get("error")
+            or row.get("finish_reason") in {"timeout", "preserved_failure"}
+        ):
+            raise ValueError("training requires completed, validly scored trajectories")
         capture = row.get("metadata", {}).get("hebe_training")
         if not isinstance(capture, dict) or capture.get("tokens_native") is not True:
             raise ValueError("Harness does not provide native training-token capture")
+        if capture.get("trajectory_complete") is not True:
+            raise ValueError("training does not accept partial trajectory capture")
         if canonical_bytes(capture.get("sampling_plan")) != canonical_bytes(asdict(plan)):
             raise ValueError("Harness sampling settings differ from the requested plan")
         samples.append(
@@ -47,6 +55,7 @@ def project_training_batch(plan: SamplingPlan, result: dict, *, algorithm: str) 
                 policy=PolicyIdentity(**capture["policy"]),
                 turns=tuple(TokenTurn(**turn) for turn in capture["turns"]),
                 reward=row["score"],
+                success=row.get("correct"),
             )
         )
     batch = TrainingBatch(plan, tuple(samples))

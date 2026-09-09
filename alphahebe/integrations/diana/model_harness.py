@@ -25,9 +25,16 @@ class LocalModelHarness(Agent):
 
     name = "hebe_local_model"
     version = "1"
+    hebe_checkpoint_contract = "v1"
 
     def setup(self, config: dict) -> None:
-        unknown = set(config) - {"checkpoint", "hebe_sampling", "device", "system_prompt"}
+        unknown = set(config) - {
+            "checkpoint",
+            "hebe_sampling",
+            "device",
+            "system_prompt",
+            "hebe_checkpoint_contract",
+        }
         if unknown:
             raise ValueError(f"unsupported local model settings: {sorted(unknown)}")
         self.checkpoint = ModelCheckpoint.from_dict(config["checkpoint"])
@@ -83,6 +90,7 @@ class LocalModelHarness(Agent):
             metadata={
                 "hebe_training": {
                     "tokens_native": True,
+                    "trajectory_complete": True,
                     "round_id": self.plan.round_id,
                     "policy": asdict(self.checkpoint.policy),
                     "sampling_plan": asdict(self.plan),

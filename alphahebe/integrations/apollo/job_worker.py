@@ -7,21 +7,23 @@ import json
 import signal
 import subprocess
 import sys
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import CheckpointFile
 from alphahebe.integrations.apollo.provenance import verify_runtime
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.search.model.selection import SFTDataset
 from alphahebe.search.model.training import ModelTrainingRequest
 
 
 def run_job(body: dict) -> None:
     if (
-        set(body) != {"schema", "job_id", "request", "training_envelope", "output_dir"}
-        or body["schema"] != "alphahebe.training-job.v1"
+        set(body) != {"schema", "job_id", "request", "training_envelope", "output_dir", "harness"}
+        or body["schema"] != "alphahebe.training-job.v2"
     ):
         raise ValueError("unsupported training job envelope")
     verify_runtime()
@@ -41,20 +43,13 @@ def run_job(body: dict) -> None:
         "micro_batch_size": request.micro_batch_size,
     }
     plan = request.sampling
+    selection_identity = None
     if request.algorithm == "sft":
-        training = replace(
-            envelope,
-            imports=tuple(
-                sorted(set(envelope.imports) | {"alphahebe.integrations.diana.model_harness"})
-            ),
-        )
-        material = DianaAgentConfigCodec().dump(
-            {
-                "name": "hebe_local_model",
-                "version": "1",
-                "config": {"checkpoint": asdict(request.checkpoint), "device": "cuda"},
-            }
-        )
+        if body["harness"] is None:
+            raise ValueError("SFT requires an explicit Diana harness configuration")
+        harness = ModelHarnessConfig(**body["harness"])
+        training = harness.envelope(envelope)
+        material = DianaAgentConfigCodec().dump(harness.bind(request.checkpoint, device="cuda"))
         batch = DianaTrainingSampler(output / "sampling", training).sample(
             material, plan, algorithm="sft"
         )
@@ -64,15 +59,34 @@ def run_job(body: dict) -> None:
             for turn in sample.turns
         ):
             raise ValueError("sampled SFT prompt exceeds the requested bound")
-        content = canonical_bytes(batch.to_dict())
+        (output / "source-batch.json").write_bytes(canonical_bytes(batch.to_dict()))
+        dataset = SFTDataset(
+            batch,
+            request.data_selection,
+            hashlib.sha256(canonical_bytes(training.public_identity())).hexdigest(),
+        )
+        (output / "selection.json").write_bytes(canonical_bytes(dataset.manifest))
+        dataset.require_trainable()
+        selected_turns = sum(len(sample.turns) for sample in dataset.samples)
+        if selected_turns % request.micro_batch_size:
+            raise ValueError(
+                "selected SFT turn count must divide into microbatches without dropping rows"
+            )
+        content = canonical_bytes(dataset.to_dict())
         data_path = output / "batch.json"
         data_path.write_bytes(content)
         data_digests = [hashlib.sha256(content).hexdigest()]
+        selection_identity = {
+            "manifest_sha256": hashlib.sha256(canonical_bytes(dataset.manifest)).hexdigest(),
+            "selected_digest": dataset.manifest["selected_digest"],
+            "source_batch_digest": dataset.manifest["source_batch_digest"],
+            "selected_count": dataset.manifest["selected_count"],
+        }
         native_request = {
             **common,
             "batch_path": str(data_path),
             "batch_sha256": data_digests[0],
-            "batch_size": len(batch.samples),
+            "batch_size": selected_turns,
             "max_sequence_length": request.max_prompt_tokens + plan.max_new_tokens,
             "seed": plan.seed,
         }
@@ -96,6 +110,8 @@ def run_job(body: dict) -> None:
         native = json.loads((native_output / "result.json").read_text())
         checkpoints = [{"step": request.total_steps, "checkpoint": native["checkpoint"]}]
     else:
+        if body["harness"] is not None:
+            raise ValueError("GRPO does not accept a checkpoint-harness override")
         from alphahebe.integrations.apollo.grpo import run_request
 
         native = run_request(
@@ -131,7 +147,7 @@ def run_job(body: dict) -> None:
         native_output / "result.json",
     ]
     retained_paths.extend(
-        [output / "batch.json"]
+        [output / "batch.json", output / "source-batch.json", output / "selection.json"]
         if request.algorithm == "sft"
         else [
             native_output / "sampling" / f"step-{step}" / "batch.json"
@@ -149,7 +165,7 @@ def run_job(body: dict) -> None:
         for path in retained_paths
     ]
     receipt = {
-        "schema": "alphahebe.training-receipt.v1",
+        "schema": "alphahebe.training-receipt.v2",
         "job_id": body["job_id"],
         "request_digest": request.digest,
         "status": "complete",
@@ -158,6 +174,8 @@ def run_job(body: dict) -> None:
         "checkpoints": checkpoints,
         "runtime": native["runtime"],
         "retained_files": retained,
+        "selection": selection_identity,
+        "harness_digest": harness.digest if request.algorithm == "sft" else None,
         "native_result_sha256": hashlib.sha256(
             (native_output / "result.json").read_bytes()
         ).hexdigest(),

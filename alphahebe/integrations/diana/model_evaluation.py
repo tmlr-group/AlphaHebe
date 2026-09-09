@@ -11,6 +11,7 @@ from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.records import ReproductionReport, ReproductionStatus
 from alphahebe.search.model.sampling import SamplingPlan
@@ -30,6 +31,7 @@ class DianaModelEvaluator:
         temperature: float = 1.0,
         seed: int = 0,
         device: str = "cpu",
+        harness: ModelHarnessConfig | dict | None = None,
     ):
         self.repository = repository
         self.output_root = Path(output_root)
@@ -38,6 +40,15 @@ class DianaModelEvaluator:
         self.temperature = temperature
         self.seed = seed
         self.device = device
+        self.harness = (
+            ModelHarnessConfig(**harness)
+            if isinstance(harness, dict)
+            else harness
+            if harness is not None
+            else ModelHarnessConfig("hebe_local_model")
+        )
+        if not isinstance(self.harness, ModelHarnessConfig):
+            raise TypeError("harness must be a ModelHarnessConfig")
         # Validate public sampling settings without needing any model or GPU.
         SamplingPlan(
             "model-evaluation",
@@ -53,10 +64,7 @@ class DianaModelEvaluator:
         if envelope.credential_env:
             raise ValueError("local checkpoint evaluation does not accept credential injection")
         self.envelope = replace(
-            envelope,
-            imports=tuple(
-                sorted(set(envelope.imports) | {"alphahebe.integrations.diana.model_harness"})
-            ),
+            self.harness.envelope(envelope),
             public_metadata_keys=tuple(
                 sorted(set(envelope.public_metadata_keys) | {"sample_index"})
             ),
@@ -66,7 +74,8 @@ class DianaModelEvaluator:
     @property
     def public_identity(self) -> dict:
         return {
-            "schema": "alphahebe.model-evaluation.v1",
+            "schema": "alphahebe.model-evaluation.v2",
+            "harness_digest": self.harness.digest,
             "evaluator": self.executor.identity,
             "task_set_digest": hashlib.sha256(canonical_bytes(sorted(self.task_ids))).hexdigest(),
             "max_new_tokens": self.max_new_tokens,
@@ -93,15 +102,8 @@ class DianaModelEvaluator:
             self.seed,
         )
         codec = DianaAgentConfigCodec()
-        material = {
-            "name": "hebe_local_model",
-            "version": "1",
-            "config": {
-                "checkpoint": asdict(checkpoint),
-                "hebe_sampling": asdict(plan),
-                "device": self.device,
-            },
-        }
+        material = self.harness.bind(checkpoint, device=self.device)
+        material["config"]["hebe_sampling"] = asdict(plan)
         agent_payload = codec.dump(material)
         evidence, result = self.executor._run_material(
             agent_payload, material, candidate_id=candidate_id
