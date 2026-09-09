@@ -78,7 +78,14 @@ def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_pa
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")
 @pytest.mark.parametrize("mode", ["timeout", "normal-exit"])
-def test_owned_worker_group_cleans_descendants_on_all_exit_paths(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("harness", ["direct_llm", "hebe_opencode"])
+def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
+    tmp_path, monkeypatch, mode, harness
+):
+    from alphahebe.integrations.diana import opencode_worker
+
+    cleaned = []
+    monkeypatch.setattr(opencode_worker, "cleanup_worker", cleaned.append)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3")
     monkeypatch.setenv("UNAUTHORIZED_TEST_SECRET", "not-for-worker")
     executor = DianaExecutor(tmp_path / "private", envelope(timeout_seconds=2))
@@ -102,7 +109,7 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(tmp_path, monke
     result = executor.execute(
         DianaAgentConfigCodec().dump(
             {
-                "name": "direct_llm",
+                "name": harness,
                 "version": "fixture",
                 "config": {},
             }
@@ -110,6 +117,7 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(tmp_path, monke
         candidate_id="candidate",
     )
     assert result.status == "failed"
+    assert len(cleaned) == (1 if harness == "hebe_opencode" else 0)
     assert "private" not in result.error.replace("private run", "")
     assert not list((tmp_path / "private").rglob("request.json"))
     assert pid_file.exists(), "The owned descendant was not started; cleanup was not exercised"

@@ -149,7 +149,7 @@ def main():
                 "problems": [
                     {
                         "id": "tool-color",
-                        "problem": "First call bash to execute: python3 -c 'print(17*19)'. "
+                        "problem": "First call bash to execute the command pwd. "
                         "Wait for the tool output. Then freely choose either red or blue "
                         "with equal preference. Both are allowed. Reply only red or blue.",
                         "answer": "red",

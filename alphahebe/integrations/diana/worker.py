@@ -34,6 +34,10 @@ def run_request(request: dict) -> dict:
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
     material = request["agent"]
+    if material["name"] == "hebe_opencode":
+        from alphahebe.integrations.diana.opencode_worker import record_worker
+
+        record_worker(Path(request["output_dir"]).parent)
     if "hebe_checkpoint_contract" in material["config"]:
         from alphahebe.integrations.diana.model_config import validate_checkpoint_harness
 

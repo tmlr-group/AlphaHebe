@@ -217,6 +217,10 @@ class DianaExecutor:
                             os.killpg(process.pid, signal.SIGKILL)
                         except ProcessLookupError:
                             pass
+                    if material["name"] == "hebe_opencode":
+                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+
+                        cleanup_worker(destination)
             if returncode != 0:
                 raise RuntimeError("AlphaDiana worker failed; inspect its private execution log")
             result = json.loads(result_path.read_text())
