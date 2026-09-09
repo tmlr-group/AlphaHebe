@@ -64,6 +64,7 @@ def test_implicit_padding_is_not_used_to_complete_groups():
 
 
 def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, monkeypatch):
+    import json
     import os
 
     model = os.environ.get("ALPHAHEBE_TEST_MODEL")
@@ -96,6 +97,7 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
         pass
 
     def stop(**kwargs):
+        assert kwargs["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
         raise BeforeLaunch
 
     monkeypatch.setattr(ray, "init", stop)
@@ -109,6 +111,8 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     assert config.actor_rollout_ref.model.override_config.attn_implementation == "sdpa"
     assert config.actor_rollout_ref.model.enable_gradient_checkpointing is True
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == value["micro_batch_size"]
+    recorded = json.loads((tmp_path / "native" / "ray-runtime.json").read_text())
+    assert recorded["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
 
 
 def test_live_collector_keeps_declared_harness_imports(tmp_path):
