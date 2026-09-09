@@ -43,6 +43,11 @@ def run_request(request: dict) -> dict:
 
         if AgentRegistry.get("hebe_local_model") is not LocalModelHarness:
             raise ValueError("hebe_local_model is reserved for the verified checkpoint loader")
+    if material["name"] == "hebe_opencode_sft":
+        from alphahebe.integrations.diana.opencode_training import OpenCodeSFTHarness
+
+        if AgentRegistry.get("hebe_opencode_sft") is not OpenCodeSFTHarness:
+            raise ValueError("hebe_opencode_sft is reserved for the checkpoint-bound adapter")
     config = ExperimentConfig(
         **native,
         agent_name=material["name"],
