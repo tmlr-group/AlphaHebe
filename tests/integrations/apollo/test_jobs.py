@@ -6,6 +6,7 @@ import sys
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,6 +89,31 @@ def test_native_failure_is_not_a_completed_result(tmp_path, monkeypatch):
     )
     with pytest.raises(RuntimeError, match="failed"):
         backend.train(request, job_id="failed-job")
+
+
+def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana import opencode_worker
+
+    request, backend = request_and_backend(tmp_path)
+    request = replace(request, algorithm="grpo", data_selection=None)
+    backend.harness = ModelHarnessConfig("hebe_opencode")
+    cleaned = []
+    monkeypatch.setattr(opencode_worker, "cleanup_worker", cleaned.append)
+
+    def spawn(*args, **kwargs):
+        directory = kwargs["cwd"] / "native" / "sampling" / "step-1"
+        directory.mkdir(parents=True)
+        (directory / "opencode-worker.json").write_text('{"pid":123}')
+        return SimpleNamespace(pid=123, wait=lambda **k: 0, poll=lambda: 0)
+
+    def denied(*args):
+        raise PermissionError("process cleanup denied")
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
+    monkeypatch.setattr(jobs.os, "killpg", denied)
+    with pytest.raises(PermissionError, match="cleanup denied"):
+        backend.train(request, job_id="cleanup-failure")
+    assert cleaned == [backend.root / "cleanup-failure" / "native" / "sampling" / "step-1"]
 
 
 @pytest.mark.parametrize("job_id", ["../escape", "/absolute", "a/b", "", "a\\b"])
