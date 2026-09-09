@@ -1,4 +1,4 @@
-"""Length limits are not terminal model answers, including checkpoint SFT capture."""
+"""Single-call tasks terminate at EOS or their explicit output budget."""
 
 from types import SimpleNamespace
 
@@ -12,7 +12,7 @@ torch = pytest.importorskip("torch")
 
 
 @pytest.mark.parametrize("eos", [0, 1])
-def test_local_capture_requires_native_termination(eos):
+def test_local_capture_terminates_at_eos_or_budget(eos):
     class Model:
         device = "cpu"
         generation_config = SimpleNamespace(eos_token_id=eos)
@@ -26,5 +26,4 @@ def test_local_capture_requires_native_termination(eos):
     if eos == 1:
         assert harness._sample([0], 1).response_token_ids == (1,)
     else:
-        with pytest.raises(ValueError, match="without completing"):
-            harness._sample([0], 1)
+        assert harness._sample([0], 1).response_token_ids == (1, 1)

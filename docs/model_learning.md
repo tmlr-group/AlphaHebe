@@ -65,6 +65,13 @@ loaded policy/tokenizer/sampling settings. Merely echoing requested identities i
 not proof. The model evaluator verifies the reserved local checkpoint loader,
 captured policy/plan, exact protected task set, and the committed model manifest.
 
+Single-call text tasks terminate at EOS or their explicitly configured output
+budget; captures distinguish `eos` from `token_budget`. A completed bounded call
+is not a claim of answer correctness. OpenCode multi-turn episodes have a different
+completion contract: every call requires native EOS and the CLI must finish with
+a final answer after all tool interactions. Budget-truncated OpenCode calls are
+rejected, not treated as complete episodes.
+
 ## Native sampling verification
 
 The offline `examples/model_learning/verify_sampling.py` smoke creates a tiny

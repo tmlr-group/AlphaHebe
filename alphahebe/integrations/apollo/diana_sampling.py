@@ -79,9 +79,13 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
                 native.log_probs is None
                 or native.stop_reason != "completed"
                 or not native.token_ids
-                or native.token_ids[-1] != tokenizer.eos_token_id
+                or (
+                    native.token_ids[-1] != tokenizer.eos_token_id
+                    and len(native.token_ids) != plan.max_new_tokens
+                )
             ):
-                # Pinned verl also labels length-truncated generations completed.
+                # Single-call tasks may terminate at their explicit token budget.
+                # A shorter non-EOS output has no attested termination condition.
                 raise ValueError("token server did not return a complete native likelihood trace")
             turn = TokenTurn(
                 tuple(ids),
@@ -99,6 +103,9 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
                     "hebe_training": {
                         "tokens_native": True,
                         "trajectory_complete": True,
+                        "termination_reason": "eos"
+                        if native.token_ids[-1] == tokenizer.eos_token_id
+                        else "token_budget",
                         "round_id": plan.round_id,
                         "policy": asdict(plan.policy),
                         "sampling_plan": asdict(plan),
