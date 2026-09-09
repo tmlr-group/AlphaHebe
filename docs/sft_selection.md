@@ -173,6 +173,21 @@ the older implementation's numerical evidence.
   frozen dataset reloaded as two native SFT rows with exact token/mask agreement.
 - Constructed multi-turn tests preserve complete selected trajectories and mask
   environment observations; they are not a real OpenClaw/OpenCode integration test.
-- New GPU weight-update/lifecycle validation was not run: two A800 SSH connections
-  were closed before login. No GPU job was launched. Earlier SFT/GRPO numerical
-  evidence belongs to the baseline, not this new selected-dataset revision.
+- After A800 connectivity was restored, the current implementation at
+  `c41ea764be12a29db77c9bdb2bf660ff59379ef9` passed the real SFT GPU lifecycle:
+  four Diana samples → two selected trajectories → two native SFT updates.
+  Native loss changed from 2.35243845 to 2.27517748; maximum actual parameter
+  change was 0.0020013582. The trained candidate exported/reloaded and its linked
+  Diana evaluation replayed in fresh processes. Independent comparison tied and
+  correctly retained the baseline; no held-out quality improvement is claimed.
+- Local and A800 installed code digests agree:
+  `e8fe7435386d900ba0dd449e68a279ad14ae75192efae11d420de30d72e8c208`.
+  The private run directory is named `sft-selection-01` in the existing isolated
+  learning test workspace. The earlier connection failures launched no GPU jobs.
+- Current-code GRPO regression also passed in `grpo-selection-regression-01`:
+  two sampling/update rounds with complete groups, exact native advantages and
+  token masks, maximum actual parameter change 0.0020013554. Independently loaded
+  checkpoint logprob errors were 0.00200558 and 0.00294852 across the two rounds.
+  Export/reload and linked Diana replay passed in fresh processes; independent
+  evaluation tied and retained the baseline. This does not establish multi-turn
+  external-harness training support or benchmark quality improvement.
