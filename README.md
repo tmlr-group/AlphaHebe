@@ -26,11 +26,15 @@ git clone --recurse-submodules https://example.invalid/private-reference
 cd AlphaHebe
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e './third_party/alphadiana[agents]'
+python -m pip install -e './alphadiana[agents]'
 python -m pip install -e '.[dev,diana]'
 ```
 
 For an existing checkout, use `git submodule update --init --recursive`.
+The submodule lives at the repository root, `alphadiana/`. If upgrading a checkout
+that used `third_party/alphadiana`, preserve any local submodule changes first,
+then run `git submodule sync --recursive`, initialize the new path, and reinstall
+`./alphadiana[agents]` so an old editable installation does not point to the old path.
 Do not install a floating PyPI or Git version of Diana over the pinned checkout:
 execution checks the imported package's exact Git revision and clean state.
 See [integration boundaries](docs/integration.md) for pin upgrades and limitations.

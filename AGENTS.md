@@ -2,7 +2,7 @@
 
 AlphaHebe owns optimization, artifact mutation, promotion control and durable
 history. AlphaDiana provides harness execution and evaluation through the pinned
-Git submodule at `third_party/alphadiana`.
+Git submodule at `alphadiana/` in the repository root.
 
 - Keep target-specific imports at the integration boundary; core methods,
   artifacts, search, control, evidence and runs remain provider-neutral.
