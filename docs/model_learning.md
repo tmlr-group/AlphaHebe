@@ -1,7 +1,9 @@
 # SFT / GRPO model optimization
 
 For checkpoint-bound multi-turn tool trajectories, see
-[OpenCode SFT](opencode_sft.md). GRPO remains on its existing single-turn path.
+[OpenCode SFT](opencode_sft.md) and [on-policy OpenCode GRPO](opencode_grpo.md).
+GRPO defaults to its existing single-turn path; an explicit OpenCode harness
+enables complete multi-turn episodes with native episode-level advantage mapping.
 
 The native SFT and GRPO training paths and durable Diana evaluation lifecycle
 have real offline smoke evidence and local regression/clean-install verification.

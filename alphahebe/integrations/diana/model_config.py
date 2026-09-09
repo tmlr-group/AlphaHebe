@@ -48,7 +48,7 @@ class ModelHarnessConfig:
         imports = set(envelope.imports) | set(self.imports)
         if self.name == "hebe_local_model":
             imports.add("alphahebe.integrations.diana.model_harness")
-        elif self.name == "hebe_opencode_sft":
+        elif self.name == "hebe_opencode":
             imports.add("alphahebe.integrations.diana.opencode_training")
         return replace(envelope, imports=tuple(sorted(imports)))
 

@@ -1,6 +1,6 @@
 # Checkpoint-bound OpenCode SFT
 
-`hebe_opencode_sft` runs the **real AlphaDiana OpenCode harness**, not a replacement
+`hebe_opencode` runs the **real AlphaDiana OpenCode harness**, not a replacement
 agent loop. AlphaHebe binds a verified local checkpoint and sampling plan; a
 separately owned vLLM process serves that checkpoint. OpenCode executes its tools
 inside a fresh Docker workspace. Diana remains responsible for task execution
@@ -22,7 +22,7 @@ checkpoint + SamplingPlan
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 
 harness = ModelHarnessConfig(
-    "hebe_opencode_sft",
+    "hebe_opencode",
     config={
         "inference_python": "/absolute/inference-env/bin/python",
         "inference_library_path": "/absolute/optional/native/libraries",
@@ -83,7 +83,9 @@ compaction, changed action, or unmatched tool result fails the trajectory. Such 
 failure is not silently replaced or converted into a successful training row.
 This conservative first version does not support attachments, externally supplied
 sandboxes, persistent cross-task memory, model routing, compaction, or GRPO.
-It emits no behavior log-probabilities and cannot satisfy the GRPO data contract.
+This checkpoint-service path emits no behavior log-probabilities and cannot
+satisfy the GRPO data contract. The separate [live GRPO adapter](opencode_grpo.md)
+reuses the same OpenCode execution with the trainer's synchronized token client.
 
 ## Evidence and reproduction
 

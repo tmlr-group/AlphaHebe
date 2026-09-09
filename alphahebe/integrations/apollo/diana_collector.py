@@ -30,7 +30,7 @@ from alphahebe.search.model.sampling import SamplingPlan
 
 
 class DianaCollector:
-    """Single-turn, full-batch GRPO collector with explicit snapshot/dispatch identity."""
+    """Complete-episode GRPO collector with explicit snapshot/dispatch identity."""
 
     def __init__(
         self,
@@ -41,6 +41,8 @@ class DianaCollector:
         output: Path,
         tokenizer,
         prompt_length: int,
+        harness=None,
+        micro_batch_size=1,
     ):
         self.checkpoint = checkpoint
         self.plan = plan
@@ -48,6 +50,8 @@ class DianaCollector:
         self.output = output
         self.tokenizer = tokenizer
         self.prompt_length = prompt_length
+        self.harness = harness
+        self.micro_batch_size = micro_batch_size
         self.trainer = None
         self.client = None
         self.backend = None
@@ -118,13 +122,24 @@ class DianaCollector:
             self.prompt_length,
             publication,
             request,
+            self.harness,
         )
         try:
             result = ray.get(sampling, timeout=self.envelope.timeout_seconds)
         except BaseException:
             ray.cancel(sampling, force=True)
             raise
+        finally:
+            if self.harness is not None:
+                from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+
+                cleanup_worker(round_output)
         batch = project_training_batch(plan, result, algorithm="grpo")
+        if any(
+            row["metadata"]["hebe_training"].get("policy_publication") != publication
+            for row in result["records"]
+        ):
+            raise ValueError("Diana returned a different live policy publication")
         if self.backend.current_provenance.weights_version != publication:
             raise RuntimeError("policy changed during Diana sampling")
         trajectories = self._trajectories(batch, groups, native_provenance)
@@ -133,18 +148,25 @@ class DianaCollector:
             and self.postprocessor(trajectories, is_train=True) != trajectories
         ):
             raise ValueError("only native GRPO identity postprocessing is supported")
+        indexed_turns = [
+            (sample, index, turn)
+            for sample in batch.samples
+            for index, turn in enumerate(sample.turns)
+        ]
+        if len(indexed_turns) % self.micro_batch_size:
+            raise ValueError("complete multi-turn rows must divide microbatches; no row padding")
         rows = [
             build_rollout_row(
-                prompt_ids=sample.turns[0].prompt_token_ids,
-                response_ids=sample.turns[0].response_token_ids,
-                response_mask=sample.turns[0].response_mask,
+                prompt_ids=turn.prompt_token_ids,
+                response_ids=turn.response_token_ids,
+                response_mask=turn.response_mask,
                 prompt_length=self.prompt_length,
                 response_length=plan.max_new_tokens,
                 pad_token_id=self.tokenizer.pad_token_id,
-                response_logprobs=sample.turns[0].behavior_log_probs,
-                reward_score=sample.reward,
+                response_logprobs=turn.behavior_log_probs,
+                reward_score=sample.reward if index == len(sample.turns) - 1 else 0.0,
             )
-            for sample in batch.samples
+            for sample, index, turn in indexed_turns
         ]
         batch_bytes = json.dumps(batch.to_dict(), allow_nan=False).encode()
         (round_output / "batch.json").write_bytes(batch_bytes)
@@ -156,6 +178,15 @@ class DianaCollector:
             "batch_sha256": hashlib.sha256(batch_bytes).hexdigest(),
             "samples": len(batch.samples),
             "rewards": [sample.reward for sample in batch.samples],
+            "episodes": [
+                {
+                    "trajectory_id": f"{sample.task_id}:{sample.sample_index}",
+                    "group_id": str(groups[sample.task_id]),
+                    "turns": len(sample.turns),
+                    "reward": sample.reward,
+                }
+                for sample in batch.samples
+            ],
         }
         (round_output / "identity.json").write_text(json.dumps(summary, indent=2))
         self.rounds.append(summary)
@@ -164,12 +195,17 @@ class DianaCollector:
             provenances=[native_provenance] * len(rows),
             non_tensors={
                 "hebe_policy": np.array([asdict(plan.policy)] * len(rows), dtype=object),
-                "uid": np.array([groups[sample.task_id] for sample in batch.samples], dtype=object),
+                "uid": np.array(
+                    [groups[sample.task_id] for sample, _, _ in indexed_turns], dtype=object
+                ),
                 "traj_uid": np.array(
-                    [f"{sample.task_id}:{sample.sample_index}" for sample in batch.samples],
+                    [f"{sample.task_id}:{sample.sample_index}" for sample, _, _ in indexed_turns],
                     dtype=object,
                 ),
-                "task_id": np.array([sample.task_id for sample in batch.samples], dtype=object),
+                "turn_index": np.array([index for _, index, _ in indexed_turns]),
+                "task_id": np.array(
+                    [sample.task_id for sample, _, _ in indexed_turns], dtype=object
+                ),
                 "data_source": np.array(["alphadiana"] * len(rows), dtype=object),
             },
         )
@@ -177,9 +213,8 @@ class DianaCollector:
     def _trajectories(self, batch, groups, native_provenance):
         trajectories = []
         for sample in batch.samples:
-            if len(sample.turns) != 1:
+            if self.harness is None and len(sample.turns) != 1:
                 raise ValueError("first GRPO integration supports one trainable call per sample")
-            turn = sample.turns[0]
             trajectories.append(
                 LearningTrajectory(
                     task_id=sample.task_id,
@@ -189,15 +224,18 @@ class DianaCollector:
                     data_source="alphadiana",
                     initial_observation=None,
                     termination_reason="episode_complete",
-                    turns=(
+                    turns=tuple(
                         LearningTurn(
-                            original_step_index=0,
+                            original_step_index=index,
                             generated_text=self.tokenizer.decode(turn.response_token_ids),
                             reasoning_text=None,
                             finish_reason=None,
                             tool_calls=(),
                             generation_usage={},
-                            generation_metadata={"training_reward": sample.reward},
+                            generation_metadata={
+                                "training_reward": sample.reward,
+                                "turn_index": index,
+                            },
                             prompt_token_ids=turn.prompt_token_ids,
                             response_token_ids=turn.response_token_ids,
                             rollout_logprobs=turn.behavior_log_probs,
@@ -207,14 +245,17 @@ class DianaCollector:
                             next_prompt=None,
                             raw_env_reward=None,
                             environment_done=False,
-                            done=True,
+                            done=index == len(sample.turns) - 1,
                             terminal_success=None,
-                            termination_reason="episode_complete",
+                            termination_reason="episode_complete"
+                            if index == len(sample.turns) - 1
+                            else None,
                             response_format_valid=True,
                             env_action_valid=True,
                             environment_metadata={},
                             provenance=native_provenance,
-                        ),
+                        )
+                        for index, turn in enumerate(sample.turns)
                     ),
                 )
             )

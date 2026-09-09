@@ -11,7 +11,7 @@ from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.diana.opencode_training import OpenCodeSFTHarness
+from alphahebe.integrations.diana.opencode_training import OpenCodeHarness
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
 from alphahebe.integrations.diana.vllm_server import validate_settings
 from alphahebe.search.model.sampling import SamplingPlan
@@ -19,7 +19,7 @@ from alphahebe.search.model.sampling import SamplingPlan
 
 def test_auto_import_does_not_change_existing_harnesses():
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
-    result = ModelHarnessConfig("hebe_opencode_sft").envelope(envelope)
+    result = ModelHarnessConfig("hebe_opencode").envelope(envelope)
     assert result.imports == ("alphahebe.integrations.diana.opencode_training",)
     assert ModelHarnessConfig("opencode").envelope(envelope).imports == ()
 
@@ -29,16 +29,14 @@ def test_grpo_rejected_before_any_sampler_execution(tmp_path):
     plan = SamplingPlan(
         "round", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("task",), 2, 4, 1.0, 2
     )
-    payload = DianaAgentConfigCodec().dump(
-        {"name": "hebe_opencode_sft", "version": "1", "config": {}}
-    )
+    payload = DianaAgentConfigCodec().dump({"name": "hebe_opencode", "version": "1", "config": {}})
     with pytest.raises(ValueError, match="SFT-only"):
         DianaTrainingSampler(tmp_path / "unused", envelope).sample(payload, plan, algorithm="grpo")
     assert not (tmp_path / "unused").exists()
 
 
 def test_public_task_boundary_precedes_side_effects():
-    harness = OpenCodeSFTHarness()
+    harness = OpenCodeHarness()
     with pytest.raises(PermissionError):
         harness.solve(SimpleNamespace(ground_truth="private"))
     with pytest.raises(ValueError, match="text tasks"):
@@ -47,7 +45,7 @@ def test_public_task_boundary_precedes_side_effects():
 
 
 def test_malformed_config_does_not_start_services():
-    harness = OpenCodeSFTHarness()
+    harness = OpenCodeHarness()
     with pytest.raises(ValueError, match="settings"):
         harness.setup({"api_base": "https://arbitrary-provider.example"})
 
@@ -80,7 +78,7 @@ def test_invalid_bounds_rejected(field, value):
 
 
 def test_sample_outside_plan_rejected_without_loading_model():
-    harness = OpenCodeSFTHarness()
+    harness = OpenCodeHarness()
     harness.plan = SamplingPlan(
         "r", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("task",), 1, 4, 1.0, 1
     )
