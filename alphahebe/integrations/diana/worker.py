@@ -34,6 +34,11 @@ def run_request(request: dict) -> dict:
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
     material = request["agent"]
+    if material["name"] == "hebe_local_model":
+        from alphahebe.integrations.diana.model_harness import LocalModelHarness
+
+        if AgentRegistry.get("hebe_local_model") is not LocalModelHarness:
+            raise ValueError("hebe_local_model is reserved for the verified checkpoint loader")
     config = ExperimentConfig(
         **native,
         agent_name=material["name"],

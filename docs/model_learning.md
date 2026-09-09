@@ -1,8 +1,8 @@
-# SFT / GRPO integration — work in progress
+# SFT / GRPO model optimization
 
-The native SFT and GRPO training paths have real numerical smoke evidence. This
-feature branch is not yet a complete optimization release: durable model
-promotion/history and replay integration are still being implemented.
+The native SFT and GRPO training paths and durable Diana evaluation lifecycle
+have real offline smoke evidence. Final branch verification and PR publication
+are still in progress; CI completion is not an acceptance requirement.
 
 ## Ownership
 
@@ -52,8 +52,8 @@ promotion/history and replay integration are still being implemented.
 
 Harnesses must explicitly implement the capture contract and attest the actual
 loaded policy/tokenizer/sampling settings. Merely echoing requested identities is
-not proof. Durable model promotion and full lifecycle end-to-end validation are
-still pending.
+not proof. The model evaluator verifies the reserved local checkpoint loader,
+captured policy/plan, exact protected task set, and the committed model manifest.
 
 ## Native sampling verification
 
@@ -109,7 +109,115 @@ the example writes a complete request and resolved configuration. Select an idle
 GPU with `CUDA_VISIBLE_DEVICES` explicitly. It starts its own local Ray cluster,
 never attaches to a user's cluster, and records its short socket/log directory
 in `ray-runtime.json`. The smoke owns a bounded child process group. A production
-job launcher still needs the pending lifecycle integration.
+job launcher is provided by `ApolloTrainingBackend` below.
+
+## Durable lifecycle
+
+The public model-learning path consists of:
+
+- `search/model/training.py`: neutral training request, checkpoint steps and a
+  checksummed training receipt. It imports no trainer, GPU or evaluator package.
+- `control/model.py`: records baseline and training execution, commits candidate
+  checkpoints with parent lineage, then applies the existing independent promotion
+  gate. A failed or cancelled trainer never selects a candidate. Repeated calls
+  with the same run identity refuse to train again; automatic resume is unsupported.
+- `integrations/apollo/jobs.py` and `job_worker.py`: bounded optional Python
+  process and private job composition. SFT data collection runs in Diana; GRPO
+  uses the live Diana collector. The ordinary Hebe process need not install torch,
+  Apollo, Ray or verl. The explicit trainer Python must contain the pinned runtime.
+- `integrations/diana/model_evaluation.py`: independently loads the actual model
+  for final evaluation. Training task IDs must be disjoint from the protected
+  task set. The public manifest stores evaluator/task digests, not hidden prompts
+  or gold. Changes to the frozen training/evaluation binding fail closed.
+- `runs/models.py`: exports both the immutable artifact payload and actual model
+  files; loading a moved export verifies every file. Ordinary `export_artifact`
+  remains a manifest-only export and does **not** back up external weights.
+- Existing `runs/operations.py` inspection additionally rehashes external model
+  files and reports missing/modified checkpoints as blocked. Inspecting large
+  model histories therefore performs substantial disk reads.
+
+History uses the existing RunRepository/CAS, not a second database. Training
+executions have `authority: training`; protected evaluation executions and the
+promotion decision remain separate records. A training receipt binds native
+result/configuration, sampled data, implementation digests and model checkpoints.
+Keep the job directory and checkpoint files: public hashes are not data backups.
+Training resume remains explicitly unsupported even though native optimizer files
+may exist. Linked evaluation replay runs the model again; it is not training resume
+or a promise of bitwise-identical results on different hardware.
+
+`examples/model_learning/verify_lifecycle.py` is a complete executable recipe:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python examples/model_learning/verify_lifecycle.py sft /absolute/new/sft-run
+CUDA_VISIBLE_DEVICES=0 python examples/model_learning/verify_lifecycle.py grpo /absolute/new/grpo-run
+```
+
+Use the matching isolated environment described above and an actually idle GPU.
+The first backend launches an isolated process on the same host; controller,
+trainer and evaluator must share access to the retained checkpoint/job paths.
+It does not automatically submit SSH, Slurm or remote-service jobs.
+The example creates local tiny weights; it is not a pretrained-model downloader.
+The general Python entry is:
+
+```python
+from alphahebe.control.model import ModelOptimizationController
+from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
+from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+from alphahebe.runs import RunRepository
+from alphahebe.search.model.training import ModelTrainingRequest
+
+# baseline: captured ModelCheckpoint; plan: SamplingPlan bound to that checkpoint.
+# training_envelope and heldout_envelope: separately authorized EvaluationEnvelope.
+repository = RunRepository("runs/history")
+trainer = ApolloTrainingBackend(
+    "/absolute/training-venv/bin/python", "runs/private-jobs", training_envelope,
+    gpu="0", timeout_seconds=1800,
+)
+evaluator = DianaModelEvaluator(
+    repository, "runs/private-evaluation", heldout_envelope,
+    task_ids=("heldout-task",), max_new_tokens=128, seed=41,
+)
+request = ModelTrainingRequest(
+    "grpo", baseline, plan, total_steps=2, learning_rate=1e-5,
+    micro_batch_size=2, max_prompt_tokens=512,
+)
+result = ModelOptimizationController(repository, trainer, evaluator).run("run-001", request)
+```
+
+For a Conda-based trainer, pass its required `library_path` explicitly; never
+modify global loader settings. Only the selected GPU and a restricted environment
+enter the worker; ambient credentials and PYTHONPATH are not inherited.
+
+To inspect or export a committed version:
+
+```bash
+python -m alphahebe.runs /absolute/run/history inspect model-smoke
+```
+
+```python
+from alphahebe.runs.models import export_model, load_exported_model
+export_model(repository, result.candidate_versions[-1].version_id, "exports/model-v1")
+checkpoint = load_exported_model("exports/model-v1")  # independently verifies all weights
+```
+
+For linked replay, supply the original private evaluator specification (the example
+writes `private-evaluation-spec.json`) and retain its exact source/runtime binding:
+
+```bash
+python -m alphahebe.integrations.diana.model_evaluation \
+  /absolute/run/history /absolute/run/private-evaluation-spec.json \
+  /absolute/run/private-replay EXECUTION_ID replay-001
+```
+
+This creates a new execution linked to the original and never rewrites its evidence
+or promotion decision. A different evaluator binding, modified/missing checkpoint,
+or reused replay key is refused. Maintain private-directory permissions for
+evaluation specifications and outputs; never commit them or model weights to Git.
+
+Both full lifecycle smokes passed on 2026-09-09: actual parameter changes were
+about 0.0020014; independent comparison retained the baseline on a tie; exported
+model reload and linked candidate evaluation replay completed in new processes.
+These results are correctness evidence, not a claim of improved held-out quality.
 
 The isolated test setup installs standalone Hebe **noneditable**, then Apollo,
 its verl and Diana **editable with `editable_mode=compat`**. Verified imports put
