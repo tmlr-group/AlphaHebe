@@ -152,14 +152,14 @@ def main():
                         "problem": "First call bash to execute the command pwd. "
                         "Wait for the tool output. Then freely choose either red or blue "
                         "with equal preference. Both are allowed. Reply only red or blue.",
-                        "answer": "red",
+                        "answer": "blue",
                     }
                 ]
             },
         },
         timeout_seconds=900,
     )
-    plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 4, 128, 1.0, 23)
+    plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 8, 128, 1.0, 23)
     request = ModelTrainingRequest("grpo", checkpoint, plan, 2, 1e-6, 1, 8064)
     trainer = ApolloTrainingBackend(
         sys.executable,
