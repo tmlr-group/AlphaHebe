@@ -8,8 +8,9 @@ and the native generation response before a trainer may consume the batch.
 from __future__ import annotations
 
 import math
-import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+
+from alphahebe.artifacts.model.checkpoint import PolicyIdentity
 
 
 def _nonempty(value: object, name: str) -> None:
@@ -20,21 +21,6 @@ def _nonempty(value: object, name: str) -> None:
 def _integer(value: object, minimum: int, name: str) -> None:
     if type(value) is not int or value < minimum:
         raise ValueError(f"{name} must be an integer >= {minimum}")
-
-
-@dataclass(frozen=True, slots=True)
-class PolicyIdentity:
-    """Content identities, not mutable endpoint/model display names."""
-
-    weights_digest: str
-    tokenizer_digest: str
-    chat_template_digest: str
-
-    def __post_init__(self) -> None:
-        for name in ("weights_digest", "tokenizer_digest", "chat_template_digest"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
-                raise ValueError(f"{name} must be a SHA256 digest")
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,3 +166,23 @@ class TrainingBatch:
                 turn.behavior_log_probs is None for sample in self.samples for turn in sample.turns
             ):
                 raise ValueError("GRPO requires native behavior log probabilities")
+
+    def to_dict(self) -> dict:
+        return {"schema": "alphahebe.training-batch.v1", **asdict(self)}
+
+    @classmethod
+    def from_dict(cls, value: dict) -> TrainingBatch:
+        if (
+            set(value) != {"schema", "plan", "samples"}
+            or value["schema"] != "alphahebe.training-batch.v1"
+        ):
+            raise ValueError("unsupported training batch schema")
+        plan = dict(value["plan"])
+        plan["policy"] = PolicyIdentity(**plan["policy"])
+        samples = []
+        for record in value["samples"]:
+            sample = dict(record)
+            sample["policy"] = PolicyIdentity(**sample["policy"])
+            sample["turns"] = tuple(TokenTurn(**turn) for turn in sample["turns"])
+            samples.append(TrainingSample(**sample))
+        return cls(SamplingPlan(**plan), tuple(samples))

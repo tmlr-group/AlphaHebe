@@ -29,6 +29,7 @@ include = ["alphahebe*"]
 
 [tool.setuptools.package-data]
 "alphahebe.integrations.diana" = ["pin.json"]
+"alphahebe.integrations.apollo" = ["pin.json"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --import-mode=importlib"

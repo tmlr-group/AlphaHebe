@@ -79,6 +79,8 @@ def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_pa
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")
 @pytest.mark.parametrize("mode", ["timeout", "normal-exit"])
 def test_owned_worker_group_cleans_descendants_on_all_exit_paths(tmp_path, monkeypatch, mode):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3")
+    monkeypatch.setenv("UNAUTHORIZED_TEST_SECRET", "not-for-worker")
     executor = DianaExecutor(tmp_path / "private", envelope(timeout_seconds=2))
     pid_file = tmp_path / "owned-child.pid"
     script = (
@@ -91,6 +93,8 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(tmp_path, monke
 
     def spawn(args, *positional, **options):
         if "alphahebe.integrations.diana.worker" in args:
+            assert options["env"]["CUDA_VISIBLE_DEVICES"] == "3"
+            assert "UNAUTHORIZED_TEST_SECRET" not in options["env"]
             args = [sys.executable, "-c", script]
         return actual_popen(args, *positional, **options)
 

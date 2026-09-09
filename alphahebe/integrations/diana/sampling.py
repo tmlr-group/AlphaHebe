@@ -12,10 +12,10 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from alphahebe.artifacts import ArtifactPayload
+from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.search.model.sampling import (
-    PolicyIdentity,
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
@@ -80,6 +80,9 @@ class DianaTrainingSampler:
         sampled_payload = codec.dump(material)
         envelope = replace(
             self.training_envelope,
+            public_metadata_keys=tuple(
+                sorted(set(self.training_envelope.public_metadata_keys) | {"sample_index"})
+            ),
             configuration={
                 **self.training_envelope.configuration,
                 "num_samples": plan.group_size,

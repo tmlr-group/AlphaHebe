@@ -14,7 +14,11 @@ initializing the training submodule do not establish numerical SFT/GRPO support.
 
 ## Current implementation surface
 
-- `search/model/sampling.py`: policy fingerprints, bounded sampling plans, native
+- `artifacts/model/checkpoint.py`: model/tokenizer/template content identities and
+  serializable, relocatable manifests. All load files are checksummed; missing,
+  extra, changed and symlinked files are rejected. Weight retention is external:
+  exporting a manifest alone does not back up the weights.
+- `search/model/sampling.py`: bounded sampling plans, native
   token turns and complete group validation. Both algorithms reject missing,
   duplicate or stale samples; GRPO additionally requires multiple samples and
   aligned behavior log probabilities.
@@ -24,11 +28,49 @@ initializing the training submodule do not establish numerical SFT/GRPO support.
 - Diana's existing isolated worker and native Runner/scorer are reused. Only
   generated tokens and training scores cross into training batches, not raw gold
   labels, scorer rationale or other protected fields from evaluation records.
+- `integrations/diana/model_harness.py`: actual stateless text-only local model
+  sampling with native tokens and temperature-softmax log probabilities. Diana
+  dispatches groups; per-task/sample generators avoid shared random state.
+- `integrations/huggingface.py`: verified full safetensors loading, without hub
+  downloads, remote code, pickle weights, or implicit adapter merging.
+- `integrations/apollo/sft.py` and `sft_dataset.py`: a single-GPU torchrun entry
+  delegating to Apollo's SFT trainer and its custom dataset hook. Native token
+  boundaries/loss masks are retained, truncation is rejected. Native file-logger
+  metrics establish each completed step. This is not yet a complete optimization
+  release: GRPO and durable model promotion remain pending.
 
 Harnesses must explicitly implement the capture contract and attest the actual
 loaded policy/tokenizer/sampling settings. Merely echoing requested identities is
-not proof. The native harness bridge, numerical trainers, model checkpoint
-lifecycle and full end-to-end validation are still pending.
+not proof. The GRPO collector/update path, durable model promotion and full
+end-to-end validation are still pending.
+
+## Native sampling verification
+
+The offline `examples/model_learning/verify_sampling.py` smoke creates a tiny
+Llama/tokenizer locally, then runs the real pinned Diana worker twice in fresh
+processes. With torch 2.6.0 and transformers 4.51.1, the local run on 2026-09-09
+produced 6 samples / 24 tokens, identical repeat tokens/rewards and maximum
+captured-versus-recomputed log-probability error of 0. This proves sampling and
+checkpoint loading, **not SFT/GRPO updates**. The script requires a new output
+directory and optional model dependencies; it never downloads a pretrained model.
+
+`examples/model_learning/verify_sft.py` additionally completed two native Apollo
+SFT updates on A800 with the exact pins below, torch 2.6.0+cu124, transformers
+4.51.1, TensorDict 0.8.0 and torchdata 0.11.0. Native loss changed from 2.3224716
+to 2.2663302; maximum actual parameter change was 0.0020014. Both checkpoints
+loaded through fresh Diana processes on separate held-out tasks. Held-out scores
+were both zero: this is execution/correctness evidence, not a quality improvement
+claim. The first SFT adapter is single-GPU, full-weight, text-only self-SFT using
+an explicitly authorized token-native batch from its bound base policy; external
+teacher distillation, adapters and training resume are not claimed.
+
+The isolated test setup installs standalone Hebe **noneditable**, then Apollo,
+its verl and Diana **editable with `editable_mode=compat`**. Verified imports put
+standalone Hebe in its venv site-packages and both trainers in their exact source
+checkouts. The test venv reuses existing torch read-only; a venv-local TensorDict
+override leaves the parent environment unchanged. This Conda base required its
+own `lib` directory in the training process's `LD_LIBRARY_PATH` for TensorDict;
+do not change a user's global library configuration.
 
 ## Optional dependency policy
 

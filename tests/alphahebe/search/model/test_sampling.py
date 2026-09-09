@@ -1,11 +1,12 @@
 """Training batches fail closed before any backend can consume them."""
 
+import json
 from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
+from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.search.model.sampling import (
-    PolicyIdentity,
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
@@ -34,6 +35,22 @@ def test_complete_groups_are_order_independent():
     batch = TrainingBatch(plan(), tuple(reversed(samples())))
     batch.validate_for("grpo")
     batch.validate_for("sft")
+
+
+def test_json_round_trip_revalidates_all_training_records():
+    batch = TrainingBatch(plan(), samples())
+    serialized = json.loads(json.dumps(batch.to_dict()))
+    assert TrainingBatch.from_dict(serialized) == batch
+    serialized["samples"][0]["policy"]["weights_digest"] = "f" * 64
+    with pytest.raises(ValueError, match="policy"):
+        TrainingBatch.from_dict(serialized)
+
+
+def test_unknown_training_batch_schema_is_rejected():
+    value = TrainingBatch(plan(), samples()).to_dict()
+    value["schema"] = "unknown"
+    with pytest.raises(ValueError, match="schema"):
+        TrainingBatch.from_dict(value)
 
 
 @pytest.mark.parametrize("field", ["weights_digest", "tokenizer_digest", "chat_template_digest"])
