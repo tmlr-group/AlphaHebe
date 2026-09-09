@@ -160,7 +160,9 @@ def main():
         timeout_seconds=900,
     )
     plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 8, 128, 1.0, 23)
-    request = ModelTrainingRequest("grpo", checkpoint, plan, 2, 1e-6, 1, 8064)
+    # Each native per-call minibatch updates the actor. Keep this small-sample
+    # smoke conservative: larger steps can destroy tool completion before round 2.
+    request = ModelTrainingRequest("grpo", checkpoint, plan, 2, 1e-8, 1, 8064)
     trainer = ApolloTrainingBackend(
         sys.executable,
         output / "jobs",
