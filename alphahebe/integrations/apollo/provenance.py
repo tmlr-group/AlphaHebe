@@ -7,6 +7,8 @@ from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 
+from alphahebe.integrations.diana.provenance import implementation_identity
+
 
 def verify_runtime() -> dict:
     pins = json.loads(files(__package__).joinpath("pin.json").read_text())
@@ -31,6 +33,7 @@ def verify_runtime() -> dict:
     if Path(__file__).resolve().is_relative_to(roots["alphaapollo"]):
         raise RuntimeError("Apollo's bundled legacy Hebe must not shadow standalone AlphaHebe")
     return {
+        "implementation": implementation_identity(),
         "commits": pins,
         "origins": {key: str(value) for key, value in roots.items()},
         "dependencies": {
