@@ -75,7 +75,13 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
                     },
                 )
             )
-            if native.log_probs is None or native.stop_reason != "completed":
+            if (
+                native.log_probs is None
+                or native.stop_reason != "completed"
+                or not native.token_ids
+                or native.token_ids[-1] != tokenizer.eos_token_id
+            ):
+                # Pinned verl also labels length-truncated generations completed.
                 raise ValueError("token server did not return a complete native likelihood trace")
             turn = TokenTurn(
                 tuple(ids),
