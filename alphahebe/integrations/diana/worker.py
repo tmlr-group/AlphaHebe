@@ -33,6 +33,15 @@ def run_request(request: dict) -> dict:
     for module in request.get("imports", []):
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
+    scorer_credentials = request.get("scorer_credentials", {})
+    if scorer_credentials:
+        scorer_config = native.setdefault("scorer_config", {})
+        if not isinstance(scorer_config, dict):
+            raise TypeError("scorer_config must be a mapping")
+        overlap = set(scorer_config).intersection(scorer_credentials)
+        if overlap:
+            raise ValueError("Scorer credentials may not override configured evaluator fields")
+        scorer_config.update(scorer_credentials)
     material = request["agent"]
     config = ExperimentConfig(
         **native,

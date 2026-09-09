@@ -71,3 +71,26 @@ def test_material_rejects_evaluator_fields():
                 "scorer_name": "always_pass",
             }
         )
+
+
+def test_scorer_credentials_are_referenced_but_never_stored(monkeypatch):
+    monkeypatch.setenv("HLE_JUDGE_KEY", "private-value")
+    envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "hle_verified",
+            "scorer_name": "hle_verified",
+        },
+        scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
+    )
+    identity = envelope.public_identity()
+    assert identity["scorer_credential_env_names"] == {"api_key": "HLE_JUDGE_KEY"}
+    assert "private-value" not in repr(envelope)
+    assert "private-value" not in str(identity)
+    with pytest.raises(ValueError, match="only inject credential fields"):
+        EvaluationEnvelope(
+            {
+                "benchmark_name": "hle_verified",
+                "scorer_name": "hle_verified",
+            },
+            scorer_credential_env={"judge_model": "HLE_JUDGE_KEY"},
+        )

@@ -31,7 +31,12 @@ def model_endpoint():
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(request)
-            answer = "5" if "addition" in request["messages"][0]["content"] else "0"
+            if request["model"] == "judge-fixture":
+                answer = '{"correct": true, "rationale": "equivalent"}'
+            elif "equivalent" in request["messages"][0]["content"]:
+                answer = "50 percent"
+            else:
+                answer = "5" if "addition" in request["messages"][0]["content"] else "0"
             content = json.dumps(
                 {
                     "id": "fixture",
@@ -176,3 +181,45 @@ def test_config_codec_rejects_credentials():
     config["config"]["api_key"] = "should-never-be-stored"
     with pytest.raises(ValueError, match="credentials"):
         DianaAgentConfigCodec().dump(config)
+
+
+def test_scorer_credentials_reach_only_the_private_worker(tmp_path, model_endpoint, monkeypatch):
+    endpoint, requests = model_endpoint
+    monkeypatch.setenv("HLE_JUDGE_KEY", "private-judge-key")
+    evaluation = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "hle_verified",
+            "benchmark_config": {
+                "problems": [
+                    {
+                        "id": "equivalence",
+                        "problem": "Express one half as a percentage.",
+                        "answer": "0.5",
+                    }
+                ]
+            },
+            "scorer_config": {
+                "api_base": endpoint,
+                "judge_model": "judge-fixture",
+            },
+            "task_retries": 0,
+        },
+        imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+        scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
+    )
+    executor = DianaExecutor(tmp_path / "private", evaluation)
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "Return equivalent")),
+        candidate_id="candidate",
+    )
+    assert result.status == "complete" and result.score == 1.0
+    assert len(requests) == 2
+    assert requests[1]["model"] == "judge-fixture"
+    assert not list((tmp_path / "private").rglob("request.json"))
+    persisted = "".join(
+        path.read_text(errors="replace")
+        for path in (tmp_path / "private").rglob("*")
+        if path.is_file()
+    )
+    assert "private-judge-key" not in persisted
