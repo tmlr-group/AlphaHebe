@@ -28,6 +28,9 @@ where = ["."]
 include = ["alphahebe*"]
 
 [tool.setuptools.package-data]
+"alphahebe.artifacts.tool" = ["README.md"]
+"alphahebe.search.tool" = ["README.md"]
+"alphahebe.search.workflow" = ["README.md"]
 "alphahebe.integrations.diana" = ["pin.json"]
 
 [tool.pytest.ini_options]
