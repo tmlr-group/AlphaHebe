@@ -114,8 +114,8 @@ reason to substitute canned responses or fabricated tool traces.
 
 ### Verified smoke (2026-09-09)
 
-With cached Qwen3-1.7B, vLLM 0.12.0 and OpenCode 1.18.4 on one A800,
-the final adapter completed real bash-tool sampling, success-only selection and
+At implementation revision `f69911f`, with cached Qwen3-1.7B, vLLM 0.12.0 and
+OpenCode 1.18.4 on one A800, the adapter completed real bash-tool sampling, success-only selection and
 two Apollo/verl SFT updates. One selected trajectory supplied two rows: 50 native
 output tokens supervised, 14,878 prompt/context tokens masked. Maximum absolute
 parameter change was `2.288818359375e-05`. Baseline evaluation, candidate
@@ -128,6 +128,12 @@ The provenance guard correctly rejected the mismatch. Replay succeeded from an
 isolated directory without retraining; the example now sets that working
 directory explicitly and saves subprocess logs. This was a recovered integration
 run, not an uninterrupted final-script pass or a benchmark improvement result.
+
+A subsequent review moved the HTTP read timeout ahead of request/header parsing:
+an idle connection or incomplete header can no longer hold teardown indefinitely.
+Real loopback regressions reproduce both hangs before the fix and pass afterward.
+This transport-only repair does not change sampling or trainer mathematics;
+the GPU run above remains evidence for its recorded revision, not a new GPU rerun.
 
 Canonical Diana cost fields can contain unavailable-value zero defaults. Use
 native captured calls for this smoke's token/turn counts, not those defaults.
