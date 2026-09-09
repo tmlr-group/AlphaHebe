@@ -38,6 +38,13 @@ owner of task projection, agent execution and scoring; no Apollo agent loop or
 replacement trainer is introduced. Plugin declarations alone do not establish
 native-token or on-policy eligibility.
 
+The multi-turn trainer pairs FP16 rollout with native FP16 FSDP mixed precision
+and loss scaling. Prefix caching is disabled for this path. The native actor
+recomputes full contexts; every round must still pass the recorded 0.05 maximum
+log-probability difference bound. This is a numerical rejection bound, not
+bitwise equivalence or a guarantee that every model/context will pass it.
+Checkpoint evaluation/SFT uses its separate BF16 service as documented there.
+
 ## Exact training semantics
 
 - Each model call retains the prompt IDs actually sent to the native server,
@@ -72,6 +79,9 @@ Private `native-calls/` also records original native outputs before tool parsing
 so a parser failure remains diagnosable. A dedicated worker lease lets the
 collector and outer job reclaim only that worker's Docker controllers after
 failure/cancellation; it never prunes global Docker state.
+Finite, identity-validated numerical rows are retained even if the likelihood
+gate rejects them; their presence is not proof of a successful actor update.
+Only a completed training receipt establishes successful completion.
 
 ## Verification
 

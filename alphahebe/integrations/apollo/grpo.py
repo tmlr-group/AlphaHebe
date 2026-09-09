@@ -161,6 +161,7 @@ def run_request(request):
         # Use matching FP16 compute with the native FSDP loss scaler; retain the
         # strict likelihood gate rather than treating mismatched rows as on-policy.
         overrides["actor_rollout_ref.rollout.dtype"] = "float16"
+        overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
         overrides["actor_rollout_ref.actor.fsdp_config.mixed_precision"] = {
             "param_dtype": "fp16",
             "reduce_dtype": "fp32",
