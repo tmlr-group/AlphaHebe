@@ -159,7 +159,7 @@ def main():
         },
         timeout_seconds=900,
     )
-    plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 4, 128, 0.5, 23)
+    plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 4, 128, 1.0, 23)
     request = ModelTrainingRequest("grpo", checkpoint, plan, 2, 1e-6, 1, 8064)
     trainer = ApolloTrainingBackend(
         sys.executable,
