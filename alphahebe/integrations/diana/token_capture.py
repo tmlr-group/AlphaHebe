@@ -194,11 +194,15 @@ class TokenCaptureEndpoint:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
+            def setup(self):
+                super().setup()
+                # Bound request-line/header reads too, before do_POST can run.
+                self.connection.settimeout(timeout)
+
             def log_message(self, *args):
                 pass
 
             def do_POST(self):
-                self.connection.settimeout(timeout)
                 if (
                     self.path != "/v1/chat/completions"
                     or self.headers.get("Authorization") != "Bearer " + owner.key

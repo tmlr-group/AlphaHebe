@@ -2,6 +2,8 @@
 
 import copy
 import json
+import socket
+import threading
 from types import SimpleNamespace
 
 import httpx
@@ -207,4 +209,37 @@ def test_actual_http_boundary_captures_native_ids_or_poisoned_failure(capture, n
                 capture.finish()
     assert observed[0]["return_token_ids"] is True
     assert observed[0]["stream"] is False
+    assert not endpoint.thread.is_alive()
+
+
+@pytest.mark.parametrize("partial_request", [b"", b"POST /v1/chat/completions HTTP/1.1\r\n"])
+def test_idle_or_incomplete_headers_cannot_block_endpoint_cleanup(capture, partial_request):
+    endpoint = TokenCaptureEndpoint(
+        SimpleNamespace(url="http://unused", key="unused"), capture, 0.1
+    )
+    accepted = threading.Event()
+    original_accept = endpoint.server.get_request
+
+    def accept():
+        connection = original_accept()
+        accepted.set()
+        return connection
+
+    endpoint.server.get_request = accept
+    endpoint.__enter__()
+    connection = socket.create_connection(endpoint.server.server_address, timeout=2)
+    closer = threading.Thread(target=endpoint.__exit__)
+    try:
+        if partial_request:
+            connection.sendall(partial_request)
+        assert accepted.wait(2)
+        closer.start()
+        closer.join(timeout=2)
+        blocked = closer.is_alive()
+    finally:
+        connection.close()
+        if closer.ident is None:
+            closer.start()
+        closer.join(timeout=3)
+    assert not blocked, "Unfinished HTTP headers held endpoint teardown indefinitely"
     assert not endpoint.thread.is_alive()
