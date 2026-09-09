@@ -1,0 +1,183 @@
+# GEPA and basic Meta-Harness
+
+Tracking issue: https://example.invalid/private-reference
+
+## What migrated
+
+GEPA/ComBEE already existed in this package. The audit against Apollo commit
+`6d1be0e1fe3b5235b10554b0ab2ad5fef06e8aae` found identical reflection, sampling
+and batch-controller implementations. Existing engine/test differences adapt
+the independent package extra and replace Apollo-specific test transports.
+The per-file SHA-256 comparison is in [method-source-audit.json](method-source-audit.json).
+Apollo-owned Circle Packing execution and experiment scripts remain upstream.
+
+`GEPAWorkflowOptimizer` connects the existing pinned text engine to a bounded
+configuration prompt slot and the workflow controller. Each GEPA metric call
+evaluates the **complete training envelope**, which is one aggregate GEPA example.
+GEPA's internal validation remains search-visible and uses that same training
+envelope. The independent held-out envelope is owned exclusively by promotion.
+This composition is not the per-example Circle Packing experiment protocol.
+The existing `optimize_text` and `run_prompt_search` APIs remain available for
+per-example samplers. GEPA's optional Git pin is unchanged and verified on entry.
+
+`MetaHarnessOptimizer` adapts the basic search loop from
+[Stanford Meta-Harness](https://github.com/stanford-iris-lab/meta-harness/tree/44b9942127847f7421db70d8c7e48407f09a3c70).
+It evaluates a baseline, supplies the evaluated population and training traces
+to a code proposer, evaluates one proposal per iteration, and updates per-task
+and overall frontiers with strict improvement (ties keep the earlier candidate).
+The selected search candidate goes through the existing independent promotion gate.
+The proposer may select any evaluated parent; source versions record that lineage.
+The final gate version is a child of the incumbent and its method checkpoint
+records the selected search candidate and parent.
+
+The local `~/projects/meta-harness-for-pi` source package informed Codex process
+invocation and mount isolation. Its source hashes are recorded in the audit.
+Its proposer memory, mandatory analyzer/implementer sequence, baseline-only
+parent policy, experiment task split, automatic repair and checkpoint rewriting
+are **not** included. The upstream MIT notice is retained under
+`third_party/licenses/meta-harness.txt` and included in built distributions.
+
+The first Meta-Harness artifact is an allowlisted Pi TypeScript extension. This
+is a narrower search space than the original full Python AgentHarness. Neither
+this port nor the demo claims a reproduction of paper results or improved quality.
+
+## Run a bounded demonstration
+
+Install the base repository and pinned Diana as documented in the root README,
+then install the optional GEPA backend:
+
+```bash
+python -m pip install -e '.[gepa]'
+```
+
+The demo requires the immutable native Pi image described in
+[native-harness.md](native-harness.md). Set `PI_IMAGE` to its full `sha256:...` ID.
+Output paths must be new. Each command runs one iteration, an independent gate,
+exports the selected artifact and performs a linked replay while its fixture
+model server is alive:
+
+```bash
+python examples/methods_demo.py --method gepa --fixture --image "$PI_IMAGE" --output runs/gepa-demo
+python examples/methods_demo.py --method gepa --combee --fixture --image "$PI_IMAGE" --output runs/combee-demo
+python examples/methods_demo.py --method meta_harness --fixture --image "$PI_IMAGE" --output runs/meta-demo
+```
+
+These use real method orchestration, GEPA where selected, Diana and Pi containers,
+with deterministic model/proposal fixtures. ComBEE's demo uses sequential
+reflection with duplication factor one; existing concurrent ComBEE tests exercise
+its separate transport contract.
+
+For a real Codex proposer with the deterministic solver, additionally pass
+`--codex --proposer-base-url URL --proposer-model MODEL --proposer-key-env ENV_NAME`
+to the Meta-Harness command. Codex requires Linux, Bubblewrap, Node and an npm
+Codex installation under that Node prefix. The adapter uses an explicit
+Responses endpoint and key environment variable, or an explicitly selected
+`auth_file` containing an existing Codex ChatGPT login. The latter maps only that
+file read-only; it cannot refresh or modify the host login. It never implicitly
+inherits host configuration, history, skills or projects. The CLI flags were checked
+against installed Codex `0.153.4`.
+
+To use that existing login in the demo, replace endpoint/key options with
+`--proposer-auth-file ~/.codex/auth.json`, retaining `--proposer-model MODEL`.
+If this host requires an outbound proxy, explicitly supply
+`--proposer-proxy-env https_proxy` (or another configured variable name).
+The adapter does not inherit proxy variables implicitly. Authentication-file
+mode retains the CLI's built-in retry behavior inside the hard proposer timeout.
+
+For real solver and proposer calls, omit `--fixture`, pass the three proposer
+options above, and supply `--solver-base-url URL --solver-model MODEL
+--solver-key-env ENV_NAME`. The solver URL must be reachable from the Pi
+container. GEPA reflection uses a chat-completions endpoint; Codex uses Responses.
+Live demonstrations make model calls and are bounded to one iteration, at most
+six GEPA training evaluations or two Meta-Harness training evaluations, plus
+the independent gate and one replay. This is an integration exercise.
+
+## Configure an application run
+
+`python -m alphahebe.integrations.diana.optimize CONFIG.json --output NEW_DIRECTORY`
+provides an installed-package entry point. Its configuration has exactly six
+top-level fields:
+
+| Field | Meaning |
+| --- | --- |
+| `method` | `gepa` or `meta_harness` |
+| `artifact` | GEPA: `kind=configuration` and native `agent`; Meta-Harness: `kind=source`, `workspace`, exact Git `revision`, `entrypoint`, native Pi `agent` |
+| `search` | Training `EvaluationEnvelope` fields, including `configuration` |
+| `promotion` | Separate held-out `EvaluationEnvelope` fields |
+| `max_trials` | Maximum complete training-envelope evaluations |
+| `optimizer` | Method options below |
+
+GEPA optimizer options are `steps`, `budget` (`ComputeBudget` fields), `engine`
+(existing GEPA configuration), and `reflection` (`OpenAIMessageLLM` arguments).
+Only `config.system_prompt` can change. Sequential artifact evaluation is
+required; the reflection transport can support concurrent ComBEE batches.
+
+Meta-Harness optimizer options are `iterations`, `objective`, and `proposer`
+(`CodexProposer` model, base_url, api_key_env, timeout_seconds, reasoning_effort;
+or auth_file instead of base_url/api_key_env; optional explicit proxy_env).
+The training budget must cover the baseline plus all requested iterations.
+Only the declared entrypoint can change; file additions, removals and other
+source edits are rejected. The CLI requires a dedicated single-file extension
+Git tree so its portable artifact cannot inadvertently include unrelated data.
+The programmatic file adapter projects only allowlisted source from a larger
+snapshot and leaves other bytes unchanged. Candidate execution remains in the native Pi
+container; the proposer does not run evaluations.
+
+This initial CLI accepts explicit `custom` task lists, with disjoint training
+and promotion IDs **and problem strings**. Other Diana benchmarks remain
+available through its programmatic APIs; complete TB2 and Circle Packing
+experiment adapters are not part of this initial CLI. The demo saves its exact
+configuration under `private/config.json` as a concrete reference. Fixture
+configuration contains an ephemeral server URL, so it is not a persistent
+service configuration for a later process.
+
+## History, restart and boundaries
+
+- `history/` contains CAS artifacts, attempts, search/promotion executions and
+  promotion decisions. Public inspection does not reveal protected evidence.
+- `private/search-result.json` records the method frontier/observations and call
+  journal digests; it is linked to the repository's high-water mark as a method
+  checkpoint. `private/` also contains the evaluation envelopes, journaled
+  evidence and a local protected-history access token. Do not publish it.
+- `summary.json` identifies the selected version and original promotion execution;
+  `selected/` contains the portable artifact export.
+- Codex receives a read-only JSON projection of training problems, predictions,
+  scores and agent trajectories, plus the candidate population. It receives no
+  evaluator ground truth, scorer rationale/metadata, promotion tasks, host paths
+  or writable source checkout. Its input is read-only in a minimal mount/PID
+  namespace; credentials come only from the explicit proposer variable or the
+  explicitly selected read-only auth file.
+- The call journal is outside the proposer namespace. Raw Codex JSONL events,
+  stderr, exit status and observed usage are retained privately. Missing usage or
+  cost remains unknown. The provider may have internal behavior unobservable to
+  the CLI; the adapter does not claim physical request counts from logical events.
+
+For a stable real service configuration, repeat the installed command with
+`--resume`. It validates configuration, source/runtime identities, GEPA dependency
+identity and recorded evidence. It reconstructs method control flow from completed
+calls without repeating those model/evaluation calls or consuming new trial slots.
+The source checkout can be absent: the baseline comes from CAS. GEPA workflow
+restart uses the call journal, not a second `gepa_state.bin`; direct text-engine
+checkpoint support is unchanged.
+
+An unfinished dispatch is deliberately blocked, since the system cannot know
+whether a disconnected model or evaluator completed. It never automatically
+reruns, rewrites or repairs such an execution. Changed identities require a new
+run. Concurrent writers are rejected using an exclusive run lock. Explicit replay
+uses the existing Diana replay command and creates a **new linked execution**.
+Original artifacts and scores remain immutable.
+
+## Verification
+
+Focused tests cover real pinned GEPA/ComBEE with Diana, history and frontier,
+parent lineage, mutation bounds, split isolation, no-call restart, namespace
+isolation, timeout cleanup and new-process replay. Native tests need
+`ALPHADIANA_NATIVE_IMAGE`; live Codex additionally needs
+`ALPHAHEBE_CODEX_SMOKE=1`, `ALPHAHEBE_CODEX_KEY` and an available Responses service
+(`ALPHAHEBE_CODEX_BASE_URL`, `ALPHAHEBE_CODEX_MODEL`). These optional conditions
+are explicit skips rather than claims of live acceptance. Final-commit test and
+installation evidence is recorded on issue #2; historical checks do not certify
+later commits.
+
+The live test also accepts `ALPHAHEBE_CODEX_AUTH_FILE` instead of API-key
+authentication, and `ALPHAHEBE_CODEX_PROXY_ENV` for an explicit proxy variable.

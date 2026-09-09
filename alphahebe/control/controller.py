@@ -148,14 +148,22 @@ class _MeteredSearchTrials:
         self._budget = budget
         self._mutation_policy = mutation_policy
         self._trials_used = 0
+        self._parents: dict[str, ArtifactVersion] = {}
+        self._ambiguous_parents: set[str] = set()
 
     @property
     def trials_used(self) -> int:
         return self._trials_used
 
-    def run(self, candidate: Any, *, candidate_id: str) -> SearchTrialFeedback:
+    def run(
+        self, candidate: Any, *, candidate_id: str, parent_id: str | None = None
+    ) -> SearchTrialFeedback:
         if not isinstance(candidate_id, str) or not _TRIAL_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe non-empty trial label")
+        if parent_id in self._ambiguous_parents:
+            raise ValueError("Search parent label is ambiguous; use unique lineage labels")
+        if parent_id is not None and parent_id not in self._parents:
+            raise ValueError("Search parent must reference an evaluated candidate")
         self._adapter.validate_candidate(
             self._incumbent_config,
             candidate,
@@ -169,11 +177,15 @@ class _MeteredSearchTrials:
         execution_id = f"trial-{self._trials_used:06d}-{candidate_id}"
         version = _materialize_validated_workflow(
             self._adapter,
-            self._incumbent_version,
+            self._parents[parent_id] if parent_id is not None else self._incumbent_version,
             candidate,
             execution_id,
         )
         evidence = _collect_evidence(self._search_collector, version, execution_id)
+        if candidate_id in self._parents:
+            self._ambiguous_parents.add(candidate_id)
+        else:
+            self._parents[candidate_id] = version
         return SearchTrialFeedback.from_execution(evidence)
 
 
