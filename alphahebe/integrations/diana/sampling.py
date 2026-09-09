@@ -83,6 +83,8 @@ class DianaTrainingSampler:
             raise ValueError("GRPO requires at least two samples per task")
         codec = DianaAgentConfigCodec()
         material = codec.load(payload)
+        if material["name"] == "hebe_opencode_sft" and algorithm != "sft":
+            raise ValueError("OpenCode checkpoint capture is SFT-only, not a GRPO rollout backend")
         if "hebe_sampling" in material["config"]:
             raise ValueError("hebe_sampling is owned by the sampling plan, not agent material")
         material["config"]["hebe_sampling"] = asdict(plan)

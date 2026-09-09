@@ -112,9 +112,13 @@ proof that arbitrary plugin code is honest. Each actual adapter still needs mode
 binding, token-capture and multi-turn execution tests.
 
 `hebe_local_model` remains the shipped, verified single-turn checkpoint adapter.
-This change does not claim production OpenClaw/OpenCode multi-turn training, nor
-implement a second agent loop in AlphaHebe. Constructed multi-turn tests verify
-selection and masking; the real smoke uses the single-turn checkpoint adapter.
+The separate [OpenCode SFT adapter](opencode_sft.md) supplies checkpoint-bound
+multi-turn tool execution; it has stricter runtime requirements and fails closed
+on incomplete native capture. It does not make ordinary Diana traces trainable.
+Neither adapter implements a second agent loop in AlphaHebe. The original
+selection smoke below uses the single-turn adapter; the separate OpenCode example
+tests real multi-turn sampling, updates and replay. OpenClaw training and broad
+production-harness coverage remain unverified.
 
 ## Durable selection history
 

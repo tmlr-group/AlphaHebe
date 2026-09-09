@@ -1,5 +1,8 @@
 # SFT / GRPO model optimization
 
+For checkpoint-bound multi-turn tool trajectories, see
+[OpenCode SFT](opencode_sft.md). GRPO remains on its existing single-turn path.
+
 The native SFT and GRPO training paths and durable Diana evaluation lifecycle
 have real offline smoke evidence and local regression/clean-install verification.
 CI completion is not an acceptance requirement.
