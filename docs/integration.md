@@ -125,7 +125,7 @@ run with separate lineage. Do not rewrite their digests in place.
 ## Submodule lifecycle
 
 The Gitlink and packaged `integrations/diana/pin.json` identify
-`d82e767486104da65506b46a3c73528542355727` of
+`7f0038f7ac223c8bd5da00626afb139169e22699` of
 `https://example.invalid/private-reference`. The Apache-2.0 license remains
 in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
 
@@ -142,3 +142,6 @@ No runtime startup operation pulls latest or edits upstream code.
 
 Private-repository CI needs repository secret `ALPHADIANA_READ_TOKEN`, restricted
 to Contents: read on AlphaDiana. Do not paste a token into chat, YAML or source.
+
+Native Pi/DeepSeek container source bindings and their replay identity are documented
+in [native harness integration](native-harness.md).

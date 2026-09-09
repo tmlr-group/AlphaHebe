@@ -34,6 +34,8 @@ def run_request(request: dict) -> dict:
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
     material = request["agent"]
+    if material["name"] in {"pi", "deepseek_harness"}:
+        material["config"]["_execution_id"] = request["execution_id"]
     config = ExperimentConfig(
         **native,
         agent_name=material["name"],
