@@ -28,6 +28,7 @@ where = ["."]
 include = ["alphahebe*"]
 
 [tool.setuptools.package-data]
+"*" = ["README.md"]
 "alphahebe.integrations.diana" = ["pin.json"]
 "alphahebe.integrations.apollo" = ["pin.json"]
 
