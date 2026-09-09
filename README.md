@@ -7,8 +7,9 @@ AlphaHebe owns candidate search, bounded materialization, independent promotion,
 and reproducible artifact history. The pinned **AlphaDiana Git submodule** runs
 target harnesses and evaluates their results. AlphaApollo is not an installation
 or runtime dependency for ordinary artifact optimization/evaluation. The root
-`alphaapollo/` submodule is reserved for the optional SFT/GRPO integration under
-development; see [model-learning status](docs/model_learning.md).
+`alphaapollo/` submodule is reserved for optional SFT/GRPO training. See the
+[model-learning guide](docs/model_learning.md) for real numerical evidence,
+durable versioning, independent evaluation and supported limitations.
 
 **Acceptance policy: final-commit self-tests, not CI completion.** Delivery requires
 actual independent installation, native Diana optimization/replay and relevant

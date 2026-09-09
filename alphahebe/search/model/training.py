@@ -1,0 +1,137 @@
+"""Provider-neutral requests and attested checkpoint results for model optimization."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from typing import Protocol
+
+from alphahebe._internal.immutable import freeze_mapping
+from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint, PolicyIdentity
+from alphahebe.search.model.sampling import SamplingPlan
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTrainingRequest:
+    algorithm: str
+    checkpoint: ModelCheckpoint
+    sampling: SamplingPlan
+    total_steps: int
+    learning_rate: float
+    micro_batch_size: int
+    max_prompt_tokens: int
+
+    def __post_init__(self):
+        if self.algorithm not in {"sft", "grpo"}:
+            raise ValueError("only sft and grpo are supported")
+        if not isinstance(self.checkpoint, ModelCheckpoint) or not isinstance(
+            self.sampling, SamplingPlan
+        ):
+            raise TypeError("training requires a ModelCheckpoint and SamplingPlan")
+        if self.sampling.policy != self.checkpoint.policy:
+            raise ValueError("sampling policy differs from training checkpoint")
+        for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if (
+            type(self.learning_rate) not in (int, float)
+            or not math.isfinite(self.learning_rate)
+            or self.learning_rate <= 0
+        ):
+            raise ValueError("learning_rate must be positive and finite")
+        if self.algorithm == "grpo" and self.sampling.group_size < 2:
+            raise ValueError("GRPO requires multiple samples per group")
+        if len(self.sampling.task_ids) * self.sampling.group_size % self.micro_batch_size:
+            raise ValueError("full sampling batch must divide into microbatches")
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha256(
+            json.dumps(
+                asdict(self), sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode()
+        ).hexdigest()
+
+    @classmethod
+    def from_dict(cls, value: dict) -> ModelTrainingRequest:
+        value = dict(value)
+        value["checkpoint"] = ModelCheckpoint.from_dict(value["checkpoint"])
+        plan = dict(value["sampling"])
+        plan["policy"] = PolicyIdentity(**plan["policy"])
+        value["sampling"] = SamplingPlan(**plan)
+        return cls(**value)
+
+
+@dataclass(frozen=True, slots=True)
+class TrainingCheckpoint:
+    step: int
+    checkpoint: ModelCheckpoint
+
+    def __post_init__(self):
+        if type(self.step) is not int or self.step < 1:
+            raise ValueError("checkpoint step must be positive")
+        if not isinstance(self.checkpoint, ModelCheckpoint):
+            raise TypeError("checkpoint must be ModelCheckpoint")
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTrainingResult:
+    request_digest: str
+    checkpoints: tuple[TrainingCheckpoint, ...]
+    receipt_path: str
+    receipt_sha256: str
+    provenance: Mapping[str, object]
+    retained_files: tuple[CheckpointFile, ...] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "checkpoints", tuple(self.checkpoints))
+        if not self.checkpoints or any(
+            not isinstance(item, TrainingCheckpoint) for item in self.checkpoints
+        ):
+            raise ValueError("training must return actual checkpoint records")
+        steps = [item.step for item in self.checkpoints]
+        if steps != sorted(set(steps)):
+            raise ValueError("checkpoint steps must be unique and increasing")
+        object.__setattr__(self, "provenance", freeze_mapping(self.provenance))
+        object.__setattr__(self, "retained_files", tuple(self.retained_files))
+        if any(not isinstance(item, CheckpointFile) for item in self.retained_files):
+            raise TypeError("retained training files must use checksummed file records")
+
+    def verify(self, request: ModelTrainingRequest) -> None:
+        from pathlib import Path
+
+        if (
+            self.request_digest != request.digest
+            or self.checkpoints[-1].step != request.total_steps
+        ):
+            raise ValueError("training result does not complete the requested job")
+        receipt = Path(self.receipt_path)
+        if not receipt.is_absolute() or receipt.is_symlink() or not receipt.is_file():
+            raise ValueError("training receipt must be an absolute regular file")
+        if hashlib.sha256(receipt.read_bytes()).hexdigest() != self.receipt_sha256:
+            raise ValueError("training receipt no longer matches its digest")
+        for item in self.retained_files:
+            path = receipt.parent / item.path
+            if (
+                path.is_symlink()
+                or not path.is_file()
+                or not path.resolve().is_relative_to(receipt.parent.resolve())
+            ):
+                raise ValueError("retained training file is missing or outside its job")
+            if (
+                path.stat().st_size != item.size
+                or hashlib.sha256(path.read_bytes()).hexdigest() != item.sha256
+            ):
+                raise ValueError("retained training file differs from its receipt")
+        for item in self.checkpoints:
+            item.checkpoint.verify()
+
+
+class ModelTrainer(Protocol):
+    @property
+    def public_identity(self) -> Mapping[str, object]: ...
+
+    def train(self, request: ModelTrainingRequest, *, job_id: str) -> ModelTrainingResult: ...

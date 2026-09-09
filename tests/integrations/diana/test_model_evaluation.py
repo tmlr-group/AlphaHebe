@@ -1,0 +1,128 @@
+"""Projection/authority unit fixtures; actual checkpoint loading has a separate smoke."""
+
+import hashlib
+from dataclasses import asdict
+
+import pytest
+
+from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.evidence import ExecutionEvidence
+from alphahebe.integrations.diana import model_evaluation
+from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.runs import RunRepository
+
+
+@pytest.fixture
+def evaluator_fixture(tmp_path, monkeypatch):
+    root = tmp_path / "model"
+    root.mkdir()
+    for name in ("weights", "tokenizer", "template"):
+        (root / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        root, format="test", tokenizer_files=("tokenizer",), template_files=("template",)
+    )
+    repository = RunRepository(tmp_path / "history")
+    repository.create_run("run", {})
+    attempt = repository.record_attempt(
+        run_id="run", method_id="test", status="materialized", idempotency_key="base"
+    )
+    version = repository.commit_artifact(
+        run_id="run",
+        attempt_id=attempt.attempt_id,
+        payload=checkpoint.to_payload(),
+        idempotency_key="base",
+    )
+
+    class ConstructedExecutor:
+        identity = {"fixture": True}
+        wrong_policy = False
+        wrong_tasks = False
+
+        def __init__(self, *args):
+            pass
+
+        def _run_material(self, payload, material, *, candidate_id):
+            plan = material["config"]["hebe_sampling"]
+            capture = {
+                "tokens_native": True,
+                "policy": asdict(checkpoint.policy) if not self.wrong_policy else {},
+                "sampling_plan": plan,
+            }
+            evidence = ExecutionEvidence(
+                candidate_id,
+                "complete",
+                artifact_digest=hashlib.sha256(payload.content).hexdigest(),
+                execution_digest="native-execution",
+                evaluator_digest="native-evaluator",
+                score=1.0,
+            )
+            return evidence, {
+                "manifest": {
+                    "expected_task_ids": [
+                        "wrong-task" if self.wrong_tasks else "private-heldout-id"
+                    ]
+                },
+                "records": [{"metadata": {"hebe_training": capture}}],
+            }
+
+    monkeypatch.setattr(model_evaluation, "DianaExecutor", ConstructedExecutor)
+    envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {
+                "problems": [
+                    {
+                        "id": "private-heldout-id",
+                        "problem": "private prompt",
+                        "answer": "protected answer",
+                    }
+                ]
+            },
+        }
+    )
+    evaluator = model_evaluation.DianaModelEvaluator(
+        repository,
+        tmp_path / "evaluation",
+        envelope,
+        task_ids=("private-heldout-id",),
+        max_new_tokens=4,
+    )
+    return repository, version, evaluator
+
+
+def test_binding_distinguishes_model_and_harness_artifact(evaluator_fixture):
+    _, version, evaluator = evaluator_fixture
+    evidence = evaluator.collect(version, "candidate")
+    assert evidence.artifact_digest == version.artifact_digest
+    assert evidence.execution_digest != "native-execution"
+    assert evidence.evaluator_digest != "native-evaluator"
+    assert "private-heldout-id" not in str(evaluator.public_identity)
+    assert "protected answer" not in str(evaluator.public_identity)
+
+
+def test_foreign_loaded_policy_is_rejected(evaluator_fixture):
+    _, version, evaluator = evaluator_fixture
+    evaluator.executor.wrong_policy = True
+    with pytest.raises(ValueError, match="attest"):
+        evaluator.collect(version, "candidate")
+
+
+def test_wrong_protected_task_set_is_rejected(evaluator_fixture):
+    _, version, evaluator = evaluator_fixture
+    evaluator.executor.wrong_tasks = True
+    with pytest.raises(ValueError, match="task set"):
+        evaluator.collect(version, "candidate")
+
+
+def test_training_execution_cannot_be_replayed_as_protected_evaluation(evaluator_fixture):
+    repository, version, evaluator = evaluator_fixture
+    original = repository.begin_execution(
+        run_id="run",
+        artifact_version_id=version.version_id,
+        envelope={"authority": "training"},
+        idempotency_key="training",
+    )
+    with pytest.raises(ValueError, match="original protected"):
+        evaluator.replay(original.execution_id, idempotency_key="not-allowed")
+    assert len(repository.list_executions("run")) == 1

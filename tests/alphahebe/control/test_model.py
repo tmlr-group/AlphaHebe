@@ -1,0 +1,277 @@
+"""Constructed lifecycle fixtures verify state transitions, not training numerics."""
+
+import hashlib
+import json
+import shutil
+from dataclasses import asdict, replace
+
+import pytest
+
+from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
+from alphahebe.control.model import ModelOptimizationController
+from alphahebe.evidence import ExecutionEvidence
+from alphahebe.runs import RepositoryError, RunRepository
+from alphahebe.runs.models import export_model, load_exported_model
+from alphahebe.runs.operations import inspect_run
+from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.search.model.training import (
+    ModelTrainingRequest,
+    ModelTrainingResult,
+    TrainingCheckpoint,
+)
+
+
+@pytest.fixture
+def training_request(tmp_path):
+    root = tmp_path / "baseline"
+    root.mkdir()
+    for name in ("weights", "tokenizer", "template"):
+        (root / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        root, format="test", tokenizer_files=("tokenizer",), template_files=("template",)
+    )
+    return ModelTrainingRequest(
+        "sft",
+        checkpoint,
+        SamplingPlan("train", checkpoint.policy, ("train-task",), 2, 4, 1.0, 0),
+        2,
+        0.001,
+        2,
+        64,
+    )
+
+
+class ConstructedTrainer:
+    public_identity = {"provider": "constructed-test"}
+
+    def __init__(self, root, failure=None):
+        self.root = root
+        self.failure = failure
+        self.calls = 0
+
+    def train(self, training_request, *, job_id):
+        self.calls += 1
+        if self.failure is not None:
+            raise self.failure
+        destination = self.root / "candidate"
+        shutil.copytree(training_request.checkpoint.directory, destination)
+        (destination / "weights").write_text("changed fixture")
+        checkpoint = ModelCheckpoint.capture(
+            destination, format="test", tokenizer_files=("tokenizer",), template_files=("template",)
+        )
+        receipt = self.root / "receipt.json"
+        receipt.write_text(
+            json.dumps({"job_id": job_id, "request_digest": training_request.digest})
+        )
+        return ModelTrainingResult(
+            training_request.digest,
+            (TrainingCheckpoint(training_request.total_steps, checkpoint),),
+            str(receipt),
+            hashlib.sha256(receipt.read_bytes()).hexdigest(),
+            {"fixture": True},
+        )
+
+
+class ConstructedEvaluator:
+    public_identity = {"schema": "constructed-test", "sampling": [1, 2]}
+    task_ids = ("heldout-task",)
+
+    def __init__(self, candidate_score=1.0, fail=None):
+        self.candidate_score = candidate_score
+        self.fail = fail
+
+    def collect(self, version, candidate_id):
+        failed = candidate_id == self.fail
+        return ExecutionEvidence(
+            candidate_id,
+            "failed" if failed else "complete",
+            artifact_digest=version.artifact_digest,
+            evaluator_digest="fixed-test-evaluator",
+            score=None if failed else 0.0 if candidate_id == "incumbent" else self.candidate_score,
+            error="fixture failure" if failed else None,
+        )
+
+
+@pytest.mark.parametrize(
+    "score,outcome", [(1.0, "promoted"), (0.0, "retained"), (-1.0, "retained")]
+)
+def test_versions_training_and_promotion_are_durable(training_request, tmp_path, score, outcome):
+    repository = RunRepository(tmp_path / "history")
+    trainer = ConstructedTrainer(tmp_path)
+    controller = ModelOptimizationController(repository, trainer, ConstructedEvaluator(score))
+    result = controller.run("run", training_request)
+    assert result.decision.outcome == outcome
+    assert result.selected_version == (
+        result.candidate_versions[-1] if outcome == "promoted" else result.baseline_version
+    )
+    reopened = RunRepository(tmp_path / "history")
+    assert reopened.get_promotion(result.decision.decision_id) == result.decision
+    assert len(reopened.list_versions("run")) == 2
+    assert result.candidate_versions[0].parent_version_id == result.baseline_version.version_id
+    executions = reopened.list_executions("run")
+    assert len(executions) == 3 and all(item.status == "complete" for item in executions)
+    assert executions[0].envelope["authority"] == "training"
+    assert executions[0].reproduction.runtime_resume.state == "blocked"
+    assert all(item.protected_evidence_ref is None for item in executions)
+    with pytest.raises(RepositoryError, match="already exists"):
+        controller.run("run", training_request)
+    assert trainer.calls == 1
+    json.dumps(inspect_run(reopened, "run"))
+
+
+@pytest.mark.parametrize(
+    "failure,status",
+    [(RuntimeError("private error"), "failed"), (KeyboardInterrupt(), "cancelled")],
+)
+def test_failure_never_promotes_or_replaces_incumbent(training_request, tmp_path, failure, status):
+    repository = RunRepository(tmp_path / "history")
+    controller = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path, failure), ConstructedEvaluator()
+    )
+    with pytest.raises(type(failure)):
+        controller.run("run", training_request)
+    assert len(repository.list_versions("run")) == 1
+    assert not repository.list_promotions("run")
+    (execution,) = repository.list_executions("run")
+    assert execution.status == status
+    assert "private error" not in execution.error
+    assert repository.list_attempts("run")[-1].status == "rejected"
+
+
+def test_candidate_evaluation_failure_records_rejection(training_request, tmp_path):
+    repository = RunRepository(tmp_path / "history")
+    result = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), ConstructedEvaluator(fail="candidate")
+    ).run("run", training_request)
+    assert result.decision.outcome == "rejected"
+    assert result.selected_version == result.baseline_version
+
+
+def test_protected_task_overlap_fails_before_training(training_request, tmp_path):
+    trainer = ConstructedTrainer(tmp_path)
+    evaluator = ConstructedEvaluator()
+    evaluator.task_ids = training_request.sampling.task_ids
+    with pytest.raises(ValueError, match="disjoint"):
+        ModelOptimizationController(RunRepository(tmp_path / "history"), trainer, evaluator).run(
+            "run", training_request
+        )
+    assert trainer.calls == 0
+
+
+def test_model_export_backs_up_weights_and_rejects_tampering(training_request, tmp_path):
+    repository = RunRepository(tmp_path / "history")
+    result = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), ConstructedEvaluator()
+    ).run("run", training_request)
+    exported = export_model(repository, result.selected_version.version_id, tmp_path / "export")
+    model = load_exported_model(exported)
+    assert model.directory == str(exported / "checkpoint")
+    assert (
+        ModelCheckpoint.from_payload(
+            repository.load_payload(result.selected_version.version_id)
+        ).policy
+        == model.policy
+    )
+    (exported / "checkpoint" / "weights").write_text("corrupted")
+    with pytest.raises(ValueError, match="contents differ"):
+        load_exported_model(exported)
+
+
+def test_training_request_roundtrip_and_digest(training_request):
+    assert ModelTrainingRequest.from_dict(asdict(training_request)) == training_request
+    assert replace(training_request, total_steps=3).digest != training_request.digest
+
+
+def test_inspection_detects_missing_external_weights(training_request, tmp_path):
+    repository = RunRepository(tmp_path / "history")
+    result = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), ConstructedEvaluator()
+    ).run("run", training_request)
+    checkpoint = ModelCheckpoint.from_payload(
+        repository.load_payload(result.selected_version.version_id)
+    )
+    from pathlib import Path
+
+    (Path(checkpoint.directory) / "weights").unlink()
+    availability = inspect_run(repository, "run")["model_checkpoint_availability"]
+    assert availability[result.selected_version.version_id]["state"] == "blocked"
+    with pytest.raises(ValueError, match="contents differ"):
+        export_model(repository, result.selected_version.version_id, tmp_path / "export")
+
+
+def test_training_result_revalidates_retained_data(training_request, tmp_path):
+    result = ConstructedTrainer(tmp_path).train(training_request, job_id="job")
+    data = tmp_path / "batch.json"
+    data.write_bytes(b"authorized native tokens")
+    record = CheckpointFile(
+        "batch.json", data.stat().st_size, hashlib.sha256(data.read_bytes()).hexdigest()
+    )
+    result = replace(result, retained_files=(record,))
+    result.verify(training_request)
+    data.write_bytes(b"different tokens")
+    with pytest.raises(ValueError, match="retained training file"):
+        result.verify(training_request)
+
+
+def test_training_result_rejects_wrong_request(training_request, tmp_path):
+    result = ConstructedTrainer(tmp_path).train(training_request, job_id="job")
+    with pytest.raises(ValueError, match="requested job"):
+        replace(result, request_digest="incorrect").verify(training_request)
+
+
+def test_modified_training_receipt_is_rejected(training_request, tmp_path):
+    result = ConstructedTrainer(tmp_path).train(training_request, job_id="job")
+    from pathlib import Path
+
+    Path(result.receipt_path).write_text("changed")
+    with pytest.raises(ValueError, match="receipt no longer"):
+        result.verify(training_request)
+
+
+def test_changing_protected_evaluator_during_training_cannot_promote(training_request, tmp_path):
+    repository = RunRepository(tmp_path / "history")
+    evaluator = ConstructedEvaluator()
+
+    class ChangingTrainer(ConstructedTrainer):
+        def train(self, request, *, job_id):
+            result = super().train(request, job_id=job_id)
+            evaluator.public_identity = {"schema": "different-evaluator"}
+            return result
+
+    with pytest.raises(ValueError, match="evaluator changed"):
+        ModelOptimizationController(repository, ChangingTrainer(tmp_path), evaluator).run(
+            "run", training_request
+        )
+    assert not repository.list_promotions("run")
+
+
+def test_training_binding_cannot_change_mid_job(training_request, tmp_path):
+    repository = RunRepository(tmp_path / "history")
+
+    class ChangingTrainer(ConstructedTrainer):
+        def train(self, request, *, job_id):
+            result = super().train(request, job_id=job_id)
+            self.public_identity = {"provider": "different-training-data"}
+            return result
+
+    with pytest.raises(ValueError, match="trainer binding changed"):
+        ModelOptimizationController(
+            repository, ChangingTrainer(tmp_path), ConstructedEvaluator()
+        ).run("run", training_request)
+    assert len(repository.list_versions("run")) == 1
+    assert repository.list_executions("run")[0].status == "failed"
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("algorithm", "ppo"),
+        ("learning_rate", float("nan")),
+        ("total_steps", True),
+        ("micro_batch_size", 3),
+        ("max_prompt_tokens", 0),
+    ],
+)
+def test_invalid_training_request(training_request, field, value):
+    with pytest.raises(ValueError):
+        replace(training_request, **{field: value})
