@@ -57,6 +57,15 @@ def builtin_optimizer_specs() -> tuple[OptimizerSpec, ...]:
     text = frozenset({"text/plain"})
     return (
         OptimizerSpec(
+            "meta_harness",
+            "alphahebe.methods.meta_harness.optimizer:MetaHarnessOptimizer",
+            OptimizerCapabilities(
+                frozenset({"workflow"}),
+                frozenset({"application/json"}),
+                accepts_diagnostic_feedback=True,
+            ),
+        ),
+        OptimizerSpec(
             "aflow",
             "alphahebe.methods.aflow.optimizer:AFlowWorkflowOptimizer",
             OptimizerCapabilities(
