@@ -39,8 +39,10 @@ replacement trainer is introduced. Plugin declarations alone do not establish
 native-token or on-policy eligibility.
 
 The first multi-turn trainer uses FP32 rollout and native FP32 FSDP compute,
-SDPA actor attention and gradient checkpointing. vLLM selects a compatible
-FP32 attention backend; prefix caching is disabled. This correctness baseline
+SDPA actor attention and gradient checkpointing. vLLM explicitly uses FLEX
+attention; automatic FP32 backend selection is not sufficient for parity.
+The Ray runtime environment is retained and checksummed with the receipt.
+Prefix caching is disabled. This correctness baseline
 costs more memory and compute than reduced precision. The native actor
 recomputes full contexts; every round must still pass the recorded 0.05 maximum
 log-probability difference bound. This is a numerical rejection bound, not

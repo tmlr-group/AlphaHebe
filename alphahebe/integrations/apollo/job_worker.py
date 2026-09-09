@@ -158,6 +158,8 @@ def run_job(body: dict) -> None:
             )
         ]
     )
+    if request.algorithm == "grpo":
+        retained_paths.append(native_output / "ray-runtime.json")
     retained = [
         asdict(
             CheckpointFile(

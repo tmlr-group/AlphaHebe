@@ -184,10 +184,18 @@ def run_request(request):
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     env = get_ppo_ray_runtime_env()
     env.setdefault("env_vars", {})["VERL_FILE_LOGGER_PATH"] = str(output / "native-metrics.jsonl")
+    if harness is not None:
+        # FP32 alone is insufficient: vLLM's default Triton attention uses tl.dot
+        # without IEEE input precision. FLEX honors torch's FP32 precision policy.
+        # A retained long-context row differed by 0.140 with default attention vs
+        # 0.00024 with FLEX. Keep the independent per-round likelihood gate too.
+        env["env_vars"]["VLLM_ATTENTION_BACKEND"] = "FLEX_ATTENTION"
     # Ray's Unix socket names exceed AF_UNIX limits under long experiment paths.
     # Keep its task-owned diagnostics at a short path and record that location.
     ray_directory = tempfile.mkdtemp(prefix="hebe-ray-", dir="/tmp")
-    (output / "ray-runtime.json").write_text(json.dumps({"directory": ray_directory}))
+    (output / "ray-runtime.json").write_text(
+        json.dumps({"directory": ray_directory, "runtime_env": env}, indent=2)
+    )
     try:
         # address='local' must never attach this job to an existing user cluster.
         ray.init(
