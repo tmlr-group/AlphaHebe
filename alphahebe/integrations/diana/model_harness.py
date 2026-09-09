@@ -118,6 +118,8 @@ class LocalModelHarness(Agent):
                 probabilities.append(float(log_probs[token].item()))
                 if token in eos_ids:
                     break
+            else:
+                raise ValueError("local model reached its token budget without completing")
         return TokenTurn(tuple(prompt), tuple(response), (1,) * len(response), tuple(probabilities))
 
     def teardown(self) -> None:
