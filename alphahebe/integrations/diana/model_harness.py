@@ -78,6 +78,8 @@ class LocalModelHarness(Agent):
         seed = int.from_bytes(hashlib.sha256(seed_material).digest()[:8], "big") % (2**63)
         with self.lock:
             turn = self._sample(prompt, seed)
+        eos = self.model.generation_config.eos_token_id
+        eos_ids = eos if isinstance(eos, list) else [eos]
         answer = self.tokenizer.decode(turn.response_token_ids, skip_special_tokens=True)
         return AgentResponse(
             answer=answer,
@@ -91,6 +93,9 @@ class LocalModelHarness(Agent):
                 "hebe_training": {
                     "tokens_native": True,
                     "trajectory_complete": True,
+                    "termination_reason": "eos"
+                    if turn.response_token_ids[-1] in eos_ids
+                    else "token_budget",
                     "round_id": self.plan.round_id,
                     "policy": asdict(self.checkpoint.policy),
                     "sampling_plan": asdict(self.plan),
@@ -118,8 +123,6 @@ class LocalModelHarness(Agent):
                 probabilities.append(float(log_probs[token].item()))
                 if token in eos_ids:
                     break
-            else:
-                raise ValueError("local model reached its token budget without completing")
         return TokenTurn(tuple(prompt), tuple(response), (1,) * len(response), tuple(probabilities))
 
     def teardown(self) -> None:

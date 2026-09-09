@@ -12,8 +12,8 @@ from alphahebe.integrations.apollo import diana_sampling
 from alphahebe.search.model.sampling import SamplingPlan
 
 
-@pytest.mark.parametrize("tokens", [[], [3], [3, 9]])
-def test_single_turn_requires_actual_eos_not_folded_completed(tokens, monkeypatch):
+@pytest.mark.parametrize("tokens", [[], [3], [3, 9], [3] * 8])
+def test_single_turn_requires_eos_or_explicit_terminal_budget(tokens, monkeypatch):
     plan = SamplingPlan("r", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("t",), 2, 8, 1.0, 0)
 
     class Client:
@@ -46,11 +46,14 @@ def test_single_turn_requires_actual_eos_not_folded_completed(tokens, monkeypatc
         )
 
     monkeypatch.setattr(diana_sampling, "run_request", execute)
-    if tokens and tokens[-1] == 9:
+    if tokens and (tokens[-1] == 9 or len(tokens) == 8):
         response = diana_sampling.sample_with_diana(
             Client(), tokenizer, plan, 32, "step-1-sync-1", {"imports": []}
         )
         assert response.metadata["hebe_training"]["trajectory_complete"] is True
+        assert response.metadata["hebe_training"]["termination_reason"] == (
+            "eos" if tokens[-1] == 9 else "token_budget"
+        )
     else:
         with pytest.raises(ValueError, match="complete native"):
             diana_sampling.sample_with_diana(
