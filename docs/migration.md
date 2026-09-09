@@ -37,11 +37,17 @@
 | Tool artifact/search | Existing documented placeholders only; not advertised as a completed optimizer pipeline |
 | Apollo native Workflow codec and execution | Remain owned by Apollo; not copied into this repository |
 
-## Pending acceptance gates
+## Acceptance policy (updated 2026-09-09)
 
-- Configure the repository secret `ALPHADIANA_READ_TOKEN` with Contents: read on
-  private alphadiana, then rerun and pass the Diana integration CI job.
-- Only after that job passes may the README readiness status change to ready.
+The user explicitly replaced the CI-completion requirement with final-commit
+self-validation. Relevant tests, independent installation, native Diana execution
+and version reconstruction/replay must actually pass; failures and skips must be
+reported. The other migration requirements remain unchanged. CI is retained,
+but a missing `ALPHADIANA_READ_TOKEN` is not a delivery blocker or a runtime key.
+
+To enable the separate Diana integration CI job, a repository administrator can
+configure `ALPHADIANA_READ_TOKEN` with Contents: read on private alphadiana.
+That optional infrastructure follow-up is not required for migration acceptance.
 
 No further repository permission/visibility changes or upstream patches are part
 of this delivery. The task's existing GitHub identity can read both repositories;
@@ -130,8 +136,9 @@ The latest full local suite passed **307 tests, zero skips** on Python 3.12 with
 all optional methods installed and `ALPHAHEBE_AFLOW_ROOT` pointing to the official
 source pin below. This includes actual Diana configuration/source execution,
 new-process replay, failed-worker/descendant cleanup, changed plugin identity,
-mutation authority and protected evidence regressions. It is local evidence, not
-a substitute for final-commit GitHub CI.
+mutation authority and protected evidence regressions. These historical results
+are not a claim that a later commit was tested or that GitHub CI passed. Final
+delivery uses fresh self-validation under the updated acceptance policy above.
 
 A separate clean wheel environment (not editable AlphaHebe) passed **17 tests**
 from outside the repository with no AlphaApollo import available. Its one skip
