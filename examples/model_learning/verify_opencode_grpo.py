@@ -113,6 +113,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--model", type=Path)
     parser.add_argument("--controller-image")
+    parser.add_argument("--seed", type=int, default=23)
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     output = args.output.absolute()
@@ -159,7 +160,7 @@ def main():
         },
         timeout_seconds=900,
     )
-    plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 8, 128, 1.0, 23)
+    plan = SamplingPlan("opencode-grpo", checkpoint.policy, ("tool-color",), 8, 128, 1.0, args.seed)
     # Each native per-call minibatch updates the actor. Keep this small-sample
     # smoke conservative: larger steps can destroy tool completion before round 2.
     request = ModelTrainingRequest("grpo", checkpoint, plan, 2, 1e-8, 1, 8064)
