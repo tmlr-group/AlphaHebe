@@ -17,4 +17,9 @@ Git submodule at `third_party/alphadiana`.
 - Run focused tests, then the full suite and `ruff check alphahebe tests` plus
   `ruff format --check alphahebe tests`. Report missing checks honestly.
 - Check fresh installation and exact submodule provenance before claiming ready.
+- Acceptance is based on actual self-tests of the final commit, including relevant
+  integration and clean-install/runtime checks; GitHub CI completion is not a
+  delivery gate. Report failures and skips honestly. Keep CI enabled and report
+  its status separately; missing private-repository CI credentials do not waive
+  local runtime or reproducibility validation.
 - Preserve user changes and never force-push or rewrite existing history.
