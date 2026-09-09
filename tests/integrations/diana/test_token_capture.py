@@ -146,6 +146,29 @@ def test_no_completion_after_failure_or_terminal_answer(capture):
         capture.finish()
 
 
+@pytest.mark.parametrize(
+    "logprobs", [None, [], [-0.5], [float("nan"), -0.5], [True, -0.5], [0.1, -0.5]]
+)
+def test_on_policy_capture_rejects_absent_or_invalid_native_likelihoods(capture, logprobs):
+    capture.require_logprobs = True
+    result = response(tool=False)
+    result["choices"][0]["native_log_probs"] = logprobs
+    with pytest.raises(ValueError):
+        capture.record(capture.prepare(request()), result)
+    assert capture.calls == [] and capture.turns == []
+
+
+def test_on_policy_capture_preserves_likelihoods_for_every_tool_and_answer_token(capture):
+    capture.require_logprobs = True
+    first, result = request(), response()
+    result["choices"][0]["native_log_probs"] = [-0.2, -0.4]
+    capture.record(capture.prepare(first), result)
+    final = response(tool=False)
+    final["choices"][0]["native_log_probs"] = [-0.6, -0.8]
+    capture.record(capture.prepare(next_request(first, result)), final)
+    assert [turn.behavior_log_probs for turn in capture.finish()] == [(-0.2, -0.4), (-0.6, -0.8)]
+
+
 def test_tool_argument_json_whitespace_is_not_a_mutation(capture):
     first, result = request(), response()
     capture.record(capture.prepare(first), result)

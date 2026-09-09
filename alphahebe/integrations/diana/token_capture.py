@@ -19,12 +19,15 @@ from alphahebe.search.model.sampling import TokenTurn
 
 
 class NativeCapture:
-    def __init__(self, plan, task_id, sample_index, model_name, max_calls):
+    def __init__(
+        self, plan, task_id, sample_index, model_name, max_calls, *, require_logprobs=False
+    ):
         self.plan, self.model_name, self.max_calls = plan, model_name, max_calls
         self.identity = [plan.seed, plan.round_id, task_id, sample_index]
         self.calls = []
         self.turns = []
         self.failed = False
+        self.require_logprobs = require_logprobs
 
     def prepare(self, request):
         if self.failed or len(self.calls) >= self.max_calls:
@@ -46,7 +49,7 @@ class NativeCapture:
             if choice["finish_reason"] != "tool_calls" or not tools:
                 raise ValueError("unexpected model call after terminal answer")
             if messages[: len(before)] != before:
-                raise ValueError("context reset/compaction is not supported by SFT capture")
+                raise ValueError("context reset/compaction is not supported by native capture")
             following = messages[len(before) :]
             if not following or following[0].get("role") != "assistant":
                 raise ValueError("missing previous assistant tool call")
@@ -131,7 +134,10 @@ class NativeCapture:
             raise ValueError("native token count differs from provider usage")
         if len(tokens) > self.plan.max_new_tokens:
             raise ValueError("provider exceeded per-call token budget")
-        turn = TokenTurn(prompt, tokens, [1] * len(tokens))
+        logprobs = choice.get("native_log_probs")
+        if self.require_logprobs and logprobs is None:
+            raise ValueError("on-policy capture requires native behavior log probabilities")
+        turn = TokenTurn(prompt, tokens, [1] * len(tokens), logprobs)
         self.turns.append(turn)
         self.calls.append({"request": copy.deepcopy(request), "response": copy.deepcopy(response)})
 
@@ -187,7 +193,7 @@ def completion_sse(response):
 class TokenCaptureEndpoint:
     """Single sample, serialized bounded requests; failed/retried calls poison capture."""
 
-    def __init__(self, backend, capture, timeout):
+    def __init__(self, backend, capture, timeout, *, complete=None):
         self.key = secrets.token_hex(32)
         self.backend, self.capture = backend, capture
         self.client = httpx.Client(trust_env=False, timeout=timeout)
@@ -215,19 +221,25 @@ class TokenCaptureEndpoint:
                         raise ValueError("request size exceeds capture bound")
                     request = json.loads(self.rfile.read(size))
                     payload = capture.prepare(request)
-                    with owner.client.stream(
-                        "POST",
-                        backend.url + "/v1/chat/completions",
-                        json=payload,
-                        headers={"Authorization": "Bearer " + backend.key},
-                    ) as upstream:
-                        upstream.raise_for_status()
-                        content = bytearray()
-                        for chunk in upstream.iter_bytes():
-                            content.extend(chunk)
-                            if len(content) > 8 * 1024 * 1024:
-                                raise ValueError("completion size exceeds capture bound")
-                    response = json.loads(content)
+                    if complete is None:
+                        with owner.client.stream(
+                            "POST",
+                            backend.url + "/v1/chat/completions",
+                            json=payload,
+                            headers={"Authorization": "Bearer " + backend.key},
+                        ) as upstream:
+                            upstream.raise_for_status()
+                            content = bytearray()
+                            for chunk in upstream.iter_bytes():
+                                content.extend(chunk)
+                                if len(content) > 8 * 1024 * 1024:
+                                    raise ValueError("completion size exceeds capture bound")
+                        response = json.loads(content)
+                    else:
+                        # Trusted in-process live token client; never a URL override.
+                        response = complete(payload)
+                        if len(json.dumps(response).encode()) > 8 * 1024 * 1024:
+                            raise ValueError("completion size exceeds capture bound")
                     capture.record(payload, response)
                     body = (
                         completion_sse(response)

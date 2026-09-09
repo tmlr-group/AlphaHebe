@@ -50,6 +50,14 @@ def test_singleton_group_rejected():
         run_request(data)
 
 
+@pytest.mark.parametrize(
+    "harness", [{}, {"name": "arbitrary"}, {"name": "hebe_opencode", "version": "2"}]
+)
+def test_invalid_live_harness_is_not_ignored(harness):
+    with pytest.raises((TypeError, ValueError)):
+        run_request({**request(), "harness": harness})
+
+
 def test_implicit_padding_is_not_used_to_complete_groups():
     with pytest.raises(ValueError, match="microbatch"):
         run_request({**request(), "micro_batch_size": 3})

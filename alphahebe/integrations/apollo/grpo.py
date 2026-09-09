@@ -13,12 +13,13 @@ from pathlib import Path
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.apollo.provenance import verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import validate_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 
 def run_request(request):
-    if set(request) != {
+    if set(request) - {"harness"} != {
         "checkpoint",
         "sampling_plan",
         "training_envelope",
@@ -29,6 +30,11 @@ def run_request(request):
         "max_prompt_tokens",
     }:
         raise ValueError("GRPO request fields differ from the supported contract")
+    harness = (
+        ModelHarnessConfig(**request["harness"]) if request.get("harness") is not None else None
+    )
+    if harness is not None and (harness.name != "hebe_opencode" or harness.version != "1"):
+        raise ValueError("GRPO only supports the explicit hebe_opencode live-token harness")
     for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
         if type(request[name]) is not int or request[name] < 1:
             raise ValueError(f"{name} must be a positive integer")
@@ -87,7 +93,11 @@ def run_request(request):
         "actor_rollout_ref.model.trust_remote_code": False,
         "actor_rollout_ref.model.use_remove_padding": False,
         "actor_rollout_ref.model.enable_gradient_checkpointing": False,
-        "actor_rollout_ref.actor.ppo_mini_batch_size": trajectories,
+        # Variable turn counts must not create synthetic rows. One microbatch
+        # per native optimizer minibatch; the collector rejects nondivisible rows.
+        "actor_rollout_ref.actor.ppo_mini_batch_size": request["micro_batch_size"]
+        if harness
+        else trajectories,
         "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu": request["micro_batch_size"],
         "actor_rollout_ref.actor.ppo_epochs": 1,
         "actor_rollout_ref.actor.optim.lr": lr,

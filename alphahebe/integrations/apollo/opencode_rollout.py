@@ -1,0 +1,164 @@
+"""Diana/OpenCode transport over the trainer's synchronized native token client.
+
+No agent loop or weight loader lives here. The pinned vLLM Hermes parser only
+projects native model output into OpenAI tool calls for Diana's existing CLI.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import threading
+import time
+import uuid
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
+
+from alphadiana.harness.base import Agent
+from alphadiana.harness.registry import AgentRegistry
+
+from alphahebe.integrations.diana.opencode_training import run_episode, validate_task
+from alphahebe.search.model.sampling import TokenTurn
+
+
+class LiveChatBackend:
+    def __init__(self, client, tokenizer, plan, prompt_length, publication, trace_directory=None):
+        if version("vllm") != "0.12.0":
+            raise ValueError("live OpenCode capture requires the tested vLLM 0.12.0 parser")
+        self.client, self.tokenizer, self.plan = client, tokenizer, plan
+        self.prompt_length = prompt_length
+        self.model_name = "hebe-" + plan.policy.weights_digest
+        self.publication = publication
+        self.trace_directory = trace_directory
+
+    def complete(self, request):
+        from vllm.entrypoints.openai.protocol import ChatCompletionRequest
+        from vllm.entrypoints.openai.tool_parsers.hermes_tool_parser import Hermes2ProToolParser
+
+        if request["model"] != self.model_name or request.get("tool_choice", "auto") != "auto":
+            raise ValueError("live rollout requires the bound model and automatic tool selection")
+        messages = copy.deepcopy(request["messages"])
+        # vLLM normalizes OpenAI argument strings before applying the HF template.
+        for message in messages:
+            for call in message.get("tool_calls") or []:
+                call["function"]["arguments"] = json.loads(call["function"]["arguments"])
+        ids = self.tokenizer.apply_chat_template(
+            messages,
+            tools=request.get("tools"),
+            tokenize=True,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+        if not ids or len(ids) > self.prompt_length:
+            raise ValueError("native multi-turn prompt exceeds the configured bound")
+        call_id = "chatcmpl-" + uuid.uuid4().hex
+        native = asyncio.run(
+            self.client.generate(
+                request_id=f"{self.publication}:{call_id}",
+                prompt_ids=ids,
+                sampling_params={
+                    "temperature": self.plan.temperature,
+                    "top_p": 1.0,
+                    "top_k": -1,
+                    "max_tokens": self.plan.max_new_tokens,
+                    "seed": request["seed"],
+                    "logprobs": True,
+                },
+            )
+        )
+        if native.stop_reason != "completed" or native.log_probs is None:
+            raise ValueError("live token server returned incomplete likelihood evidence")
+        turn = TokenTurn(ids, native.token_ids, [1] * len(native.token_ids), native.log_probs)
+        if self.trace_directory is not None:
+            # Preserve actual native output before parser/eligibility validation,
+            # including failed calls; only this private worker directory receives it.
+            with (self.trace_directory / f"{call_id}.json").open("x") as target:
+                json.dump(
+                    {
+                        "publication": self.publication,
+                        "request": request,
+                        "turn": asdict(turn),
+                        "stop_reason": native.stop_reason,
+                    },
+                    target,
+                )
+        # Pinned verl folds both vLLM 'stop' and 'length' into 'completed'. Require
+        # the actual EOS token; a merely well-formed truncated answer is not complete.
+        if (
+            len(turn.response_token_ids) > self.plan.max_new_tokens
+            or turn.response_token_ids[-1] != self.tokenizer.eos_token_id
+        ):
+            raise ValueError("live completion lacks a native EOS or exceeds the output budget")
+        text = self.tokenizer.decode(turn.response_token_ids, skip_special_tokens=True)
+        parsed = Hermes2ProToolParser(self.tokenizer).extract_tool_calls(
+            text,
+            ChatCompletionRequest(
+                model=self.model_name, messages=request["messages"], tools=request.get("tools")
+            ),
+        )
+        # The upstream parser deliberately falls back to text on malformed tool JSON;
+        # that fallback must not become a trainable final answer here.
+        if "<tool_call>" in text and not parsed.tools_called:
+            raise ValueError("model emitted an unparseable tool action")
+        message = {"role": "assistant", "content": parsed.content}
+        if parsed.tools_called:
+            message["tool_calls"] = [call.model_dump() for call in parsed.tool_calls]
+        return {
+            "id": call_id,
+            "created": int(time.time()),
+            "model": self.model_name,
+            "prompt_token_ids": list(turn.prompt_token_ids),
+            "choices": [
+                {
+                    "index": 0,
+                    "message": message,
+                    "token_ids": list(turn.response_token_ids),
+                    "native_log_probs": list(turn.behavior_log_probs),
+                    "finish_reason": "tool_calls" if parsed.tools_called else "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": len(ids),
+                "completion_tokens": len(native.token_ids),
+                "total_tokens": len(ids) + len(native.token_ids),
+            },
+        }
+
+
+def register_live_opencode(client, tokenizer, plan, prompt_length, publication, harness, directory):
+    """Register only inside the one-shot Diana worker; it cannot outlive the round."""
+    from alphahebe.integrations.diana.opencode_training import checkpoint_settings
+
+    settings = checkpoint_settings(harness.config)
+    if settings["max_model_len"] < prompt_length + plan.max_new_tokens:
+        raise ValueError("harness context limit is smaller than the training sequence bound")
+    traces = Path(directory) / "native-calls"
+    traces.mkdir(mode=0o700, exist_ok=False)
+    backend = LiveChatBackend(client, tokenizer, plan, prompt_length, publication, traces)
+    lock = threading.Lock()
+
+    class LiveOpenCode(Agent):
+        name = "hebe_training_client"
+        version = "1"
+
+        def setup(self, config):
+            if config != {"sampling_plan": asdict(plan)}:
+                raise ValueError("Diana live harness sampling configuration changed")
+            # Diana may recreate agent instances; they share one live backend.
+            self.lock = lock
+
+        def solve(self, task, sandbox=None):
+            validate_task(task, plan, sandbox)
+            with self.lock:
+                return run_episode(
+                    task,
+                    plan,
+                    settings,
+                    backend,
+                    complete=backend.complete,
+                    publication=publication,
+                )
+
+    AgentRegistry.register(LiveOpenCode.name, LiveOpenCode)

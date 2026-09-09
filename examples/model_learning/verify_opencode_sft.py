@@ -60,7 +60,7 @@ def main():
     shutil.copytree(args.model, output / "baseline", symlinks=False)
     baseline = capture_checkpoint(output / "baseline")
     harness = ModelHarnessConfig(
-        "hebe_opencode_sft",
+        "hebe_opencode",
         config={
             "inference_python": args.inference_python,
             "inference_library_path": args.inference_library_path,

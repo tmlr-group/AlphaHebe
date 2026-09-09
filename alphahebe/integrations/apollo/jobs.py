@@ -78,9 +78,13 @@ class ApolloTrainingBackend:
         request.checkpoint.verify()
         if request.algorithm == "sft" and self.harness is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
-        if request.algorithm == "grpo" and self.harness is not None:
+        if (
+            request.algorithm == "grpo"
+            and self.harness is not None
+            and (self.harness.name != "hebe_opencode" or self.harness.version != "1")
+        ):
             raise ValueError(
-                "configurable checkpoint harnesses are SFT-only; GRPO uses its live-token adapter"
+                "GRPO supports only the native single-turn or hebe_opencode live-token adapter"
             )
         output = self.root / job_id
         if output.resolve().is_relative_to(Path(request.checkpoint.directory).resolve()):
@@ -135,6 +139,15 @@ class ApolloTrainingBackend:
                 except ProcessLookupError:
                     pass
                 process.wait()
+                if request.algorithm == "grpo" and self.harness is not None:
+                    from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+
+                    # Also reclaim after outer timeout, when the Ray driver itself
+                    # could not execute its collector's finally block.
+                    for lease in (output / "native" / "sampling").glob(
+                        "step-*/opencode-worker.json"
+                    ):
+                        cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)

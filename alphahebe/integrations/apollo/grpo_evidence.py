@@ -50,6 +50,9 @@ def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
         )
     }
     arrays["uid"] = np.asarray(batch.non_tensor_batch["uid"], dtype=str)
+    if "traj_uid" in batch.non_tensor_batch:
+        arrays["traj_uid"] = np.asarray(batch.non_tensor_batch["traj_uid"], dtype=str)
+        arrays["turn_index"] = np.asarray(batch.non_tensor_batch["turn_index"], dtype=np.int64)
     with destination.open("xb") as target:
         np.savez_compressed(target, **arrays)
     return {

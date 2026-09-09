@@ -13,11 +13,29 @@ from alphahebe.integrations.diana.worker import run_request
 from alphahebe.search.model.sampling import TokenTurn
 
 
-def sample_with_diana(client, tokenizer, plan, prompt_length, publication, request):
+def sample_with_diana(client, tokenizer, plan, prompt_length, publication, request, harness=None):
     # Load benchmark/scorer plugins before registering the bound harness. The Ray
     # caller uses max_calls=1, so this registry cannot leak into a different round.
     for module in request["imports"]:
         importlib.import_module(module)
+
+    if harness is not None:
+        from pathlib import Path
+
+        from alphahebe.integrations.apollo.opencode_rollout import register_live_opencode
+        from alphahebe.integrations.diana.opencode_worker import record_worker
+
+        record_worker(Path(request["output_dir"]).parent)
+        register_live_opencode(
+            client,
+            tokenizer,
+            plan,
+            prompt_length,
+            publication,
+            harness,
+            Path(request["output_dir"]).parent,
+        )
+        return run_request(request)
 
     class BoundTokenHarness(Agent):
         name = "hebe_training_client"

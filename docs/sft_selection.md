@@ -2,8 +2,8 @@
 
 The first configurable path is SFT. It no longer implicitly chooses
 `hebe_local_model`: callers must supply a `ModelHarnessConfig` and an explicit
-`SFTSelection`. GRPO keeps its existing synchronized live-token Diana collector;
-it rejects checkpoint-harness overrides and SFT selection policies.
+`SFTSelection`. GRPO uses synchronized live-token Diana collection, optionally
+through [OpenCode](opencode_grpo.md); it still rejects SFT selection policies.
 
 ```text
 Configured Diana harness + training scorer

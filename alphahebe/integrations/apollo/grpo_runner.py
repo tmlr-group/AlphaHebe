@@ -18,7 +18,9 @@ from verl.utils.config import validate_config
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.apollo.diana_collector import DianaCollector
 from alphahebe.integrations.apollo.grpo_evidence import record_training_boundary
+from alphahebe.integrations.apollo.grpo_rows import episode_advantages
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
@@ -47,7 +49,16 @@ class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
     def _compute_advantage(self, batch, batch_idx, metrics):
         # Delegate the actual algorithm unchanged; this hook only validates and
         # records the token-native boundary before the actor update.
-        batch = super()._compute_advantage(batch, batch_idx, metrics)
+        if self.traj_collector.harness is None:
+            batch = super()._compute_advantage(batch, batch_idx, metrics)
+        else:
+            batch = episode_advantages(
+                batch,
+                self.traj_collector.rounds[-1],
+                lambda episodes: super(DianaGRPOTrainer, self)._compute_advantage(
+                    episodes, batch_idx, metrics
+                ),
+            )
         metrics.update(
             record_training_boundary(
                 batch,
@@ -122,6 +133,10 @@ class DianaTaskRunner(AlphaApolloTaskRunner):
             output=Path(request["output_dir"]),
             tokenizer=tokenizer,
             prompt_length=config.data.max_prompt_length,
+            harness=ModelHarnessConfig(**request["harness"])
+            if request.get("harness") is not None
+            else None,
+            micro_batch_size=request["micro_batch_size"],
         )
         tasks = SamplingTaskDataset(plan.task_ids)
         # Native verl requires a nonempty diagnostic loader even when disabled.

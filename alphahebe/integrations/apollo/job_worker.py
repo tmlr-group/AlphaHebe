@@ -44,10 +44,10 @@ def run_job(body: dict) -> None:
     }
     plan = request.sampling
     selection_identity = None
+    harness = ModelHarnessConfig(**body["harness"]) if body["harness"] is not None else None
     if request.algorithm == "sft":
         if body["harness"] is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
-        harness = ModelHarnessConfig(**body["harness"])
         training = harness.envelope(envelope)
         material = DianaAgentConfigCodec().dump(harness.bind(request.checkpoint, device="cuda"))
         batch = DianaTrainingSampler(output / "sampling", training).sample(
@@ -110,8 +110,6 @@ def run_job(body: dict) -> None:
         native = json.loads((native_output / "result.json").read_text())
         checkpoints = [{"step": request.total_steps, "checkpoint": native["checkpoint"]}]
     else:
-        if body["harness"] is not None:
-            raise ValueError("GRPO does not accept a checkpoint-harness override")
         from alphahebe.integrations.apollo.grpo import run_request
 
         native = run_request(
@@ -120,6 +118,7 @@ def run_job(body: dict) -> None:
                 "sampling_plan": asdict(plan),
                 "training_envelope": asdict(envelope),
                 "max_prompt_tokens": request.max_prompt_tokens,
+                "harness": asdict(harness) if harness is not None else None,
             }
         )
         checkpoints = [
@@ -150,8 +149,13 @@ def run_job(body: dict) -> None:
         [output / "batch.json", output / "source-batch.json", output / "selection.json"]
         if request.algorithm == "sft"
         else [
-            native_output / "sampling" / f"step-{step}" / "batch.json"
+            path
             for step in range(1, request.total_steps + 1)
+            for path in (
+                native_output / "sampling" / f"step-{step}" / "batch.json",
+                native_output / "sampling" / f"step-{step}" / "identity.json",
+                native_output / f"numeric-step-{step}.npz",
+            )
         ]
     )
     retained = [
@@ -175,7 +179,7 @@ def run_job(body: dict) -> None:
         "runtime": native["runtime"],
         "retained_files": retained,
         "selection": selection_identity,
-        "harness_digest": harness.digest if request.algorithm == "sft" else None,
+        "harness_digest": harness.digest if harness is not None else None,
         "native_result_sha256": hashlib.sha256(
             (native_output / "result.json").read_bytes()
         ).hexdigest(),
