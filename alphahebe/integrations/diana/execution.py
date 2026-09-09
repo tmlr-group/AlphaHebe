@@ -179,6 +179,8 @@ class DianaExecutor:
                 "LANG",
                 "LC_ALL",
                 "SYSTEMROOT",
+                # Keep the caller's GPU confinement in model-capable harnesses.
+                "CUDA_VISIBLE_DEVICES",
             }
         }
         try:
