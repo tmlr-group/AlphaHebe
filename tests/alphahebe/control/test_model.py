@@ -297,3 +297,25 @@ def test_harness_mismatch_fails_before_creating_run(training_request, tmp_path):
     repository = RunRepository(tmp_path / "history")
     with pytest.raises(ValueError, match="same configured harness"):
         ModelOptimizationController(repository, trainer, evaluator).run("run", training_request)
+
+
+@pytest.mark.parametrize("cancel_at", ["incumbent", "candidate"])
+def test_cancelled_promotion_execution_is_not_left_pending(training_request, tmp_path, cancel_at):
+    class CancelledEvaluator(ConstructedEvaluator):
+        def collect(self, version, candidate_id):
+            if candidate_id == cancel_at:
+                raise KeyboardInterrupt("private evaluator diagnostic")
+            return super().collect(version, candidate_id)
+
+    repository = RunRepository(tmp_path / "history")
+    controller = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), CancelledEvaluator()
+    )
+    with pytest.raises(KeyboardInterrupt):
+        controller.run("run", training_request)
+    executions = repository.list_executions("run")
+    assert executions[0].status == "complete"  # Training finished before cancellation.
+    assert executions[-1].status == "cancelled"
+    assert all(execution.status != "pending" for execution in executions)
+    assert "private evaluator diagnostic" not in executions[-1].error
+    assert not repository.list_promotions("run")
