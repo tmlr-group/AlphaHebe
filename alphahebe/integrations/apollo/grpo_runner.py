@@ -1,0 +1,145 @@
+"""Native Apollo GRPO trainer with a Diana-owned collector, not a copied fit loop."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import asdict
+from pathlib import Path
+
+import torch
+from alphaapollo.learning.on_policy.task_runner import AlphaApolloTaskRunner
+from alphaapollo.learning.on_policy.trainer import AlphaApolloRayPPOTrainer
+from omegaconf import OmegaConf
+from torch.utils.data import Dataset
+from transformers import AutoTokenizer
+from verl.utils.config import validate_config
+
+from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
+from alphahebe.integrations.apollo.diana_collector import DianaCollector
+from alphahebe.integrations.apollo.grpo_evidence import record_training_boundary
+from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
+from alphahebe.search.model.sampling import SamplingPlan
+
+
+class SamplingTaskDataset(Dataset):
+    """Only dispatch identities enter the trainer loader; task content stays with Diana."""
+
+    def __init__(self, task_ids):
+        self.task_ids = tuple(task_ids)
+
+    def __len__(self):
+        return len(self.task_ids)
+
+    def __getitem__(self, index):
+        return {"dummy_tensor": torch.zeros(1), "task_id": self.task_ids[index]}
+
+
+class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
+    def init_workers(self):
+        super().init_workers()
+        self.traj_collector.bind(self)
+
+    def _validate(self, *args, **kwargs):
+        raise RuntimeError("independent model evaluation must run through Hebe/Diana")
+
+    def _compute_advantage(self, batch, batch_idx, metrics):
+        # Delegate the actual algorithm unchanged; this hook only validates and
+        # records the token-native boundary before the actor update.
+        batch = super()._compute_advantage(batch, batch_idx, metrics)
+        metrics.update(
+            record_training_boundary(
+                batch,
+                self.traj_collector.rounds[-1],
+                self.traj_collector.output / f"numeric-step-{self.global_steps}.npz",
+            )
+        )
+        return batch
+
+    def _save_checkpoint(self):
+        super()._save_checkpoint()
+        output = self.traj_collector.output
+        original = capture_checkpoint(
+            output / "checkpoints" / f"global_step_{self.global_steps}" / "actor" / "huggingface"
+        )
+        baseline = self.traj_collector.checkpoint
+        baseline.verify()
+        destination = output / "models" / f"step-{self.global_steps}"
+        # Export actual native weights with the exact tokenizer used by the live
+        # collector. save_pretrained may otherwise rewrite tokenizer metadata.
+        shutil.copytree(original.verify(), destination)
+        for name in set(original.tokenizer_files) | set(original.template_files):
+            (destination / name).unlink()
+        for name in set(baseline.tokenizer_files) | set(baseline.template_files):
+            target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(Path(baseline.directory) / name, target)
+        exported = capture_checkpoint(destination)
+        if (exported.policy.tokenizer_digest, exported.policy.chat_template_digest) != (
+            baseline.policy.tokenizer_digest,
+            baseline.policy.chat_template_digest,
+        ):
+            raise RuntimeError("exported model does not preserve the live tokenizer/template")
+        (destination.parent / f"step-{self.global_steps}.json").write_text(
+            json.dumps(asdict(exported), indent=2)
+        )
+
+
+class DianaTaskRunner(AlphaApolloTaskRunner):
+    def run(self, config):
+        request = OmegaConf.to_container(config.alphahebe, resolve=True)
+        checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
+        root = validate_checkpoint(checkpoint)
+        plan = dict(request["sampling_plan"])
+        plan["policy"] = PolicyIdentity(**plan["policy"])
+        plan = SamplingPlan(**plan)
+        envelope = EvaluationEnvelope(**request["training_envelope"])
+        if plan.policy != checkpoint.policy:
+            raise ValueError("GRPO initial policy does not match the checkpoint")
+        if config.algorithm.adv_estimator != "grpo" or config.actor_rollout_ref.rollout.n != 1:
+            raise ValueError("only GRPO with Diana-owned sample expansion is supported")
+        if config.trainer.val_before_train or config.trainer.test_freq > 0:
+            raise ValueError("native trainer validation must remain disabled")
+        if (
+            config.reward.reward_model.enable
+            or config.actor_rollout_ref.actor.use_kl_loss
+            or config.algorithm.use_kl_in_reward
+        ):
+            raise ValueError("first GRPO path uses only the explicitly configured Diana reward")
+        validation = OmegaConf.create(OmegaConf.to_container(config, resolve=True))
+        validation.data.train_batch_size *= plan.group_size
+        validate_config(validation, use_reference_policy=False, use_critic=False)
+        _, worker_group = self.add_actor_rollout_worker(config)
+        resources = self.init_resource_pool_mgr(config)
+        tokenizer = AutoTokenizer.from_pretrained(
+            root, local_files_only=True, trust_remote_code=False
+        )
+        collector = DianaCollector(
+            checkpoint=checkpoint,
+            plan=plan,
+            envelope=envelope,
+            output=Path(request["output_dir"]),
+            tokenizer=tokenizer,
+            prompt_length=config.data.max_prompt_length,
+        )
+        tasks = SamplingTaskDataset(plan.task_ids)
+        # Native verl requires a nonempty diagnostic loader even when disabled.
+        # It has only public IDs; _validate refuses to score it, preventing it from
+        # being confused with independent final evaluation.
+        trainer = DianaGRPOTrainer(
+            config=config,
+            tokenizer=tokenizer,
+            processor=None,
+            role_worker_mapping=self.role_worker_mapping,
+            resource_pool_manager=resources,
+            ray_worker_group_cls=worker_group,
+            train_dataset=tasks,
+            val_dataset=tasks,
+            traj_collector=collector,
+            envs=None,
+            val_envs=None,
+        )
+        trainer.init_workers()
+        trainer.fit()
+        (collector.output / "rounds.json").write_text(json.dumps(collector.rounds, indent=2))

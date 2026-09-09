@@ -24,7 +24,7 @@ from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoi
 from alphahebe.search.model.sampling import SamplingPlan
 
 
-def create_tiny_checkpoint(directory: Path):
+def create_tiny_checkpoint(directory: Path, *, hidden_size=32, num_attention_heads=4):
     """Deterministically initialized tiny model and tokenizer, no hub access."""
     torch.manual_seed(19)
     vocabulary = {
@@ -59,10 +59,10 @@ def create_tiny_checkpoint(directory: Path):
     model = LlamaForCausalLM(
         LlamaConfig(
             vocab_size=len(vocabulary),
-            hidden_size=32,
-            intermediate_size=64,
+            hidden_size=hidden_size,
+            intermediate_size=hidden_size * 2,
             num_hidden_layers=1,
-            num_attention_heads=4,
+            num_attention_heads=num_attention_heads,
             num_key_value_heads=2,
             max_position_embeddings=128,
             pad_token_id=0,
