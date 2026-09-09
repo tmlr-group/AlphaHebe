@@ -22,10 +22,6 @@ def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
     if torch.count_nonzero(advantage[~mask]):
         raise ValueError("masked tokens must not carry GRPO advantage")
     error = (old[mask] - rollout[mask]).abs().max().item()
-    # Separate BF16 inference and training kernels need a numeric allowance;
-    # 0.05 log units is a rejection bound, not a claim of bitwise equality.
-    if error > 0.05:
-        raise ValueError(f"rollout/old-policy logprob disagreement exceeds 0.05: {error}")
     rows = mask.shape[0]
     policies = batch.non_tensor_batch["hebe_policy"]
     provenances = batch.non_tensor_batch["provenance"]
@@ -55,6 +51,10 @@ def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
         arrays["turn_index"] = np.asarray(batch.non_tensor_batch["turn_index"], dtype=np.int64)
     with destination.open("xb") as target:
         np.savez_compressed(target, **arrays)
+    # Retain finite, identity-validated rejected rows for private diagnosis too.
+    # A numeric capture alone is not a successful update or training receipt.
+    if error > 0.05:
+        raise ValueError(f"rollout/old-policy logprob disagreement exceeds 0.05: {error}")
     return {
         "hebe/max_rollout_old_logprob_error": error,
         "hebe/nonzero_advantage_tokens": int(torch.count_nonzero(advantage[mask])),

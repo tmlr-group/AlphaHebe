@@ -156,8 +156,24 @@ def run_request(request):
         "trainer.experiment_name": "grpo",
         "trainer.balance_batch": False,
     }
+    if harness is not None:
+        # Long tool contexts amplify BF16 inference/training kernel differences.
+        # Use matching FP16 compute with the native FSDP loss scaler; retain the
+        # strict likelihood gate rather than treating mismatched rows as on-policy.
+        overrides["actor_rollout_ref.rollout.dtype"] = "float16"
+        overrides["actor_rollout_ref.actor.fsdp_config.mixed_precision"] = {
+            "param_dtype": "fp16",
+            "reduce_dtype": "fp32",
+            "buffer_dtype": "fp32",
+        }
     for key, value in overrides.items():
-        OmegaConf.update(config, key, value, merge=False, force_add=(key == "alphahebe"))
+        OmegaConf.update(
+            config,
+            key,
+            value,
+            merge=False,
+            force_add=key in {"alphahebe", "actor_rollout_ref.actor.fsdp_config.mixed_precision"},
+        )
     OmegaConf.resolve(config)
     output.mkdir(parents=True, mode=0o700)
     (output / "request.json").write_text(json.dumps(request, indent=2))

@@ -58,6 +58,8 @@ def test_wrong_actual_likelihood_is_rejected(boundary, tmp_path):
     batch.batch["old_log_probs"][0, 0] += 0.1
     with pytest.raises(ValueError, match="disagreement"):
         record_training_boundary(batch, expected, tmp_path / "absent.npz")
+    with np.load(tmp_path / "absent.npz", allow_pickle=False) as data:
+        assert np.array_equal(data["old_log_probs"], batch.batch["old_log_probs"].numpy())
 
 
 @pytest.mark.parametrize("field", ["hebe_policy", "provenance"])
