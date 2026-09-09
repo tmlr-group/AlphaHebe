@@ -6,7 +6,9 @@ evidence, and durable version history.
 AlphaHebe owns candidate search, bounded materialization, independent promotion,
 and reproducible artifact history. The pinned **AlphaDiana Git submodule** runs
 target harnesses and evaluates their results. AlphaApollo is not an installation
-or runtime dependency.
+or runtime dependency for ordinary artifact optimization/evaluation. The root
+`alphaapollo/` submodule is reserved for the optional SFT/GRPO integration under
+development; see [model-learning status](docs/model_learning.md).
 
 **Acceptance policy: final-commit self-tests, not CI completion.** Delivery requires
 actual independent installation, native Diana optimization/replay and relevant
@@ -22,15 +24,16 @@ Both repositories are private; your GitHub identity needs read access to both.
 Use Python 3.12 for the currently locally validated runtime environment.
 
 ```bash
-git clone --recurse-submodules https://example.invalid/private-reference
+git clone https://example.invalid/private-reference
 cd alphahebe
+git submodule update --init --recursive alphadiana
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
 python -m pip install -e '.[dev,diana]'
 ```
 
-For an existing checkout, use `git submodule update --init --recursive`.
+For an existing checkout, use `git submodule update --init --recursive alphadiana`.
 The submodule lives at the repository root, `alphadiana/`. If upgrading a checkout
 that used `third_party/alphadiana`, preserve any local submodule changes first,
 then run `git submodule sync --recursive`, initialize the new path, and reinstall

@@ -129,6 +129,17 @@ class DianaExecutor:
     def _execute_material(
         self, payload: ArtifactPayload, material: dict, *, candidate_id: str
     ) -> ExecutionEvidence:
+        evidence, _ = self._run_material(payload, material, candidate_id=candidate_id)
+        return evidence
+
+    def _run_material(
+        self, payload: ArtifactPayload, material: dict, *, candidate_id: str
+    ) -> tuple[ExecutionEvidence, dict | None]:
+        """Private capture boundary; raw evaluator records never reach search methods.
+
+        Training integrations may project explicitly authorized training samples
+        here. Ordinary evaluation returns only the narrow ExecutionEvidence above.
+        """
         if not _EXECUTION_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe label")
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
@@ -246,7 +257,7 @@ class DianaExecutor:
             if not math.isfinite(score):
                 raise ValueError("AlphaDiana returned a non-finite score")
             tokens = summary["total_tokens"]
-            return ExecutionEvidence(
+            evidence = ExecutionEvidence(
                 candidate_id,
                 "complete",
                 artifact_digest=artifact_digest,
@@ -270,9 +281,10 @@ class DianaExecutor:
                     wall_seconds=time.monotonic() - started,
                 ),
             )
+            return evidence, result
         except Exception as exc:
             # Private provider error messages can contain task answers or secrets.
-            return ExecutionEvidence(
+            evidence = ExecutionEvidence(
                 candidate_id,
                 "failed",
                 artifact_digest=artifact_digest,
@@ -283,6 +295,7 @@ class DianaExecutor:
                 ),
                 cost=ExecutionCost(wall_seconds=time.monotonic() - started),
             )
+            return evidence, None
         finally:
             # Credentials are needed only to launch the worker, never for replay storage.
             request_path.unlink(missing_ok=True)
