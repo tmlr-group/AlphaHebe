@@ -74,6 +74,7 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
                 metadata={
                     "hebe_training": {
                         "tokens_native": True,
+                        "trajectory_complete": True,
                         "round_id": plan.round_id,
                         "policy": asdict(plan.policy),
                         "sampling_plan": asdict(plan),

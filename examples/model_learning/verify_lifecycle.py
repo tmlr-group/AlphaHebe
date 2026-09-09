@@ -17,12 +17,14 @@ from verify_sampling import create_tiny_checkpoint
 from alphahebe.control.model import ModelOptimizationController
 from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.runs import RunRepository
 from alphahebe.runs.models import export_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelTrainingRequest
 
 
@@ -80,6 +82,7 @@ def main():
         output / "jobs",
         training,
         gpu=gpu,
+        harness=ModelHarnessConfig("hebe_local_model") if algorithm == "sft" else None,
         timeout_seconds=900,
         library_path=os.environ.get("LD_LIBRARY_PATH"),
     )
@@ -93,7 +96,14 @@ def main():
         23,
     )
     request = ModelTrainingRequest(
-        algorithm, baseline, plan, 2, 0.001, 8 if algorithm == "grpo" else 2, 64
+        algorithm,
+        baseline,
+        plan,
+        2,
+        0.001,
+        8 if algorithm == "grpo" else 2,
+        64,
+        data_selection=SFTSelection("all_valid", top_k_per_task=1) if algorithm == "sft" else None,
     )
     result = ModelOptimizationController(repository, trainer, evaluator).run("model-smoke", request)
     from alphahebe.artifacts.model import ModelCheckpoint

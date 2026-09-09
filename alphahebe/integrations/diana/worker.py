@@ -34,6 +34,10 @@ def run_request(request: dict) -> dict:
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
     material = request["agent"]
+    if "hebe_checkpoint_contract" in material["config"]:
+        from alphahebe.integrations.diana.model_config import validate_checkpoint_harness
+
+        validate_checkpoint_harness(AgentRegistry.get(material["name"]), material)
     if material["name"] == "hebe_local_model":
         from alphahebe.integrations.diana.model_harness import LocalModelHarness
 

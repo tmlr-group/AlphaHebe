@@ -50,6 +50,11 @@ class ModelOptimizationController:
         request.checkpoint.verify()
         trainer_binding = _binding(self.trainer.public_identity)
         promotion_binding = _binding(self.promotion.public_identity)
+        training_harness = json.loads(trainer_binding).get("harness_digest")
+        if training_harness is not None and training_harness != json.loads(promotion_binding).get(
+            "harness_digest"
+        ):
+            raise ValueError("training and model promotion must use the same configured harness")
         repository = self.repository
         repository.create_run(
             run_id,

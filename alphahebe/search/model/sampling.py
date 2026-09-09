@@ -105,6 +105,7 @@ class TrainingSample:
     policy: PolicyIdentity
     turns: tuple[TokenTurn, ...]
     reward: float
+    success: bool | None = None
 
     def __post_init__(self) -> None:
         _nonempty(self.round_id, "round_id")
@@ -119,6 +120,8 @@ class TrainingSample:
         object.__setattr__(self, "turns", tuple(self.turns))
         if type(self.reward) not in (int, float) or not math.isfinite(self.reward):
             raise ValueError("reward must be a finite number")
+        if self.success is not None and type(self.success) is not bool:
+            raise ValueError("success must be an explicit boolean or absent")
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,14 +171,14 @@ class TrainingBatch:
                 raise ValueError("GRPO requires native behavior log probabilities")
 
     def to_dict(self) -> dict:
-        return {"schema": "alphahebe.training-batch.v1", **asdict(self)}
+        return {"schema": "alphahebe.training-batch.v2", **asdict(self)}
 
     @classmethod
     def from_dict(cls, value: dict) -> TrainingBatch:
-        if (
-            set(value) != {"schema", "plan", "samples"}
-            or value["schema"] != "alphahebe.training-batch.v1"
-        ):
+        if set(value) != {"schema", "plan", "samples"} or value["schema"] not in {
+            "alphahebe.training-batch.v1",
+            "alphahebe.training-batch.v2",
+        }:
             raise ValueError("unsupported training batch schema")
         plan = dict(value["plan"])
         plan["policy"] = PolicyIdentity(**plan["policy"])

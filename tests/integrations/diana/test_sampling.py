@@ -31,11 +31,14 @@ def result():
                         "task_id": "task",
                         "sample_index": index,
                         "score": float(index),
+                        "correct": index == 1,
+                        "score_status": "valid_scored",
                         "ground_truth": "private-answer",
                         "rationale": "private-rationale",
                         "metadata": {
                             "hebe_training": {
                                 "tokens_native": True,
+                                "trajectory_complete": True,
                                 "round_id": request.round_id,
                                 "policy": asdict(request.policy),
                                 "sampling_plan": asdict(request),
@@ -53,6 +56,7 @@ def result():
 def test_json_roundtrip_preserves_plan_and_hides_private_evaluation_fields():
     batch = project_training_batch(plan(), result(), algorithm="grpo")
     assert [sample.reward for sample in batch.samples] == [0, 1]
+    assert [sample.success for sample in batch.samples] == [False, True]
     serialized = json.dumps(asdict(batch))
     assert "private-answer" not in serialized and "private-rationale" not in serialized
     assert batch.samples[0].turns[0].response_token_ids == (3,)
@@ -96,3 +100,32 @@ def test_actual_policy_must_match_requested_policy():
     output["records"][0]["metadata"]["hebe_training"]["policy"]["weights_digest"] = "d" * 64
     with pytest.raises(ValueError, match="policy"):
         project_training_batch(plan(), output, algorithm="grpo")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"score_status": "agent_error"},
+        {"finish_reason": "timeout"},
+        {"error": {"message": "failed"}},
+    ],
+)
+def test_failure_cannot_be_used_even_if_it_has_tokens_and_a_score(change):
+    output = result()
+    output["records"][0].update(change)
+    with pytest.raises(ValueError, match="completed"):
+        project_training_batch(plan(), output, algorithm="sft")
+
+
+def test_partial_capture_is_rejected():
+    output = result()
+    output["records"][0]["metadata"]["hebe_training"]["trajectory_complete"] = False
+    with pytest.raises(ValueError, match="partial trajectory"):
+        project_training_batch(plan(), output, algorithm="sft")
+
+
+def test_success_comes_from_scorer_not_agent_claim():
+    output = result()
+    output["records"][0]["metadata"]["hebe_training"]["success"] = True
+    batch = project_training_batch(plan(), output, algorithm="sft")
+    assert batch.samples[0].success is False

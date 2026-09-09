@@ -12,6 +12,7 @@ from typing import Protocol
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint, PolicyIdentity
 from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.search.model.selection import SFTSelection
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,7 @@ class ModelTrainingRequest:
     learning_rate: float
     micro_batch_size: int
     max_prompt_tokens: int
+    data_selection: SFTSelection | None = None
 
     def __post_init__(self):
         if self.algorithm not in {"sft", "grpo"}:
@@ -44,7 +46,14 @@ class ModelTrainingRequest:
             raise ValueError("learning_rate must be positive and finite")
         if self.algorithm == "grpo" and self.sampling.group_size < 2:
             raise ValueError("GRPO requires multiple samples per group")
-        if len(self.sampling.task_ids) * self.sampling.group_size % self.micro_batch_size:
+        if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):
+            raise ValueError("SFT requires an explicit data_selection policy")
+        if self.algorithm == "grpo" and self.data_selection is not None:
+            raise ValueError("SFT data_selection must not filter GRPO groups")
+        if (
+            self.algorithm == "grpo"
+            and len(self.sampling.task_ids) * self.sampling.group_size % self.micro_batch_size
+        ):
             raise ValueError("full sampling batch must divide into microbatches")
 
     @property
@@ -62,6 +71,8 @@ class ModelTrainingRequest:
         plan = dict(value["sampling"])
         plan["policy"] = PolicyIdentity(**plan["policy"])
         value["sampling"] = SamplingPlan(**plan)
+        if value.get("data_selection") is not None:
+            value["data_selection"] = SFTSelection(**value["data_selection"])
         return cls(**value)
 
 

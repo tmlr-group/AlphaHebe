@@ -15,6 +15,7 @@ from pathlib import Path
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
@@ -32,6 +33,7 @@ class ApolloTrainingBackend:
         training_envelope: EvaluationEnvelope,
         *,
         gpu: str,
+        harness: ModelHarnessConfig | None = None,
         timeout_seconds: float = 1800,
         library_path: str | None = None,
     ):
@@ -53,33 +55,44 @@ class ApolloTrainingBackend:
         self.gpu = gpu
         self.timeout = timeout_seconds
         self.library_path = library_path
+        if harness is not None and not isinstance(harness, ModelHarnessConfig):
+            raise TypeError("harness must be a ModelHarnessConfig")
+        self.harness = harness
 
     @property
     def public_identity(self) -> dict:
         return {
             "provider": "alphaapollo",
-            "interface": "alphahebe.training-job.v1",
+            "interface": "alphahebe.training-job.v2",
             "python": str(self.python),
             "gpu": self.gpu,
             "timeout_seconds": self.timeout,
             "library_path": self.library_path,
             "training": self.envelope.public_identity(),
+            "harness_digest": self.harness.digest if self.harness is not None else None,
         }
 
     def train(self, request: ModelTrainingRequest, *, job_id: str) -> ModelTrainingResult:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", job_id):
             raise ValueError("training job ID must be a safe label")
         request.checkpoint.verify()
+        if request.algorithm == "sft" and self.harness is None:
+            raise ValueError("SFT requires an explicit Diana harness configuration")
+        if request.algorithm == "grpo" and self.harness is not None:
+            raise ValueError(
+                "configurable checkpoint harnesses are SFT-only; GRPO uses its live-token adapter"
+            )
         output = self.root / job_id
         if output.resolve().is_relative_to(Path(request.checkpoint.directory).resolve()):
             raise ValueError("training must not write into its baseline model")
         output.mkdir(parents=True, mode=0o700, exist_ok=False)
         body = {
-            "schema": "alphahebe.training-job.v1",
+            "schema": "alphahebe.training-job.v2",
             "job_id": job_id,
             "request": asdict(request),
             "training_envelope": asdict(self.envelope),
             "output_dir": str(output),
+            "harness": asdict(self.harness) if self.harness is not None else None,
         }
         path = output / "job.json"
         path.write_bytes(canonical_bytes(body))
@@ -125,7 +138,7 @@ class ApolloTrainingBackend:
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)
-        if receipt.get("schema") != "alphahebe.training-receipt.v1":
+        if receipt.get("schema") != "alphahebe.training-receipt.v2":
             raise ValueError("unsupported training receipt schema")
         if (
             receipt["job_id"] != job_id
@@ -137,6 +150,8 @@ class ApolloTrainingBackend:
             self.envelope.public_identity()
         ):
             raise ValueError("training receipt used a different sampling/scoring envelope")
+        if receipt["harness_digest"] != (self.harness.digest if self.harness is not None else None):
+            raise ValueError("training receipt used a different harness")
         result = ModelTrainingResult(
             request.digest,
             tuple(
@@ -149,6 +164,8 @@ class ApolloTrainingBackend:
                 "runtime": receipt["runtime"],
                 "training_identity": receipt["training_identity"],
                 "training_data_digests": receipt["training_data_digests"],
+                "selection": receipt.get("selection"),
+                "harness_digest": receipt["harness_digest"],
             },
             tuple(CheckpointFile(**item) for item in receipt["retained_files"]),
         )

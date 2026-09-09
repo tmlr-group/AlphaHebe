@@ -1,8 +1,10 @@
 """Real process timeout/exit tests; no simulated training success is claimed."""
 
+import json
 import subprocess
 import sys
 import time
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,9 @@ import pytest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo import jobs
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
+from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelTrainingRequest
 
 
@@ -23,7 +27,7 @@ def request_and_backend(tmp_path):
         root, format="test", tokenizer_files=("tokenizer",), template_files=("template",)
     )
     plan = SamplingPlan("test", model.policy, ("train",), 2, 4, 1.0, 0)
-    request = ModelTrainingRequest("sft", model, plan, 1, 0.001, 2, 64)
+    request = ModelTrainingRequest("sft", model, plan, 1, 0.001, 2, 64, SFTSelection("all_valid"))
     envelope = EvaluationEnvelope(
         {
             "benchmark_name": "custom",
@@ -34,7 +38,12 @@ def request_and_backend(tmp_path):
         }
     )
     backend = jobs.ApolloTrainingBackend(
-        sys.executable, tmp_path / "jobs", envelope, gpu="0", timeout_seconds=1
+        sys.executable,
+        tmp_path / "jobs",
+        envelope,
+        gpu="0",
+        timeout_seconds=1,
+        harness=ModelHarnessConfig("hebe_local_model"),
     )
     return request, backend
 
@@ -100,3 +109,57 @@ def test_job_output_must_not_modify_baseline(tmp_path):
     with pytest.raises(ValueError, match="baseline"):
         backend.train(request, job_id="job")
     request.checkpoint.verify()
+
+
+def test_sft_missing_harness_fails_without_creating_job(tmp_path):
+    request, backend = request_and_backend(tmp_path)
+    backend.harness = None
+    with pytest.raises(ValueError, match="explicit Diana harness"):
+        backend.train(request, job_id="missing-harness")
+    assert not backend.root.exists()
+
+
+def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monkeypatch):
+    from alphahebe.integrations.apollo import job_worker
+
+    request, backend = request_and_backend(tmp_path)
+    request = replace(request, data_selection=SFTSelection("score_threshold", score_threshold=2))
+    batch = TrainingBatch(
+        request.sampling,
+        tuple(
+            TrainingSample(
+                "test",
+                "train",
+                index,
+                request.checkpoint.policy,
+                (TokenTurn((1,), (2,), (1,)),),
+                float(index),
+                index == 1,
+            )
+            for index in range(2)
+        ),
+    )
+    monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *args, **kwargs: batch)
+    monkeypatch.setattr(
+        job_worker.subprocess, "run", lambda *args, **kwargs: pytest.fail("trainer must not launch")
+    )
+    output = tmp_path / "private-job"
+    output.mkdir()
+    monkeypatch.chdir(output)
+    body = {
+        "schema": "alphahebe.training-job.v2",
+        "job_id": "selection-test",
+        "request": asdict(request),
+        "training_envelope": asdict(backend.envelope),
+        "output_dir": str(output),
+        "harness": asdict(backend.harness),
+    }
+    with pytest.raises(ValueError, match="insufficient"):
+        job_worker.run_job(body)
+    report = json.loads((output / "selection.json").read_text())
+    assert report["status"] == "insufficient" and report["selected_count"] == 0
+    assert len(report["decisions"]) == 2
+    assert (output / "source-batch.json").is_file()
+    assert not (output / "native").exists()
+    assert not (output / "receipt.json").exists()
