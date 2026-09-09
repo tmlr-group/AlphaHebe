@@ -24,7 +24,9 @@ from alphahebe.search.model.sampling import TokenTurn
 
 
 class LiveChatBackend:
-    def __init__(self, client, tokenizer, plan, prompt_length, publication, trace_directory=None):
+    def __init__(
+        self, client, tokenizer, plan, prompt_length, publication, trace_directory=None, timeout=300
+    ):
         if version("vllm") != "0.12.0":
             raise ValueError("live OpenCode capture requires the tested vLLM 0.12.0 parser")
         self.client, self.tokenizer, self.plan = client, tokenizer, plan
@@ -32,6 +34,7 @@ class LiveChatBackend:
         self.model_name = "hebe-" + plan.policy.weights_digest
         self.publication = publication
         self.trace_directory = trace_directory
+        self.timeout = timeout
 
     def complete(self, request):
         from vllm.entrypoints.openai.protocol import ChatCompletionRequest
@@ -55,17 +58,20 @@ class LiveChatBackend:
             raise ValueError("native multi-turn prompt exceeds the configured bound")
         call_id = "chatcmpl-" + uuid.uuid4().hex
         native = asyncio.run(
-            self.client.generate(
-                request_id=f"{self.publication}:{call_id}",
-                prompt_ids=ids,
-                sampling_params={
-                    "temperature": self.plan.temperature,
-                    "top_p": 1.0,
-                    "top_k": -1,
-                    "max_tokens": self.plan.max_new_tokens,
-                    "seed": request["seed"],
-                    "logprobs": True,
-                },
+            asyncio.wait_for(
+                self.client.generate(
+                    request_id=f"{self.publication}:{call_id}",
+                    prompt_ids=ids,
+                    sampling_params={
+                        "temperature": self.plan.temperature,
+                        "top_p": 1.0,
+                        "top_k": -1,
+                        "max_tokens": self.plan.max_new_tokens,
+                        "seed": request["seed"],
+                        "logprobs": True,
+                    },
+                ),
+                timeout=self.timeout,
             )
         )
         if native.stop_reason != "completed" or native.log_probs is None:
@@ -136,7 +142,9 @@ def register_live_opencode(client, tokenizer, plan, prompt_length, publication, 
         raise ValueError("harness context limit is smaller than the training sequence bound")
     traces = Path(directory) / "native-calls"
     traces.mkdir(mode=0o700, exist_ok=False)
-    backend = LiveChatBackend(client, tokenizer, plan, prompt_length, publication, traces)
+    backend = LiveChatBackend(
+        client, tokenizer, plan, prompt_length, publication, traces, timeout=settings["timeout"]
+    )
     lock = threading.Lock()
 
     class LiveOpenCode(Agent):

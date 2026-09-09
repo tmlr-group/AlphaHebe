@@ -1,5 +1,6 @@
 """Real cached tokenizer/vLLM parser with constructed native outputs, not GPU evidence."""
 
+import asyncio
 import os
 from types import SimpleNamespace
 
@@ -92,3 +93,20 @@ def test_unparseable_tool_action_does_not_become_final_answer(setup):
     client.output = "<tool_call>NOT JSON</tool_call>"
     with pytest.raises(ValueError, match="unparseable"):
         backend.complete(capture.prepare(request))
+
+
+def test_stalled_native_client_respects_episode_timeout(setup):
+    client, backend, capture, request = setup
+    cancelled = []
+
+    async def stalled(**kwargs):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(True)
+
+    client.generate = stalled
+    backend.timeout = 0.01
+    with pytest.raises(TimeoutError):
+        backend.complete(capture.prepare(request))
+    assert cancelled == [True]
