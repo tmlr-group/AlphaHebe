@@ -95,6 +95,7 @@ class CodexProposer:
             "version": subprocess.check_output([codex, "--version"], text=True).strip(),
             "instructions_digest": digest(_INSTRUCTIONS),
             "isolation": "bubblewrap-v1",
+            "subagents": False,
         }
 
     def command(self, inputs: Path, output: Path) -> list[str]:
@@ -164,7 +165,11 @@ class CodexProposer:
             "-m",
             self.model,
         ]
-        settings = {"model_reasoning_effort": self.effort}
+        settings = {
+            "model_reasoning_effort": self.effort,
+            "features.multi_agent": False,
+            "features.multi_agent_v2": False,
+        }
         if not self.auth_file:
             settings.update(
                 {

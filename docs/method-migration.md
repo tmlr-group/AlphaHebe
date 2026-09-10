@@ -92,6 +92,47 @@ Live demonstrations make model calls and are bounded to one iteration, at most
 six GEPA training evaluations or two Meta-Harness training evaluations, plus
 the independent gate and one replay. This is an integration exercise.
 
+## Real API and benchmark smoke
+
+`examples/benchmark_smoke.py` evaluates the first two official GSM8K training
+rows and first two test rows, downloaded at an immutable upstream revision and
+verified against full-file SHA-256 hashes. It uses the custom-task interface to
+preserve an explicit training/held-out split. The solver and proposer are real
+models; there is no fixture response or synthesized benchmark answer.
+
+```bash
+python examples/benchmark_smoke.py --method gepa \
+  --image "$PI_IMAGE" --dataset-cache runs/datasets --output runs/gsm8k-gepa \
+  --solver-base-url "$SOLVER_URL" --solver-model "$SOLVER_MODEL" \
+  --solver-key-env SOLVER_API_KEY \
+  --proposer-base-url "$PROPOSER_URL" --proposer-model "$PROPOSER_MODEL" \
+  --proposer-key-env PROPOSER_API_KEY
+```
+
+Repeat with `--method meta_harness` and a fresh output directory for Codex/Pi
+source search. The script saves dataset provenance and configuration, performs
+one search iteration, independent promotion, export, unchanged-journal resume
+and separate-process replay. It removes its temporary source checkout before
+resume/replay. Inspect `smoke.json` for individual scores; a completed run is a
+runtime smoke result, not evidence of improved benchmark quality. A tied winner
+may legitimately retain the baseline. Calls can consume real API quota; the
+method budgets bound complete evaluations, not internal solver tool turns.
+
+For the SJTU service, the documented base is
+`https://example.invalid/model-service`; live model IDs must be obtained from its
+`models` endpoint. GEPA and Pi use Chat Completions; Codex requires working
+Responses tool calls. The basic proposer explicitly disables Codex subagent
+tools, including the tool namespace rejected by this service's Responses
+conversion layer. CLI metadata for third-party models may be unavailable; this
+is reported by Codex rather than replaced with an invented model profile.
+
+Build the current pinned Diana image before live Pi calls. Pi 0.85.1 requires
+`${DIANA_MODEL_API_KEY}` in its generated provider configuration; a bare variable
+name is sent as a literal key. The credential itself remains in the isolated
+runtime environment and is never written into candidate artifacts. Earlier
+images with the bare reference work against permissive fixtures but fail real
+authentication. Native regression fixtures now validate the Authorization header.
+
 ## Configure an application run
 
 `python -m alphahebe.integrations.diana.optimize CONFIG.json --output NEW_DIRECTORY`
