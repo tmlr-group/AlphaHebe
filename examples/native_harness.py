@@ -112,9 +112,13 @@ def run(
     model: str = "fixture-v1",
     credential_env: str | None = None,
     evaluation_pause: float = 0,
+    task_timeout: float = 90,
 ) -> dict:
     if not math.isfinite(evaluation_pause) or evaluation_pause < 0:
         raise ValueError("evaluation_pause must be nonnegative and finite")
+
+    if not math.isfinite(task_timeout) or task_timeout <= 0:
+        raise ValueError("task_timeout must be positive and finite")
 
     class PacedCollector(RepositoryEvidenceCollector):
         def collect(self, version, candidate_id):
@@ -138,7 +142,7 @@ def run(
             "image": image,
             "model": model,
             "api_base": api_base,
-            "timeout": 90,
+            "timeout": task_timeout,
             "system_prompt": (
                 "The task workspace is /work. Use the shell to read /work/marker.txt if present; "
                 "otherwise keep the workspace empty. "
@@ -204,7 +208,7 @@ def run(
                         ]
                     },
                 },
-                timeout_seconds=120,
+                timeout_seconds=task_timeout + 30,
                 credential_env={"api_key": credential_env} if credential_env else {},
             )
             (private / f"{authority}.json").write_text(json.dumps(asdict(envelope), indent=2))
@@ -279,6 +283,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--evaluation-pause", type=float, default=0, help="Seconds before each evaluation"
     )
+    parser.add_argument("--task-timeout", type=float, default=90)
     args = parser.parse_args()
     context = fixture_server() if args.fixture else nullcontext((args.api_base, []))
     with context as (endpoint, _requests):
@@ -293,6 +298,7 @@ if __name__ == "__main__":
                     model=args.model,
                     credential_env=args.credential_env,
                     evaluation_pause=args.evaluation_pause,
+                    task_timeout=args.task_timeout,
                 )
             )
         )
