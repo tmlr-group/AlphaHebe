@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from dataclasses import asdict
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnve
 
 
 def run(args):
+    if not math.isfinite(args.task_timeout) or args.task_timeout <= 0:
+        raise ValueError("task_timeout must be positive and finite")
     dataset = args.dataset.resolve()
     files = sorted(dataset.glob("*.parquet"))
     if not files:
@@ -33,7 +36,7 @@ def run(args):
             "max_concurrent": 1,
             "task_retries": 0,
         },
-        timeout_seconds=660,
+        timeout_seconds=2 * args.task_timeout + 60,
         credential_env={"api_key": args.credential_env},
     )
     agent = {
@@ -43,7 +46,7 @@ def run(args):
             "image": args.image,
             "api_base": args.api_base,
             "model": args.model,
-            "timeout": 300,
+            "timeout": args.task_timeout,
             "max_tokens": 8192,
             "system_prompt": (
                 "Solve the mathematics problem carefully. The workspace is /work. "
@@ -80,4 +83,5 @@ if __name__ == "__main__":
     parser.add_argument("--api-base", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--credential-env", required=True)
+    parser.add_argument("--task-timeout", type=float, default=300)
     run(parser.parse_args())
