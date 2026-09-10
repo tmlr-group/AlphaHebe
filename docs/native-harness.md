@@ -160,7 +160,9 @@ Repeat for `deepseek_harness` with a fresh output directory. Freeze and record t
 source dataset revision before downloading; the smoke records parquet SHA256,
 row indices, runtime identity, task rewards and failure status. It requires both
 tasks to complete with valid scores; accuracy is reported separately and is not
-a statistical benchmark estimate. Private result files contain the native task
+a statistical benchmark estimate. `--task-timeout` sets a bounded per-task budget
+(default 300 seconds); the evaluator deadline includes both tasks and cleanup.
+Private result files contain the native task
 IDs, dataset digest and scorer evidence. Keep them outside exported artifacts.
 
 Issue #1 live acceptance uses `HuggingFaceH4/aime_2024` revision
