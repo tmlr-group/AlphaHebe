@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Protocol
 
 from alphahebe._internal.immutable import freeze_mapping
@@ -89,6 +89,32 @@ class TrainingCheckpoint:
 
 
 @dataclass(frozen=True, slots=True)
+class TrainingCost:
+    """Job wall time and observed sampling usage; None means not measured.
+
+    Tokens/calls cover sampling, not optimizer passes or provider billing.
+    Keep ExecutionCost's field names without its zero-as-default semantics.
+    """
+
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    model_calls: int | None = None
+    tool_calls: int | None = None
+    wall_seconds: float | None = None
+
+    def __post_init__(self):
+        for name in ("prompt_tokens", "completion_tokens", "model_calls", "tool_calls"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(f"{name} must be a non-negative integer or None")
+        value = self.wall_seconds
+        if value is not None and (
+            type(value) not in (int, float) or not math.isfinite(value) or value < 0
+        ):
+            raise ValueError("wall_seconds must be finite and non-negative or None")
+
+
+@dataclass(frozen=True, slots=True)
 class ModelTrainingResult:
     request_digest: str
     checkpoints: tuple[TrainingCheckpoint, ...]
@@ -96,8 +122,11 @@ class ModelTrainingResult:
     receipt_sha256: str
     provenance: Mapping[str, object]
     retained_files: tuple[CheckpointFile, ...] = ()
+    cost: TrainingCost = field(default_factory=TrainingCost)
 
     def __post_init__(self):
+        if not isinstance(self.cost, TrainingCost):
+            raise TypeError("training cost must be TrainingCost")
         object.__setattr__(self, "checkpoints", tuple(self.checkpoints))
         if not self.checkpoints or any(
             not isinstance(item, TrainingCheckpoint) for item in self.checkpoints

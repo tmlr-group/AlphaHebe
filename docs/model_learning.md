@@ -130,6 +130,24 @@ job launcher is provided by `ApolloTrainingBackend` below.
 
 ## Durable lifecycle
 
+Completed training executions persist `ModelTrainingResult.cost` alongside the
+checksummed receipt. `TrainingCost` uses the usual execution-cost keys, with
+`null` for unavailable measurements instead of a fabricated zero. Existing v2
+receipts without the additive `cost` field remain readable as unknown cost;
+historical execution records are not rewritten.
+
+The Apollo worker measures `wall_seconds` with a monotonic clock from job entry
+through sampling, training, checkpoint validation and evidence preparation,
+excluding parent process startup and receipt writing. `prompt_tokens`,
+`completion_tokens` and `model_calls` sum actual recorded native calls: the full
+source batch before SFT selection, or every GRPO sampling round. Each call's
+context is counted again when resubmitted; all generated tokens count regardless
+of supervision mask. These are observed sampling counts, not billed usage,
+training forward/backward token counts, or a GPU-time/currency estimate.
+`tool_calls` remains unknown because the canonical training batch does not attest
+tool usage. Failed/cancelled jobs do not produce a completed cost receipt; their
+partial costs remain unavailable. Protected evaluation costs remain separate.
+
 The public model-learning path consists of:
 
 - `search/model/training.py`: neutral training request, checkpoint steps and a

@@ -157,6 +157,7 @@ class ModelOptimizationController:
             execution_id,
             status="complete",
             evidence_ref=f"training-receipt://sha256/{result.receipt_sha256}",
+            cost=asdict(result.cost),
             runtime_checkpoint_ref=versions[-1].artifact_ref,
             reproduction=ReproductionReport(
                 runtime_resume=ReproductionStatus(

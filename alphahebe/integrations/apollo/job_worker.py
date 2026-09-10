@@ -7,6 +7,7 @@ import json
 import signal
 import subprocess
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -16,11 +17,13 @@ from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canoni
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.search.model.sampling import TrainingBatch
 from alphahebe.search.model.selection import SFTDataset
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost
 
 
 def run_job(body: dict) -> None:
+    started = time.monotonic()
     if (
         set(body) != {"schema", "job_id", "request", "training_envelope", "output_dir", "harness"}
         or body["schema"] != "alphahebe.training-job.v2"
@@ -60,6 +63,7 @@ def run_job(body: dict) -> None:
         ):
             raise ValueError("sampled SFT prompt exceeds the requested bound")
         (output / "source-batch.json").write_bytes(canonical_bytes(batch.to_dict()))
+        sampling_paths = [output / "source-batch.json"]
         dataset = SFTDataset(
             batch,
             request.data_selection,
@@ -131,6 +135,10 @@ def run_job(body: dict) -> None:
             for step in range(1, request.total_steps + 1)
         ]
         data_digests = [item["batch_sha256"] for item in native["rounds"]]
+        sampling_paths = [
+            native_output / "sampling" / f"step-{item['step']}" / "batch.json"
+            for item in native["rounds"]
+        ]
     if (
         native["status"] != "complete"
         or native["algorithm"] != request.algorithm
@@ -170,11 +178,13 @@ def run_job(body: dict) -> None:
         )
         for path in retained_paths
     ]
+    cost = _sampling_cost(sampling_paths)
     receipt = {
         "schema": "alphahebe.training-receipt.v2",
         "job_id": body["job_id"],
         "request_digest": request.digest,
         "status": "complete",
+        "cost": asdict(TrainingCost(**cost, wall_seconds=time.monotonic() - started)),
         "training_identity": envelope.public_identity(),
         "training_data_digests": data_digests,
         "checkpoints": checkpoints,
@@ -188,6 +198,23 @@ def run_job(body: dict) -> None:
     }
     with (output / "receipt.json").open("xb") as target:
         target.write(canonical_bytes(receipt))
+
+
+def _sampling_cost(paths: list[Path]) -> dict[str, int]:
+    """Count actual calls before SFT filtering, or across all GRPO rounds."""
+    prompt_tokens = completion_tokens = model_calls = 0
+    for path in paths:
+        batch = TrainingBatch.from_dict(json.loads(path.read_bytes()))
+        for sample in batch.samples:
+            for turn in sample.turns:
+                prompt_tokens += len(turn.prompt_token_ids)
+                completion_tokens += len(turn.response_token_ids)
+                model_calls += 1
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "model_calls": model_calls,
+    }
 
 
 def _cancel(signum, frame):

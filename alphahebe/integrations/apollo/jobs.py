@@ -20,6 +20,7 @@ from alphahebe.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,
+    TrainingCost,
 )
 
 
@@ -183,6 +184,7 @@ class ApolloTrainingBackend:
                 "harness_digest": receipt["harness_digest"],
             },
             tuple(CheckpointFile(**item) for item in receipt["retained_files"]),
+            cost=TrainingCost(**receipt.get("cost", {})),
         )
         result.verify(request)
         return result
