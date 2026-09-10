@@ -230,7 +230,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
     if result.reason == "no_change":
         # An unchanged winner still needs a held-out baseline measurement and a
         # valid export/replay target. Do not rerun it as a fictitious new candidate.
-        collectors[1].collect(baseline, "incumbent")
+        heldout = collectors[1].collect(baseline, "incumbent")
+        if heldout.status != "complete":
+            raise RuntimeError("Promotion execution failed; inspect private evidence")
         execution_id = collectors[1].execution_id_for("incumbent")
     else:
         if result.incumbent.status != "complete" or result.candidate.status != "complete":
