@@ -126,3 +126,27 @@ def test_unchanged_gepa_winner_gets_heldout_evidence_and_can_resume(tmp_path, mo
     n_requests = len(requests)
     assert run(config, output, resume=True, reflection=model) == result
     assert len(requests) == n_requests and not model.calls
+
+
+def test_failed_execution_preserves_failure_evidence_and_is_not_repeated(tmp_path):
+    pytest.importorskip("gepa")
+    config = configuration("http://127.0.0.1:1/v1")
+    config["optimizer"]["steps"] = 0
+    config["search"]["timeout_seconds"] = 0.01
+    output = tmp_path / "failed"
+    with pytest.raises(RuntimeError, match="method_failed"):
+        run(config, output, reflection=Reflection())
+    path = output / "private/search-calls.json"
+    original = path.read_bytes()
+    calls = json.loads(original)["state"]["calls"]
+    assert len(calls) == 1
+    evidence = calls[0]["result"]
+    assert evidence["status"] == "failed"
+    assert "TimeoutExpired" in evidence["error"]
+    repository = RunRepository(output / "history")
+    executions = repository.list_executions("gepa")
+    assert len(executions) == 1 and executions[0].status == "failed"
+    with pytest.raises(RuntimeError, match="method_failed"):
+        run(config, output, resume=True, reflection=Reflection())
+    assert path.read_bytes() == original
+    assert len(repository.list_executions("gepa")) == 1

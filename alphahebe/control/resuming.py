@@ -44,8 +44,12 @@ class JournalEvidenceCollector:
             if self.authority == "search"
             else execution.protected_evidence_ref
         )
-        if execution.artifact_version_id != version.version_id or execution.status != "complete":
-            raise ValueError("Resume requires a completed matching execution")
+        expected_status = "complete" if evidence.status == "complete" else "failed"
+        if (
+            execution.artifact_version_id != version.version_id
+            or execution.status != expected_status
+        ):
+            raise ValueError("Cached evidence requires a matching terminal execution")
         if not recorded or recorded.rsplit("/", 1)[-1] != _evidence_digest(evidence):
             raise ValueError("Cached evidence differs from durable execution")
         self.evidence[candidate_id] = evidence
