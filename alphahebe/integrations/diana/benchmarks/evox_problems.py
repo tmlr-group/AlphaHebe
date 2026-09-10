@@ -19,6 +19,8 @@ from alphadiana.benchmarks.registry import BenchmarkRegistry
 from alphadiana.scorer.base import Scorer, ScoreResult
 from alphadiana.scorer.registry import ScorerRegistry
 
+from ._source_output import complete_source_output
+
 _REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
 _FENCE_RE = re.compile(r"```[A-Za-z0-9_+.-]*\s*\n(.*?)```", re.DOTALL)
@@ -256,7 +258,7 @@ class EvoXProblemsScorer(Scorer):
 
     def score(self, task: Any, response: Any) -> ScoreResult:
         expected = str(task.ground_truth)
-        predicted = None if response.answer is None else str(response.answer)
+        predicted = complete_source_output(response)
         if not predicted or not predicted.strip():
             return ScoreResult(
                 False, self._failure_score, expected, predicted, "No source produced"

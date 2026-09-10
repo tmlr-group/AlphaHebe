@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import re
 import shutil
 from importlib.metadata import PackageNotFoundError, version
@@ -14,6 +15,8 @@ from alphadiana.benchmarks.base import Benchmark, BenchmarkTask
 from alphadiana.benchmarks.registry import BenchmarkRegistry
 from alphadiana.scorer.base import Scorer, ScoreResult
 from alphadiana.scorer.registry import ScorerRegistry
+
+from ._source_output import complete_source_output
 
 _FENCE_RE = re.compile(r"```([A-Za-z0-9_+.-]*)\s*\n(.*?)```", re.DOTALL)
 _LANGUAGE_ALIASES = {
@@ -212,11 +215,13 @@ class ALEBenchScorer(Scorer):
         duration = config.get("session_duration_seconds")
         self._session_duration_seconds = None if duration is None else float(duration)
         self._failure_score = float(config.get("failure_score", self._failure_score))
+        if not math.isfinite(self._failure_score) or self._failure_score >= 0:
+            raise ValueError("ALE-Bench failure_score must be finite and negative")
         self._reuse_containers = bool(config.get("reuse_containers", False))
 
     def score(self, task: Any, response: Any) -> ScoreResult:
         expected = str(task.ground_truth)
-        predicted = None if response.answer is None else str(response.answer)
+        predicted = complete_source_output(response)
         if not predicted or not predicted.strip():
             return ScoreResult(False, self._failure_score, expected, predicted, "No code produced")
         session = None
@@ -255,17 +260,23 @@ class ALEBenchScorer(Scorer):
                     judge_version=judge_version,
                     reuse_containers=self._reuse_containers,
                 )
-                score_factor = 1.0 if task.metadata["score_type"] == "maximize" else -1.0
-                score = (
-                    float(result.overall_absolute_score)
-                    * score_factor
-                    / int(task.metadata["public_seed_count"])
-                )
-                if result.overall_judge_result.value != "ACCEPTED" and score_factor < 0:
+                accepted = result.overall_judge_result.value == "ACCEPTED"
+                relative_score = result.overall_relative_score
+                if accepted:
+                    if relative_score is None:
+                        raise ValueError("ALE-Bench accepted result has no official relative score")
+                    score = float(relative_score) / int(task.metadata["public_seed_count"])
+                    if not math.isfinite(score) or score < 0:
+                        raise ValueError(
+                            "ALE-Bench official public relative score must be "
+                            "finite and non-negative"
+                        )
+                else:
                     score = self._failure_score
                 metadata = {
                     "evaluation_mode": "public",
                     "absolute_score": result.overall_absolute_score,
+                    "relative_score": relative_score,
                     "judge_result": result.overall_judge_result.value,
                 }
             else:

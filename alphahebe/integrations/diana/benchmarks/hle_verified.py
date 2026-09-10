@@ -6,12 +6,12 @@ import base64
 import io
 import json
 import re
-import unicodedata
 from typing import Any
 
 from alphadiana.benchmarks.base import Benchmark, BenchmarkTask, load_dataset_with_retry
 from alphadiana.benchmarks.registry import BenchmarkRegistry
 from alphadiana.scorer.base import Scorer, ScoreResult
+from alphadiana.scorer.exact_match import ExactMatchScorer
 from alphadiana.scorer.registry import ScorerRegistry
 
 try:
@@ -21,10 +21,6 @@ except ImportError:
 
 _DEFAULT_DATASET = "skylenage/HLE-Verified"
 _DEFAULT_REVISION = "0bc83643672d4f68a5f89998617a639d85e7318b"
-_CHOICE_RE = re.compile(
-    r"(?:FINAL\s+ANSWER|ANSWER|OPTION)\s*(?:IS|:)?\s*[\(\[]?([A-Z])[\)\]]?",
-    re.IGNORECASE,
-)
 _JUDGE_SYSTEM = """You grade HLE-Verified answers. Compare the candidate answer with the
 reference answer for the supplied question. Accept mathematically or semantically equivalent
 answers, but reject incomplete, merely related, or contradictory answers. Return only JSON with
@@ -198,18 +194,6 @@ class HLEVerifiedBenchmark(Benchmark):
         return "hle_verified"
 
 
-def _normalized_answer(value: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-
-def _choice(value: str) -> str | None:
-    text = unicodedata.normalize("NFKC", value).strip()
-    if re.fullmatch(r"[A-Za-z]", text):
-        return text.upper()
-    matches = _CHOICE_RE.findall(text)
-    return matches[-1].upper() if matches else None
-
-
 class HLEVerifiedScorer(Scorer):
     """Deterministic MCQ grading plus protected LLM semantic grading."""
 
@@ -276,17 +260,11 @@ class HLEVerifiedScorer(Scorer):
             return ScoreResult(False, 0.0, expected, predicted, "No answer was produced")
 
         answer_type = str(task.metadata.get("answer_type", ""))
+        exact_result = ExactMatchScorer().score(task, response)
         if answer_type == "multipleChoice":
-            correct = _choice(predicted) == _choice(expected)
-            return ScoreResult(
-                correct,
-                1.0 if correct else 0.0,
-                expected,
-                predicted,
-                "Compared normalized multiple-choice labels",
-            )
-        if _normalized_answer(predicted) == _normalized_answer(expected):
-            return ScoreResult(True, 1.0, expected, predicted, "Normalized exact match")
+            return exact_result
+        if exact_result.correct:
+            return exact_result
         try:
             correct, rationale = self._judge(task, predicted)
         except Exception as exc:

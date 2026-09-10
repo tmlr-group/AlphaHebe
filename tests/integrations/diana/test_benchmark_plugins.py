@@ -6,12 +6,33 @@ from types import SimpleNamespace
 
 import pytest
 from alphadiana.benchmarks.base import BenchmarkTask
+from alphadiana.harness.direct_llm import DirectLLMAgent
 
 from alphahebe.integrations.diana.benchmarks import ale_bench, evox_problems, hle_verified
 
 
-def response(answer):
-    return SimpleNamespace(answer=answer)
+def response(answer, *, raw_output=""):
+    return SimpleNamespace(answer=answer, raw_output=raw_output)
+
+
+def direct_llm_response(monkeypatch, task, raw_output):
+    agent = DirectLLMAgent()
+    agent.setup(
+        {
+            "model": "fixture",
+            "api_base": "https://model.invalid/v1",
+            "stream": False,
+            "capture_logprobs": False,
+            "max_tokens": 64,
+            "max_retries": 0,
+        }
+    )
+    monkeypatch.setattr(
+        agent,
+        "_call_non_streaming",
+        lambda _request: (raw_output, "stop", {}, "", []),
+    )
+    return agent.solve(task)
 
 
 def test_hle_verified_loads_images_filters_and_hides_answers(monkeypatch):
@@ -55,6 +76,28 @@ def test_hle_verified_loads_images_filters_and_hides_answers(monkeypatch):
     scorer.setup({})
     result = scorer.score(tasks[0], response("The final answer is (b)."))
     assert result.correct and result.score == 1.0
+
+
+def test_hle_verified_reuses_diana_exact_match_choice_handling():
+    scorer = hle_verified.HLEVerifiedScorer()
+    scorer.setup({})
+    task = BenchmarkTask(
+        "hle_verified_choice",
+        "Pick one",
+        "B",
+        {"answer_type": "multipleChoice", "category": "fixture"},
+    )
+
+    assert scorer.score(task, response("(B)")).correct
+    assert scorer.score(task, response(r"\boxed{B}")).correct
+
+    task.ground_truth = "C"
+    result = scorer.score(
+        task,
+        response("Answer: Cannot determine from the information given."),
+    )
+    assert not result.correct
+    assert result.score == 0.0
 
 
 def test_hle_verified_uses_semantic_judge_without_leaking_key(monkeypatch):
@@ -111,17 +154,17 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
         def result():
             return SimpleNamespace(
                 overall_absolute_score=12,
-                overall_relative_score=0.4,
+                overall_relative_score=40,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
             )
 
         def public_eval(self, code, **kwargs):
-            assert code == "int main() {}"
+            assert code == ("#include <iostream>\nint main() { std::cout << 0; return 0; }")
             assert kwargs["code_language"] == "cpp20"
             return self.result()
 
         def private_eval(self, code, **kwargs):
-            assert code == "int main() {}"
+            assert code == ("#include <iostream>\nint main() { std::cout << 0; return 0; }")
             assert kwargs["code_language"] == "cpp20"
             return self.result(), 3, 0.75
 
@@ -145,23 +188,87 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
     assert "[3, 4]" not in str(task.metadata)
     scorer = ale_bench.ALEBenchScorer()
     scorer.setup({"evaluation_mode": "private"})
-    result = scorer.score(task, response("```cpp\nint main() {}\n```"))
+    agent_response = direct_llm_response(
+        monkeypatch,
+        task,
+        "```cpp\n#include <iostream>\nint main() { std::cout << 0; return 0; }\n```",
+    )
+    assert agent_response.answer == "0"
+    result = scorer.score(task, agent_response)
     assert result.correct and result.score == 0.75
     assert result.metadata["evaluation_mode"] == "private"
     assert sessions[0].closed
 
     public_scorer = ale_bench.ALEBenchScorer()
     public_scorer.setup({"evaluation_mode": "public"})
-    public_result = public_scorer.score(task, response("int main() {}"))
-    assert public_result.correct and public_result.score == 6.0
+    public_result = public_scorer.score(task, agent_response)
+    assert public_result.correct and public_result.score == 20.0
+    assert public_result.metadata["relative_score"] == 40
     assert sessions[1].closed
+
+
+def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
+    results = iter(
+        [
+            SimpleNamespace(
+                overall_absolute_score=2_000_000_000,
+                overall_relative_score=100,
+                overall_judge_result=SimpleNamespace(value="ACCEPTED"),
+            ),
+            SimpleNamespace(
+                overall_absolute_score=1,
+                overall_relative_score=0,
+                overall_judge_result=SimpleNamespace(value="WRONG_ANSWER"),
+            ),
+        ]
+    )
+
+    class Session:
+        public_seeds = [1]
+        _private_seeds = [2]
+
+        def public_eval(self, _code, **_kwargs):
+            return next(results)
+
+        def close(self):
+            pass
+
+    fake_ale = SimpleNamespace(start=lambda **_: Session())
+    monkeypatch.setattr(ale_bench, "_require_ale_bench", lambda: (fake_ale, None))
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_min",
+        "Minimize",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "minimize",
+            "public_seed_count": 1,
+            "public_seeds_digest": ale_bench._digest_values([1]),
+            "private_seeds_digest": ale_bench._digest_values([2]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+
+    valid = scorer.score(task, response("int main() { return 0; }"))
+    invalid = scorer.score(task, response("int main() { return 0; }"))
+
+    assert valid.correct and valid.score == 100.0
+    assert not invalid.correct
+    assert invalid.score < valid.score
+    assert invalid.score < 0
 
 
 def _git(root, *args):
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-def test_evox_problem_uses_pinned_tree_and_protected_evaluator(tmp_path):
+def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_path):
     root = tmp_path / "skydiscover-checkout"
     problem = root / "benchmarks" / "fixture"
     package = root / "skydiscover"
@@ -185,7 +292,8 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(tmp_path):
         "    artifacts = {'status': 'success'}\n"
         "class Evaluator:\n"
         "    async def evaluate_program(self, source, program_id, mode='train'):\n"
-        "        assert source == 'seed = 2'\n"
+        "        assert source == "
+        "'def evaluate():\\n    result = 10\\n    return result'\n"
         "        assert mode == 'train'\n"
         "        return Result()\n"
         "    def close(self):\n"
@@ -215,7 +323,13 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(tmp_path):
     scorer = evox_problems.EvoXProblemsScorer()
     scorer.setup({})
     try:
-        result = scorer.score(task, response("```python\nseed = 2\n```"))
+        agent_response = direct_llm_response(
+            monkeypatch,
+            task,
+            "```python\ndef evaluate():\n    result = 10\n    return result\n```",
+        )
+        assert agent_response.answer == "10"
+        result = scorer.score(task, agent_response)
     finally:
         for name in list(sys.modules):
             if name == "skydiscover" or name.startswith("skydiscover."):
