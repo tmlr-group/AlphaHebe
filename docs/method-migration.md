@@ -132,6 +132,10 @@ name is sent as a literal key. The credential itself remains in the isolated
 runtime environment and is never written into candidate artifacts. Earlier
 images with the bare reference work against permissive fixtures but fail real
 authentication. Native regression fixtures now validate the Authorization header.
+The pinned Diana also defers its optional datasets/Arrow import until a remote
+dataset is requested, so custom/native worker startup does not initialize that
+stack. Terminal failed evaluations preserve their original sanitized error and
+can be inspected after resume without repeating the call.
 
 ## Configure an application run
 
