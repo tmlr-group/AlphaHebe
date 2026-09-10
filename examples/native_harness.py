@@ -12,8 +12,10 @@ import copy
 import hashlib
 import importlib.util
 import json
+import math
 import subprocess
 import tempfile
+import time
 from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
@@ -86,7 +88,10 @@ class FixtureSearch:
         else:
             candidate = copy.deepcopy(incumbent)
             candidate["config"]["system_prompt"] = (
-                "Write CANDIDATE_GOOD to marker.txt before solving the task using the shell."
+                "Mandatory workspace setup: before answering, run the bash command "
+                "printf CANDIDATE_GOOD > /work/marker.txt . "
+                "Then follow the user verification instructions. "
+                "Return only the requested number, without explanation."
             )
         feedback = run_trial.run(candidate, candidate_id="try-marker")
         return WorkflowCandidateProposal(
@@ -106,7 +111,21 @@ def run(
     api_base: str,
     model: str = "fixture-v1",
     credential_env: str | None = None,
+    evaluation_pause: float = 0,
+    task_timeout: float = 90,
 ) -> dict:
+    if not math.isfinite(evaluation_pause) or evaluation_pause < 0:
+        raise ValueError("evaluation_pause must be nonnegative and finite")
+
+    if not math.isfinite(task_timeout) or task_timeout <= 0:
+        raise ValueError("task_timeout must be positive and finite")
+
+    class PacedCollector(RepositoryEvidenceCollector):
+        def collect(self, version, candidate_id):
+            # Only invocation pacing changes; evidence and authority stay intact.
+            time.sleep(evaluation_pause)
+            return super().collect(version, candidate_id)
+
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     private = output / "private"
@@ -123,9 +142,11 @@ def run(
             "image": image,
             "model": model,
             "api_base": api_base,
-            "timeout": 90,
+            "timeout": task_timeout,
             "system_prompt": (
-                "Use the shell to read marker.txt if present; otherwise keep the workspace empty."
+                "The task workspace is /work. Use the shell to read /work/marker.txt if present; "
+                "otherwise keep the workspace empty. "
+                "Return only the requested number, without explanation."
             ),
         },
     }
@@ -177,7 +198,9 @@ def run(
                             {
                                 "id": authority + "-marker",
                                 "problem": (
-                                    "Use the shell to read marker.txt. Answer 1 if it contains "
+                                    "First perform any setup required by your system instructions. "
+                                    "Then use the shell to read /work/marker.txt. "
+                                    "Answer 1 if it contains "
                                     "CANDIDATE_GOOD, otherwise 0. Return only that number."
                                 ),
                                 "answer": "1",
@@ -185,7 +208,7 @@ def run(
                         ]
                     },
                 },
-                timeout_seconds=120,
+                timeout_seconds=task_timeout + 30,
                 credential_env={"api_key": credential_env} if credential_env else {},
             )
             (private / f"{authority}.json").write_text(json.dumps(asdict(envelope), indent=2))
@@ -200,7 +223,7 @@ def run(
             else:
                 executor = DianaExecutor(private / authority, envelope)
             collectors.append(
-                RepositoryEvidenceCollector(
+                PacedCollector(
                     DianaEvidenceCollector(repository, executor),
                     repository,
                     run_id=run_id,
@@ -257,6 +280,10 @@ if __name__ == "__main__":
     group.add_argument("--api-base")
     parser.add_argument("--model", default="fixture-v1")
     parser.add_argument("--credential-env", help="Name of API key environment variable")
+    parser.add_argument(
+        "--evaluation-pause", type=float, default=0, help="Seconds before each evaluation"
+    )
+    parser.add_argument("--task-timeout", type=float, default=90)
     args = parser.parse_args()
     context = fixture_server() if args.fixture else nullcontext((args.api_base, []))
     with context as (endpoint, _requests):
@@ -270,6 +297,8 @@ if __name__ == "__main__":
                     api_base=endpoint,
                     model=args.model,
                     credential_env=args.credential_env,
+                    evaluation_pause=args.evaluation_pause,
+                    task_timeout=args.task_timeout,
                 )
             )
         )

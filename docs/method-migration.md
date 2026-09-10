@@ -126,8 +126,8 @@ tools, including the tool namespace rejected by this service's Responses
 conversion layer. CLI metadata for third-party models may be unavailable; this
 is reported by Codex rather than replaced with an invented model profile.
 
-Build the current pinned Diana image before live Pi calls. Pi 0.85.1 requires
-`${DIANA_MODEL_API_KEY}` in its generated provider configuration; a bare variable
+Build the current pinned Diana image before live Pi calls. Pi 0.85.1 requires an explicit environment reference
+(such as `${DIANA_MODEL_API_KEY}`) in its generated provider configuration; a bare variable
 name is sent as a literal key. The credential itself remains in the isolated
 runtime environment and is never written into candidate artifacts. Earlier
 images with the bare reference work against permissive fixtures but fail real
