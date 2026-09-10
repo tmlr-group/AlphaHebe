@@ -141,7 +141,8 @@ Live acceptance complements the deterministic fixture. Supply a credential by
 its environment variable name to the constructed example, run all four
 agent/kind combinations, and replay each selected execution while the same model
 endpoint and image remain available. For rate-limited live services, use
-`--evaluation-pause 30` to pause before each of the three evaluations, and space
+`--evaluation-pause 30 --task-timeout 300` to pace the three evaluations and
+allow for live service latency (the default task timeout is 90 seconds). Space
 standalone replays similarly. The sample prompts explicitly identify
 `/work`; a model must not infer a different workspace from a tool description.
 
