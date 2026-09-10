@@ -86,7 +86,8 @@ class FixtureSearch:
         else:
             candidate = copy.deepcopy(incumbent)
             candidate["config"]["system_prompt"] = (
-                "Write CANDIDATE_GOOD to marker.txt before solving the task using the shell."
+                "Write CANDIDATE_GOOD to /work/marker.txt before solving the task using the shell. "
+                "Return only the requested number, without explanation."
             )
         feedback = run_trial.run(candidate, candidate_id="try-marker")
         return WorkflowCandidateProposal(
@@ -125,7 +126,9 @@ def run(
             "api_base": api_base,
             "timeout": 90,
             "system_prompt": (
-                "Use the shell to read marker.txt if present; otherwise keep the workspace empty."
+                "The task workspace is /work. Use the shell to read /work/marker.txt if present; "
+                "otherwise keep the workspace empty. "
+                "Return only the requested number, without explanation."
             ),
         },
     }
@@ -177,7 +180,8 @@ def run(
                             {
                                 "id": authority + "-marker",
                                 "problem": (
-                                    "Use the shell to read marker.txt. Answer 1 if it contains "
+                                    "Use the shell to read /work/marker.txt. "
+                                    "Answer 1 if it contains "
                                     "CANDIDATE_GOOD, otherwise 0. Return only that number."
                                 ),
                                 "answer": "1",
