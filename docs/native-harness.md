@@ -140,7 +140,9 @@ provenance checks. GitHub CI remains enabled and its status is reported separate
 Live acceptance complements the deterministic fixture. Supply a credential by
 its environment variable name to the constructed example, run all four
 agent/kind combinations, and replay each selected execution while the same model
-endpoint and image remain available. The sample prompts explicitly identify
+endpoint and image remain available. For rate-limited live services, use
+`--evaluation-pause 30` to pause before each of the three evaluations, and space
+standalone replays similarly. The sample prompts explicitly identify
 `/work`; a model must not infer a different workspace from a tool description.
 
 `examples/native_benchmark_smoke.py` runs the first two rows of a local AIME
