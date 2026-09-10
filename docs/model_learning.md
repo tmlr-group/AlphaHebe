@@ -1,0 +1,311 @@
+# SFT / GRPO model optimization
+
+For checkpoint-bound multi-turn tool trajectories, see
+[OpenCode SFT](opencode_sft.md) and [on-policy OpenCode GRPO](opencode_grpo.md).
+GRPO defaults to its existing single-turn path; an explicit OpenCode harness
+enables complete multi-turn episodes with native episode-level advantage mapping.
+
+The native SFT and GRPO training paths and durable Diana evaluation lifecycle
+have real offline smoke evidence and local regression/clean-install verification.
+CI completion is not an acceptance requirement.
+
+SFT now requires explicit harness configuration and trajectory selection; see
+[Configurable SFT and selection](sft_selection.md) for the current API, migration,
+data lineage and capability limits. The numerical ledger below describes the
+earlier baseline implementation, not a substitute for testing these changes.
+
+## Ownership
+
+- AlphaHebe chooses algorithm, training tasks, group size, sampling settings,
+  budgets and candidate model promotion.
+- AlphaDiana executes all target harness sampling and scoring, including grouped
+  GRPO sampling. Held-out promotion evaluation is separate from training rewards.
+- AlphaApollo provides the actual SFT/GRPO trainer and its pinned verl. Its native
+  agent trajectory collector must not replace Diana's sampling path.
+
+## Current implementation surface
+
+- `artifacts/model/checkpoint.py`: model/tokenizer/template content identities and
+  serializable, relocatable manifests. All load files are checksummed; missing,
+  extra, changed and symlinked files are rejected. Weight retention is external:
+  exporting a manifest alone does not back up the weights.
+- `search/model/sampling.py`: bounded sampling plans, native
+  token turns and complete group validation. Both algorithms reject missing,
+  duplicate or stale samples; GRPO additionally requires multiple samples and
+  aligned behavior log probabilities.
+- `integrations/diana/sampling.py`: training-owned sampling envelopes and projection
+  of explicitly token-native records. Ordinary text-only or quantized evaluation
+  traces are rejected, not retroactively converted into native training tokens.
+- Diana's existing isolated worker and native Runner/scorer are reused. Only
+  generated tokens and training scores cross into training batches, not raw gold
+  labels, scorer rationale or other protected fields from evaluation records.
+- `integrations/diana/model_harness.py`: actual stateless text-only local model
+  sampling with native tokens and temperature-softmax log probabilities. Diana
+  dispatches groups; per-task/sample generators avoid shared random state.
+- `integrations/huggingface.py`: verified full safetensors loading, without hub
+  downloads, remote code, pickle weights, or implicit adapter merging.
+- `integrations/apollo/sft.py` and `sft_dataset.py`: a single-GPU torchrun entry
+  delegating to Apollo's SFT trainer and its custom dataset hook. Native token
+  boundaries/loss masks are retained, truncation is rejected. Native file-logger
+  metrics establish each completed step.
+- `integrations/apollo/grpo.py`: isolated single-GPU Ray job and strict GRPO
+  configuration. `grpo_runner.py` delegates fit/advantage/loss/update to the pinned
+  Apollo trainer, exporting the real actor checkpoint after every update.
+- `integrations/apollo/diana_collector.py` and `diana_sampling.py`: a one-shot
+  cancellable Diana worker owns task dispatch, independent samples and scoring.
+  Only its low-level token client comes from the synchronized native trainer.
+  Each next round verifies the previous checkpoint's durable manifest; native
+  publication identity and content identity are both retained, not conflated.
+- `integrations/apollo/grpo_evidence.py`: reject stale/mixed identities, missing
+  likelihoods and invalid masks before actor update; retain pickle-free numeric
+  captures for independent inspection.
+
+Harnesses must explicitly implement the capture contract and attest the actual
+loaded policy/tokenizer/sampling settings. Merely echoing requested identities is
+not proof. The model evaluator verifies the reserved local checkpoint loader,
+captured policy/plan, exact protected task set, and the committed model manifest.
+
+Single-call text tasks terminate at EOS or their explicitly configured output
+budget; captures distinguish `eos` from `token_budget`. A completed bounded call
+is not a claim of answer correctness. OpenCode multi-turn episodes have a different
+completion contract: every call requires native EOS and the CLI must finish with
+a final answer after all tool interactions. Budget-truncated OpenCode calls are
+rejected, not treated as complete episodes.
+
+## Native sampling verification
+
+The offline `examples/model_learning/verify_sampling.py` smoke creates a tiny
+Llama/tokenizer locally, then runs the real pinned Diana worker twice in fresh
+processes. With torch 2.6.0 and transformers 4.51.1, the local run on 2026-09-09
+produced 6 samples / 24 tokens, identical repeat tokens/rewards and maximum
+captured-versus-recomputed log-probability error of 0. This proves sampling and
+checkpoint loading, **not SFT/GRPO updates**. The script requires a new output
+directory and optional model dependencies; it never downloads a pretrained model.
+
+`examples/model_learning/verify_sft.py` additionally completed two native Apollo
+SFT updates on A800 with the exact pins below, torch 2.6.0+cu124, transformers
+4.51.1, TensorDict 0.8.0 and torchdata 0.11.0. Native loss changed from 2.3224716
+to 2.2663302; maximum actual parameter change was 0.0020014. Both checkpoints
+loaded through fresh Diana processes on separate held-out tasks. Held-out scores
+were both zero: this is execution/correctness evidence, not a quality improvement
+claim. The first SFT adapter is single-GPU, full-weight, text-only self-SFT using
+an explicitly authorized token-native batch from its bound base policy; external
+teacher distillation, adapters and training resume are not claimed.
+
+## Native GRPO verification
+
+`examples/model_learning/verify_grpo.py /absolute/new/output` ran two real
+sample/update rounds on one explicitly selected GPU. It creates a tiny local
+Llama (166.78K parameters), two training tasks and 16 independent Diana samples
+per task. There are no pretrained downloads or paid calls. The tested GRPO
+environment used torch 2.9.0, transformers 4.57.6, vLLM 0.12.0, TensorDict 0.10.0
+and torchdata 0.11.0; this is separate from the tested SFT environment above.
+
+The two-round numerical run on 2026-09-09 established:
+
+- Nondegenerate rewards in every group and 32 nonzero advantage tokens each round.
+- Native actor gradient norms 4.2150 and 5.5375; actual maximum parameter change
+  0.00200136. Initial policy loss near zero is expected for group-centered
+  advantages at unit probability ratio; it does not mean zero gradient.
+- Exact agreement with native GRPO advantage and original token/mask boundaries.
+- Maximum rollout-versus-recomputed old logprob error 1.2e-7. Reloading each
+  actual checkpoint independently produced maximum error 0.00295 against the
+  live actor, reflecting the tested inference/training precision difference.
+- Round two used the actual round-one saved weights with a new native publication,
+  unchanged tokenizer/template identity, then produced a different final checkpoint.
+
+This proves numerical execution, not held-out quality improvement. The production
+boundary rejects rollout/old-policy discrepancies above 0.05 log units; this is
+an explicit rejection bound, not a bitwise equivalence claim. The first adapter
+supports full-weight, text-only, one-call samples, complete synchronous groups,
+one GPU, and no KL/reference model. Unsupported multimodal, tool/sandbox, partial
+or stale rollout and training resume paths fail closed.
+
+The entry point is `python -m alphahebe.integrations.apollo.grpo request.json`;
+the example writes a complete request and resolved configuration. Select an idle
+GPU with `CUDA_VISIBLE_DEVICES` explicitly. It starts its own local Ray cluster,
+never attaches to a user's cluster, and records its short socket/log directory
+in `ray-runtime.json`. The smoke owns a bounded child process group. A production
+job launcher is provided by `ApolloTrainingBackend` below.
+
+## Durable lifecycle
+
+Completed training executions persist `ModelTrainingResult.cost` alongside the
+checksummed receipt. `TrainingCost` uses the usual execution-cost keys, with
+`null` for unavailable measurements instead of a fabricated zero. Existing v2
+receipts without the additive `cost` field remain readable as unknown cost;
+historical execution records are not rewritten.
+
+The Apollo worker measures `wall_seconds` with a monotonic clock from job entry
+through sampling, training, checkpoint validation and evidence preparation,
+excluding parent process startup and receipt writing. `prompt_tokens`,
+`completion_tokens` and `model_calls` sum actual recorded native calls: the full
+source batch before SFT selection, or every GRPO sampling round. Each call's
+context is counted again when resubmitted; all generated tokens count regardless
+of supervision mask. These are observed sampling counts, not billed usage,
+training forward/backward token counts, or a GPU-time/currency estimate.
+`tool_calls` remains unknown because the canonical training batch does not attest
+tool usage. Failed/cancelled jobs do not produce a completed cost receipt; their
+partial costs remain unavailable. Protected evaluation costs remain separate.
+
+The public model-learning path consists of:
+
+- `search/model/training.py`: neutral training request, checkpoint steps and a
+  checksummed training receipt. It imports no trainer, GPU or evaluator package.
+- `control/model.py`: records baseline and training execution, commits candidate
+  checkpoints with parent lineage, then applies the existing independent promotion
+  gate. A failed or cancelled trainer never selects a candidate. Repeated calls
+  with the same run identity refuse to train again; automatic resume is unsupported.
+- `integrations/apollo/jobs.py` and `job_worker.py`: bounded optional Python
+  process and private job composition. SFT data collection runs in Diana; GRPO
+  uses the live Diana collector. The ordinary Hebe process need not install torch,
+  Apollo, Ray or verl. The explicit trainer Python must contain the pinned runtime.
+- `integrations/diana/model_evaluation.py`: independently loads the actual model
+  for final evaluation. Training task IDs must be disjoint from the protected
+  task set. The public manifest stores evaluator/task digests, not hidden prompts
+  or gold. Changes to the frozen training/evaluation binding fail closed.
+- `runs/models.py`: exports both the immutable artifact payload and actual model
+  files; loading a moved export verifies every file. Ordinary `export_artifact`
+  remains a manifest-only export and does **not** back up external weights.
+- Existing `runs/operations.py` inspection additionally rehashes external model
+  files and reports missing/modified checkpoints as blocked. Inspecting large
+  model histories therefore performs substantial disk reads.
+
+History uses the existing RunRepository/CAS, not a second database. Training
+executions have `authority: training`; protected evaluation executions and the
+promotion decision remain separate records. A training receipt binds native
+result/configuration, sampled data, implementation digests and model checkpoints.
+Keep the job directory and checkpoint files: public hashes are not data backups.
+Training resume remains explicitly unsupported even though native optimizer files
+may exist. Linked evaluation replay runs the model again; it is not training resume
+or a promise of bitwise-identical results on different hardware.
+
+`examples/model_learning/verify_lifecycle.py` is a complete executable recipe:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python examples/model_learning/verify_lifecycle.py sft /absolute/new/sft-run
+CUDA_VISIBLE_DEVICES=0 python examples/model_learning/verify_lifecycle.py grpo /absolute/new/grpo-run
+```
+
+Use the matching isolated environment described above and an actually idle GPU.
+The first backend launches an isolated process on the same host; controller,
+trainer and evaluator must share access to the retained checkpoint/job paths.
+It does not automatically submit SSH, Slurm or remote-service jobs.
+The example creates local tiny weights; it is not a pretrained-model downloader.
+The general Python entry is:
+
+```python
+from alphahebe.control.model import ModelOptimizationController
+from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
+from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+from alphahebe.runs import RunRepository
+from alphahebe.search.model.training import ModelTrainingRequest
+
+# baseline: captured ModelCheckpoint; plan: SamplingPlan bound to that checkpoint.
+# training_envelope and heldout_envelope: separately authorized EvaluationEnvelope.
+repository = RunRepository("runs/history")
+trainer = ApolloTrainingBackend(
+    "/absolute/training-venv/bin/python", "runs/private-jobs", training_envelope,
+    gpu="0", timeout_seconds=1800,
+)
+evaluator = DianaModelEvaluator(
+    repository, "runs/private-evaluation", heldout_envelope,
+    task_ids=("heldout-task",), max_new_tokens=128, seed=41,
+)
+request = ModelTrainingRequest(
+    "grpo", baseline, plan, total_steps=2, learning_rate=1e-5,
+    micro_batch_size=2, max_prompt_tokens=512,
+)
+result = ModelOptimizationController(repository, trainer, evaluator).run("run-001", request)
+```
+
+For a Conda-based trainer, pass its required `library_path` explicitly; never
+modify global loader settings. Only the selected GPU and a restricted environment
+enter the worker; ambient credentials and PYTHONPATH are not inherited.
+
+To inspect or export a committed version:
+
+```bash
+python -m alphahebe.runs /absolute/run/history inspect model-smoke
+```
+
+```python
+from alphahebe.runs.models import export_model, load_exported_model
+export_model(repository, result.candidate_versions[-1].version_id, "exports/model-v1")
+checkpoint = load_exported_model("exports/model-v1")  # independently verifies all weights
+```
+
+For linked replay, supply the original private evaluator specification (the example
+writes `private-evaluation-spec.json`) and retain its exact source/runtime binding:
+
+```bash
+python -m alphahebe.integrations.diana.model_evaluation \
+  /absolute/run/history /absolute/run/private-evaluation-spec.json \
+  /absolute/run/private-replay EXECUTION_ID replay-001
+```
+
+This creates a new execution linked to the original and never rewrites its evidence
+or promotion decision. A different evaluator binding, modified/missing checkpoint,
+or reused replay key is refused. Maintain private-directory permissions for
+evaluation specifications and outputs; never commit them or model weights to Git.
+
+Both full lifecycle smokes passed on 2026-09-09: actual parameter changes were
+about 0.0020014; independent comparison retained the baseline on a tie; exported
+model reload and linked candidate evaluation replay completed in new processes.
+These results are correctness evidence, not a claim of improved held-out quality.
+
+### Baseline implementation verification ledger
+
+The implementation at `ec06f68a6cc78793a1e90aaf074e899c9676f914` passed the following
+checks. Later documentation-only commits do not change the measured runtime.
+The installed Hebe `.py`/`.json` implementation digest was identical locally and
+on the training host:
+`f0a6019a3d307fba10de0518adfede8894260c235b015d71834eb96edb3a547a`.
+
+| Check | Observed result |
+| --- | --- |
+| Full regression, including optional methods | 465 passed, zero skips |
+| Clean noneditable wheel, model contracts/controller/history tests | 93 passed |
+| Core/model interface imports in that clean environment | No torch, Ray, Apollo, verl or Diana installed |
+| SFT full lifecycle, `sft-lifecycle-02` | Two updates; loss 2.3157692 → 2.2592897; maximum weight change 0.0020013582 |
+| GRPO full lifecycle, `grpo-lifecycle-03` | Two sample/update rounds; maximum weight change 0.0020013554; native advantages and token masks agree exactly |
+| Independent checkpoint-vs-live GRPO log probabilities | Maximum absolute errors 0.00200558 / 0.00294852 across the two rounds |
+| Both lifecycle runs | Baseline retained on a tie; **trained candidate** exported/reloaded and its Diana evaluation replayed in fresh processes |
+| Cleanup | Owned training processes exited and selected GPU memory returned to its pre-test idle level |
+
+The real-run directories retain job requests, sampled batches, native metrics,
+checkpoints, checksummed receipts and the durable history. They are private local
+artifacts, not committed weights or publicly downloadable benchmark results.
+The example commands above reproduce the procedure in the documented environments;
+they do not promise bitwise equivalence on a different hardware/software stack.
+
+The isolated test setup installs standalone Hebe **noneditable**, then Apollo,
+its verl and Diana **editable with `editable_mode=compat`**. Verified imports put
+standalone Hebe in its venv site-packages and both trainers in their exact source
+checkouts. The test venv reuses existing torch read-only; a venv-local TensorDict
+override leaves the parent environment unchanged. This Conda base required its
+own `lib` directory in the training process's `LD_LIBRARY_PATH` for TensorDict;
+do not change a user's global library configuration.
+
+## Optional dependency policy
+
+Apollo is pinned at `6d1be0e1fe3b5235b10554b0ab2ad5fef06e8aae`; its own verl gitlink
+is `74cebc50d424d91a0de967291cf070907c05a47b`. Initialize the optional training
+source with `git submodule update --init --recursive alphaapollo` only when needed.
+Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
+require private Apollo checkout permission or a second independent verl pin.
+
+Training must use an isolated environment with verified import origins. In
+particular, the pinned Apollo distribution also contains its older `alphahebe`
+package: do not install its wheel over the standalone Hebe installation. The
+training bootstrap must prove that it runs standalone Hebe, pinned Apollo and
+pinned verl without replacing user packages or changing upstream code.
+
+## Required completion evidence
+
+Real SFT must update weights and reload its checkpoint through Diana. Real GRPO
+must perform multiple sample/update rounds, use updated policy weights for the
+next Diana group, and agree with the pinned trainer's group/mask/loss semantics.
+Both paths need durable model lineage, independent promotion, failure cleanup,
+new-process reload/replay, full regression tests and documented runnable examples.
+CI completion is not a gate; self-tests on the final commit are required.
