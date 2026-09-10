@@ -115,7 +115,9 @@ Keep it running for replay (or restart on that same port). Integration tests kee
 the service alive around both execution and replay. Source reconstruction does not promise stochastic numeric equivalence.
 
 Malformed native output, missing final answers, failed model/plugin execution,
-unsupported runtime settings and timeouts cannot become passing evidence. Agent
+unsupported runtime settings remain evaluation errors. An evaluator-enforced
+native task deadline produces a completed, scored-zero sample, matching Diana
+policy; provider, container-creation and outer-worker failures remain errors. Agent
 teardown removes only that agent's own containers. The Hebe parent also cleans
 execution-labelled containers after worker termination, including worker timeout.
 Unavailable token/call measurements remain marked unavailable.

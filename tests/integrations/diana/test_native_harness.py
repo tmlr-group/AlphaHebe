@@ -231,3 +231,31 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path):
     assert result.status == "failed"
     for destination in private.iterdir():
         assert PodmanCLI().list_ids(labels={"alphadiana.execution": destination.name}) == []
+
+
+@pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real task deadline")
+@pytest.mark.parametrize("name", ["pi", "deepseek_harness"])
+def test_task_deadline_remains_complete_zero_in_hebe(tmp_path, name):
+    from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+    from alphahebe.integrations.diana.execution import DianaExecutor
+
+    material = {
+        "name": name,
+        "version": "deadline-regression",
+        "config": {
+            "image": IMAGE,
+            "model": "fixture-v1",
+            "api_base": "http://host.containers.internal:1/v1",
+            # Deliberately less than container creation, distinct from the
+            # outer worker timeout (which remains a failed execution).
+            "timeout": 0.001,
+        },
+    }
+    executor = DianaExecutor(tmp_path / "private", envelope())
+    result = executor.execute(DianaAgentConfigCodec().dump(material), candidate_id="deadline")
+    assert result.status == "complete" and result.score == 0
+    assert result.rewards == (0.0,) and result.successes == (False,)
+    raw = json.loads(next((tmp_path / "private").glob("*/result.json")).read_text())
+    assert raw["records"][0]["finish_reason"] == "timeout"
+    assert raw["records"][0]["score_status"] == "valid_scored"
+    assert raw["summary"]["failed"] == 0
