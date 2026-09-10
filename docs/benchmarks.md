@@ -30,9 +30,10 @@ subsets; raw-index selection requires the default non-streaming mode.
 Images are passed as AlphaDiana attachments. Answers remain in `ground_truth`
 and are removed before the target agent receives a task.
 
-The scorer first handles normalized exact matches and multiple-choice labels,
-then uses an OpenAI-compatible semantic judge. Inject its key through the
-dedicated scorer credential channel; never put the value in YAML or source:
+The scorer reuses Diana's `ExactMatchScorer` for normalized exact matches and
+multiple-choice labels, then uses an OpenAI-compatible semantic judge for other
+exact/open answers. Inject its key through the dedicated scorer credential
+channel; never put the value in YAML or source:
 
 ```python
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
@@ -99,6 +100,18 @@ starts a fresh official session for each scorer call and treats private mode as
 held-out promotion evidence. The private seed values are never copied into the
 task metadata; only their SHA-256 digest is recorded.
 
+Public search rewards use ALE-Bench's official non-negative
+`overall_relative_score`, averaged across the recorded public seeds. Only an
+`ACCEPTED` result receives that reward; invalid results and evaluator failures
+receive a configured finite negative score. This preserves official validity
+semantics for maximizing and minimizing problems without negating unbounded
+absolute costs.
+
+Diana math harnesses may normalize `AgentResponse.answer` to the last scalar in
+a long response. For this complete-program benchmark, the scorer recovers the
+full fenced assistant message from Diana's existing `raw_output` field when the
+answer is not itself source code.
+
 ## EvoX Problems
 
 `evox_problems` targets the benchmark corpus in the SkyDiscover repository. It
@@ -134,6 +147,9 @@ For final promotion, create a second otherwise-identical envelope with
 seed, configuration, and complete evaluator tree and verifies them again before
 scoring. The agent receives the configured system prompt and seed source, but
 not evaluator source. A dirty checkout or revision/digest mismatch fails closed.
+As with ALE-Bench, complete source is recovered from Diana's `answer` when it is
+already a source artifact, otherwise from a source-shaped or fenced
+`raw_output`.
 
 The current adapter handles single-file program or prompt tasks. Resolver-based,
 Harbor, GPU, and multi-file tasks need a task-specific adapter and dependencies;
