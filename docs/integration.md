@@ -125,7 +125,7 @@ run with separate lineage. Do not rewrite their digests in place.
 ## Submodule lifecycle
 
 The Gitlink and packaged `integrations/diana/pin.json` identify
-`bba3c5541e5c3f2b99ab0c73963db33e726649b2` of
+`2eccc684d43963eaf485c26a00db6731d1a63d86` of
 `https://example.invalid/private-reference`. The Apache-2.0 license remains
 in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
 
