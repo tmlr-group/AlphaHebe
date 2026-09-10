@@ -189,3 +189,112 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
     assert (output / "source-batch.json").is_file()
     assert not (output / "native").exists()
     assert not (output / "receipt.json").exists()
+
+
+@pytest.mark.parametrize("algorithm", ["sft", "grpo"])
+@pytest.mark.parametrize("legacy_receipt", [False, True])
+def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorithm, legacy_receipt):
+    """Constructed trainers exercise worker → receipt → backend, not GPU numerics."""
+    from alphahebe.integrations.apollo import job_worker
+
+    request, backend = request_and_backend(tmp_path)
+    request = replace(
+        request,
+        algorithm=algorithm,
+        total_steps=2,
+        micro_batch_size=1,
+        data_selection=SFTSelection("success_only") if algorithm == "sft" else None,
+    )
+    if algorithm == "grpo":
+        backend.harness = None
+    batch = TrainingBatch(
+        request.sampling,
+        tuple(
+            TrainingSample(
+                "test",
+                "train",
+                index,
+                request.checkpoint.policy,
+                (TokenTurn((1, 2), (3, 4), (1, 0), (-0.1, -0.2)),) * (2 - index),
+                float(index),
+                index == 1,
+            )
+            for index in range(2)
+        ),
+    )
+    clock = iter((10.0, 12.5))
+    monkeypatch.setattr(job_worker, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *a, **k: batch)
+
+    def native_result():
+        output = Path.cwd() / "native"
+        output.mkdir()
+        for name in ("request.json", "resolved-config.yaml"):
+            (output / name).write_text("{}")
+        result = {
+            "status": "complete",
+            "algorithm": algorithm,
+            "completed_steps": 2,
+            "parent_policy": asdict(request.checkpoint.policy),
+            "checkpoint": asdict(request.checkpoint),
+            "runtime": {"fixture": True},
+        }
+        if algorithm == "grpo":
+            import hashlib
+
+            (output / "models").mkdir()
+            (output / "ray-runtime.json").write_text("{}")
+            result["rounds"] = []
+            for step in (1, 2):
+                directory = output / "sampling" / f"step-{step}"
+                directory.mkdir(parents=True)
+                data = json.dumps(batch.to_dict()).encode()
+                (directory / "batch.json").write_bytes(data)
+                (directory / "identity.json").write_text("{}")
+                (output / f"numeric-step-{step}.npz").write_bytes(b"fixture")
+                (output / "models" / f"step-{step}.json").write_text(
+                    json.dumps(asdict(request.checkpoint))
+                )
+                result["rounds"].append(
+                    {"step": step, "batch_sha256": hashlib.sha256(data).hexdigest()}
+                )
+        (output / "result.json").write_text(json.dumps(result))
+        return result
+
+    monkeypatch.setattr(job_worker.subprocess, "run", lambda *a, **k: native_result())
+    monkeypatch.setitem(
+        sys.modules,
+        "alphahebe.integrations.apollo.grpo",
+        SimpleNamespace(run_request=lambda body: native_result()),
+    )
+
+    def spawn(args, **kwargs):
+        with monkeypatch.context() as context:
+            context.chdir(kwargs["cwd"])
+            job_worker.run_job(json.loads(Path(args[-1]).read_text()))
+            if legacy_receipt:
+                receipt = Path("receipt.json")
+                value = json.loads(receipt.read_text())
+                value.pop("cost")
+                receipt.write_text(json.dumps(value))
+        return SimpleNamespace(pid=123, wait=lambda **k: 0, poll=lambda: 0)
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
+    monkeypatch.setattr(jobs.os, "killpg", lambda *args: None)
+    result = backend.train(request, job_id="cost-test")
+    if legacy_receipt:
+        assert all(value is None for value in asdict(result.cost).values())
+    else:
+        rounds = 1 if algorithm == "sft" else 2
+        assert asdict(result.cost) == {
+            "wall_seconds": 2.5,
+            "prompt_tokens": 6 * rounds,
+            "completion_tokens": 6 * rounds,
+            "model_calls": 3 * rounds,
+            "tool_calls": None,
+        }
+        receipt = json.loads(Path(result.receipt_path).read_text())
+        assert receipt["cost"] == asdict(result.cost)
+        if algorithm == "sft":
+            assert receipt["selection"]["selected_count"] == 1

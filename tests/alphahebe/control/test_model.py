@@ -19,6 +19,7 @@ from alphahebe.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,
+    TrainingCost,
 )
 
 
@@ -92,6 +93,58 @@ class ConstructedEvaluator:
             score=None if failed else 0.0 if candidate_id == "incumbent" else self.candidate_score,
             error="fixture failure" if failed else None,
         )
+
+
+@pytest.mark.parametrize("algorithm", ["sft", "grpo"])
+@pytest.mark.parametrize(
+    "cost",
+    [TrainingCost(), TrainingCost(101, 17, 3, 0, 2.5)],
+)
+def test_training_cost_survives_reopen_and_inspection(training_request, tmp_path, algorithm, cost):
+    class CostedTrainer(ConstructedTrainer):
+        def train(self, request, *, job_id):
+            return replace(super().train(request, job_id=job_id), cost=cost)
+
+    request = replace(
+        training_request,
+        algorithm=algorithm,
+        data_selection=training_request.data_selection if algorithm == "sft" else None,
+    )
+    repository = RunRepository(tmp_path / "history")
+    result = ModelOptimizationController(
+        repository, CostedTrainer(tmp_path), ConstructedEvaluator()
+    ).run("run", request)
+    reopened = RunRepository(tmp_path / "history")
+    execution = reopened.get_execution(result.training_execution_id)
+    assert dict(execution.cost) == asdict(cost)
+    report = json.loads(json.dumps(inspect_run(reopened, "run")))
+    execution = next(
+        item
+        for item in report["executions"]
+        if item["execution_id"] == result.training_execution_id
+    )
+    assert execution["cost"] == asdict(cost)
+
+
+@pytest.mark.parametrize(
+    "field", ["prompt_tokens", "completion_tokens", "model_calls", "tool_calls"]
+)
+@pytest.mark.parametrize("value", [-1, True, 1.5, "1", float("nan")])
+def test_training_cost_rejects_invalid_counts(field, value):
+    with pytest.raises(ValueError, match=field):
+        TrainingCost(**{field: value})
+
+
+@pytest.mark.parametrize("value", [-1, True, "1", float("nan"), float("inf")])
+def test_training_cost_rejects_invalid_duration(value):
+    with pytest.raises(ValueError, match="wall_seconds"):
+        TrainingCost(wall_seconds=value)
+
+
+def test_training_cost_roundtrip_preserves_zero_and_unknown():
+    cost = TrainingCost(prompt_tokens=0, wall_seconds=0)
+    assert TrainingCost(**json.loads(json.dumps(asdict(cost)))) == cost
+    assert cost.model_calls is None
 
 
 @pytest.mark.parametrize(
