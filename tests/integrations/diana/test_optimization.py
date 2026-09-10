@@ -150,3 +150,20 @@ def test_failed_execution_preserves_failure_evidence_and_is_not_repeated(tmp_pat
         run(config, output, resume=True, reflection=Reflection())
     assert path.read_bytes() == original
     assert len(repository.list_executions("gepa")) == 1
+
+
+def test_unchanged_winner_cannot_export_after_failed_heldout(tmp_path, model_endpoint):
+    pytest.importorskip("gepa")
+    endpoint, _requests = model_endpoint
+    config = configuration(endpoint)
+    config["optimizer"]["steps"] = 0
+    config["promotion"]["timeout_seconds"] = 0.01
+    output = tmp_path / "failed-promotion"
+    with pytest.raises(RuntimeError, match="Promotion execution failed"):
+        run(config, output, reflection=Reflection())
+    assert not (output / "summary.json").exists()
+    assert not (output / "selected").exists()
+    repository = RunRepository(output / "history")
+    executions = repository.list_executions("gepa")
+    assert [e.status for e in executions].count("failed") == 1
+    assert [e.status for e in executions].count("complete") == 1
