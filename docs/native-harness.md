@@ -115,7 +115,9 @@ Keep it running for replay (or restart on that same port). Integration tests kee
 the service alive around both execution and replay. Source reconstruction does not promise stochastic numeric equivalence.
 
 Malformed native output, missing final answers, failed model/plugin execution,
-unsupported runtime settings and timeouts cannot become passing evidence. Agent
+unsupported runtime settings remain evaluation errors. An evaluator-enforced
+native task deadline produces a completed, scored-zero sample, matching Diana
+policy; provider, container-creation and outer-worker failures remain errors. Agent
 teardown removes only that agent's own containers. The Hebe parent also cleans
 execution-labelled containers after worker termination, including worker timeout.
 Unavailable token/call measurements remain marked unavailable.
@@ -134,3 +136,40 @@ ruff format --check alphahebe tests examples
 Without `ALPHADIANA_NATIVE_IMAGE`, real container tests explicitly skip. Delivery
 requires running them on final commits, plus clean installation and exact pin
 provenance checks. GitHub CI remains enabled and its status is reported separately.
+
+## Live API and public benchmark smoke
+
+Live acceptance complements the deterministic fixture. Supply a credential by
+its environment variable name to the constructed example, run all four
+agent/kind combinations, and replay each selected execution while the same model
+endpoint and image remain available. For rate-limited live services, use
+`--evaluation-pause 30 --task-timeout 300` to pace the three evaluations and
+allow for live service latency (the default task timeout is 90 seconds). Space
+standalone replays similarly. The sample prompts explicitly identify
+`/work`; a model must not infer a different workspace from a tool description.
+
+`examples/native_benchmark_smoke.py` runs the first two rows of a local AIME
+parquet snapshot through Diana's native AIME loader and numeric scorer:
+
+```bash
+python examples/native_benchmark_smoke.py --agent pi \
+  --dataset /path/to/pinned-aime-parquet-directory \
+  --image sha256:<image-id> --api-base https://example.invalid/model-service \
+  --model deepseek-chat --credential-env SJTU_API_KEY \
+  --output runs/pi-aime-live
+```
+
+Repeat for `deepseek_harness` with a fresh output directory. Freeze and record the
+source dataset revision before downloading; the smoke records parquet SHA256,
+row indices, runtime identity, task rewards and failure status. It requires both
+tasks to complete with valid scores; accuracy is reported separately and is not
+a statistical benchmark estimate. `--task-timeout` sets a bounded per-task budget
+(default 300 seconds); the evaluator deadline includes both tasks and cleanup.
+Private result files contain the native task
+IDs, dataset digest and scorer evidence. Keep them outside exported artifacts.
+
+Issue #1 live acceptance uses `HuggingFaceH4/aime_2024` revision
+`2fe88a2f1091d5048c0f36abc874fb997b3dd99a`, file
+`data/train-00000-of-00001.parquet`, rows 0 and 1. Live examples run sequentially
+with bounded timeouts; respect the model service's request limits. Credentials
+must not appear in commands, checked-in files or public evidence.
