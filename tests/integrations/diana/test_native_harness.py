@@ -174,7 +174,7 @@ def test_native_configuration_cannot_allowlist_runtime_changes(field, value):
 
 
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real worker cleanup")
-def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path):
+def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monkeypatch):
     import threading
 
     from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
@@ -191,7 +191,7 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path):
             {
                 "entry.ts": (
                     b'export default function(pi) {pi.on("session_start", async () => {'
-                    b"await new Promise(resolve => setTimeout(resolve, 60000));});}"
+                    b"await new Promise(resolve => setTimeout(resolve, 600000));});}"
                 )
             },
         )
@@ -204,7 +204,7 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path):
 
     executor = HarnessSourceDianaExecutor(
         private,
-        replace(bound, timeout_seconds=8),
+        replace(bound, timeout_seconds=240),
         materializer=materializer,
         agent=settings,
         entrypoint="entry.ts",
@@ -220,6 +220,21 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path):
                     seen.set()
                     return
 
+    original_wait = subprocess.Popen.wait
+
+    def expire_after_container_exists(process, timeout=None):
+        if (
+            timeout == 240
+            and isinstance(process.args, list)
+            and "alphahebe.integrations.diana.worker" in process.args
+        ):
+            # Exercise the actual parent timeout cleanup, without conflating a
+            # slow cold import with the container-lifecycle behavior under test.
+            assert seen.wait(180), "Worker never created an owned container"
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        return original_wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", expire_after_container_exists)
     observer = threading.Thread(target=watch)
     observer.start()
     try:
@@ -251,7 +266,9 @@ def test_task_deadline_remains_complete_zero_in_hebe(tmp_path, name):
             "timeout": 0.001,
         },
     }
-    executor = DianaExecutor(tmp_path / "private", envelope())
+    from dataclasses import replace
+
+    executor = DianaExecutor(tmp_path / "private", replace(envelope(), timeout_seconds=240))
     result = executor.execute(DianaAgentConfigCodec().dump(material), candidate_id="deadline")
     assert result.status == "complete" and result.score == 0
     assert result.rewards == (0.0,) and result.successes == (False,)
