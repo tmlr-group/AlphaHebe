@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe.control.recording import _evidence_digest, _validate_evidence_identity
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
 
@@ -19,7 +20,8 @@ class JournalEvidenceCollector:
         self.evidence = {}
         self.access_token = access_token
 
-    def collect(self, version, candidate_id):
+    def collect(self, version, candidate_id, *, timeout_s=None):
+        deadline = Deadline(timeout_s)
         raw = self.journal.call(
             {
                 "version": version.version_id,
@@ -27,7 +29,7 @@ class JournalEvidenceCollector:
                 "candidate_id": candidate_id,
                 "authority": self.authority,
             },
-            lambda: asdict(self.collector.collect(version, candidate_id)),
+            lambda: asdict(self.collector.collect(version, candidate_id, **deadline.kwargs())),
         )
         raw["cost"] = ExecutionCost(**raw["cost"])
         for key in ("rewards", "successes", "trajectory_refs"):

@@ -96,3 +96,28 @@ def test_optimizer_capability_flags_must_be_booleans() -> None:
             frozenset({"text/plain"}),
             supports_multi_component="yes",  # type: ignore[arg-type]
         )
+
+
+def test_meta_harness_resolves_the_materialized_source_payload():
+    from alphahebe.integrations.source import (
+        SourceMutationPolicy,
+        SourceSelector,
+        SourceTree,
+        SourceWorkspaceMaterializer,
+    )
+    from alphahebe.methods.meta_harness import MetaHarnessOptimizer
+
+    materializer = SourceWorkspaceMaterializer(
+        "a" * 40,
+        SourceMutationPolicy(frozenset({SourceSelector("candidate.py", "replace_file")})),
+    )
+    payload = materializer.dump(SourceTree("a" * 40, {"candidate.py": b"answer = 42\n"}))
+    registry = OptimizerRegistry(builtin_optimizer_specs())
+    assert (
+        registry.resolve(
+            "meta_harness", artifact_kind=payload.artifact_kind, media_type=payload.media_type
+        )
+        is MetaHarnessOptimizer
+    )
+    with pytest.raises(ValueError, match="artifact kind"):
+        registry.resolve("meta_harness", artifact_kind="workflow", media_type="application/json")

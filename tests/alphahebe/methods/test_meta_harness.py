@@ -153,12 +153,115 @@ def test_proposer_unknown_parent_is_rejected_before_candidate_evaluation():
 
     port = adapter()
     trials = Trials(port)
-    with pytest.raises(ValueError, match="unknown parent"):
+    result = MetaHarnessOptimizer(
+        artifact_adapter=port, proposer=UnknownParent(), objective="x"
+    ).optimize(
+        SourceTree("a" * 40, {"candidate.ts": b"seed"}),
+        budget=TrialBudget(2),
+        run_trial=trials,
+    )
+    assert trials.trials_used == 1
+    assert result.search_record["best"] == "baseline"
+    assert "unknown parent" in result.search_record["observations"][-1]["rejection_reason"]
+
+
+@pytest.mark.parametrize(
+    "invalid_files,reason",
+    [
+        ({"candidate.py": "def broken(:"}, "invalid Python source"),
+        ({"candidate.py": "n = 0\n"}, "did not change"),
+        ({"../escape.py": "n = 1"}, "exact allowlisted"),
+        ({"candidate.py": 3}, "UTF-8 text"),
+    ],
+)
+def test_rejected_mutation_is_feedback_and_resume_preserves_history(
+    tmp_path, invalid_files, reason
+):
+    port = SourceFileAdapter(
+        SourceWorkspaceMaterializer(
+            "a" * 40,
+            SourceMutationPolicy(frozenset({SourceSelector("candidate.py", "replace_file")})),
+        )
+    )
+    baseline = SourceTree("a" * 40, {"candidate.py": b"n = 0\n"})
+
+    class RepairingProposer:
+        identity = {"provider": "fixture"}
+
+        def __init__(self):
+            self.requests = []
+
+        def propose(self, request):
+            self.requests.append(request)
+            if request.iteration == 1:
+                return CodeProposal("baseline", invalid_files, "First hypothesis", {})
+            assert set(request.population) == {"baseline"}
+            assert request.frontier["best"] == "baseline"
+            assert {row["candidate"] for row in request.frontier["per_task"].values()} == {
+                "baseline"
+            }
+            rejection = request.observations[-1]
+            assert rejection["status"] == "rejected"
+            assert rejection["rationale"] == "First hypothesis"
+            assert reason in rejection["rejection_reason"]
+            return CodeProposal("baseline", {"candidate.py": "n = 2\n"}, "Repair hypothesis", {})
+
+    proposer = RepairingProposer()
+    journal_path = tmp_path / "journal.json"
+    trials = Trials(port)
+    result = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=2,
+        journal=SearchJournal(journal_path, {}),
+    ).optimize(baseline, budget=TrialBudget(3), run_trial=trials)
+    assert trials.trials_used == 2
+    assert trials.parents == [None, "baseline"]
+    assert result.search_record["best"] == "iteration-000002"
+    assert result.search_record["observations"][-1]["rationale"] == "Repair hypothesis"
+    recorded = journal_path.read_bytes()
+    resumed = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=2,
+        journal=SearchJournal(journal_path, {}, resume=True),
+    ).optimize(baseline, budget=TrialBudget(3), run_trial=Trials(port))
+    assert resumed == result
+    assert len(proposer.requests) == 2
+    assert journal_path.read_bytes() == recorded
+
+
+@pytest.mark.parametrize(
+    "failure", [OSError("storage failed"), RuntimeError("dispatch unresolved")]
+)
+def test_infrastructure_failure_is_not_a_rejected_proposal(failure):
+    port, proposer = adapter(), Proposer()
+
+    class BrokenTrials(Trials):
+        def run(self, candidate, *, candidate_id, parent_id=None):
+            if parent_id is not None:
+                raise failure
+            return super().run(candidate, candidate_id=candidate_id, parent_id=parent_id)
+
+    with pytest.raises(type(failure), match=str(failure)):
         MetaHarnessOptimizer(
-            artifact_adapter=port, proposer=UnknownParent(), objective="x"
+            artifact_adapter=port, proposer=proposer, objective="improve", iterations=2
         ).optimize(
             SourceTree("a" * 40, {"candidate.ts": b"seed"}),
-            budget=TrialBudget(2),
-            run_trial=trials,
+            budget=TrialBudget(3),
+            run_trial=BrokenTrials(port),
         )
-    assert trials.trials_used == 1
+    assert len(proposer.requests) == 1
+
+
+def test_materializer_io_failure_is_not_candidate_validation(monkeypatch):
+    port = adapter()
+
+    def broken(*args):
+        raise OSError("source storage unavailable")
+
+    monkeypatch.setattr(port.materializer, "materialize", broken)
+    with pytest.raises(OSError, match="source storage unavailable"):
+        port.rebuild(SourceTree("a" * 40, {"candidate.ts": b"seed"}), {"candidate.ts": "new"})

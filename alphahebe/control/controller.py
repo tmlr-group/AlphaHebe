@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import (
     ArtifactVersion,
     PromptArtifactAdapter,
@@ -156,8 +157,14 @@ class _MeteredSearchTrials:
         return self._trials_used
 
     def run(
-        self, candidate: Any, *, candidate_id: str, parent_id: str | None = None
+        self,
+        candidate: Any,
+        *,
+        candidate_id: str,
+        parent_id: str | None = None,
+        timeout_s: float | None = None,
     ) -> SearchTrialFeedback:
+        deadline = Deadline(timeout_s)
         if not isinstance(candidate_id, str) or not _TRIAL_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe non-empty trial label")
         if parent_id in self._ambiguous_parents:
@@ -181,7 +188,9 @@ class _MeteredSearchTrials:
             candidate,
             execution_id,
         )
-        evidence = _collect_evidence(self._search_collector, version, execution_id)
+        evidence = _collect_evidence(
+            self._search_collector, version, execution_id, deadline=deadline
+        )
         if candidate_id in self._parents:
             self._ambiguous_parents.add(candidate_id)
         else:
@@ -393,9 +402,13 @@ def _collect_evidence(
     collector: EvidenceCollector,
     version: ArtifactVersion,
     candidate_id: str,
+    *,
+    deadline: Deadline | None = None,
 ) -> ExecutionEvidence:
     try:
-        evidence = collector.collect(version, candidate_id)
+        evidence = collector.collect(
+            version, candidate_id, **(deadline.kwargs() if deadline is not None else {})
+        )
     except Exception as exc:  # noqa: BLE001 - experiment boundary must fail closed
         return ExecutionEvidence(
             candidate_id=candidate_id,

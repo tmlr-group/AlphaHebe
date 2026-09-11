@@ -9,6 +9,7 @@ import pytest
 
 from alphahebe.integrations.diana.optimize import run
 from alphahebe.runs import RunRepository
+from alphahebe.search.sampling import MessageLLMResult
 from tests.integrations.diana.test_execution import material
 from tests.integrations.diana.test_execution import model_endpoint as _model_endpoint
 
@@ -24,6 +25,14 @@ class Reflection:
     def propose(self, messages):
         self.calls.append(messages)
         return "```Perform addition```"
+
+    def propose_observed_with_timeout(self, messages, *, timeout_s):
+        assert timeout_s > 0
+        return MessageLLMResult(
+            self.propose(messages),
+            f"fixture-{len(self.calls)}",
+            {"physical_attempts": 1, "usage": {"output_tokens": 5}},
+        )
 
 
 def configuration(endpoint):
@@ -73,6 +82,10 @@ def test_gepa_real_backend_diana_gate_resume_and_replay(tmp_path, model_endpoint
         len(model.calls),
     )
     assert n_requests >= 3 and n_reflections >= 1
+    method_calls = json.loads((output / "private/method-calls.json").read_text())["state"]["calls"]
+    observed = [c["result"] for c in method_calls if c["request"]["kind"] == "reflection"]
+    assert observed and all(r["backend_metadata"]["physical_attempts"] == 1 for r in observed)
+    assert all(r["backend_metadata"]["usage"]["output_tokens"] == 5 for r in observed)
     reflection_text = json.dumps(model.calls)
     assert "Add 2 and 3" not in reflection_text
     assert '"ground_truth"' not in reflection_text

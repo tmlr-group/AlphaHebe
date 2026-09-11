@@ -25,6 +25,11 @@ per-example samplers. GEPA's optional Git pin is unchanged and verified on entry
 It evaluates a baseline, supplies the evaluated population and training traces
 to a code proposer, evaluates one proposal per iteration, and updates per-task
 and overall frontiers with strict improvement (ties keep the earlier candidate).
+Invalid candidate edits are recorded with their rejection reason and proposal rationale;
+search continues with the remaining iterations. Rejected candidates are not eligible
+parents or frontier winners. Valid proposal rationales and outcomes are also included
+in later proposer feedback. Storage, evaluator and unresolved-dispatch failures still
+stop the run rather than becoming candidate-rejection feedback.
 The selected search candidate goes through the existing independent promotion gate.
 The proposer may select any evaluated parent; source versions record that lineage.
 The final gate version is a child of the incumbent and its method checkpoint
@@ -203,7 +208,17 @@ identity and recorded evidence. It reconstructs method control flow from complet
 calls without repeating those model/evaluation calls or consuming new trial slots.
 The source checkout can be absent: the baseline comes from CAS. GEPA workflow
 restart uses the call journal, not a second `gepa_state.bin`; direct text-engine
-checkpoint support is unchanged.
+checkpoint support is unchanged. Reflection journals retain the transport request ID
+and available observations, including usage and physical attempts. Unknown accounting
+stays unknown; single-call transports retain sequential partial-failure accounting.
+
+GEPA's remaining wall-time budget passes through training trials and evidence collectors
+to the Diana worker, bounded by the frozen evaluation timeout. Preparation time is
+subtracted before waiting for the worker; expiry kills the execution-owned worker and
+triggers native cleanup. Scheduling and cleanup can add latency after the deadline.
+The effective timeout is recorded privately in `execution.json`, without changing the
+frozen evaluator identity. On resume, completed journal entries are reused even though
+the newly computed remaining time differs.
 
 An unfinished dispatch is deliberately blocked, since the system cannot know
 whether a disconnected model or evaluator completed. It never automatically

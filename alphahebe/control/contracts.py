@@ -113,6 +113,8 @@ class EvidenceCollector(Protocol):
         self,
         version: ArtifactVersion,
         candidate_id: str,
+        *,
+        timeout_s: float | None = None,
     ) -> ExecutionEvidence: ...
 
 

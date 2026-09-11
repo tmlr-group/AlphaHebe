@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
@@ -122,7 +123,10 @@ class DianaExecutor:
         }
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
 
-    def execute(self, payload: ArtifactPayload, *, candidate_id: str) -> ExecutionEvidence:
+    def execute(
+        self, payload: ArtifactPayload, *, candidate_id: str, timeout_s: float | None = None
+    ) -> ExecutionEvidence:
+        deadline = Deadline(timeout_s)
         material = DianaAgentConfigCodec().load(payload)
         if material["name"] in {"pi", "deepseek_harness"} and {
             "candidate_root",
@@ -131,11 +135,25 @@ class DianaExecutor:
             "_execution_id",
         }.intersection(material["config"]):
             raise ValueError("Native plugin sources require the CAS-backed source executor")
-        return self._execute_material(payload, material, candidate_id=candidate_id)
+        return self._execute_material(
+            payload, material, candidate_id=candidate_id, **deadline.kwargs()
+        )
 
     def _execute_material(
-        self, payload: ArtifactPayload, material: dict, *, candidate_id: str
+        self,
+        payload: ArtifactPayload,
+        material: dict,
+        *,
+        candidate_id: str,
+        timeout_s: float | None = None,
     ) -> ExecutionEvidence:
+        Deadline(timeout_s)
+        deadline = Deadline(
+            min(self.envelope.timeout_seconds, timeout_s)
+            if timeout_s is not None
+            else self.envelope.timeout_seconds
+        )
+        started = time.monotonic()
         if not _EXECUTION_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe label")
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
@@ -163,7 +181,6 @@ class DianaExecutor:
             material["config"][field_name] = value
         with request_path.open("x") as output:
             output.write(canonical_bytes(request).decode())
-        started = time.monotonic()
         process_env = {
             key: value
             for key, value in os.environ.items()
@@ -195,7 +212,17 @@ class DianaExecutor:
                     start_new_session=True,
                 )
                 try:
-                    returncode = process.wait(timeout=self.envelope.timeout_seconds)
+                    wait_timeout = deadline.kwargs()["timeout_s"]
+                    (destination / "execution.json").write_text(
+                        json.dumps(
+                            {
+                                "envelope_timeout_seconds": self.envelope.timeout_seconds,
+                                "requested_timeout_seconds": timeout_s,
+                                "worker_timeout_seconds": wait_timeout,
+                            }
+                        )
+                    )
+                    returncode = process.wait(timeout=wait_timeout)
                 except BaseException:
                     if process.poll() is None:
                         if os.name == "posix":
@@ -305,10 +332,14 @@ class DianaEvidenceCollector:
         self.repository = repository
         self.executor = executor
 
-    def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:
+    def collect(
+        self, version: ArtifactVersion, candidate_id: str, *, timeout_s: float | None = None
+    ) -> ExecutionEvidence:
+        deadline = Deadline(timeout_s)
         if self.repository.get_version(version.version_id) != version:
             raise ValueError("Artifact version identity mismatch")
         return self.executor.execute(
             self.repository.load_payload(version.version_id),
             candidate_id=candidate_id,
+            **deadline.kwargs(),
         )
