@@ -52,9 +52,12 @@ branches, answers or hints.
 For Pi, the proposer stages exact candidate bytes under its writable checks directory,
 runs the supplied read-only `check_pi_syntax.mjs`, and runs a focused local check
 using a mocked Pi API when needed. The syntax helper strips TypeScript types and
-parses the resulting JavaScript; Node 24.14.0's direct `--check file.ts` did not reject
+parses the resulting JavaScript with `vm.SourceTextModule` in the same Node process
+(without linking/evaluating the candidate or spawning a child checker); Node 24.14.0's direct `--check file.ts` did not reject
 our malformed TypeScript probe. Only TypeScript files have types stripped; unsupported non-erasable syntax is a
-check limitation, not proof of a Pi load failure. Its content digest is part of proposer identity.
+check limitation, not proof of a Pi load failure. An earlier subprocess-based checker encountered `spawnSync EPERM` in an actual
+Codex session despite passing outer-namespace tests; the in-process parser avoids
+that observed failure path. Its content digest is part of proposer identity.
 The rationale records trajectory evidence, hypothesis, local commands/results and
 limitations. Local checks do not run benchmark evaluations or replace Diana's actual
 Pi execution, outer mutation validation or held-out gate. A mock/syntax pass does

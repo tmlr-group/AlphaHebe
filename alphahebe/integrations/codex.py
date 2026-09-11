@@ -39,9 +39,12 @@ and the per-task and overall frontier. Follow this search procedure:
 3. Validate the implementation locally before submitting it. Write the exact
    proposed files under /workspace/checks/ and inspect the diff against the parent.
    For each Pi JavaScript/TypeScript file run:
-     node /input/check_pi_syntax.mjs /workspace/checks/<relative/path>
-   Add and run a focused local check of the changed behavior, using a minimal
-   mocked Pi event/API object where needed. Check registration and callback
+     node --experimental-vm-modules /input/check_pi_syntax.mjs /workspace/checks/<relative/path>
+   Write a focused local check of the changed behavior to /workspace/checks/check.mjs,
+   using a minimal mocked Pi event/API object where needed. Run it with:
+     node --experimental-strip-types /workspace/checks/check.mjs
+   Use a script file instead of inline eval so ESM imports and shell quoting work.
+   Check registration and callback
    behavior without making solver/model calls. These local checks are distinct
    from the outer controller's candidate validation and benchmark evaluation.
    Fix problems found in the same mechanism. Do not install dependencies or
@@ -68,20 +71,14 @@ _PI_SYNTAX_CHECK = r"""// Parse stripped JavaScript: Node --check file.ts alone 
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { extname } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { SourceTextModule } from 'node:vm';
 const path = process.argv[2];
 if (!path) throw new Error('Usage: node check_pi_syntax.mjs CANDIDATE');
 const source = readFileSync(path, 'utf8');
 const javascript = ['.ts', '.mts', '.cts'].includes(extname(path).toLowerCase())
   ? stripTypeScriptTypes(source, { mode: 'strip' }) : source;
-const check = spawnSync(process.execPath, ['--check', '--input-type=module'], {
-  input: javascript, encoding: 'utf8', timeout: 10000
-});
-if (check.error) throw check.error;
-if (check.status !== 0) {
-  process.stderr.write(check.stderr || 'JavaScript syntax check failed.\n');
-  process.exit(check.status ?? 1);
-}
+// Construction parses ESM without linking, evaluating candidate code, or spawning.
+new SourceTextModule(javascript, { identifier: path });
 console.log('Syntax check passed: ' + path);
 """
 
