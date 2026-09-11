@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -104,6 +105,9 @@ def test_hle_verified_uses_semantic_judge_without_leaking_key(monkeypatch):
     seen = {}
 
     class JudgeResponse:
+        status_code = 200
+        headers = {}
+
         def raise_for_status(self):
             return None
 
@@ -114,7 +118,7 @@ def test_hle_verified_uses_semantic_judge_without_leaking_key(monkeypatch):
         seen.update(url=url, **kwargs)
         return JudgeResponse()
 
-    monkeypatch.setattr(hle_verified, "_requests", SimpleNamespace(post=post))
+    monkeypatch.setattr("alphadiana.scorer.llm_judge._requests", SimpleNamespace(post=post))
     scorer = hle_verified.HLEVerifiedScorer()
     scorer.setup({"api_key": "secret", "api_base": "https://judge.invalid/v1"})
     task = BenchmarkTask(
@@ -125,8 +129,58 @@ def test_hle_verified_uses_semantic_judge_without_leaking_key(monkeypatch):
     )
     result = scorer.score(task, response("50 percent"))
     assert result.correct and result.score == 1.0
-    assert seen["headers"] == {"Authorization": "Bearer secret"}
+    assert seen["headers"] == {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer secret",
+    }
     assert "secret" not in str(seen["json"])
+
+
+def test_hle_verified_reuses_diana_transient_error_retries(monkeypatch):
+    calls = []
+
+    class JudgeResponse:
+        headers = {}
+
+        def __init__(self, status_code, content=None):
+            self.status_code = status_code
+            self._content = content
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return {"choices": [{"message": {"content": self._content}}]}
+
+    responses = iter(
+        [
+            JudgeResponse(502),
+            JudgeResponse(200, '{"correct": true, "rationale": "equivalent"}'),
+        ]
+    )
+
+    def post(*args, **kwargs):
+        calls.append((args, kwargs))
+        return next(responses)
+
+    monkeypatch.setattr("alphadiana.scorer.llm_judge._requests", SimpleNamespace(post=post))
+    monkeypatch.setattr(time, "sleep", lambda _delay: None)
+    monkeypatch.setattr("random.uniform", lambda _start, _end: 0.0)
+    scorer = hle_verified.HLEVerifiedScorer()
+    scorer.setup({"api_key": "secret", "api_base": "https://judge.invalid/v1"})
+    task = BenchmarkTask(
+        "hle_verified_retry",
+        "What is one half?",
+        "0.5",
+        {"answer_type": "exactMatch", "category": "math"},
+    )
+
+    result = scorer.score(task, response("50 percent"))
+
+    assert result.correct and result.score == 1.0
+    assert result.rationale == "equivalent"
+    assert len(calls) == 2
 
 
 def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, tmp_path):
@@ -154,17 +208,32 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
         def result():
             return SimpleNamespace(
                 overall_absolute_score=12,
-                overall_relative_score=40,
+                overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
+                allow_score_non_ac=False,
             )
 
         def public_eval(self, code, **kwargs):
-            assert code == ("#include <iostream>\nint main() { std::cout << 0; return 0; }")
+            assert code == (
+                "#include <iostream>\n"
+                "int main() {\n"
+                "    int answer = 42;\n"
+                "    std::cout << answer;\n"
+                "    return 0;\n"
+                "}"
+            )
             assert kwargs["code_language"] == "cpp20"
             return self.result()
 
         def private_eval(self, code, **kwargs):
-            assert code == ("#include <iostream>\nint main() { std::cout << 0; return 0; }")
+            assert code == (
+                "#include <iostream>\n"
+                "int main() {\n"
+                "    int answer = 42;\n"
+                "    std::cout << answer;\n"
+                "    return 0;\n"
+                "}"
+            )
             assert kwargs["code_language"] == "cpp20"
             return self.result(), 3, 0.75
 
@@ -191,9 +260,14 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
     agent_response = direct_llm_response(
         monkeypatch,
         task,
-        "```cpp\n#include <iostream>\nint main() { std::cout << 0; return 0; }\n```",
+        "```cpp\n#include <iostream>\n"
+        "int main() {\n"
+        "    int answer = 42;\n"
+        "    std::cout << answer;\n"
+        "    return 0;\n"
+        "}\n```",
     )
-    assert agent_response.answer == "0"
+    assert agent_response.answer == "42;"
     result = scorer.score(task, agent_response)
     assert result.correct and result.score == 0.75
     assert result.metadata["evaluation_mode"] == "private"
@@ -202,8 +276,9 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
     public_scorer = ale_bench.ALEBenchScorer()
     public_scorer.setup({"evaluation_mode": "public"})
     public_result = public_scorer.score(task, agent_response)
-    assert public_result.correct and public_result.score == 20.0
-    assert public_result.metadata["relative_score"] == 40
+    assert public_result.correct and 0.0 < public_result.score < 1.0
+    assert public_result.metadata["absolute_score"] == 12
+    assert public_result.metadata["relative_score"] is None
     assert sessions[1].closed
 
 
@@ -212,13 +287,15 @@ def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
         [
             SimpleNamespace(
                 overall_absolute_score=2_000_000_000,
-                overall_relative_score=100,
+                overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
+                allow_score_non_ac=False,
             ),
             SimpleNamespace(
                 overall_absolute_score=1,
-                overall_relative_score=0,
+                overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="WRONG_ANSWER"),
+                allow_score_non_ac=False,
             ),
         ]
     )
@@ -258,10 +335,90 @@ def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
     valid = scorer.score(task, response("int main() { return 0; }"))
     invalid = scorer.score(task, response("int main() { return 0; }"))
 
-    assert valid.correct and valid.score == 100.0
+    assert valid.correct and valid.score > 0
     assert not invalid.correct
     assert invalid.score < valid.score
     assert invalid.score < 0
+
+
+def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
+    result_module = pytest.importorskip("ale_bench.result")
+    accepted_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.ACCEPTED,
+        message="",
+        absolute_score=6,
+        execution_time=0.01,
+        memory_usage=1024,
+    )
+    wrong_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.WRONG_ANSWER,
+        message="",
+        absolute_score=999,
+        execution_time=0.01,
+        memory_usage=1024,
+    )
+    results = iter(
+        [
+            result_module.Result(
+                allow_score_non_ac=False,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[accepted_case, accepted_case],
+            ),
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[
+                    accepted_case.model_copy(update={"absolute_score": 12}),
+                    wrong_case,
+                ],
+            ),
+        ]
+    )
+
+    class Session:
+        public_seeds = [1, 2]
+        _private_seeds = [3]
+
+        def public_eval(self, _code, **_kwargs):
+            return next(results)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=lambda **_: Session()), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_official_result",
+        "Maximize",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "maximize",
+            "public_seed_count": 2,
+            "public_seeds_digest": ale_bench._digest_values([1, 2]),
+            "private_seeds_digest": ale_bench._digest_values([3]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+
+    accepted = scorer.score(task, response("int main() { return 0; }"))
+    partial = scorer.score(task, response("int main() { return 0; }"))
+
+    assert accepted.correct
+    assert accepted.metadata["relative_score"] is None
+    assert accepted.metadata["absolute_score"] == 12
+    assert not partial.correct
+    assert partial.score == accepted.score
+    assert partial.metadata["allow_score_non_ac"] is True
 
 
 def _git(root, *args):
@@ -273,14 +430,26 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
     problem = root / "benchmarks" / "fixture"
     package = root / "skydiscover"
     evaluation = package / "evaluation"
+    utils = package / "utils"
     problem.mkdir(parents=True)
     evaluation.mkdir(parents=True)
+    utils.mkdir(parents=True)
     (problem / "initial_program.py").write_text("seed = 1\n")
     (problem / "evaluator.py").write_text("PROTECTED = 'evaluator-only'\n")
     (problem / "config.yaml").write_text(
         "prompt:\n  system_message: Improve the score.\nevaluator:\n  cascade_evaluation: false\n"
     )
     (package / "__init__.py").write_text("")
+    (utils / "__init__.py").write_text("")
+    (utils / "code_utils.py").write_text(
+        "import re\n"
+        "def parse_full_rewrite(llm_response, language='python'):\n"
+        "    matches = re.findall(r'```' + language + r'\\n(.*?)```', llm_response, re.DOTALL)\n"
+        "    if matches:\n"
+        "        return matches[0].strip()\n"
+        "    matches = re.findall(r'```(.*?)```', llm_response, re.DOTALL)\n"
+        "    return matches[0].strip() if matches else llm_response\n"
+    )
     (package / "config.py").write_text(
         "class EvaluatorConfig:\n"
         "    def __init__(self, **kwargs):\n"

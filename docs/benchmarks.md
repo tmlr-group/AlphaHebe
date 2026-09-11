@@ -31,9 +31,11 @@ Images are passed as AlphaDiana attachments. Answers remain in `ground_truth`
 and are removed before the target agent receives a task.
 
 The scorer reuses Diana's `ExactMatchScorer` for normalized exact matches and
-multiple-choice labels, then uses an OpenAI-compatible semantic judge for other
-exact/open answers. Inject its key through the dedicated scorer credential
-channel; never put the value in YAML or source:
+multiple-choice labels, then delegates other exact/open answers to Diana's
+`LLMJudgeScorer` with HLE-specific task context. This also preserves Diana's
+bounded retries for HTTP 429, 502, 503, and 504 responses. Inject its key
+through the dedicated scorer credential channel; never put the value in YAML
+or source:
 
 ```python
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
@@ -100,17 +102,18 @@ starts a fresh official session for each scorer call and treats private mode as
 held-out promotion evidence. The private seed values are never copied into the
 task metadata; only their SHA-256 digest is recorded.
 
-Public search rewards use ALE-Bench's official non-negative
-`overall_relative_score`, averaged across the recorded public seeds. Only an
-`ACCEPTED` result receives that reward; invalid results and evaluator failures
-receive a configured finite negative score. This preserves official validity
-semantics for maximizing and minimizing problems without negating unbounded
-absolute costs.
+Official public results do not contain relative scores. Public search rewards
+therefore use `overall_absolute_score`, whose ALE `Result` implementation
+already applies `allow_score_non_ac` and accepted-case partial-score rules. The
+per-seed absolute score is converted monotonically to a bounded
+higher-is-better reward: `x / (1 + x)` for maximization and `1 / (1 + x)` for
+minimization. Ineligible results and evaluator failures receive a configured
+finite negative score, so they cannot outrank any eligible finite result.
 
-Diana math harnesses may normalize `AgentResponse.answer` to the last scalar in
-a long response. For this complete-program benchmark, the scorer recovers the
-full fenced assistant message from Diana's existing `raw_output` field when the
-answer is not itself source code.
+Diana math harnesses may normalize `AgentResponse.answer` to the last scalar or
+statement fragment in a long response. For this complete-program benchmark, an
+explicit fenced assistant message in Diana's existing `raw_output` field takes
+priority over a normalized answer fragment.
 
 ## EvoX Problems
 
@@ -147,9 +150,10 @@ For final promotion, create a second otherwise-identical envelope with
 seed, configuration, and complete evaluator tree and verifies them again before
 scoring. The agent receives the configured system prompt and seed source, but
 not evaluator source. A dirty checkout or revision/digest mismatch fails closed.
-As with ALE-Bench, complete source is recovered from Diana's `answer` when it is
-already a source artifact, otherwise from a source-shaped or fenced
-`raw_output`.
+As with ALE-Bench, an explicit fenced `raw_output` takes priority over a
+normalized answer fragment. The selected complete model output is then parsed
+by the pinned SkyDiscover checkout's own `parse_full_rewrite()` implementation
+before evaluation.
 
 The current adapter handles single-file program or prompt tasks. Resolver-based,
 Harbor, GPU, and multi-file tasks need a task-specific adapter and dependencies;

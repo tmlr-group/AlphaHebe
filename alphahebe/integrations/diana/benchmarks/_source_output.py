@@ -28,12 +28,16 @@ def complete_source_output(response: Any) -> str | None:
     answer = None if answer_value is None else str(answer_value).strip()
     raw = str(getattr(response, "raw_output", "") or "").strip()
 
+    # DirectLLMAgent keeps the complete assistant message in raw_output, but
+    # answer normalization may reduce a fenced program to a fragment such as
+    # ``42;``. An explicit source block therefore has priority over every
+    # heuristic classification of the normalized answer.
+    if raw and _FENCE_RE.search(raw):
+        return raw
     if answer and _FENCE_RE.search(answer):
         return answer
     if answer and _SOURCE_RE.search(answer):
         return answer
-    if raw and _FENCE_RE.search(raw):
-        return raw
     if raw and _SOURCE_RE.search(raw):
         return raw
     return answer or raw or None

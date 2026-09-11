@@ -191,6 +191,39 @@ def _extract_code(answer: str, configured_language: str) -> tuple[str, str]:
     return code.strip(), language
 
 
+def _public_search_reward(
+    result: Any,
+    *,
+    score_type: str,
+    public_seed_count: int,
+    failure_score: float,
+) -> tuple[float, float]:
+    """Adapt ALE's official absolute score to Diana's higher-is-better reward.
+
+    Public ``Result`` objects intentionally have no relative scores. Their
+    ``overall_absolute_score`` property also owns ALE's partial-score rules via
+    ``allow_score_non_ac``. A bounded monotonic transform keeps every eligible
+    result above the configured negative failure reward for both score types.
+    """
+
+    judge_result = result.overall_judge_result.value
+    score_allowed = judge_result == "ACCEPTED" or bool(result.allow_score_non_ac)
+    if not score_allowed:
+        return failure_score, float(result.overall_absolute_score)
+
+    absolute_score = float(result.overall_absolute_score)
+    if not math.isfinite(absolute_score) or absolute_score < 0:
+        raise ValueError("ALE-Bench official public absolute score must be finite and non-negative")
+    if public_seed_count < 1:
+        raise ValueError("ALE-Bench public seed count must be positive")
+    mean_score = absolute_score / public_seed_count
+    if score_type == "maximize":
+        return mean_score / (1.0 + mean_score), absolute_score
+    if score_type == "minimize":
+        return 1.0 / (1.0 + mean_score), absolute_score
+    raise ValueError(f"ALE-Bench has unsupported score type {score_type!r}")
+
+
 class ALEBenchScorer(Scorer):
     """Run official public search feedback or one-shot private promotion."""
 
@@ -260,24 +293,21 @@ class ALEBenchScorer(Scorer):
                     judge_version=judge_version,
                     reuse_containers=self._reuse_containers,
                 )
-                accepted = result.overall_judge_result.value == "ACCEPTED"
-                relative_score = result.overall_relative_score
-                if accepted:
-                    if relative_score is None:
-                        raise ValueError("ALE-Bench accepted result has no official relative score")
-                    score = float(relative_score) / int(task.metadata["public_seed_count"])
-                    if not math.isfinite(score) or score < 0:
-                        raise ValueError(
-                            "ALE-Bench official public relative score must be "
-                            "finite and non-negative"
-                        )
-                else:
-                    score = self._failure_score
+                score, absolute_score = _public_search_reward(
+                    result,
+                    score_type=str(task.metadata["score_type"]),
+                    public_seed_count=int(task.metadata["public_seed_count"]),
+                    failure_score=self._failure_score,
+                )
                 metadata = {
                     "evaluation_mode": "public",
-                    "absolute_score": result.overall_absolute_score,
-                    "relative_score": relative_score,
+                    "absolute_score": absolute_score,
+                    "absolute_score_per_seed": absolute_score
+                    / int(task.metadata["public_seed_count"]),
+                    "relative_score": result.overall_relative_score,
                     "judge_result": result.overall_judge_result.value,
+                    "allow_score_non_ac": bool(result.allow_score_non_ac),
+                    "score_type": task.metadata["score_type"],
                 }
             else:
                 result, rank, performance = session.private_eval(

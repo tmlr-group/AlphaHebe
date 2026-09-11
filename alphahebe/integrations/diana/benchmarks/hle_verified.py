@@ -6,18 +6,15 @@ import base64
 import io
 import json
 import re
+from types import SimpleNamespace
 from typing import Any
 
 from alphadiana.benchmarks.base import Benchmark, BenchmarkTask, load_dataset_with_retry
 from alphadiana.benchmarks.registry import BenchmarkRegistry
 from alphadiana.scorer.base import Scorer, ScoreResult
 from alphadiana.scorer.exact_match import ExactMatchScorer
+from alphadiana.scorer.llm_judge import LLMJudgeScorer
 from alphadiana.scorer.registry import ScorerRegistry
-
-try:
-    import requests as _requests
-except ImportError:
-    _requests = None  # type: ignore[assignment]
 
 _DEFAULT_DATASET = "skylenage/HLE-Verified"
 _DEFAULT_REVISION = "0bc83643672d4f68a5f89998617a639d85e7318b"
@@ -202,6 +199,7 @@ class HLEVerifiedScorer(Scorer):
         self._api_base = "https://api.openai.com/v1"
         self._judge_model = "gpt-5-mini"
         self._timeout = 60.0
+        self._semantic_scorer = LLMJudgeScorer()
 
     @property
     def name(self) -> str:
@@ -212,46 +210,39 @@ class HLEVerifiedScorer(Scorer):
         self._api_base = str(config.get("api_base", self._api_base)).rstrip("/")
         self._judge_model = str(config.get("judge_model", self._judge_model))
         self._timeout = float(config.get("timeout", self._timeout))
+        self._semantic_scorer.setup(
+            {
+                "api_key": self._api_key,
+                "api_base": self._api_base,
+                "judge_model": self._judge_model,
+                "timeout": self._timeout,
+            }
+        )
 
     def _judge(self, task: Any, predicted: str) -> tuple[bool, str]:
-        if _requests is None:
-            raise RuntimeError("Install requests to use HLE-Verified semantic grading")
         if not self._api_key:
             raise RuntimeError(
                 "HLE-Verified semantic grading requires scorer_credential_env={'api_key': ...}"
             )
-        payload = {
-            "model": self._judge_model,
-            "messages": [
-                {"role": "system", "content": _JUDGE_SYSTEM},
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "answer_type": task.metadata.get("answer_type", "exactMatch"),
-                            "category": task.metadata.get("category", ""),
-                            "question": task.problem,
-                            "reference_answer": str(task.ground_truth),
-                            "candidate_answer": predicted,
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-        }
-        response = _requests.post(
-            f"{self._api_base}/chat/completions",
-            headers={"Authorization": f"Bearer {self._api_key}"},
-            json=payload,
-            timeout=self._timeout,
+        context = json.dumps(
+            {
+                "answer_type": task.metadata.get("answer_type", "exactMatch"),
+                "category": task.metadata.get("category", ""),
+                "question": task.problem,
+            },
+            ensure_ascii=False,
         )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"].strip()
-        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content)
-        result = json.loads(content)
-        if not isinstance(result.get("correct"), bool):
-            raise ValueError("HLE-Verified judge did not return a boolean 'correct' field")
-        return result["correct"], str(result.get("rationale", ""))
+        judge_task = BenchmarkTask(
+            f"{task.task_id}_semantic_judge",
+            f"{_JUDGE_SYSTEM}\n\nHLE task context:\n{context}",
+            str(task.ground_truth),
+            {},
+        )
+        result = self._semantic_scorer.score(
+            judge_task,
+            SimpleNamespace(answer=predicted),
+        )
+        return result.correct, result.rationale
 
     def score(self, task: Any, response: Any) -> ScoreResult:
         predicted = None if response.answer is None else str(response.answer)
