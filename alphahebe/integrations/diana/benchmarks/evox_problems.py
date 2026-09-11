@@ -23,7 +23,6 @@ from ._source_output import complete_source_output
 
 _REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
-_FENCE_RE = re.compile(r"```[A-Za-z0-9_+.-]*\s*\n(.*?)```", re.DOTALL)
 
 
 def _git(root: Path, *arguments: str) -> str:
@@ -197,6 +196,7 @@ class EvoXProblemsBenchmark(Benchmark):
                         if config_path is None
                         else hashlib.sha256(config_path.read_bytes()).hexdigest(),
                         "file_suffix": suffix,
+                        "language": language,
                         "mode": mode,
                         "evaluator_timeout": int(evaluator_config.get("timeout", 360)),
                         "evaluator_max_retries": int(evaluator_config.get("max_retries", 0)),
@@ -213,11 +213,6 @@ class EvoXProblemsBenchmark(Benchmark):
 
     def default_scorer(self) -> str:
         return "evox_problems"
-
-
-def _extract_source(answer: str) -> str:
-    matches = _FENCE_RE.findall(answer)
-    return (matches[-1] if matches else answer).strip()
 
 
 @contextmanager
@@ -282,12 +277,14 @@ class EvoXProblemsScorer(Scorer):
                     != task.metadata["config_digest"]
                 ):
                     raise RuntimeError("EvoX Problems config changed after task loading")
-            source = _extract_source(predicted)
-            if not source:
-                raise ValueError("EvoX Problems answer contains no source")
             with _checkout_import(root):
                 from skydiscover.config import EvaluatorConfig
                 from skydiscover.evaluation import create_evaluator
+                from skydiscover.utils.code_utils import parse_full_rewrite
+
+                source = parse_full_rewrite(predicted, str(task.metadata["language"]))
+                if not source or not source.strip():
+                    raise ValueError("EvoX Problems answer contains no source")
 
                 native_config = EvaluatorConfig(
                     evaluation_file=str(evaluator_path),
