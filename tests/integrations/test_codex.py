@@ -98,7 +98,7 @@ def test_explicit_login_is_read_only_and_does_not_mount_its_directory(proposer, 
     assert auth.read_text() == original
 
 
-@pytest.mark.parametrize("fault", [None, "syntax", "behavior", "javascript-types"])
+@pytest.mark.parametrize("fault", [None, "syntax", "behavior", "javascript-types", "top-level"])
 def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, tmp_path, fault):
     """The prescribed syntax and mocked-hook checks need no evaluator or Pi install."""
     inputs, output = tmp_path / "input", tmp_path / "output"
@@ -118,6 +118,8 @@ def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, t
         source = source.replace(
             "systemPrompt: event.systemPrompt +", "wrongField: event.systemPrompt +"
         )
+    if fault == "top-level":
+        source = "throw new Error('Syntax checks must not evaluate candidate code');\n" + source
     filename = "candidate.js" if fault == "javascript-types" else "candidate.ts"
     (checks / filename).write_text(source)
     (checks / "check.mjs").write_text("""
@@ -131,11 +133,21 @@ def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, t
     """)
     command = proposer.command(inputs, output)
     binary = str(__import__("pathlib").Path("/runtime/node") / proposer.codex_relative)
-    prefix = command[: command.index(binary)]
+    # Match the inner Codex tool sandbox as well as the outer mount namespace.
+    # The former exposed a child-checker EPERM that outer-only tests missed.
+    prefix = [
+        *command[: command.index(binary)],
+        binary,
+        "sandbox",
+        "-c",
+        'sandbox_mode="workspace-write"',
+        "--",
+    ]
     syntax = subprocess.run(
         [
             *prefix,
             "/runtime/node/bin/node",
+            "--experimental-vm-modules",
             "/input/check_pi_syntax.mjs",
             f"/workspace/checks/{filename}",
         ],
