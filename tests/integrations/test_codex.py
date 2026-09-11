@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from alphahebe.integrations.codex import CodexProposer
+from alphahebe.integrations.codex import _PI_SYNTAX_CHECK, CodexProposer
 from alphahebe.methods.meta_harness.contracts import ProposalRequest
 
 
@@ -96,3 +96,67 @@ def test_explicit_login_is_read_only_and_does_not_mount_its_directory(proposer, 
     )
     assert result.returncode == 0, result.stderr.decode()
     assert auth.read_text() == original
+
+
+@pytest.mark.parametrize("fault", [None, "syntax", "behavior", "javascript-types"])
+def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, tmp_path, fault):
+    """The prescribed syntax and mocked-hook checks need no evaluator or Pi install."""
+    inputs, output = tmp_path / "input", tmp_path / "output"
+    inputs.mkdir()
+    (inputs / "check_pi_syntax.mjs").write_text(_PI_SYNTAX_CHECK)
+    checks = output / "checks"
+    checks.mkdir(parents=True)
+    source = """export default function(pi: { on: Function }) {
+      pi.on("before_agent_start", async (event: { systemPrompt: string }) => ({
+        systemPrompt: event.systemPrompt + " Check arithmetic."
+      }));
+    }
+    """
+    if fault == "syntax":
+        source = "export default function("
+    elif fault == "behavior":
+        source = source.replace(
+            "systemPrompt: event.systemPrompt +", "wrongField: event.systemPrompt +"
+        )
+    filename = "candidate.js" if fault == "javascript-types" else "candidate.ts"
+    (checks / filename).write_text(source)
+    (checks / "check.mjs").write_text("""
+      import assert from 'node:assert/strict';
+      import extension from './candidate.ts';
+      const hooks = new Map();
+      extension({on(name, callback) { hooks.set(name, callback); }});
+      assert.deepEqual([...hooks.keys()], ['before_agent_start']);
+      const result = await hooks.get('before_agent_start')({systemPrompt: 'seed'});
+      assert.equal(result.systemPrompt, 'seed Check arithmetic.');
+    """)
+    command = proposer.command(inputs, output)
+    binary = str(__import__("pathlib").Path("/runtime/node") / proposer.codex_relative)
+    prefix = command[: command.index(binary)]
+    syntax = subprocess.run(
+        [
+            *prefix,
+            "/runtime/node/bin/node",
+            "/input/check_pi_syntax.mjs",
+            f"/workspace/checks/{filename}",
+        ],
+        env={"LANG": "C.UTF-8"},
+        capture_output=True,
+        timeout=15,
+    )
+    assert (syntax.returncode == 0) == (fault not in {"syntax", "javascript-types"}), (
+        syntax.stderr.decode()
+    )
+    if fault not in {"syntax", "javascript-types"}:
+        behavior = subprocess.run(
+            [
+                *prefix,
+                "/runtime/node/bin/node",
+                "--experimental-strip-types",
+                "/workspace/checks/check.mjs",
+            ],
+            env={"LANG": "C.UTF-8"},
+            capture_output=True,
+            timeout=15,
+        )
+        assert (behavior.returncode == 0) == (fault is None), behavior.stderr.decode()
+    assert (checks / filename).read_text() == source
