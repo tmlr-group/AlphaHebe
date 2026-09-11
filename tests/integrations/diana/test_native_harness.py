@@ -224,7 +224,8 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monke
 
     def expire_after_container_exists(process, timeout=None):
         if (
-            timeout == 240
+            timeout is not None
+            and 0 < timeout <= 240
             and isinstance(process.args, list)
             and "alphahebe.integrations.diana.worker" in process.args
         ):

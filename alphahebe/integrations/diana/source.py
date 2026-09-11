@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactVersion, PromptPatch, RolePromptTarget
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
@@ -177,7 +178,8 @@ class SourceDianaExecutor(DianaExecutor):
         self.identity = json.loads(canonical_bytes(self.identity))
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
 
-    def execute(self, payload, *, candidate_id):
+    def execute(self, payload, *, candidate_id, timeout_s=None):
+        deadline = Deadline(timeout_s)
         tree = self.materializer.load(payload)
         with tempfile.TemporaryDirectory(prefix="alphahebe-source-") as temporary:
             workspace = self.materializer.export(tree, Path(temporary) / "candidate")
@@ -192,4 +194,6 @@ class SourceDianaExecutor(DianaExecutor):
                     "trusted_source": True,
                 },
             }
-            return self._execute_material(payload, material, candidate_id=candidate_id)
+            return self._execute_material(
+                payload, material, candidate_id=candidate_id, **deadline.kwargs()
+            )

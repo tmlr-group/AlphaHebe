@@ -7,12 +7,13 @@ is search-visible; it never receives the independent promotion envelope.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.methods.gepa.engine import optimize_text
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
+from alphahebe.search.sampling import MessageLLMResult
 
 
 class GEPAWorkflowOptimizer:
@@ -50,9 +51,16 @@ class GEPAWorkflowOptimizer:
 
         class Sampler:
             def sample(self, system_prompt, problem):
+                return self.sample_with_timeout(system_prompt, problem, timeout_s=None)
+
+            def sample_with_timeout(self, system_prompt, problem, *, timeout_s):
                 try:
                     candidate = owner.replace_prompt(incumbent, system_prompt)
-                    evidence = run_trial.run(candidate, candidate_id=f"metric-{len(labels):06d}")
+                    evidence = run_trial.run(
+                        candidate,
+                        candidate_id=f"metric-{len(labels):06d}",
+                        **({"timeout_s": timeout_s} if timeout_s is not None else {}),
+                    )
                     labels.append(evidence.candidate_id)
                     details = owner.feedback(evidence) if owner.feedback else {}
                 except Exception as exc:
@@ -61,54 +69,6 @@ class GEPAWorkflowOptimizer:
                 return TaskSample(
                     completion=json.dumps({"score": evidence.score, "feedback": details})
                 )
-
-        class Reflection:
-            @property
-            def capabilities(self):
-                return getattr(owner.reflection, "capabilities", None)
-
-            def propose(self, messages):
-                return self.propose_with_timeout(
-                    messages, timeout_s=owner.compute_budget.wall_time_s
-                )
-
-            def propose_with_timeout(self, messages, *, timeout_s):
-                def call():
-                    method = getattr(owner.reflection, "propose_with_timeout", None)
-                    return (
-                        method(messages, timeout_s=timeout_s)
-                        if method
-                        else owner.reflection.propose(messages)
-                    )
-
-                return self._call("reflection", messages, call)
-
-            def propose_batch_with_timeout(self, messages, *, timeout_s):
-                def call():
-                    method = getattr(owner.reflection, "propose_batch_with_timeout", None)
-                    return (
-                        method(messages, timeout_s=timeout_s)
-                        if method
-                        else [owner.reflection.propose(message) for message in messages]
-                    )
-
-                return self._call("reflection_batch", messages, call)
-
-            def propose_batch(self, messages):
-                return self.propose_batch_with_timeout(
-                    messages, timeout_s=owner.compute_budget.wall_time_s
-                )
-
-            def _call(self, kind, messages, call):
-                try:
-                    return (
-                        owner.journal.call({"kind": kind, "messages": messages}, call)
-                        if owner.journal
-                        else call()
-                    )
-                except Exception as exc:
-                    failures.append(exc)
-                    raise
 
         remaining = budget.max_trials - run_trial.trials_used
         compute = replace(
@@ -128,7 +88,9 @@ class GEPAWorkflowOptimizer:
             trainset=[example],
             valset=[example],
             task_llm=Sampler(),
-            reflection_llm=Reflection(),
+            reflection_llm=_workflow_reflection(
+                self.reflection, self.journal, failures, self.compute_budget.wall_time_s
+            ),
             score_fn=score,
             budget=compute,
             steps=self.steps,
@@ -151,3 +113,101 @@ class GEPAWorkflowOptimizer:
                 "evaluation_unit": "complete-training-envelope",
             },
         )
+
+
+class _WorkflowReflection:
+    """Journal complete observed responses without changing transport capabilities."""
+
+    def __init__(self, reflection, journal, failures, timeout_s):
+        self.reflection, self.journal, self.failures = reflection, journal, failures
+        self.timeout_s = timeout_s
+
+    @property
+    def capabilities(self):
+        return getattr(self.reflection, "capabilities", None)
+
+    def propose(self, messages):
+        return self.propose_observed_with_timeout(messages, timeout_s=self.timeout_s).text
+
+    def propose_with_timeout(self, messages, *, timeout_s):
+        return self.propose_observed_with_timeout(messages, timeout_s=timeout_s).text
+
+    def _one(self, messages, timeout_s):
+        observed = getattr(self.reflection, "propose_observed_with_timeout", None)
+        timed = getattr(self.reflection, "propose_with_timeout", None)
+        if callable(observed):
+            result = observed(messages, timeout_s=timeout_s)
+            if not isinstance(result, MessageLLMResult):
+                raise TypeError("Observed reflection must return MessageLLMResult")
+            return result
+        text = (
+            timed(messages, timeout_s=timeout_s)
+            if callable(timed)
+            else self.reflection.propose(messages)
+        )
+        # Legacy text transports provide no physical-attempt or usage observations.
+        return MessageLLMResult(text, "", {})
+
+    def propose_observed_with_timeout(self, messages, *, timeout_s):
+        raw = self._call("reflection", messages, lambda: asdict(self._one(messages, timeout_s)))
+        return MessageLLMResult(**raw)
+
+    def _call(self, kind, messages, call):
+        try:
+            # A fresh remaining timeout varies during replay; the frozen run budget
+            # is already part of journal identity. Reuse the recorded observations.
+            return (
+                self.journal.call({"kind": kind, "messages": messages}, call)
+                if self.journal
+                else call()
+            )
+        except Exception as exc:
+            self.failures.append(exc)
+            raise
+
+
+class _BatchWorkflowReflection(_WorkflowReflection):
+    """Expose atomic batches only when the underlying transport supports them."""
+
+    def propose_batch(self, messages):
+        return self.propose_batch_with_timeout(messages, timeout_s=self.timeout_s)
+
+    def propose_batch_with_timeout(self, messages, *, timeout_s):
+        return [
+            item.text
+            for item in self.propose_batch_observed_with_timeout(messages, timeout_s=timeout_s)
+        ]
+
+    def propose_batch_observed_with_timeout(self, messages, *, timeout_s):
+        messages = list(messages)
+
+        def call():
+            observed = getattr(self.reflection, "propose_batch_observed_with_timeout", None)
+            timed = getattr(self.reflection, "propose_batch_with_timeout", None)
+            batch = getattr(self.reflection, "propose_batch", None)
+            if callable(observed):
+                results = list(observed(messages, timeout_s=timeout_s))
+            elif callable(timed) or callable(batch):
+                texts = timed(messages, timeout_s=timeout_s) if callable(timed) else batch(messages)
+                results = [MessageLLMResult(text, "", {}) for text in texts]
+            if len(results) != len(messages):
+                raise ValueError("Reflection batch result count differs from request count")
+            if any(not isinstance(item, MessageLLMResult) for item in results):
+                raise TypeError("Observed reflection must return MessageLLMResult")
+            return [asdict(item) for item in results]
+
+        return [MessageLLMResult(**raw) for raw in self._call("reflection_batch", messages, call)]
+
+
+def _workflow_reflection(reflection, journal, failures, timeout_s):
+    batch_methods = (
+        "propose_batch_observed_with_timeout",
+        "propose_batch_with_timeout",
+        "propose_batch",
+    )
+    wrapper = (
+        _BatchWorkflowReflection
+        if any(callable(getattr(reflection, name, None)) for name in batch_methods)
+        else _WorkflowReflection
+    )
+    return wrapper(reflection, journal, failures, timeout_s)

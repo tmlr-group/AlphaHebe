@@ -65,6 +65,13 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
         def propose(self, request):
             self.calls += 1
             assert "heldout" not in json.dumps(request.observations)
+            if self.calls == 1:
+                return CodeProposal("baseline", {"forbidden.ts": "invalid"}, "First hypothesis", {})
+            rejected = request.observations[-1]
+            assert rejected["status"] == "rejected"
+            assert rejected["rationale"] == "First hypothesis"
+            assert "allowlisted" in rejected["rejection_reason"]
+            assert set(request.population) == {"baseline"}
             return CodeProposal(
                 "baseline",
                 {"candidate.ts": demo.module_source("pi", "CANDIDATE_GOOD")},
@@ -77,7 +84,7 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
     with demo.fixture_server() as (endpoint, requests):
         config = {
             "method": "meta_harness",
-            "max_trials": 2,
+            "max_trials": 2 if live_codex else 3,
             "artifact": {
                 "kind": "source",
                 "workspace": str(source),
@@ -98,7 +105,7 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
             "search": evaluation("train"),
             "promotion": evaluation("heldout"),
             "optimizer": {
-                "iterations": 1,
+                "iterations": 1 if live_codex else 2,
                 "objective": "Improve this Pi extension: in session_start write CANDIDATE_GOOD "
                 "to /work/marker.txt. Only candidate.ts may change. "
                 "Keep the extension valid; the evaluator runs externally.",
@@ -132,7 +139,7 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
         assert run(config, output, resume=True, proposer=proposer) == result
         assert len(requests) == before
         if proposer:
-            assert proposer.calls == 1
+            assert proposer.calls == 2
         replay = subprocess.run(
             [
                 sys.executable,

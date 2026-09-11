@@ -30,7 +30,12 @@ class SearchTrialRunner(Protocol[CandidateT]):
     def trials_used(self) -> int: ...
 
     def run(
-        self, candidate: CandidateT, *, candidate_id: str, parent_id: str | None = None
+        self,
+        candidate: CandidateT,
+        *,
+        candidate_id: str,
+        parent_id: str | None = None,
+        timeout_s: float | None = None,
     ) -> SearchTrialFeedback: ...
 
 

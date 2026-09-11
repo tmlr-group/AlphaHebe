@@ -13,6 +13,7 @@ import math
 from dataclasses import asdict
 
 from alphahebe.artifacts import WorkflowCandidateProposal
+from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalRequest
 from alphahebe.runs.search_journal import SearchJournal
 
@@ -45,9 +46,10 @@ class MetaHarnessOptimizer:
         observations = []
         frontier = {}
         best = "baseline"
+        best_score = None
 
-        def evaluate(name, candidate, parent):
-            nonlocal best
+        def evaluate(name, candidate, parent, rationale=None):
+            nonlocal best, best_score
             evidence = run_trial.run(candidate, candidate_id=name, parent_id=parent)
             if evidence.artifact_digest != self.adapter.candidate_digest(candidate):
                 raise ValueError("Training feedback artifact identity mismatch")
@@ -65,12 +67,14 @@ class MetaHarnessOptimizer:
                     raise ValueError("per_task feedback must contain finite scores")
                 if task not in frontier or score > frontier[task]["score"]:
                     frontier[task] = {"candidate": name, "score": score}
-            if not observations or evidence.score > max(row["score"] for row in observations):
-                best = name
+            if best_score is None or evidence.score > best_score:
+                best, best_score = name, evidence.score
             observations.append(
                 {
                     "candidate": name,
                     "parent": parent,
+                    "status": "evaluated",
+                    "rationale": rationale,
                     "score": evidence.score,
                     "artifact_digest": evidence.artifact_digest,
                     "trial_id": evidence.candidate_id,
@@ -96,14 +100,28 @@ class MetaHarnessOptimizer:
                 else asdict(self.proposer.propose(request))
             )
             proposal = CodeProposal(**raw)
-            if proposal.parent not in candidates:
-                raise ValueError("Proposer referenced an unknown parent")
-            if not isinstance(proposal.rationale, str) or not proposal.rationale.strip():
-                raise ValueError("Proposer must explain its change")
-            candidate = self.adapter.rebuild(candidates[proposal.parent], proposal.files)
             name = f"iteration-{iteration:06d}"
+            try:
+                if not isinstance(proposal.parent, str) or proposal.parent not in candidates:
+                    raise CandidateValidationError("Proposer referenced an unknown parent")
+                if not isinstance(proposal.rationale, str) or not proposal.rationale.strip():
+                    raise CandidateValidationError("Proposer must explain its change")
+                candidate = self.adapter.rebuild(candidates[proposal.parent], proposal.files)
+            except CandidateValidationError as exc:
+                observations.append(
+                    {
+                        "candidate": name,
+                        "parent": proposal.parent,
+                        "status": "rejected",
+                        "rationale": proposal.rationale,
+                        "rejection_reason": str(exc),
+                    }
+                )
+                continue
+            # Evaluation/storage failures must propagate, never become proposal
+            # rejection feedback or an eligible parent on the next iteration.
+            evaluate(name, candidate, proposal.parent, proposal.rationale)
             candidates[name] = candidate
-            evaluate(name, candidate, proposal.parent)
         if self.journal:
             self.journal.finish()
         return WorkflowCandidateProposal(

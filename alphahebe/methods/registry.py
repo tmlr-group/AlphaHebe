@@ -60,8 +60,8 @@ def builtin_optimizer_specs() -> tuple[OptimizerSpec, ...]:
             "meta_harness",
             "alphahebe.methods.meta_harness.optimizer:MetaHarnessOptimizer",
             OptimizerCapabilities(
-                frozenset({"workflow"}),
-                frozenset({"application/json"}),
+                frozenset({"source"}),
+                frozenset({"application/vnd.alphahebe.source-tree+json"}),
                 accepts_diagnostic_feedback=True,
             ),
         ),

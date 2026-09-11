@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
+from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.integrations.source import SourceMutation
 
 
@@ -26,26 +27,40 @@ class SourceFileAdapter:
         return hashlib.sha256(self.materializer.dump(candidate).content).hexdigest()
 
     def rebuild(self, parent, files):
+        # A corrupt or incompatible trusted parent is not a rejected proposal.
+        self.materializer.validate(parent)
         allowed = {s.path: s for s in self.materializer.policy.allowed_selectors}
         if not isinstance(files, dict) or set(files) != set(allowed):
-            raise ValueError("Proposal must retain the exact allowlisted source file set")
+            raise CandidateValidationError(
+                "Proposal must retain the exact allowlisted source file set"
+            )
         candidate = parent
         for path, text in files.items():
             if not isinstance(text, str):
-                raise TypeError("Candidate files must be UTF-8 text")
+                raise CandidateValidationError("Candidate files must be UTF-8 text")
             before = parent.files[path]
-            if text.encode() == before:
+            try:
+                encoded = text.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise CandidateValidationError("Candidate files must be UTF-8 text") from exc
+            if encoded == before:
                 continue
             if path not in allowed:
-                raise PermissionError("Proposal changed a file outside its allowlist")
-            candidate = self.materializer.materialize(
-                candidate,
-                SourceMutation(
-                    allowed[path],
-                    hashlib.sha256(before).hexdigest(),
-                    text,
-                ),
-            )
+                raise CandidateValidationError("Proposal changed a file outside its allowlist")
+            try:
+                candidate = self.materializer.materialize(
+                    candidate,
+                    SourceMutation(
+                        allowed[path],
+                        hashlib.sha256(before).hexdigest(),
+                        text,
+                    ),
+                )
+            except ValueError as exc:
+                # Parent/policy/preimage are trusted above; local validation of
+                # the proposed source (syntax, size) can reject this mutation.
+                # I/O and runtime failures deliberately escape this boundary.
+                raise CandidateValidationError(str(exc)) from exc
         if self.candidate_digest(candidate) == self.candidate_digest(parent):
-            raise ValueError("Proposal did not change its parent")
+            raise CandidateValidationError("Proposal did not change its parent")
         return candidate
