@@ -23,15 +23,66 @@ from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalReque
 _INSTRUCTIONS = """Run one iteration of basic Meta-Harness scaffold search.
 Read /input/request.json: it contains the objective, all evaluated candidate
 implementations, training observations (including successful and failed traces),
-and the per-task and overall frontier. Diagnose failures and propose one general
-improvement. You may choose any existing population member as parent. There is
-no required subagent workflow or persistent proposer-memory treatment.
-Do not run evaluations or access other experiments. Keep model/runtime bindings
-unchanged. Return exactly one candidate by writing /workspace/proposal.json:
-{"parent": "existing population key", "files": {"relative/path": "complete file text"},
- "rationale": "hypothesis and expected effect"}.
-Include the exact same file set as the chosen parent. Edit only the allowed
+and the per-task and overall frontier. Follow this search procedure:
+
+1. Examine both successful and failed training trajectories when available.
+   Compare the candidates' behavior, identify the failure mechanism, and preserve
+   what worked. Use the recorded evidence rather than scores alone. If one kind
+   of trajectory is absent, say so; do not invent evidence.
+2. Choose any evaluated population member as parent. State a falsifiable hypothesis
+   grounded in those trajectories. Predict its effect on correctness and token/
+   tool-turn cost; label these as expectations, not measured improvements.
+   Test exactly one mechanism per candidate: make the
+   smallest coherent change that tests that hypothesis, without bundling
+   unrelated improvements. Generalize to unseen tasks: do not embed task/dataset
+   names, answers, task-specific branches or hints in code, prompts or comments.
+3. Validate the implementation locally before submitting it. Write the exact
+   proposed files under /workspace/checks/ and inspect the diff against the parent.
+   For each Pi JavaScript/TypeScript file run:
+     node /input/check_pi_syntax.mjs /workspace/checks/<relative/path>
+   Add and run a focused local check of the changed behavior, using a minimal
+   mocked Pi event/API object where needed. Check registration and callback
+   behavior without making solver/model calls. These local checks are distinct
+   from the outer controller's candidate validation and benchmark evaluation.
+   Fix problems found in the same mechanism. Do not install dependencies or
+   replace the runtime. If a needed check cannot run in this namespace, record
+   the exact limitation; do not claim that it passed. The helper supports erasable
+   TypeScript; report unsupported syntax as a check limitation. Syntax checks
+   alone do not prove real Pi extension loading or behavior.
+4. Write /workspace/proposal.json only after the checks. Return exactly one
+   candidate with this JSON shape:
+   {"parent": "existing population key", "files": {"relative/path": "complete file text"},
+    "rationale": "evidence; hypothesis; mechanism; expected effect; local checks"}.
+   Describe validation commands, results and any limitations in the rationale.
+   Keep the candidate self-contained; do not import another candidate.
+   Include the exact same candidate file set as the chosen parent; keep local
+   check scripts out of files. Ensure the submitted bytes match the checked files.
+
+Do not run benchmark evaluations, access held-out data or other experiments, or
+invoke Diana/scorers. Keep model/runtime bindings unchanged. Edit only the allowed
 surface described in the objective. Do not write credentials into source.
+There is no required subagent workflow or persistent proposer-memory treatment.
+"""
+
+_PI_SYNTAX_CHECK = r"""// Parse stripped JavaScript: Node --check file.ts alone can skip validation.
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { extname } from 'node:path';
+import { spawnSync } from 'node:child_process';
+const path = process.argv[2];
+if (!path) throw new Error('Usage: node check_pi_syntax.mjs CANDIDATE');
+const source = readFileSync(path, 'utf8');
+const javascript = ['.ts', '.mts', '.cts'].includes(extname(path).toLowerCase())
+  ? stripTypeScriptTypes(source, { mode: 'strip' }) : source;
+const check = spawnSync(process.execPath, ['--check', '--input-type=module'], {
+  input: javascript, encoding: 'utf8', timeout: 10000
+});
+if (check.error) throw check.error;
+if (check.status !== 0) {
+  process.stderr.write(check.stderr || 'JavaScript syntax check failed.\n');
+  process.exit(check.status ?? 1);
+}
+console.log('Syntax check passed: ' + path);
 """
 
 
@@ -94,6 +145,7 @@ class CodexProposer:
             "timeout_seconds": timeout_seconds,
             "version": subprocess.check_output([codex, "--version"], text=True).strip(),
             "instructions_digest": digest(_INSTRUCTIONS),
+            "syntax_check_digest": digest(_PI_SYNTAX_CHECK),
             "isolation": "bubblewrap-v1",
             "subagents": False,
         }
@@ -195,6 +247,7 @@ class CodexProposer:
         output.mkdir()
         write_json(inputs / "request.json", asdict(request))
         (inputs / "instructions.txt").write_text(_INSTRUCTIONS)
+        (inputs / "check_pi_syntax.mjs").write_text(_PI_SYNTAX_CHECK)
         environment = {"LANG": "C.UTF-8"}
         if self.proxy_env:
             environment.update(

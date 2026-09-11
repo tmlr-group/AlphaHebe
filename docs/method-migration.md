@@ -39,7 +39,27 @@ The local `~/projects/meta-harness-for-pi` source package informed Codex process
 invocation and mount isolation. Its source hashes are recorded in the audit.
 Its proposer memory, mandatory analyzer/implementer sequence, baseline-only
 parent policy, experiment task split, automatic repair and checkpoint rewriting
-are **not** included. The upstream MIT notice is retained under
+are **not** included.
+
+The generally applicable procedure from the pinned upstream
+[proposer instructions](https://github.com/stanford-iris-lab/meta-harness/blob/44b9942127847f7421db70d8c7e48407f09a3c70/reference_examples/terminal_bench_2/.claude/skills/meta-harness-terminal-bench-2/SKILL.md)
+is retained: compare successful and failed training trajectories, propose one
+falsifiable mechanism, predict correctness/efficiency effects, and validate the
+implementation before submission. If a class of traces is absent, the proposer
+must acknowledge that gap. Candidate code must generalize without task-specific
+branches, answers or hints.
+
+For Pi, the proposer stages exact candidate bytes under its writable checks directory,
+runs the supplied read-only `check_pi_syntax.mjs`, and runs a focused local check
+using a mocked Pi API when needed. The syntax helper strips TypeScript types and
+parses the resulting JavaScript; Node 24.14.0's direct `--check file.ts` did not reject
+our malformed TypeScript probe. Only TypeScript files have types stripped; unsupported non-erasable syntax is a
+check limitation, not proof of a Pi load failure. Its content digest is part of proposer identity.
+The rationale records trajectory evidence, hypothesis, local commands/results and
+limitations. Local checks do not run benchmark evaluations or replace Diana's actual
+Pi execution, outer mutation validation or held-out gate. A mock/syntax pass does
+not prove real extension loading; missing checks must be reported honestly.
+The upstream MIT notice is retained under
 `third_party/licenses/meta-harness.txt` and included in built distributions.
 
 The first Meta-Harness artifact is an allowlisted Pi TypeScript extension. This
