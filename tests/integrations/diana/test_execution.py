@@ -178,6 +178,55 @@ def test_config_codec_rejects_credentials():
         DianaAgentConfigCodec().dump(config)
 
 
+@pytest.mark.parametrize("requested_timeout", [None, 60.0, 180.0])
+def test_private_capture_and_narrow_evaluation_share_bounded_worker(
+    tmp_path, model_endpoint, monkeypatch, requested_timeout
+):
+    """Training capture retains private records without widening ordinary evidence."""
+    import subprocess
+    from dataclasses import asdict
+
+    from alphahebe.evidence import ExecutionEvidence
+
+    endpoint, requests = model_endpoint
+    config = material(endpoint, "Perform addition")
+    payload = DianaAgentConfigCodec().dump(config)
+    executor = DianaExecutor(tmp_path / "capture", envelope())
+    identity = json.loads(json.dumps(executor.identity))
+    timeouts = []
+    original_wait = subprocess.Popen.wait
+
+    def observe_wait(process, timeout=None):
+        if timeout is not None and "alphahebe.integrations.diana.worker" in process.args:
+            timeouts.append(timeout)
+        return original_wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", observe_wait)
+    captured, private_result = executor._run_material(
+        payload, config, candidate_id="training", timeout_s=requested_timeout
+    )
+    assert captured.status == "complete", captured.error
+    assert captured.score == 1
+    assert private_result["records"][0]["task_id"] == "heldout-add"
+    assert "ground_truth" in private_result["records"][0]
+    assert len(timeouts) == 1
+    cap = min(executor.envelope.timeout_seconds, requested_timeout or float("inf"))
+    assert 0 < timeouts[0] <= cap
+
+    ordinary = executor._execute_material(
+        payload, material(endpoint, "Perform addition"), candidate_id="ordinary", timeout_s=90
+    )
+    assert isinstance(ordinary, ExecutionEvidence)
+    assert ordinary.status == "complete", ordinary.error
+    assert ordinary.score == captured.score
+    assert "ground_truth" not in json.dumps(asdict(ordinary))
+    assert "records" not in asdict(ordinary)
+    assert len(timeouts) == 2 and 0 < timeouts[1] <= 90
+    assert len(requests) == 2
+    assert executor.identity == identity
+    assert not list(executor.root.rglob("request.json"))
+
+
 @pytest.mark.parametrize("trial_timeout,envelope_timeout", [(60.0, 120.0), (120.0, 60.0)])
 def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_without_call(
     tmp_path, monkeypatch, trial_timeout, envelope_timeout

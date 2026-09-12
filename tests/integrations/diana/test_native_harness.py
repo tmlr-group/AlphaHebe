@@ -71,13 +71,34 @@ def load_demo():
     return demo
 
 
+@pytest.fixture
+def restrictive_umask():
+    previous = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real Podman integration")
 @pytest.mark.parametrize("name", ["pi", "deepseek_harness"])
 @pytest.mark.parametrize("kind", ["source", "config"])
-def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind):
+def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restrictive_umask):
     demo = load_demo()
     output = tmp_path / "demo"
-    with demo.fixture_server() as (endpoint, requests):
+    import alphadiana
+
+    fixture_path = Path(alphadiana.__file__).parents[1] / "scripts/native_model_fixture.py"
+    fixture_spec = importlib.util.spec_from_file_location("native_review_fixture", fixture_path)
+    fixture = importlib.util.module_from_spec(fixture_spec)
+    fixture_spec.loader.exec_module(fixture)
+    with fixture.model_server(
+        final_finish_reason="length" if name == "pi" else "stop",
+        reasoning_text="Check the observed marker.",
+    ) as (
+        endpoint,
+        requests,
+    ):
         summary = demo.run(output, agent=name, kind=kind, image=IMAGE, api_base=endpoint)
         assert summary["score"] == 1 and summary["trial_count"] == 1
         repo = RunRepository(output / "history")
@@ -85,6 +106,19 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind):
         assert len(repo.list_executions(summary["run_id"])) == 3
         assert len(repo.list_promotions(summary["run_id"])) == 1
         original = repo.get_execution(summary["selected_execution"])
+        assert original.cost["prompt_tokens"] == 20
+        assert original.cost["completion_tokens"] == 8
+        if name == "deepseek_harness":
+            traces = list((output / "private").rglob("normalized_trace.json"))
+            assert traces
+            for path in traces:
+                trace = json.loads(path.read_text())
+                assert trace["reasoning_steps"][0]["content"] == "Check the observed marker."
+                calls = [item for step in trace["steps"] for item in step.get("tool_calls", [])]
+                results = [item for step in trace["steps"] for item in step.get("tool_results", [])]
+                assert len(calls) == len(results) == 1
+                assert calls[0]["id"] == results[0]["tool_use_id"]
+                assert "TOOL_RAN" in results[0]["content"]
         if kind == "source":
             assert original.envelope["source_executor"] == "native_harness"
             assert "candidate_root" not in str(original.envelope)
@@ -277,3 +311,53 @@ def test_task_deadline_remains_complete_zero_in_hebe(tmp_path, name):
     assert raw["records"][0]["finish_reason"] == "timeout"
     assert raw["records"][0]["score_status"] == "valid_scored"
     assert raw["summary"]["failed"] == 0
+
+
+def test_export_preserves_source_modes_and_makes_nested_candidate_readable(
+    tmp_path, monkeypatch, restrictive_umask
+):
+    demo = load_demo()
+    source = tmp_path / "original"
+    (source / "nested").mkdir(parents=True)
+    entry = source / "nested/entry.ts"
+    entry.write_text("export default function() {}")
+    entry.chmod(0o700)
+    demo.git(source, "init")
+    demo.git(source, "add", ".")
+    demo.git(
+        source,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "fixture",
+    )
+    revision = demo.git(source, "rev-parse", "HEAD")
+    materializer = SourceWorkspaceMaterializer(
+        revision,
+        SourceMutationPolicy(frozenset({SourceSelector("nested/entry.ts", "replace_file")})),
+    )
+    tree = materializer.load(source)
+    payload = materializer.dump(tree)
+    executor = HarnessSourceDianaExecutor(
+        tmp_path / "private",
+        envelope(),
+        materializer=materializer,
+        agent=agent(),
+        entrypoint="nested/entry.ts",
+    )
+
+    def inspect(payload, material, *, candidate_id):
+        root = Path(material["config"]["candidate_root"])
+        assert root.stat().st_mode & 0o777 == 0o755
+        assert (root / "nested").stat().st_mode & 0o777 == 0o755
+        assert (root / "nested/entry.ts").stat().st_mode & 0o777 == 0o755
+        assert (root / "nested/entry.ts").read_bytes() == entry.read_bytes()
+        return "inspected"
+
+    monkeypatch.setattr(executor, "_execute_material", inspect)
+    assert executor.execute(payload, candidate_id="fixture") == "inspected"
+    assert source.stat().st_mode & 0o777 == 0o700
+    assert entry.stat().st_mode & 0o777 == 0o700

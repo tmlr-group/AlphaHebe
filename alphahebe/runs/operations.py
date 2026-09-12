@@ -10,6 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.runs.repository import RunRepository
 
 
@@ -17,7 +18,7 @@ def inspect_run(repository: RunRepository, run_id: str) -> dict[str, Any]:
     """Return a JSON-shaped inventory with protected evidence references redacted."""
 
     run = repository.get_run(run_id)
-    return {
+    result = {
         "run": asdict(run),
         "high_water_mark": repository.high_water_mark(run_id),
         "attempts": [asdict(record) for record in repository.list_attempts(run_id)],
@@ -25,6 +26,22 @@ def inspect_run(repository: RunRepository, run_id: str) -> dict[str, Any]:
         "executions": [asdict(record) for record in repository.list_executions(run_id)],
         "promotions": [asdict(record) for record in repository.list_promotions(run_id)],
     }
+    model_availability = {}
+    for version in repository.list_versions(run_id):
+        if version.artifact_kind != "model":
+            continue
+        try:
+            ModelCheckpoint.from_payload(repository.load_payload(version.version_id)).verify()
+        except (OSError, ValueError) as exc:
+            model_availability[version.version_id] = {"state": "blocked", "detail": str(exc)}
+        else:
+            model_availability[version.version_id] = {
+                "state": "available",
+                "detail": "All external checkpoint files match their manifest now.",
+            }
+    if model_availability:
+        result["model_checkpoint_availability"] = model_availability
+    return result
 
 
 def export_artifact(
