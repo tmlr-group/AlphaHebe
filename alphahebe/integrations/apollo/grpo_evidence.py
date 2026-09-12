@@ -1,0 +1,61 @@
+"""Validate and retain the actual GRPO batch immediately before its actor update."""
+
+from pathlib import Path
+
+
+def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
+    import numpy as np
+    import torch
+
+    mask_values = batch.batch["response_mask"]
+    if not torch.all((mask_values == 0) | (mask_values == 1)):
+        raise ValueError("GRPO response mask is not binary")
+    mask = mask_values.bool()
+    old = batch.batch["old_log_probs"]
+    rollout = batch.batch["rollout_log_probs"]
+    advantage = batch.batch["advantages"]
+    if not mask.any() or not all(
+        value.shape == mask.shape and torch.isfinite(value[mask]).all()
+        for value in (old, rollout, advantage)
+    ):
+        raise ValueError("GRPO has missing or nonfinite trainable token evidence")
+    if torch.count_nonzero(advantage[~mask]):
+        raise ValueError("masked tokens must not carry GRPO advantage")
+    error = (old[mask] - rollout[mask]).abs().max().item()
+    rows = mask.shape[0]
+    policies = batch.non_tensor_batch["hebe_policy"]
+    provenances = batch.non_tensor_batch["provenance"]
+    if len(policies) != rows or any(value != expected["policy"] for value in policies):
+        raise ValueError("training batch contains a foreign model checkpoint")
+    if len(provenances) != rows or any(
+        value["weights_version"] != expected["policy_publication"] for value in provenances
+    ):
+        raise ValueError("training batch contains a stale rollout publication")
+    arrays = {
+        key: batch.batch[key].detach().cpu().numpy()
+        for key in (
+            "prompts",
+            "responses",
+            "response_mask",
+            "attention_mask",
+            "position_ids",
+            "old_log_probs",
+            "rollout_log_probs",
+            "advantages",
+            "token_level_rewards",
+        )
+    }
+    arrays["uid"] = np.asarray(batch.non_tensor_batch["uid"], dtype=str)
+    if "traj_uid" in batch.non_tensor_batch:
+        arrays["traj_uid"] = np.asarray(batch.non_tensor_batch["traj_uid"], dtype=str)
+        arrays["turn_index"] = np.asarray(batch.non_tensor_batch["turn_index"], dtype=np.int64)
+    with destination.open("xb") as target:
+        np.savez_compressed(target, **arrays)
+    # Retain finite, identity-validated rejected rows for private diagnosis too.
+    # A numeric capture alone is not a successful update or training receipt.
+    if error > 0.05:
+        raise ValueError(f"rollout/old-policy logprob disagreement exceeds 0.05: {error}")
+    return {
+        "hebe/max_rollout_old_logprob_error": error,
+        "hebe/nonzero_advantage_tokens": int(torch.count_nonzero(advantage[mask])),
+    }

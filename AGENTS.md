@@ -1,5 +1,17 @@
 # AlphaHebe development
 
+## Development skills
+
+Reuse the development skills in the pinned `alphadiana/.agents/skills/`:
+`prepare-contribution`, `review-pr`, `write-clear-code`, and `review-fix-loop`.
+Read the chosen `SKILL.md` and its required references before use. Resolve sibling
+skills relative to that directory, while applying AlphaHebe's own instructions,
+GitHub target, code contracts, and validation commands. If submodules are absent,
+initialize the pinned Diana checkout before using these paths. Do not fall back
+silently to `alphaapollo/.agents/skills/` or alter Diana as an incidental fix.
+
+## Architecture and validation
+
 AlphaHebe owns optimization, artifact mutation, promotion control and durable
 history. AlphaDiana provides harness execution and evaluation through the pinned
 Git submodule at `alphadiana/` in the repository root.
@@ -10,8 +22,11 @@ Git submodule at `alphadiana/` in the repository root.
   An upstream change needs explicit authority and a published upstream commit.
 - Preserve protected evaluation boundaries, source-workspace isolation, artifact
   digests, lineage and replay identity.
-- Do not introduce AlphaApollo runtime dependencies or combine project names in
-  module filenames.
+- AlphaApollo is allowed only as an optional, isolated model-training backend.
+  Core optimization and ordinary Diana evaluation must not require its imports.
+  AlphaHebe decides sampling policy; AlphaDiana owns sampling and evaluation,
+  including GRPO groups. Never replace this with Apollo's native agent rollout.
+  Do not combine project names in module filenames.
 - Put shared private primitives in `_internal/`; business logic belongs to its
   owning domain. Avoid compatibility shims for this unreleased internal migration.
 - Run focused tests, then the full suite and `ruff check alphahebe tests` plus
