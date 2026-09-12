@@ -139,10 +139,11 @@ python examples/benchmark_smoke.py --method gepa \
 
 Repeat with `--method meta_harness` and a fresh output directory for Codex/Pi
 source search. The script saves dataset provenance and configuration, performs
-one search iteration, independent promotion, export, unchanged-journal resume
-and separate-process replay. It removes its temporary source checkout before
-resume/replay. Inspect `smoke.json` for individual scores; a completed run is a
-runtime smoke result, not evidence of improved benchmark quality. A tied winner
+one search iteration, independent promotion, export, unchanged-journal resume,
+separate-process replay and another unchanged-journal resume after replay.
+Meta-Harness removes its temporary source checkout before resume/replay;
+GEPA uses a configuration artifact. Inspect `smoke.json` for individual scores;
+a completed run is a runtime smoke result, not evidence of improved benchmark quality. A tied winner
 may legitimately retain the baseline. Calls can consume real API quota; the
 method budgets bound complete evaluations, not internal solver tool turns.
 
@@ -249,6 +250,8 @@ reruns, rewrites or repairs such an execution. Changed identities require a new
 run. Concurrent writers are rejected using an exclusive run lock. Explicit replay
 uses the existing Diana replay command and creates a **new linked execution**.
 Original artifacts and scores remain immutable.
+Later resumes still bind cached evidence to the original execution; linked
+replays, regardless of their status, do not replace or duplicate that dispatch.
 
 ## Verification
 

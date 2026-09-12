@@ -199,6 +199,11 @@ def main():
     replay_result = json.loads(replay.stdout)
     if replay_result["status"] != "complete":
         raise RuntimeError("Replay did not complete")
+    resumed_after_replay = run(config, output / "run", resume=True)
+    if resumed_after_replay != result or any(
+        p.read_bytes() != before[str(p)] for p in journal_paths
+    ):
+        raise RuntimeError("Resume after replay changed its result or call journal")
     records = []
     for path in sorted((output / "run/private").glob("*/**/result.json")):
         value = json.loads(path.read_text())
@@ -220,6 +225,7 @@ def main():
             "replay": replay_result,
             "scored_records": records,
             "resume_unchanged": True,
+            "resume_after_replay_unchanged": True,
         },
     )
     print(
