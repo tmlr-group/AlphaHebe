@@ -186,3 +186,49 @@ def test_unchanged_winner_cannot_export_after_failed_heldout(tmp_path, model_end
     executions = repository.list_executions("gepa")
     assert [e.status for e in executions].count("failed") == 1
     assert [e.status for e in executions].count("complete") == 1
+
+
+def test_completed_wall_budget_stop_resumes_without_restarting_search(
+    tmp_path, model_endpoint, monkeypatch
+):
+    pytest.importorskip("gepa")
+    import alphahebe.methods.gepa.engine as engine
+    from alphahebe.search.compute import ComputeMeter
+
+    endpoint, requests = model_endpoint
+    clock = [0.0]
+    monkeypatch.setattr(
+        engine, "ComputeMeter", lambda budget: ComputeMeter(budget, now=lambda: clock[0])
+    )
+
+    class SlowReflection:
+        run_identity = {"provider": "controlled-wall-budget-fixture"}
+        calls = 0
+
+        def propose(self, messages):
+            self.calls += 1
+            clock[0] += 11.0
+            return "```Perform addition```"
+
+    config = configuration(endpoint)
+    config["optimizer"]["budget"]["wall_time_s"] = 10
+    output = tmp_path / "wall-stop"
+    reflection = SlowReflection()
+    original = run(config, output, reflection=reflection)
+    checkpoint = json.loads((output / "private/search-result.json").read_text())
+    assert original["reason"] == "no_change"
+    assert "wall-time" in checkpoint["search_record"]["stop_reason"]
+    journals = {p: p.read_bytes() for p in (output / "private").glob("*-calls.json")}
+    request_count = len(requests)
+    repository = RunRepository(output / "history")
+    executions = repository.list_executions("gepa")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A completed method must not restart the GEPA engine")
+
+    monkeypatch.setattr("alphahebe.methods.gepa.workflow.optimize_text", forbidden)
+    assert run(config, output, resume=True, reflection=reflection) == original
+    assert len(requests) == request_count and reflection.calls == 1
+    assert repository.list_executions("gepa") == executions
+    assert all(p.read_bytes() == saved for p, saved in journals.items())
+    assert json.loads((output / "private/search-result.json").read_text()) == checkpoint

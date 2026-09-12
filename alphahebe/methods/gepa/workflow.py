@@ -48,6 +48,7 @@ class GEPAWorkflowOptimizer:
         owner = self
         labels = []
         failures = []
+        samples = []
 
         class Sampler:
             def sample(self, system_prompt, problem):
@@ -66,9 +67,30 @@ class GEPAWorkflowOptimizer:
                 except Exception as exc:
                     failures.append(exc)
                     raise
-                return TaskSample(
-                    completion=json.dumps({"score": evidence.score, "feedback": details})
-                )
+                completion = json.dumps({"score": evidence.score, "feedback": details})
+                samples.append({"prompt": system_prompt, "completion": completion})
+                return TaskSample(completion=completion)
+
+        terminal = self.journal.replay_result() if self.journal else None
+        if terminal is not None:
+            if (
+                set(terminal) != {"best", "extras", "samples"}
+                or not isinstance(terminal["best"], str)
+                or not isinstance(terminal["extras"], dict)
+                or not isinstance(terminal["samples"], list)
+            ):
+                raise ValueError("Invalid GEPA terminal result")
+            for sample in terminal["samples"]:
+                if (
+                    not isinstance(sample, dict)
+                    or set(sample) != {"prompt", "completion"}
+                    or not isinstance(sample["prompt"], str)
+                    or not isinstance(sample["completion"], str)
+                ):
+                    raise ValueError("Invalid GEPA terminal training sample")
+                if Sampler().sample(sample["prompt"], None).completion != sample["completion"]:
+                    raise ValueError("GEPA terminal training feedback changed")
+            return self._proposal(incumbent, terminal["best"], terminal["extras"], labels)
 
         remaining = budget.max_trials - run_trial.trials_used
         compute = replace(
@@ -100,8 +122,12 @@ class GEPAWorkflowOptimizer:
         )
         if failures:
             raise RuntimeError("GEPA callback failed; refusing a partial success") from failures[0]
+        proposal = self._proposal(incumbent, best, extras, labels)
         if self.journal:
-            self.journal.finish()
+            self.journal.complete({"best": best, "extras": extras, "samples": samples})
+        return proposal
+
+    def _proposal(self, incumbent, best, extras, labels):
         return WorkflowCandidateProposal(
             self.method_id,
             self.digest(incumbent),
