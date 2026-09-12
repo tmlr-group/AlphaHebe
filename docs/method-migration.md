@@ -252,6 +252,10 @@ uses the existing Diana replay command and creates a **new linked execution**.
 Original artifacts and scores remain immutable.
 Later resumes still bind cached evidence to the original execution; linked
 replays, regardless of their status, do not replace or duplicate that dispatch.
+Completed GEPA searches also seal their selected prompt, search record and ordered
+training samples in the method journal. Resume revalidates those cached samples
+and restores the same result without rerunning GEPA under a fresh clock. A search
+that stopped at its wall-time limit cannot gain more evaluations during resume.
 
 ## Verification
 
