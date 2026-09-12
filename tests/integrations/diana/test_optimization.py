@@ -112,6 +112,12 @@ def test_gepa_real_backend_diana_gate_resume_and_replay(tmp_path, model_endpoint
     )
     assert replay.returncode == 0, replay.stderr
     assert json.loads(replay.stdout)["status"] == "complete"
+    journals = {p: p.read_bytes() for p in (output / "private").glob("*-calls.json")}
+    assert len(requests) == n_requests + 1
+    assert run(config, output, resume=True, reflection=model) == result
+    assert len(requests) == n_requests + 1 and len(model.calls) == n_reflections
+    assert len(repository.list_executions("gepa")) == n_executions + 1
+    assert all(path.read_bytes() == saved for path, saved in journals.items())
     changed = copy.deepcopy(config)
     changed["max_trials"] += 1
     with pytest.raises(Exception, match="idempotency|identity|different|conflict"):

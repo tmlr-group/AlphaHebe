@@ -63,6 +63,9 @@ class JournalEvidenceCollector:
             for e in self.repository.list_executions(self.run_id)
             if e.envelope.get("authority") == self.authority
             and e.envelope.get("candidate_id") == candidate_id
+            # Replays retain the same envelope but are separate executions,
+            # never the dispatch whose evidence was cached in this call journal.
+            and e.replay_of_execution_id is None
         ]
         if len(matches) != 1:
             raise ValueError("Expected exactly one recorded execution")
