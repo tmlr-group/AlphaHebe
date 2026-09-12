@@ -276,11 +276,6 @@ def validate_configuration_candidate(
     codec = DianaAgentConfigCodec()
     codec.validate(incumbent)
     codec.validate(candidate)
-    if incumbent["name"] in {"pi", "deepseek_harness"}:
-        mutable = {"system_prompt", "max_tokens", "reasoning"}
-        for key in set(incumbent["config"]) | set(candidate["config"]):
-            if key not in mutable and incumbent["config"].get(key) != candidate["config"].get(key):
-                raise PermissionError("Native runtime and model bindings are immutable")
     projected = incumbent
     for selector in policy.allowed_selectors:
         if selector.path[0] != "config":

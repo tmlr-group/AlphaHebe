@@ -107,5 +107,3 @@ model/adapter bindings. A placeholder directory does not advertise tool optimiza
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
 - [Development rules](AGENTS.md)
-
-- [Native Pi and DeepSeek Harness optimization](docs/native-harness.md)
