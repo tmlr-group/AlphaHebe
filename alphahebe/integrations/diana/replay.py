@@ -118,16 +118,27 @@ def main(argv: list[str] | None = None) -> int:
         )
         options["protected_patterns"] = tuple(options["protected_patterns"])
         options["secret_patterns"] = tuple(options["secret_patterns"])
-        executor = SourceDianaExecutor(
-            args.output,
-            envelope,
-            materializer=SourceWorkspaceMaterializer(
-                original.envelope["source_revision"],
-                SourceMutationPolicy(**options),
-            ),
-            argv=tuple(original.envelope["source_argv"]),
-            trusted_source=args.trust_source,
+        materializer = SourceWorkspaceMaterializer(
+            original.envelope["source_revision"], SourceMutationPolicy(**options)
         )
+        if original.envelope.get("source_executor") == "native_harness":
+            from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
+
+            executor = HarnessSourceDianaExecutor(
+                args.output,
+                envelope,
+                materializer=materializer,
+                agent=original.envelope["source_agent"],
+                entrypoint=original.envelope["source_entrypoint"],
+            )
+        else:
+            executor = SourceDianaExecutor(
+                args.output,
+                envelope,
+                materializer=materializer,
+                argv=tuple(original.envelope["source_argv"]),
+                trusted_source=args.trust_source,
+            )
     else:
         executor = DianaExecutor(args.output, envelope)
     result = replay_execution(repository, args.execution_id, executor, idempotency_key=args.key)

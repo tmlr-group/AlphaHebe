@@ -124,6 +124,13 @@ class DianaExecutor:
 
     def execute(self, payload: ArtifactPayload, *, candidate_id: str) -> ExecutionEvidence:
         material = DianaAgentConfigCodec().load(payload)
+        if material["name"] in {"pi", "deepseek_harness"} and {
+            "candidate_root",
+            "candidate_entry",
+            "candidate_digest",
+            "_execution_id",
+        }.intersection(material["config"]):
+            raise ValueError("Native plugin sources require the CAS-backed source executor")
         return self._execute_material(payload, material, candidate_id=candidate_id)
 
     def _execute_material(
@@ -178,6 +185,7 @@ class DianaExecutor:
                 "TMPDIR",
                 "LANG",
                 "LC_ALL",
+                "XDG_RUNTIME_DIR",
                 "SYSTEMROOT",
                 # Keep the caller's GPU confinement in model-capable harnesses.
                 "CUDA_VISIBLE_DEVICES",
@@ -219,6 +227,10 @@ class DianaExecutor:
                             except ProcessLookupError:
                                 pass
                     finally:
+                        if material["name"] in {"pi", "deepseek_harness"}:
+                            from alphadiana.harness._internal.podman_agent import cleanup_execution
+
+                            cleanup_execution(execution_id)
                         if material["name"] == "hebe_opencode":
                             from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
