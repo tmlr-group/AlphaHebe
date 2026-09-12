@@ -13,9 +13,13 @@ _ALPHAHEBE_ROOT = _REPOSITORY_ROOT / "alphahebe"
 def test_diana_submodule_is_declared_at_repository_root() -> None:
     modules = configparser.ConfigParser()
     modules.read(_REPOSITORY_ROOT / ".gitmodules")
-    assert modules.sections() == ['submodule "alphadiana"']
+    assert set(modules.sections()) == {'submodule "alphadiana"', 'submodule "alphaapollo"'}
     assert modules['submodule "alphadiana"']["path"] == "alphadiana"
     assert modules['submodule "alphadiana"']["url"] == (
+        "https://example.invalid/private-reference"
+    )
+    assert modules['submodule "alphaapollo"']["path"] == "alphaapollo"
+    assert modules['submodule "alphaapollo"']["url"] == (
         "https://example.invalid/private-reference"
     )
 
@@ -31,10 +35,11 @@ def _imported_modules(path: Path) -> tuple[str, ...]:
     return tuple(modules)
 
 
-def test_alphahebe_does_not_import_alphaapollo() -> None:
+def test_only_optional_training_integration_imports_alphaapollo() -> None:
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in _ALPHAHEBE_ROOT.rglob("*.py")
+        if not path.is_relative_to(_ALPHAHEBE_ROOT / "integrations" / "apollo")
         if any(
             module == "alphaapollo" or module.startswith("alphaapollo.")
             for module in _imported_modules(path)
@@ -55,6 +60,18 @@ def test_search_does_not_import_concrete_methods() -> None:
         )
     ]
 
+    assert violations == []
+
+
+def test_artifacts_do_not_import_search_or_integrations() -> None:
+    violations = [
+        str(path.relative_to(_ALPHAHEBE_ROOT))
+        for path in (_ALPHAHEBE_ROOT / "artifacts").rglob("*.py")
+        if any(
+            module.startswith(("alphahebe.search", "alphahebe.integrations"))
+            for module in _imported_modules(path)
+        )
+    ]
     assert violations == []
 
 
