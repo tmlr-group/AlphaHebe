@@ -1,0 +1,168 @@
+"""Bounded single-GPU SFT entry that delegates updates to Apollo's native trainer.
+
+Launch with torchrun, not a replacement local loss implementation:
+    torchrun --standalone --nproc-per-node=1 -m alphahebe.integrations.apollo.sft request.json
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.integrations.apollo.provenance import verify_runtime
+from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
+from alphahebe.search.model.selection import SFTDataset
+
+
+def run_request(request: dict) -> dict:
+    required = {
+        "checkpoint",
+        "batch_path",
+        "batch_sha256",
+        "output_dir",
+        "total_steps",
+        "learning_rate",
+        "batch_size",
+        "micro_batch_size",
+        "max_sequence_length",
+        "seed",
+    }
+    if set(request) != required:
+        raise ValueError("SFT request fields differ from the supported contract")
+    for key in ("total_steps", "batch_size", "micro_batch_size", "max_sequence_length", "seed"):
+        minimum = 0 if key == "seed" else 1
+        if type(request[key]) is not int or request[key] < minimum:
+            raise ValueError(f"{key} must be an integer >= {minimum}")
+    lr = request["learning_rate"]
+    if type(lr) not in (int, float) or not math.isfinite(lr) or lr <= 0:
+        raise ValueError("learning_rate must be positive and finite")
+    if os.environ.get("WORLD_SIZE") != "1" or os.environ.get("RANK") != "0":
+        raise RuntimeError("this SFT adapter currently requires single-process torchrun")
+    runtime = verify_runtime()
+    checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
+    model_path = validate_checkpoint(checkpoint)
+    data_path = Path(request["batch_path"])
+    if not data_path.is_absolute() or data_path.is_symlink() or not data_path.is_file():
+        raise ValueError("batch_path must be an absolute regular file")
+    content = data_path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != request["batch_sha256"]:
+        raise ValueError("training data differs from the authorized batch digest")
+    batch = SFTDataset.from_dict(json.loads(content))
+    if batch.source.plan.policy != checkpoint.policy:
+        raise ValueError("first-version SFT requires samples from the bound base policy")
+    rows = sum(len(sample.turns) for sample in batch.samples)
+    batch_size = request["batch_size"]
+    if rows % batch_size or batch_size % request["micro_batch_size"]:
+        raise ValueError("SFT row/batch/microbatch sizes must divide without dropping samples")
+    if any(
+        len(turn.prompt_token_ids) + len(turn.response_token_ids) > request["max_sequence_length"]
+        for sample in batch.samples
+        for turn in sample.turns
+    ):
+        raise ValueError("SFT sequence exceeds maximum length; truncation is forbidden")
+    output = Path(request["output_dir"])
+    if not output.is_absolute() or output.exists():
+        raise ValueError("output_dir must be a new absolute directory")
+    if output.resolve().is_relative_to(model_path.resolve()):
+        raise ValueError("training output must not modify the baseline checkpoint bundle")
+
+    from alphaapollo.learning.off_policy.main_off_policy import main_entry
+    from hydra import compose, initialize_config_dir
+    from omegaconf import OmegaConf
+
+    config_directory = (
+        Path(runtime["origins"]["alphaapollo"]) / "alphaapollo/learning/off_policy/configs"
+    )
+    with initialize_config_dir(config_dir=str(config_directory), version_base=None):
+        config = compose(config_name="sft_trainer_informal_math")
+    overrides = {
+        "model.path": str(model_path),
+        "model.use_remove_padding": False,
+        "model.enable_gradient_checkpointing": False,
+        "model.trust_remote_code": False,
+        "data.train_files": str(output / "batch.json"),
+        "data.val_files": None,
+        "data.custom_cls.path": "pkg://alphahebe.integrations.apollo.sft_dataset",
+        "data.custom_cls.name": "NativeTokenDataset",
+        "data.num_workers": 0,
+        "data.train_batch_size": batch_size,
+        "data.micro_batch_size_per_gpu": request["micro_batch_size"],
+        "data.use_dynamic_bsz": False,
+        "data.pad_mode": "no_padding",
+        "data.truncation": "error",
+        "data.max_length": request["max_sequence_length"],
+        "optim.lr": lr,
+        "optim.weight_decay": 0.0,
+        "engine.use_torch_compile": False,
+        "engine.seed": request["seed"],
+        "trainer.default_local_dir": str(output / "checkpoints"),
+        "trainer.total_training_steps": request["total_steps"],
+        "trainer.total_epochs": math.ceil(request["total_steps"] / (rows // batch_size)),
+        "trainer.resume_mode": "disable",
+        "trainer.save_freq": request["total_steps"],
+        "trainer.test_freq": -1,
+        "trainer.logger": ["console", "file"],
+        "trainer.project_name": "alphahebe-model-learning",
+        "trainer.experiment_name": "sft",
+        "trainer.seed": request["seed"],
+        "checkpoint.save_contents": ["model", "optimizer", "extra", "hf_model"],
+    }
+    for key, value in overrides.items():
+        OmegaConf.update(config, key, value, merge=False)
+    OmegaConf.resolve(config)
+    output.mkdir(parents=True, mode=0o700)
+    # The dataset consumes this private immutable copy, not the caller's mutable path.
+    (output / "batch.json").write_bytes(content)
+    (output / "request.json").write_text(json.dumps(request, indent=2))
+    (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
+    metrics_path = output / "native-metrics.jsonl"
+    previous_logger_path = os.environ.get("VERL_FILE_LOGGER_PATH")
+    os.environ["VERL_FILE_LOGGER_PATH"] = str(metrics_path)
+    try:
+        main_entry(config)
+    finally:
+        if previous_logger_path is None:
+            os.environ.pop("VERL_FILE_LOGGER_PATH", None)
+        else:
+            os.environ["VERL_FILE_LOGGER_PATH"] = previous_logger_path
+    metrics = [json.loads(line) for line in metrics_path.read_text().splitlines()]
+    if [record["step"] for record in metrics] != list(range(1, request["total_steps"] + 1)):
+        raise RuntimeError("native SFT metrics do not establish all requested update steps")
+    for record in metrics:
+        for field in ("train/loss", "train/grad_norm", "train/lr"):
+            value = record["data"].get(field)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise RuntimeError(f"native SFT produced absent/nonfinite {field}")
+    checkpoint.verify()
+    candidate = capture_checkpoint(
+        output / "checkpoints" / f"global_step_{request['total_steps']}" / "huggingface"
+    )
+    result = {
+        "status": "complete",
+        "algorithm": "sft",
+        "runtime": runtime,
+        "batch_sha256": request["batch_sha256"],
+        "parent_policy": asdict(checkpoint.policy),
+        "checkpoint": asdict(candidate),
+        "completed_steps": request["total_steps"],
+        "metrics": metrics,
+        "training_resume_supported": False,
+    }
+    with (output / "result.json").open("x") as destination:
+        json.dump(result, destination, indent=2, allow_nan=False)
+    return result
+
+
+def main():
+    request = json.loads(Path(sys.argv[1]).read_text())
+    run_request(request)
+
+
+if __name__ == "__main__":
+    main()

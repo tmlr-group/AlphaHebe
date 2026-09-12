@@ -85,6 +85,13 @@ class HarnessSourceDianaExecutor(DianaExecutor):
             # Container uid can traverse the read-only bind source.
             Path(directory).chmod(0o755)
             workspace = self.materializer.export(tree, Path(directory) / "candidate")
+            workspace.chmod(0o755)
+            for path in workspace.rglob("*"):
+                executable = (
+                    not path.is_dir()
+                    and tree.modes[path.relative_to(workspace).as_posix()] == "100755"
+                )
+                path.chmod(0o755 if path.is_dir() or executable else 0o644)
             material = json.loads(canonical_bytes(self.agent))
             material["config"].update(
                 candidate_root=str(workspace),

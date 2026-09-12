@@ -60,11 +60,14 @@ class RepositoryEvidenceCollector:
             evidence = self._collector.collect(version, candidate_id)
             _validate_evidence_identity(evidence, version, candidate_id)
             evidence_digest = _evidence_digest(evidence)
-        except Exception as exc:
+        except BaseException as exc:
+            cancelled = not isinstance(exc, Exception)
             self._repository.finish_execution(
                 execution.execution_id,
-                status="failed",
-                error=f"{type(exc).__name__}: {exc}",
+                status="cancelled" if cancelled else "failed",
+                error=f"{type(exc).__name__}: execution cancelled"
+                if cancelled
+                else f"{type(exc).__name__}: {exc}",
             )
             raise
         status = "complete" if evidence.status == "complete" else "failed"

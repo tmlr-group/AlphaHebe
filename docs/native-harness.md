@@ -173,3 +173,11 @@ Issue #1 live acceptance uses `HuggingFaceH4/aime_2024` revision
 `data/train-00000-of-00001.parquet`, rows 0 and 1. Live examples run sequentially
 with bounded timeouts; respect the model service's request limits. Credentials
 must not appear in commands, checked-in files or public evidence.
+
+
+Disposable source exports explicitly allow the container to read all retained
+files and traverse nested directories under restrictive host umasks; original
+workspaces and source executable modes are preserved. Native model-token-limit
+answers are scored normally. Reported DeepSeek usage reaches execution cost
+without counting streaming duplicates, and both harnesses persist linked tool
+calls/results plus separate raw native events.

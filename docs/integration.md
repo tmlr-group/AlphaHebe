@@ -125,9 +125,15 @@ run with separate lineage. Do not rewrite their digests in place.
 ## Submodule lifecycle
 
 The Gitlink and packaged `integrations/diana/pin.json` identify
-`2eccc684d43963eaf485c26a00db6731d1a63d86` of
+`f08b5cd4a7481fdd388a00b242fed631c4df55d8` of
 `https://example.invalid/private-reference`. The Apache-2.0 license remains
 in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
+
+This revision adds native Pi/DeepSeek harnesses and development guidance, relative
+to the original runtime pin `d82e767486104da65506b46a3c73528542355727`.
+Reuse `alphadiana/.agents/skills/` as described in the root `AGENTS.md`.
+The exact revision still participates in provenance: older experiment evidence
+retains its original pin and must not be relabeled as a run on this revision.
 
 Initialize with `git submodule update --init --recursive`. For an intentional
 editable installation from the root-level checkout, use

@@ -56,9 +56,11 @@ the Actions job's default token cannot read the other private repository.
 ## AlphaDiana pin and discovery
 
 The GitHub main commit observed during migration is
-`d82e767486104da65506b46a3c73528542355727`. Its gitlink is recorded in
-`alphadiana/` at the repository root. The actual checkout is initialized and clean, and the
-runtime import is verified against this exact Git revision before execution.
+`d82e767486104da65506b46a3c73528542355727`. The current gitlink in `alphadiana/`
+and packaged pin advance to `a3fb5a11a94331e67258b723cc8f8eb904b423a0`, which
+adds development skills and contribution guidance without changing runtime code.
+The runtime import is verified against the current pin before execution; historical
+experiment records retain their original revision. See `AGENTS.md` for skill reuse.
 The upstream has separate `harness`, `engine`, `benchmarks`, `scorer`, and
 `analysis` packages. An older available checkout uses different paths and must
 not be treated as the pinned API.

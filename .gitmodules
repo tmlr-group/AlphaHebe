@@ -1,3 +1,6 @@
 [submodule "alphadiana"]
 	path = alphadiana
 	url = https://example.invalid/private-reference
+[submodule "alphaapollo"]
+	path = alphaapollo
+	url = https://example.invalid/private-reference
