@@ -34,6 +34,8 @@ def run_request(request: dict) -> dict:
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
     material = request["agent"]
+    if material["name"] in {"pi", "deepseek_harness"}:
+        material["config"]["_execution_id"] = request["execution_id"]
     if material["name"] == "hebe_opencode":
         from alphahebe.integrations.diana.opencode_worker import record_worker
 
