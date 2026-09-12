@@ -92,7 +92,10 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restri
     fixture_spec = importlib.util.spec_from_file_location("native_review_fixture", fixture_path)
     fixture = importlib.util.module_from_spec(fixture_spec)
     fixture_spec.loader.exec_module(fixture)
-    with fixture.model_server(final_finish_reason="length" if name == "pi" else "stop") as (
+    with fixture.model_server(
+        final_finish_reason="length" if name == "pi" else "stop",
+        reasoning_text="Check the observed marker.",
+    ) as (
         endpoint,
         requests,
     ):
@@ -110,6 +113,7 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restri
             assert traces
             for path in traces:
                 trace = json.loads(path.read_text())
+                assert trace["reasoning_steps"][0]["content"] == "Check the observed marker."
                 calls = [item for step in trace["steps"] for item in step.get("tool_calls", [])]
                 results = [item for step in trace["steps"] for item in step.get("tool_results", [])]
                 assert len(calls) == len(results) == 1
