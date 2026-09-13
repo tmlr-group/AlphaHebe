@@ -37,6 +37,11 @@ bounded retries for HTTP 429, 502, 503, and 504 responses. Inject its key
 through the dedicated scorer credential channel; never put the value in YAML
 or source:
 
+If the semantic judge still fails after those retries, the attempt is recorded
+as invalid evaluation evidence (`status="failed"`, no score) with the upstream
+judge error metadata and `valid_evaluation=false`; it is not treated as an
+incorrect answer with score zero.
+
 ```python
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 
