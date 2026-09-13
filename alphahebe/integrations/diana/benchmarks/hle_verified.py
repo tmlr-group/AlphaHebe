@@ -24,6 +24,16 @@ answers, but reject incomplete, merely related, or contradictory answers. Return
 keys \"correct\" (boolean) and \"rationale\" (short string)."""
 
 
+class HLEJudgeUnavailableError(RuntimeError):
+    """The semantic judge exhausted its retries without producing a verdict."""
+
+    error_type = "hle_judge_unavailable"
+
+    def __init__(self, metadata: dict[str, Any]) -> None:
+        super().__init__("HLE-Verified semantic judge exhausted its retries")
+        self.metadata = dict(metadata)
+
+
 def _string_list(value: Any, *, field: str) -> list[str] | None:
     if value is None:
         return None
@@ -219,7 +229,7 @@ class HLEVerifiedScorer(Scorer):
             }
         )
 
-    def _judge(self, task: Any, predicted: str) -> tuple[bool, str]:
+    def _judge(self, task: Any, predicted: str) -> ScoreResult:
         if not self._api_key:
             raise RuntimeError(
                 "HLE-Verified semantic grading requires scorer_credential_env={'api_key': ...}"
@@ -238,11 +248,10 @@ class HLEVerifiedScorer(Scorer):
             str(task.ground_truth),
             {},
         )
-        result = self._semantic_scorer.score(
+        return self._semantic_scorer.score(
             judge_task,
             SimpleNamespace(answer=predicted),
         )
-        return result.correct, result.rationale
 
     def score(self, task: Any, response: Any) -> ScoreResult:
         predicted = None if response.answer is None else str(response.answer)
@@ -256,18 +265,26 @@ class HLEVerifiedScorer(Scorer):
             return exact_result
         if exact_result.correct:
             return exact_result
-        try:
-            correct, rationale = self._judge(task, predicted)
-        except Exception as exc:
-            return ScoreResult(
-                False,
-                0.0,
-                expected,
-                predicted,
-                f"Semantic judge failed: {type(exc).__name__}",
-                metadata={"judge_error": str(exc)},
-            )
-        return ScoreResult(correct, 1.0 if correct else 0.0, expected, predicted, rationale)
+        judge_result = self._judge(task, predicted)
+        if judge_result.metadata.get("error"):
+            judge_metadata = dict(judge_result.metadata)
+            response_metadata = dict(getattr(response, "metadata", None) or {})
+            response_metadata["hle_judge"] = {
+                "valid_evaluation": False,
+                **judge_metadata,
+            }
+            response.metadata = response_metadata
+            error = HLEJudgeUnavailableError(judge_metadata)
+            error.partial_response = response
+            raise error
+        return ScoreResult(
+            judge_result.correct,
+            judge_result.score,
+            expected,
+            predicted,
+            judge_result.rationale,
+            metadata={"grading_method": "llm_judge", "valid_evaluation": True},
+        )
 
 
 BenchmarkRegistry.register("hle_verified", HLEVerifiedBenchmark)

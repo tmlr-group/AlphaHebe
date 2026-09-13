@@ -12,8 +12,8 @@ from alphadiana.harness.direct_llm import DirectLLMAgent
 from alphahebe.integrations.diana.benchmarks import ale_bench, evox_problems, hle_verified
 
 
-def response(answer, *, raw_output=""):
-    return SimpleNamespace(answer=answer, raw_output=raw_output)
+def response(answer, *, raw_output="", metadata=None):
+    return SimpleNamespace(answer=answer, raw_output=raw_output, metadata=metadata or {})
 
 
 def direct_llm_response(monkeypatch, task, raw_output):
@@ -181,6 +181,44 @@ def test_hle_verified_reuses_diana_transient_error_retries(monkeypatch):
     assert result.correct and result.score == 1.0
     assert result.rationale == "equivalent"
     assert len(calls) == 2
+
+
+def test_hle_verified_exhausted_judge_failure_is_invalid_evidence(monkeypatch):
+    calls = []
+
+    class JudgeResponse:
+        status_code = 502
+        headers = {}
+
+        def raise_for_status(self):
+            raise RuntimeError("HTTP 502")
+
+    def post(*args, **kwargs):
+        calls.append((args, kwargs))
+        return JudgeResponse()
+
+    monkeypatch.setattr("alphadiana.scorer.llm_judge._requests", SimpleNamespace(post=post))
+    monkeypatch.setattr(time, "sleep", lambda _delay: None)
+    monkeypatch.setattr("random.uniform", lambda _start, _end: 0.0)
+    scorer = hle_verified.HLEVerifiedScorer()
+    scorer.setup({"api_key": "secret", "api_base": "https://judge.invalid/v1"})
+    task = BenchmarkTask(
+        "hle_verified_exhausted",
+        "What is one half?",
+        "0.5",
+        {"answer_type": "exactMatch", "category": "math"},
+    )
+    agent_response = response("50 percent")
+
+    with pytest.raises(hle_verified.HLEJudgeUnavailableError) as caught:
+        scorer.score(task, agent_response)
+
+    assert len(calls) == 3
+    assert caught.value.metadata == {"error": "HTTP 502"}
+    assert agent_response.metadata["hle_judge"] == {
+        "valid_evaluation": False,
+        "error": "HTTP 502",
+    }
 
 
 def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, tmp_path):

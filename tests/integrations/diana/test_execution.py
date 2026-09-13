@@ -33,6 +33,11 @@ def model_endpoint():
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(request)
+            if request["model"] == "judge-fail-fixture":
+                self.send_response(502)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if request["model"] == "judge-fixture":
                 answer = '{"correct": true, "rationale": "equivalent"}'
             elif "program-v2" in request["messages"][0]["content"]:
@@ -383,3 +388,55 @@ def test_scorer_credentials_reach_only_the_private_worker(tmp_path, model_endpoi
         if path.is_file()
     )
     assert "private-judge-key" not in persisted
+
+
+def test_exhausted_hle_judge_failure_invalidates_private_evidence(
+    tmp_path,
+    model_endpoint,
+    monkeypatch,
+):
+    endpoint, requests = model_endpoint
+    monkeypatch.setenv("HLE_JUDGE_KEY", "private-judge-key")
+    evaluation = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "hle_verified",
+            "benchmark_config": {
+                "problems": [
+                    {
+                        "id": "judge-unavailable",
+                        "problem": "Express one half as a percentage.",
+                        "answer": "0.5",
+                    }
+                ]
+            },
+            "scorer_config": {
+                "api_base": endpoint,
+                "judge_model": "judge-fail-fixture",
+            },
+            "task_retries": 0,
+        },
+        imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+        scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
+    )
+    executor = DianaExecutor(tmp_path / "private", evaluation)
+
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "Return equivalent")),
+        candidate_id="candidate",
+    )
+
+    assert result.status == "failed"
+    assert result.score is None
+    assert len(requests) == 4
+    task_records = [
+        json.loads(path.read_text())
+        for path in (tmp_path / "private").rglob("judge-unavailable.json")
+    ]
+    assert len(task_records) == 1
+    assert len(task_records[0]) == 1
+    record = task_records[0][0]
+    assert record["correct"] is None and record["score"] is None
+    assert record["error"]["error_type"] == "hle_judge_unavailable"
+    assert record["metadata"]["hle_judge"]["valid_evaluation"] is False
+    assert "502" in record["metadata"]["hle_judge"]["error"]
