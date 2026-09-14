@@ -10,14 +10,14 @@ native records into these contracts.
 Boundaries encoded here rather than in tool implementations:
 
 - permitted measurement fields are declared by the observation (bound to the
-  run's evaluation manifest before execution and stable for one run), and
-  feedback measurements in a plan must be among them;
+  run's evaluation manifest before execution and stable for one run), and a
+  plan's validation measurement must be among them;
 - a method is only ``available`` when every prerequisite is satisfied, and an
   unavailable method must state why;
 - improvement actions require a method, fully resolved configuration (checked
   against the capability's declared ``required`` keys, whose declaration is
   itself validated), an explicit budget covering the improver call, the
-  mandatory validation measurement and any configured training steps, and a
+  mandatory validation measurement and any configured ``total_steps``, and a
   validation plan; investigate/retain/stop stay evidence-only;
 - ``ImprovementPlan.request_digest`` is the stable submission identity used
   for duplicate prevention and restart reconciliation, while ``digest``
@@ -25,7 +25,7 @@ Boundaries encoded here rather than in tool implementations:
 - job status is the one authority for cancellation and uncertain states;
   only ``failed`` carries a ``failure_kind`` (execution error or invalid
   measurement) plus its error, and measured outcomes require the produced
-  version to have been loaded and measured.
+  version to have been loaded and measured and their consumed usage recorded.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.search.model.training import TrainingCost
@@ -53,7 +54,10 @@ CAPABILITY_TARGET_KINDS = frozenset({"model", "harness"})
 EXECUTION_KINDS = frozenset({"search", "promotion", "measurement", "diagnostic"})
 PLAN_ACTIONS = frozenset({"improve_model", "improve_harness", "investigate", "retain", "stop"})
 IMPROVE_ACTIONS = frozenset({"improve_model", "improve_harness"})
-JOB_STATUSES = frozenset({"pending", "running", "succeeded", "failed", "cancelled", "uncertain"})
+JOB_STATUSES = frozenset(
+    {"pending", "running", "cancelling", "succeeded", "failed", "cancelled", "uncertain"}
+)
+LIVE_JOB_STATUSES = frozenset({"pending", "running", "cancelling"})
 JOB_FAILURE_KINDS = frozenset({"execution_error", "invalid_measurement"})
 JOB_OUTCOMES = frozenset({"improved", "no_improvement", "inconclusive"})
 MEASURED_OUTCOMES = frozenset({"improved", "no_improvement"})
@@ -147,7 +151,8 @@ class Observation:
     ``permitted_measurements`` names the optimization-visible measurement
     fields declared before execution (held-out and final-audit fields stay
     out); the names are bound to the run's evaluation manifest and stable
-    across observations of one run.
+    across observations of one run. ``measured`` carries the current values of
+    any subset of those fields; a missing field was not measured, not zero.
     """
 
     run_id: str
@@ -155,6 +160,7 @@ class Observation:
     target_kind: str
     valid: bool
     permitted_measurements: tuple[str, ...] = ()
+    measured: Mapping[str, float] = field(default_factory=dict)
     executions: tuple[ExecutionReference, ...] = ()
     trajectories: tuple[TrajectoryReference, ...] = ()
     errors: tuple[str, ...] = ()
@@ -174,6 +180,15 @@ class Observation:
         if len(set(measurements)) != len(measurements):
             raise ValueError("permitted measurements must be unique")
         object.__setattr__(self, "permitted_measurements", measurements)
+        measured = freeze_mapping(self.measured)
+        for name, value in measured.items():
+            if name not in measurements:
+                raise ValueError(f"measured field {name!r} is not optimization-visible")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"measured field {name!r} must be numeric")
+            if not math.isfinite(value):
+                raise ValueError(f"measured field {name!r} must be finite")
+        object.__setattr__(self, "measured", measured)
         executions = _require_sequence(self.executions, "executions")
         for item in executions:
             if not isinstance(item, ExecutionReference):
@@ -303,8 +318,9 @@ class ImprovementBudget:
     """Explicit caps for one improvement job; unknown cost is never zero.
 
     A cap of zero forbids that activity. ``training_steps`` of ``None`` leaves
-    training uncapped, but a plan whose configuration itself declares training
-    steps must cap them (``check_against`` refuses the combination).
+    training uncapped, but a plan whose configuration declares ``total_steps``
+    must cap them (``check_against`` refuses the combination); methods naming
+    their step key differently are validated executor-side.
     """
 
     improver_calls: int
@@ -339,9 +355,13 @@ class ImprovementPlan:
     """One improver decision: improve, investigate, retain or stop.
 
     ``digest`` identifies the full decision record. ``request_digest`` is the
-    stable submission identity — it ignores the rationale text and evidence
-    ordering so a regenerated plan after restart still reconciles with the
-    original request instead of duplicating it.
+    stable submission identity — it ignores the rationale text, evidence
+    ordering, budget caps and validation criteria so a regenerated plan after
+    restart still reconciles with the original request instead of duplicating
+    it. Evidence-only decisions are the durable decision records of a
+    campaign; the improver persists them in the run history. ``evidence_refs``
+    must resolve to records the observation or the run store exposes, and the
+    submission boundary validates that resolution.
     """
 
     parent_version_id: str
@@ -446,7 +466,13 @@ class ImprovementPlan:
         if missing:
             raise ValueError(f"configuration misses schema-required keys: {sorted(missing)}")
         configured_steps = self.configuration.get("total_steps")
-        if isinstance(configured_steps, int) and not isinstance(configured_steps, bool):
+        if configured_steps is not None or "total_steps" in self.configuration:
+            if (
+                isinstance(configured_steps, bool)
+                or not isinstance(configured_steps, int)
+                or configured_steps < 1
+            ):
+                raise ValueError("configured total_steps must be a positive integer")
             if self.budget.training_steps is None:
                 raise ValueError("a plan that configures training steps must cap them")
             if self.budget.training_steps < configured_steps:
@@ -500,22 +526,24 @@ class JobUsage:
 class ImprovementJob:
     """Durable state of one submitted improvement request.
 
-    Job stores key duplicate prevention and restart reconciliation on
-    ``request_digest`` of the originating plan (``run_id`` and ``submitted_at``
-    link the job back to its run and submission time; an uncertain job records
-    why contact was lost in ``error``). ``status`` is the single authority for
-    cancellation and uncertain states: they carry no ``failure_kind``. Only a
-    ``failed`` job classifies its failure as ``execution_error`` or
-    ``invalid_measurement`` with a recorded error. ``cost`` aggregates target
-    sampling plus validation-measurement usage (``None`` means not measured;
-    optimizer-internal passes stay the optimizer's own accounting), and
-    ``usage`` records the per-category measured usage a budget is checked
-    against.
+    Job stores key duplicate prevention and restart reconciliation on the
+    composite ``(run_id, request_digest)`` of the originating plan — both are
+    carried here so a jobs-only store can rebuild the key without the plan
+    record. ``submitted_at`` is an ISO 8601 timestamp. ``status`` is the
+    single authority for cancellation and uncertain states: ``cancelling``
+    records a requested-but-unconfirmed cancellation, and an ``uncertain`` job
+    records why contact was lost in ``error``. Only a ``failed`` job classifies
+    its failure as ``execution_error`` or ``invalid_measurement``. ``cost``
+    aggregates target sampling plus validation-measurement token usage
+    (``None`` means not measured; optimizer-internal passes stay the
+    optimizer's own accounting), while ``usage.wall_seconds`` is the authority
+    for budget-relevant wall time.
     """
 
     job_id: str
     plan_digest: str
     status: str
+    request_digest: str | None = None
     effective_version_id: str | None = None
     effective_configuration: Mapping[str, object] = field(default_factory=dict)
     artifacts: tuple[str, ...] = ()
@@ -536,6 +564,11 @@ class ImprovementJob:
             self.plan_digest
         ):
             raise ValueError("plan_digest must be a 64-character lowercase hex digest")
+        if self.request_digest is not None and (
+            not isinstance(self.request_digest, str)
+            or not _PLAN_DIGEST_PATTERN.fullmatch(self.request_digest)
+        ):
+            raise ValueError("request_digest must be a 64-character lowercase hex digest")
         _require_non_empty(self.schema_version, "schema_version")
         if self.status not in JOB_STATUSES:
             raise ValueError(f"status must be one of {sorted(JOB_STATUSES)}")
@@ -547,6 +580,10 @@ class ImprovementJob:
             _require_non_empty(self.run_id, "run_id")
         if self.submitted_at is not None:
             _require_non_empty(self.submitted_at, "submitted_at")
+            try:
+                datetime.fromisoformat(self.submitted_at)
+            except ValueError as exc:
+                raise ValueError("submitted_at must be an ISO 8601 timestamp") from exc
         object.__setattr__(
             self, "effective_configuration", freeze_mapping(self.effective_configuration)
         )
@@ -562,7 +599,7 @@ class ImprovementJob:
             raise TypeError("cost must be a TrainingCost")
         if not isinstance(self.usage, JobUsage):
             raise TypeError("usage must be a JobUsage")
-        if self.status in {"pending", "running"}:
+        if self.status in LIVE_JOB_STATUSES:
             if self.outcome is not None or self.failure_kind is not None:
                 raise ValueError("a live job carries no outcome or failure yet")
         elif self.status == "succeeded":
@@ -570,6 +607,8 @@ class ImprovementJob:
                 raise ValueError("a succeeded job reports a job outcome")
             if self.failure_kind is not None:
                 raise ValueError("a succeeded job carries no failure")
+            if self.error is not None:
+                raise ValueError("a succeeded job carries no error")
             if self.outcome in MEASURED_OUTCOMES:
                 if self.validated is not True:
                     raise ValueError(
@@ -579,6 +618,8 @@ class ImprovementJob:
                     raise ValueError("a measured outcome names its effective version")
                 if not self.artifacts or not self.measurement_refs:
                     raise ValueError("a measured outcome requires artifacts and measurements")
+                if self.usage.improver_calls is None or self.usage.target_measurements is None:
+                    raise ValueError("a measured outcome records the usage it actually consumed")
         else:
             if self.outcome is not None:
                 raise ValueError("a non-succeeded terminal job reports no outcome")
@@ -589,6 +630,11 @@ class ImprovementJob:
                     )
                 if not self.error:
                     raise ValueError("a failed job records its error")
+            elif self.status == "uncertain":
+                if not self.error:
+                    raise ValueError("an uncertain job records why contact was lost")
+                if self.failure_kind is not None:
+                    raise ValueError("an uncertain job is classified by its status alone")
             elif self.failure_kind is not None:
                 raise ValueError(f"a {self.status} job is classified by its status alone")
 
@@ -602,6 +648,7 @@ __all__ = [
     "JOB_FAILURE_KINDS",
     "JOB_OUTCOMES",
     "JOB_STATUSES",
+    "LIVE_JOB_STATUSES",
     "MEASURED_OUTCOMES",
     "PLAN_ACTIONS",
     "TARGET_KINDS",
