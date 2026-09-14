@@ -68,6 +68,7 @@ def fixture_observation() -> Observation:
         target_kind="model",
         valid=True,
         permitted_measurements=("dev_exact_match", "dev_token_usage"),
+        measured={"dev_exact_match": 0.5},
         executions=(
             ExecutionReference(
                 execution_id="execution-8f559d78a547",
@@ -185,6 +186,7 @@ def complete_path() -> None:
         job_id="job-fixture-1",
         plan_digest=plan.digest,
         status="pending",
+        request_digest=plan.request_digest,
         run_id="fixture-run",
         submitted_at="2026-09-14T12:00:00+00:00",
     )
@@ -192,6 +194,16 @@ def complete_path() -> None:
         job_id="job-fixture-1",
         plan_digest=plan.digest,
         status="running",
+        request_digest=plan.request_digest,
+        effective_configuration={"total_steps": 8, "learning_rate": 1e-5},
+        run_id="fixture-run",
+        submitted_at="2026-09-14T12:00:00+00:00",
+    )
+    cancelling = ImprovementJob(
+        job_id="job-fixture-8",
+        plan_digest=plan.digest,
+        status="cancelling",
+        request_digest=plan.request_digest,
         effective_configuration={"total_steps": 8, "learning_rate": 1e-5},
         run_id="fixture-run",
         submitted_at="2026-09-14T12:00:00+00:00",
@@ -200,6 +212,7 @@ def complete_path() -> None:
         job_id="job-fixture-1",
         plan_digest=plan.digest,
         status="succeeded",
+        request_digest=plan.request_digest,
         effective_version_id="version-bbee8fa421b3",
         effective_configuration={"total_steps": 8, "learning_rate": 1e-5},
         artifacts=("version-bbee8fa421b3",),
@@ -225,6 +238,7 @@ def complete_path() -> None:
     print(f"\n== [fixture] plan request digest (submission identity) ==\n{plan.request_digest}")
     show("job pending", pending)
     show("job running", running)
+    show("job cancelling (requested, not yet confirmed)", cancelling)
     show("job succeeded (result; fixture record, no live execution)", succeeded)
 
 

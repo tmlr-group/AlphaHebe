@@ -595,6 +595,7 @@ def test_uncertain_job_cannot_carry_failure_kind():
             job_id="job-1",
             plan_digest="0" * 64,
             status="uncertain",
+            error="worker lost contact after restart",
             failure_kind="execution_error",
         )
 
@@ -623,6 +624,7 @@ def test_no_improvement_is_a_valid_outcome():
         measurement_refs=("execution-1",),
         validated=True,
         cost=TrainingCost(wall_seconds=5.0),
+        usage=JobUsage(improver_calls=1, target_measurements=1, wall_seconds=5.0),
     )
     assert job.outcome == "no_improvement" and job.validated is True
 
@@ -630,7 +632,20 @@ def test_no_improvement_is_a_valid_outcome():
 def test_unknown_cost_is_none_not_zero():
     job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
     assert job.cost.model_calls is None
-    assert job.usage.improver_calls is None
+    assert job.usage == JobUsage()
+
+
+def test_job_usage_defaults_are_all_unmeasured():
+    usage = JobUsage()
+    for field in (
+        "improver_calls",
+        "diagnostics",
+        "target_measurements",
+        "optimizer_calls",
+        "training_steps",
+        "wall_seconds",
+    ):
+        assert getattr(usage, field) is None
 
 
 def test_job_schema_version_is_validated():
@@ -680,6 +695,118 @@ def test_usage_rejects_negative_and_non_integer_counts():
 def test_usage_records_measured_categories():
     usage = JobUsage(improver_calls=1, target_measurements=1, training_steps=8, wall_seconds=12.5)
     assert usage.diagnostics is None and usage.training_steps == 8
+
+
+# --- round-2 semantics: observed values, live cancellation, job identity ---
+
+
+def test_measured_values_must_be_permitted_fields():
+    with pytest.raises(ValueError, match="not optimization-visible"):
+        valid_observation(measured={"heldout_final_audit": 0.9})
+    observation = valid_observation(measured={"dev_score": 0.5})
+    assert observation.measured["dev_score"] == 0.5
+    assert "dev_token_usage" not in observation.measured
+
+
+def test_measured_values_must_be_finite_numbers():
+    with pytest.raises(TypeError, match="numeric"):
+        valid_observation(measured={"dev_score": "0.5"})
+    with pytest.raises(ValueError, match="finite"):
+        valid_observation(measured={"dev_score": float("nan")})
+
+
+@pytest.mark.parametrize("steps", [8.0, "8", True, 0, -1])
+def test_total_steps_must_be_a_positive_integer(steps):
+    plan = sft_plan(configuration={"total_steps": steps})
+    with pytest.raises(ValueError, match="total_steps must be a positive integer"):
+        plan.check_against(valid_observation(), sft_capability())
+
+
+def test_uncertain_job_requires_its_reason():
+    with pytest.raises(ValueError, match="records why contact was lost"):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="uncertain")
+
+
+def test_succeeded_job_carries_no_error():
+    with pytest.raises(ValueError, match="carries no error"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            status="succeeded",
+            outcome="inconclusive",
+            error="stale note",
+        )
+
+
+@pytest.mark.parametrize("outcome", ["improved", "no_improvement"])
+def test_measured_outcomes_record_consumed_usage(outcome):
+    with pytest.raises(ValueError, match="records the usage it actually consumed"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            status="succeeded",
+            outcome=outcome,
+            effective_version_id="version-b",
+            artifacts=("version-b",),
+            measurement_refs=("execution-1",),
+            validated=True,
+            cost=TrainingCost(wall_seconds=5.0),
+        )
+
+
+def test_cancelling_is_a_live_status():
+    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="cancelling")
+    assert job.outcome is None and job.failure_kind is None
+    with pytest.raises(ValueError, match="no outcome or failure yet"):
+        ImprovementJob(
+            job_id="job-1", plan_digest="0" * 64, status="cancelling", outcome="improved"
+        )
+
+
+def test_job_request_digest_is_validated_when_present():
+    with pytest.raises(ValueError, match="request_digest must be a 64-character"):
+        ImprovementJob(
+            job_id="job-1", plan_digest="0" * 64, status="pending", request_digest="not-hex"
+        )
+    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
+    assert job.request_digest is None
+
+
+def test_submitted_at_must_be_iso8601():
+    with pytest.raises(ValueError, match="ISO 8601"):
+        ImprovementJob(
+            job_id="job-1", plan_digest="0" * 64, status="pending", submitted_at="tomorrow"
+        )
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        status="pending",
+        submitted_at="2026-09-14T12:00:00+00:00",
+    )
+    assert job.submitted_at == "2026-09-14T12:00:00+00:00"
+
+
+def test_job_carries_the_plan_request_digest():
+    plan = sft_plan()
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest=plan.digest,
+        status="pending",
+        request_digest=plan.request_digest,
+    )
+    assert job.request_digest == plan.request_digest
+
+
+def test_frozen_mappings_reject_mutation():
+    plan = sft_plan()
+    capability = sft_capability()
+    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
+    with pytest.raises(TypeError):
+        plan.configuration["total_steps"] = 4
+    with pytest.raises(TypeError):
+        capability.configuration_schema["required"] = []
+    with pytest.raises(TypeError):
+        job.effective_configuration["total_steps"] = 4
 
 
 # --- vocabulary exports ---
