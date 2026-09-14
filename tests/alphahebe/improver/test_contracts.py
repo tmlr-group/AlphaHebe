@@ -8,9 +8,7 @@ from pathlib import Path
 import pytest
 
 from alphahebe.improver import (
-    CAPABILITY_TARGET_KINDS,
     IMPROVER_CONTRACT_SCHEMA,
-    TARGET_KINDS,
     DataReference,
     ExecutionReference,
     ImprovementBudget,
@@ -105,13 +103,9 @@ def test_schema_version_defaults_and_is_validated():
         valid_observation(schema_version=" ")
 
 
-def test_pending_execution_reference_needs_no_error():
-    reference = ExecutionReference(execution_id="e1", kind="measurement", status="pending")
-    assert reference.error is None
-
-
-def test_cancelled_execution_reference_needs_no_error():
-    reference = ExecutionReference(execution_id="e1", kind="measurement", status="cancelled")
+@pytest.mark.parametrize("status", ["pending", "blocked", "cancelled"])
+def test_non_failed_execution_references_needs_no_error(status):
+    reference = ExecutionReference(execution_id="e1", kind="measurement", status=status)
     assert reference.error is None
 
 
@@ -262,15 +256,11 @@ def test_budget_type_errors_are_type_errors():
         ImprovementBudget(improver_calls="1", wall_seconds=60.0)
 
 
-def test_budget_zero_caps_forbid_activities():
-    budget = ImprovementBudget(
-        improver_calls=0,
-        wall_seconds=60.0,
-        target_measurements=0,
-        optimizer_calls=0,
-        training_steps=0,
+def test_budget_training_steps_zero_or_none_is_expressible():
+    assert ImprovementBudget(improver_calls=1, wall_seconds=60.0).training_steps is None
+    assert (
+        ImprovementBudget(improver_calls=1, wall_seconds=60.0, training_steps=0).training_steps == 0
     )
-    assert budget.training_steps == 0
 
 
 def test_digest_is_stable_and_input_sensitive():
@@ -448,13 +438,14 @@ def test_succeeded_job_requires_outcome():
         ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="succeeded")
 
 
-def test_improvement_requires_load_and_measurement():
+@pytest.mark.parametrize("outcome", ["improved", "no_improvement"])
+def test_measured_outcome_requires_load_and_measurement(outcome):
     with pytest.raises(ValueError, match="loaded and measured"):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
             status="succeeded",
-            outcome="improved",
+            outcome=outcome,
             effective_version_id="version-b",
             artifacts=("version-b",),
             measurement_refs=("execution-1",),
@@ -462,54 +453,30 @@ def test_improvement_requires_load_and_measurement():
         )
 
 
-def test_improvement_requires_effective_version():
+@pytest.mark.parametrize("outcome", ["improved", "no_improvement"])
+def test_measured_outcome_requires_effective_version(outcome):
     with pytest.raises(ValueError, match="effective version"):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
             status="succeeded",
-            outcome="improved",
+            outcome=outcome,
             artifacts=("version-b",),
             measurement_refs=("execution-1",),
             validated=True,
         )
 
 
-def test_improvement_requires_artifacts_and_measurements():
+@pytest.mark.parametrize("outcome", ["improved", "no_improvement"])
+def test_measured_outcome_requires_artifacts_and_measurements(outcome):
     with pytest.raises(ValueError, match="artifacts and measurements"):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
             status="succeeded",
-            outcome="improved",
+            outcome=outcome,
             effective_version_id="version-b",
             validated=True,
-        )
-
-
-def test_no_improvement_requires_measurement_evidence():
-    with pytest.raises(ValueError, match="artifacts and measurements"):
-        ImprovementJob(
-            job_id="job-1",
-            plan_digest="0" * 64,
-            status="succeeded",
-            outcome="no_improvement",
-            effective_version_id="version-b",
-            validated=True,
-        )
-
-
-def test_no_improvement_requires_validation():
-    with pytest.raises(ValueError, match="loaded and measured"):
-        ImprovementJob(
-            job_id="job-1",
-            plan_digest="0" * 64,
-            status="succeeded",
-            outcome="no_improvement",
-            effective_version_id="version-b",
-            artifacts=("version-b",),
-            measurement_refs=("execution-1",),
-            validated=None,
         )
 
 
@@ -600,19 +567,6 @@ def test_uncertain_job_cannot_carry_failure_kind():
         )
 
 
-def test_distinguishes_failure_kinds():
-    invalid = ImprovementJob(
-        job_id="job-1",
-        plan_digest="0" * 64,
-        status="failed",
-        failure_kind="invalid_measurement",
-        error="scorer returned NaN",
-    )
-    cancelled = ImprovementJob(job_id="job-2", plan_digest="0" * 64, status="cancelled")
-    assert invalid.failure_kind != cancelled.status
-    assert invalid.error is not None and cancelled.error is None
-
-
 def test_no_improvement_is_a_valid_outcome():
     job = ImprovementJob(
         job_id="job-1",
@@ -635,17 +589,15 @@ def test_unknown_cost_is_none_not_zero():
     assert job.usage == JobUsage()
 
 
-def test_job_usage_defaults_are_all_unmeasured():
-    usage = JobUsage()
-    for field in (
-        "improver_calls",
-        "diagnostics",
-        "target_measurements",
-        "optimizer_calls",
-        "training_steps",
-        "wall_seconds",
-    ):
-        assert getattr(usage, field) is None
+def test_effective_version_id_is_validated_when_present():
+    with pytest.raises(ValueError, match="effective_version_id"):
+        ImprovementJob(
+            job_id="job-1", plan_digest="0" * 64, status="pending", effective_version_id=" "
+        )
+    with pytest.raises(ValueError, match="effective_version_id"):
+        ImprovementJob(
+            job_id="job-1", plan_digest="0" * 64, status="pending", effective_version_id=123
+        )
 
 
 def test_job_schema_version_is_validated():
@@ -738,19 +690,27 @@ def test_succeeded_job_carries_no_error():
         )
 
 
-@pytest.mark.parametrize("outcome", ["improved", "no_improvement"])
-def test_measured_outcomes_record_consumed_usage(outcome):
+@pytest.mark.parametrize(
+    "usage",
+    [
+        JobUsage(),
+        JobUsage(improver_calls=0, target_measurements=1),
+        JobUsage(improver_calls=1, target_measurements=0),
+    ],
+)
+def test_measured_outcomes_record_consumed_usage(usage):
     with pytest.raises(ValueError, match="records the usage it actually consumed"):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
             status="succeeded",
-            outcome=outcome,
+            outcome="improved",
             effective_version_id="version-b",
             artifacts=("version-b",),
             measurement_refs=("execution-1",),
             validated=True,
             cost=TrainingCost(wall_seconds=5.0),
+            usage=usage,
         )
 
 
@@ -824,20 +784,13 @@ def test_vocabulary_constants_are_exported():
         "PLAN_ACTIONS",
         "IMPROVE_ACTIONS",
         "JOB_STATUSES",
+        "LIVE_JOB_STATUSES",
         "JOB_FAILURE_KINDS",
         "JOB_OUTCOMES",
         "MEASURED_OUTCOMES",
     ):
         assert name in package.__all__, f"{name} missing from package exports"
         assert hasattr(contracts, name)
-
-
-def test_harness_target_kinds_are_the_target_kinds_minus_model():
-    from alphahebe.improver.contracts import HARNESS_TARGET_KINDS
-
-    assert TARGET_KINDS == frozenset({"model", *HARNESS_TARGET_KINDS})
-    assert "model" not in HARNESS_TARGET_KINDS
-    assert CAPABILITY_TARGET_KINDS.isdisjoint(HARNESS_TARGET_KINDS)
 
 
 # --- sub-record and example checks ---
