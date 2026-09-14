@@ -1173,3 +1173,199 @@ def test_snapshot_never_reports_negative_remainders(tmp_path):
     for axis, remaining in engine.budget_snapshot().items():
         if remaining is not None:
             assert remaining >= 0, axis
+
+
+# --- Loop-2 round-6 regressions: recovery ownership, diagnostics atomicity ---
+
+
+def test_foreign_poll_then_restart_mints_no_budget(tmp_path):
+    from alphahebe.improver.contracts import JobUsage
+
+    class PartiallyMeasuredStore(FixtureJobStore):
+        """Terminal jobs report only training steps (contract-legal)."""
+
+        def status(self, job_id):
+            job = self._resolve(job_id)
+            if job.status == "running":
+                from alphahebe.improver.contracts import ImprovementJob
+
+                job = ImprovementJob(
+                    job_id=job.job_id,
+                    plan_digest=job.plan_digest,
+                    status="failed",
+                    run_id=job.run_id,
+                    request_digest=job.request_digest,
+                    effective_configuration=job.effective_configuration,
+                    failure_kind="execution_error",
+                    error="partial run",
+                    usage=JobUsage(training_steps=2),
+                )
+                self.jobs[job.job_id] = job
+            return job
+
+    budget = ImprovementBudget(
+        improver_calls=2,
+        wall_seconds=3600.0,
+        target_measurements=2,
+        diagnostics=2,
+        training_steps=8,
+    )
+    store = PartiallyMeasuredStore()
+    owner = _backend_over(tmp_path, store, budget=budget)
+    submitted = owner.call("submit", _payload(plan()))
+    owner.call("status", {"job_id": submitted["job_id"]})  # terminal, partial usage
+
+    watcher_dir = tmp_path / "watcher"
+    watcher = _backend_over(watcher_dir, store, budget=budget)
+    watcher.call("status", {"job_id": submitted["job_id"]})  # foreign terminal poll
+    before = watcher.budget_snapshot()
+
+    restarted = _backend_over(watcher_dir, store, budget=budget)
+    after = restarted.budget_snapshot()
+    assert after == before  # the foreign poll settled nothing on restart
+    for axis, remaining in after.items():
+        if remaining is not None:
+            assert remaining <= getattr(budget, axis), axis
+
+
+def test_own_submit_after_foreign_poll_and_restart_settles(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="improved", effective_version_id="v2"))
+    budget = ImprovementBudget(
+        improver_calls=2,
+        wall_seconds=3600.0,
+        target_measurements=2,
+        diagnostics=2,
+        training_steps=8,
+    )
+    owner = _backend_over(tmp_path, store, budget=budget)
+    submitted = owner.call("submit", _payload(plan()))
+
+    mine_dir = tmp_path / "mine"
+    mine = _backend_over(mine_dir, store, budget=budget)
+    mine.call("status", {"job_id": submitted["job_id"]})  # foreign terminal poll
+    live = _backend_over(mine_dir, store, budget=budget)
+    own = live.call("submit", _payload(plan()))  # same request through shared store
+    observed = live.call("status", {"job_id": own["job_id"]})
+    assert observed["outcome"] == "improved"
+    assert live.incumbent_version == "v2"
+    snapshot_live = live.budget_snapshot()
+
+    restarted = _backend_over(mine_dir, store, budget=budget)
+    assert restarted.budget_snapshot() == snapshot_live  # no divergence
+
+
+def test_partial_usage_failed_job_keeps_the_attempt_consumed(tmp_path):
+    from alphahebe.improver.contracts import ImprovementJob, JobUsage
+
+    class PartialStore(FixtureJobStore):
+        def status(self, job_id):
+            job = self._resolve(job_id)
+            if job.status == "running":
+                job = ImprovementJob(
+                    job_id=job.job_id,
+                    plan_digest=job.plan_digest,
+                    status="failed",
+                    run_id=job.run_id,
+                    request_digest=job.request_digest,
+                    effective_configuration=job.effective_configuration,
+                    failure_kind="execution_error",
+                    error="died mid-run",
+                    usage=JobUsage(training_steps=2),
+                )
+                self.jobs[job.job_id] = job
+            return job
+
+    engine = _backend_over(
+        tmp_path,
+        PartialStore(),
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    submitted = engine.call("submit", _payload(plan()))
+    engine.call("status", {"job_id": submitted["job_id"]})
+    snapshot = engine.budget_snapshot()
+    assert snapshot["improver_calls"] == 0  # call stays consumed
+    assert snapshot["target_measurements"] == 0  # measurement stays consumed
+    assert snapshot["training_steps"] == 8 - 2  # measured steps accounted
+
+
+def test_concurrent_diagnostics_cannot_over_admit(tmp_path):
+    import threading
+
+    class CountingDiagnostics:
+        calls = 0
+        lock = threading.Lock()
+
+        def diagnose(self, operation, parameters):
+            with self.lock:
+                CountingDiagnostics.calls += 1
+            return observation()
+
+    engine = _backend_over(
+        tmp_path,
+        FixtureJobStore(),
+        budget=ImprovementBudget(
+            improver_calls=2, wall_seconds=3600.0, target_measurements=2, diagnostics=1
+        ),
+        diagnostics=CountingDiagnostics(),
+    )
+    payload = {
+        "operation": "rerun_measurement",
+        "parameters": {},
+        "budget": {"improver_calls": 1, "wall_seconds": 60.0, "diagnostics": 1},
+    }
+    errors = []
+
+    def run():
+        try:
+            engine.call("diagnose", dict(payload))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(errors) == 1  # the second was refused at the atomic gate
+    assert CountingDiagnostics.calls == 1  # exactly one diagnostic executed
+    assert engine.budget_snapshot()["diagnostics"] == 0
+
+
+def test_crash_mid_diagnostic_keeps_its_charge(tmp_path):
+    class ExplodingDiagnostics:
+        def diagnose(self, operation, parameters):
+            raise RuntimeError("diagnostic infrastructure failed")
+
+    engine = _backend_over(
+        tmp_path,
+        FixtureJobStore(),
+        budget=ImprovementBudget(
+            improver_calls=2, wall_seconds=3600.0, target_measurements=2, diagnostics=1
+        ),
+        diagnostics=ExplodingDiagnostics(),
+    )
+    payload = {
+        "operation": "rerun_measurement",
+        "parameters": {},
+        "budget": {"improver_calls": 1, "wall_seconds": 60.0, "diagnostics": 1},
+    }
+    with pytest.raises(RuntimeError):
+        engine.call("diagnose", payload)
+    # The failed execution refunded; a journaled started-without-completed
+    # crash (killed process) keeps the charge on restart.
+    assert engine.budget_snapshot()["diagnostics"] == 1
+    engine.journal("diagnostic_started", {"operation": "rerun_measurement"})
+    restarted = _backend_over(
+        tmp_path,
+        FixtureJobStore(),
+        budget=ImprovementBudget(
+            improver_calls=2, wall_seconds=3600.0, target_measurements=2, diagnostics=1
+        ),
+    )
+    assert restarted.budget_snapshot()["diagnostics"] == 0
