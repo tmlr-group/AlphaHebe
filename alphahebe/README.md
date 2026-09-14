@@ -14,7 +14,15 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
   evidence-recording lifecycle.
 - `evidence/`: immutable search feedback and complete execution evidence.
 - `improver/`: provider-neutral agent-facing observation, capability, plan, and
-  job contracts for the improver loop.
+  job contracts for the improver loop, plus the contract-enforcing tool
+  backend, the multi-turn campaign session with journal recovery, and the
+  controlled execution fixtures.
+- `integrations/codex_loopback.py`: OpenAI-compatible loopback serving
+  GPT-5.6 (default reasoning effort xhigh) over the locally authenticated
+  Codex account.
+- `integrations/improver_pi/`: Pi as the improver runtime — restricted-tool
+  extension template and the disposable Podman session runner reusing the
+  pinned Diana native-harness image.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
 - `integrations/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.

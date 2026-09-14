@@ -149,6 +149,13 @@ class TrajectoryReference:
 class Observation:
     """Optimization-visible view of one run state; missing fields stay missing.
 
+    One observation presents one target view of the underlying target agent.
+    Before choosing the repair target, the improver requests the paired
+    observations of the same run — the model view and the harness view share
+    ``run_id`` and the target-agent linkage while each binds its own
+    ``target_kind`` and version — and submits against exactly one of them;
+    B's adapter exposes both views per run rather than preselecting a side.
+
     ``permitted_measurements`` names the optimization-visible measurement
     fields declared before execution (held-out and final-audit fields stay
     out); the names are bound to the run's evaluation manifest and stable
@@ -363,12 +370,17 @@ class ImprovementPlan:
     """One improver decision: improve, investigate, retain or stop.
 
     ``digest`` identifies the full decision record. ``request_digest`` is the
-    stable submission identity — it ignores the rationale text, evidence
-    ordering, budget caps and validation criteria so a regenerated plan after
-    restart still reconciles with the original request instead of duplicating
-    it. Evidence-only decisions are the durable decision records of a
-    campaign; the improver persists them in the run history. ``evidence_refs``
-    must resolve to records the observation or the run store exposes; B's job
+    stable submission identity: it ignores only presentation (rationale text,
+    evidence ordering, reference detail) so a regenerated plan after restart
+    reconciles with the original request instead of duplicating it. It covers
+    the budget and validation criteria, so an operationally different attempt
+    — an extended deadline, more measurements, changed acceptance criteria —
+    is a new request, while an identical payload replayed after a terminal
+    outcome reconciles to the existing job; a store records further attempts
+    of the same payload as its own policy under the same request identity.
+    Evidence-only decisions are the durable decision records of a campaign;
+    the improver persists them in the run history. ``evidence_refs`` must
+    resolve to records the observation or the run store exposes; B's job
     store validates that resolution when binding a submission.
     """
 
@@ -433,6 +445,8 @@ class ImprovementPlan:
                 "configuration": dict(self.configuration),
                 "data_refs": sorted((item.ref, item.kind) for item in self.data_refs),
                 "measurement": self.validation.measurement if self.validation else None,
+                "budget": asdict(self.budget) if self.budget is not None else None,
+                "criteria": dict(self.validation.criteria) if self.validation else None,
             }
         )
 
@@ -534,24 +548,27 @@ class JobUsage:
 class ImprovementJob:
     """Durable state of one submitted improvement request.
 
-    Job stores key duplicate prevention and restart reconciliation on the
-    composite ``(run_id, request_digest)`` of the originating plan — both are
-    carried here so a jobs-only store can rebuild the key without the plan
-    record. ``submitted_at`` is an ISO 8601 timestamp. ``status`` is the
-    single authority for cancellation and uncertain states: ``cancelling``
-    records a requested-but-unconfirmed cancellation, and an ``uncertain`` job
-    records why contact was lost in ``error``. Only a ``failed`` job classifies
-    its failure as ``execution_error`` or ``invalid_measurement``. ``cost``
-    aggregates target sampling plus validation-measurement token usage
-    (``None`` means not measured; optimizer-internal passes stay the
-    optimizer's own accounting), while ``usage.wall_seconds`` is the authority
-    for budget-relevant wall time.
+    Every job record is a submitted request: ``run_id`` and ``request_digest``
+    are required reconciliation linkage (the composite key job stores
+    deduplicate and recover on), so a jobs-only store can rebuild the key
+    without the plan record; unsent drafts are not job records. Optionally
+    build them with :meth:`from_plan`. ``submitted_at`` is an ISO 8601
+    timestamp. ``status`` is the single authority for cancellation and
+    uncertain states: ``cancelling`` records a requested-but-unconfirmed
+    cancellation, and an ``uncertain`` job records why contact was lost in
+    ``error``. Only a ``failed`` job classifies its failure as
+    ``execution_error`` or ``invalid_measurement``. ``cost`` aggregates target
+    sampling plus validation-measurement token usage (``None`` means not
+    measured; optimizer-internal passes stay the optimizer's own accounting),
+    while ``usage.wall_seconds`` is the authority for budget-relevant wall
+    time.
     """
 
     job_id: str
     plan_digest: str
     status: str
-    request_digest: str | None = None
+    run_id: str
+    request_digest: str
     effective_version_id: str | None = None
     effective_configuration: Mapping[str, object] = field(default_factory=dict)
     artifacts: tuple[str, ...] = ()
@@ -562,7 +579,6 @@ class ImprovementJob:
     validated: bool | None = None
     failure_kind: str | None = None
     error: str | None = None
-    run_id: str | None = None
     submitted_at: str | None = None
     schema_version: str = IMPROVER_CONTRACT_SCHEMA
 
@@ -572,11 +588,13 @@ class ImprovementJob:
             self.plan_digest
         ):
             raise ValueError("plan_digest must be a 64-character lowercase hex digest")
-        if self.request_digest is not None and (
-            not isinstance(self.request_digest, str)
-            or not _PLAN_DIGEST_PATTERN.fullmatch(self.request_digest)
+        _require_non_empty(self.run_id, "run_id")
+        if not isinstance(self.request_digest, str) or not _PLAN_DIGEST_PATTERN.fullmatch(
+            self.request_digest
         ):
-            raise ValueError("request_digest must be a 64-character lowercase hex digest")
+            raise ValueError(
+                "request_digest is required linkage and must be a 64-character lowercase hex digest"
+            )
         _require_non_empty(self.schema_version, "schema_version")
         if self.status not in JOB_STATUSES:
             raise ValueError(f"status must be one of {sorted(JOB_STATUSES)}")
@@ -584,8 +602,6 @@ class ImprovementJob:
             raise TypeError("validated must be a boolean or None")
         if self.error is not None:
             _require_non_empty(self.error, "error")
-        if self.run_id is not None:
-            _require_non_empty(self.run_id, "run_id")
         if self.effective_version_id is not None:
             _require_non_empty(self.effective_version_id, "effective_version_id")
         if self.submitted_at is not None:
@@ -651,6 +667,70 @@ class ImprovementJob:
             elif self.failure_kind is not None:
                 raise ValueError(f"a {self.status} job is classified by its status alone")
 
+    @classmethod
+    def from_plan(
+        cls,
+        job_id: str,
+        plan: ImprovementPlan,
+        run_id: str,
+        status: str = "pending",
+        **overrides: object,
+    ) -> ImprovementJob:
+        """Build the initial durable record for a plan submission.
+
+        Every submitted job carries its reconciliation linkage by
+        construction; pre-submission drafts never become job records.
+        """
+
+        fields: dict[str, object] = {
+            "job_id": job_id,
+            "plan_digest": plan.digest,
+            "status": status,
+            "run_id": run_id,
+            "request_digest": plan.request_digest,
+            "effective_configuration": dict(plan.configuration),
+        }
+        fields.update(overrides)
+        return cls(**fields)
+
+
+@dataclass(frozen=True, slots=True)
+class DiagnosticRequest:
+    """One bounded diagnostic operation, separate from improvement plans.
+
+    ``investigate`` decisions record that diagnosis is wanted; this record is
+    the typed request that actually executes it: a named operation the
+    observation adapter supports (for example ``rerun_measurement`` or
+    ``inspect_configuration``) with explicit parameters and its own budget.
+    Diagnostics never train anything and produce new observations, not
+    outcomes.
+    """
+
+    operation: str
+    parent_version_id: str
+    budget: ImprovementBudget
+    parameters: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _require_non_empty(self.operation, "operation")
+        _require_non_empty(self.parent_version_id, "parent_version_id")
+        if not isinstance(self.budget, ImprovementBudget):
+            raise TypeError("budget must be an ImprovementBudget")
+        object.__setattr__(self, "parameters", freeze_mapping(self.parameters))
+        if self.budget.diagnostics < 1:
+            raise ValueError("a diagnostic request requires diagnostics budget")
+
+    @property
+    def request_digest(self) -> str:
+        return _canonical_digest(
+            {
+                "operation": self.operation,
+                "parent_version_id": self.parent_version_id,
+                "parameters": dict(self.parameters),
+                "budget": asdict(self.budget),
+            }
+        )
+
 
 __all__ = [
     "CAPABILITY_TARGET_KINDS",
@@ -666,6 +746,7 @@ __all__ = [
     "PLAN_ACTIONS",
     "TARGET_KINDS",
     "DataReference",
+    "DiagnosticRequest",
     "ExecutionReference",
     "ImprovementBudget",
     "ImprovementJob",

@@ -29,6 +29,7 @@ from alphahebe.improver import (
     TrajectoryReference,
     ValidationPlan,
 )
+from alphahebe.improver.serialization import dumps
 from alphahebe.search.model.sampling import SamplingPlan
 from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost
@@ -47,7 +48,7 @@ SFT_REQUIRED_KEYS = (
 
 def show(title: str, value: object) -> None:
     print(f"\n== [fixture] {title} ==")
-    print(json.dumps(asdict(value), indent=2, sort_keys=True, default=str))
+    print(dumps(value))
 
 
 def rejection(title: str, expected: str, build):
@@ -365,6 +366,8 @@ def failure_paths() -> None:
     failed = ImprovementJob(
         job_id="job-fixture-2",
         plan_digest="0" * 64,
+        run_id="fixture-run",
+        request_digest="0" * 64,
         status="failed",
         failure_kind="execution_error",
         error="training worker exited before step 1",
@@ -375,6 +378,8 @@ def failure_paths() -> None:
     invalid = ImprovementJob(
         job_id="job-fixture-3",
         plan_digest="0" * 64,
+        run_id="fixture-run",
+        request_digest="0" * 64,
         status="failed",
         failure_kind="invalid_measurement",
         error="scorer produced NaN for 2 of 4 tasks",
@@ -385,6 +390,8 @@ def failure_paths() -> None:
     cancelled = ImprovementJob(
         job_id="job-fixture-4",
         plan_digest="0" * 64,
+        run_id="fixture-run",
+        request_digest="0" * 64,
         status="cancelled",
         cost=TrainingCost(wall_seconds=1.5),
     )
@@ -393,6 +400,8 @@ def failure_paths() -> None:
     uncertain = ImprovementJob(
         job_id="job-fixture-7",
         plan_digest="0" * 64,
+        run_id="fixture-run",
+        request_digest="0" * 64,
         status="uncertain",
         error="job worker lost contact after restart; reconcile before resubmitting",
     )
@@ -402,6 +411,8 @@ def failure_paths() -> None:
         ImprovementJob(
             job_id="job-fixture-5",
             plan_digest="0" * 64,
+            run_id="fixture-run",
+            request_digest="0" * 64,
             status="succeeded",
             effective_version_id="version-bbee8fa421b3",
             artifacts=("version-bbee8fa421b3",),
@@ -419,6 +430,8 @@ def failure_paths() -> None:
     no_improvement = ImprovementJob(
         job_id="job-fixture-6",
         plan_digest="0" * 64,
+        run_id="fixture-run",
+        request_digest="0" * 64,
         status="succeeded",
         effective_version_id="version-bbee8fa421b3",
         artifacts=("version-bbee8fa421b3",),
