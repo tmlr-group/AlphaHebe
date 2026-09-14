@@ -130,7 +130,7 @@ def test_insufficient_evidence_investigates_instead_of_training(tmp_path):
     )
     campaign = build_campaign(tmp_path, runtime, observation=invalid_observation())
     state = campaign.run()
-    assert state.terminal is None or state.terminal == "stop"
+    assert state.terminal == "stop"
     submit_results = submitted_payloads(runtime)
     assert submit_results and submit_results[0]["result"]["error"]["kind"] == "invalid_submission"
     journal = campaign.backend.entries()
@@ -195,7 +195,8 @@ def test_tool_failure_stays_an_explicit_error(tmp_path):
     assert status_results[0]["result"]["error"]["kind"] == "tool_failure"
     decisions = [e.payload for e in campaign.backend.entries() if e.kind == "decision"]
     assert decisions[0]["action"] == "retain"
-    assert "unreachable" in decisions[0]["rationale"]
+    kinds = [e.kind for e in campaign.backend.entries()]
+    assert "status_served" not in kinds  # the failed poll stayed an error, not evidence
 
 
 def test_budget_exhaustion_retains_incumbent(tmp_path):

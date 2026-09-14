@@ -39,7 +39,7 @@ def observation(**overrides) -> Observation:
     return Observation(**fields)
 
 
-def plan(**overrides) -> ImprovementPlan:
+def plan(total_steps: int = 2, **overrides) -> ImprovementPlan:
     fields = {
         "parent_version_id": "version-a",
         "action": "improve_model",
@@ -50,10 +50,10 @@ def plan(**overrides) -> ImprovementPlan:
             "algorithm": "sft",
             "checkpoint": "fixture-checkpoint",
             "sampling": "fixture-sampling",
-            "total_steps": 2,
+            "total_steps": total_steps,
         },
         "budget": ImprovementBudget(
-            improver_calls=1, wall_seconds=60.0, target_measurements=1, training_steps=2
+            improver_calls=1, wall_seconds=60.0, target_measurements=1, training_steps=total_steps
         ),
         "validation": ValidationPlan("dev_score"),
     }
@@ -107,7 +107,7 @@ def test_identical_payload_after_restart_reconciles(tmp_path):
 def test_extended_deadline_retry_is_a_new_attempt(tmp_path):
     engine = backend(tmp_path)
     first = engine.call("submit", _payload(plan()))
-    engine.call("status", {"job_id": first["job_id"]})  # terminal failed
+    engine.call("status", {"job_id": first["job_id"]})  # settles terminal usage
     extended = plan(
         budget=ImprovementBudget(
             improver_calls=1, wall_seconds=300.0, target_measurements=1, training_steps=2
@@ -301,9 +301,9 @@ def test_serialization_preserves_plan_digests():
     assert isinstance(restored, ImprovementPlan)
     assert restored.digest == request.digest
     assert restored.request_digest == request.request_digest
-    assert isinstance(restored.configuration["kinds"], frozenset) or isinstance(
-        request.configuration["kinds"], frozenset
-    )
+    # Digests survive because canonicalization sorts collections; equality of
+    # set-valued configuration is documented as not preserved (lists return).
+    assert isinstance(request.configuration["kinds"], frozenset)
 
 
 def test_capability_frozenset_survives_the_wire():
@@ -313,3 +313,175 @@ def test_capability_frozenset_survives_the_wire():
     restored = decode(payload)
     assert isinstance(restored, MethodCapability)
     assert restored.supported_artifacts == capability.supported_artifacts
+
+
+# --- Loop-2 round-1 regressions: accounting, recovery, invariants ---
+
+
+def test_terminal_usage_counted_once_across_repeated_polls(tmp_path):
+    engine = backend(
+        tmp_path,
+        ScriptedJob(outcome="improved", effective_version_id="version-v2", training_steps=4),
+    )
+    submitted = engine.call("submit", _payload(plan()))
+    for _ in range(3):
+        engine.call("status", {"job_id": submitted["job_id"]})
+    snapshot = engine.budget_snapshot()
+    assert snapshot["improver_calls"] == 4 - 1
+    assert snapshot["target_measurements"] == 4 - 1
+    assert snapshot["training_steps"] == 64 - 4
+    assert engine.incumbent_version == "version-v2"
+
+
+def test_incumbent_promoted_only_by_measured_improvement(tmp_path):
+    engine = backend(tmp_path, ScriptedJob(outcome="no_improvement"))
+    submitted = engine.call("submit", _payload(plan()))
+    engine.call("status", {"job_id": submitted["job_id"]})
+    assert engine.incumbent_version is None
+    recovered = replay_campaign_from_journal(engine)
+    assert recovered["incumbent_version"] is None
+
+
+def replay_campaign_from_journal(engine) -> dict:
+    from alphahebe.improver.session import replay_campaign
+
+    path = engine._journal_path
+    return replay_campaign(path.parent, engine.run_id)
+
+
+def test_submit_time_budget_gate_is_enforced(tmp_path):
+    engine = backend(
+        tmp_path,
+        budget=ImprovementBudget(
+            improver_calls=4,
+            wall_seconds=3600.0,
+            target_measurements=2,
+            diagnostics=2,
+            training_steps=64,
+        ),
+    )
+    engine.call("submit", _payload(plan()))
+    engine.call("submit", _payload(plan(total_steps=8)))
+    with pytest.raises(Exception, match="measurement budget"):
+        engine.call("submit", _payload(plan(total_steps=16)))
+    kinds = [entry.kind for entry in engine.entries()]
+    assert kinds.count("submission_accepted") == 2
+
+
+def test_submissions_reserve_budget_without_status_polls(tmp_path):
+    engine = backend(
+        tmp_path,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=64,
+        ),
+    )
+    engine.call("submit", _payload(plan()))
+    with pytest.raises(Exception, match="improver-call budget is exhausted"):
+        engine.call("submit", _payload(plan(total_steps=8)))
+    assert engine.budget_snapshot()["improver_calls"] == 0
+
+
+def test_campaign_turn_limit_forces_stop():
+    from alphahebe.improver.fixtures import ScriptedRuntime, ScriptedTurn
+    from alphahebe.improver.session import ImproverCampaign
+
+    runtime = ScriptedRuntime(
+        turns=tuple(
+            ScriptedTurn(calls=(), decision={"action": "improve_model", "rationale": "again"})
+            for _ in range(3)
+        )
+    )
+    engine = backend(Path("/tmp/hebe-turn-limit"), ScriptedJob(outcome="no_improvement"))
+    campaign = ImproverCampaign(backend=engine, runtime=runtime, max_turns=3)
+    state = campaign.run()
+    assert state.turns == 3
+    assert state.terminal == "stop"
+    decisions = [entry.payload for entry in engine.entries() if entry.kind == "decision"]
+    assert decisions[-1]["action"] == "stop"
+    assert "turn limit" in decisions[-1]["rationale"]
+
+
+def test_restarted_backend_reconciles_instead_of_resubmiting(tmp_path):
+    from alphahebe.improver.fixtures import FixtureJobStore, FixtureObservationSource
+
+    def build(store):
+        return ImproverToolBackend(
+            run_id="run-1",
+            observation_source=FixtureObservationSource(observation()),
+            catalog=fixture_sft_catalog(),
+            jobs=store,
+            journal_dir=tmp_path,
+            budget=ImprovementBudget(
+                improver_calls=4,
+                wall_seconds=3600.0,
+                target_measurements=4,
+                diagnostics=2,
+                training_steps=64,
+            ),
+        )
+
+    # The job store is durable across the restart (as B's integration will
+    # be); only the backend process is new.
+    durable_store = FixtureJobStore(ScriptedJob(outcome="improved"))
+    first = build(durable_store)
+    submitted = first.call("submit", _payload(plan()))
+    first.call("status", {"job_id": submitted["job_id"]})
+
+    second = build(durable_store)
+    replayed = second.call("submit", _payload(plan()))
+    assert replayed["job_id"] == submitted["job_id"]
+    kinds = [entry.kind for entry in second.entries()]
+    assert "duplicate_submission" in kinds
+    assert second.incumbent_version == first.incumbent_version
+    assert second.budget_snapshot() == first.budget_snapshot()
+
+
+def test_journal_survives_a_torn_final_line(tmp_path):
+
+    engine = backend(tmp_path)
+    engine.call("observe", {})
+    with engine._journal_path.open("a", encoding="utf-8") as handle:
+        handle.write('{"run_id": "run-1", "kind": "dec')
+    entries = engine.entries()
+    assert entries and entries[-1].kind == "observation_served"
+
+
+def test_store_failure_leaves_request_identity_clean(tmp_path):
+    class FailingStore(FixtureJobStore):
+        def submit(self, plan, job_id, run_id):
+            raise RuntimeError("dispatch failed")
+
+    engine = backend(tmp_path)
+    engine._jobs = FailingStore()
+    with pytest.raises(RuntimeError, match="dispatch failed"):
+        engine.call("submit", _payload(plan()))
+    assert engine.budget_snapshot()["improver_calls"] == 4
+    assert not [entry for entry in engine.entries() if entry.kind == "submission_accepted"]
+
+
+def test_string_evidence_refs_are_rejected(tmp_path):
+    engine = backend(tmp_path)
+    payload = _payload(plan())
+    payload["evidence_refs"] = "execution-1"
+    with pytest.raises(Exception, match="evidence_refs must be a sequence"):
+        engine.call("submit", payload)
+
+
+def test_loopback_honors_reasoning_effort_field():
+    from alphahebe.integrations.codex_loopback import _chat_to_responses
+
+    body = {
+        "model": "gpt-5.6-terra",
+        "messages": [{"role": "user", "content": "hi"}],
+        "reasoning_effort": "low",
+        "max_tokens": 64,
+    }
+    payload = _chat_to_responses(body, "xhigh")
+    assert payload["reasoning"] == {"effort": "low"}
+    assert "max_output_tokens" not in payload
+    default = _chat_to_responses({"model": "gpt-5.6-terra", "messages": []}, "xhigh")
+    assert default["reasoning"] == {"effort": "xhigh"}

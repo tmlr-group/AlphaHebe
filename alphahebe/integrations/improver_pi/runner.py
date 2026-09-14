@@ -19,11 +19,13 @@ from pathlib import Path
 from alphahebe.improver.session import ToolClient, TurnResult
 
 _TEMPLATE = Path(__file__).with_name("extension_template.ts")
+# The per-turn instructions in alphahebe.improver.session are the single
+# authority for the improver role and its decision schema; the Pi system
+# prompt only anchors the role across the session boundary.
 SYSTEM_PROMPT = (
-    "You are the AlphaHebe improver agent. Diagnose the target run from the "
-    "evidence the registered tools expose, decide whether to improve the "
-    "model or the harness, and act only through those tools. Finish with "
-    "exactly one JSON decision line."
+    "You are the AlphaHebe improver agent. Follow the per-turn instructions "
+    "exactly; they define the registered tools and the required JSON "
+    "decision line."
 )
 
 
@@ -52,6 +54,7 @@ class PiPodmanRuntime:
         max_tokens: int = 4096,
         system_prompt: str = SYSTEM_PROMPT,
         network: str = "slirp4netns:allow_host_loopback=true",
+        api_key: str = "keyless",
     ) -> None:
         # "host" is the fallback for hosts whose firewall rejects slirp4netns
         # host-loopback traffic; the extension still blocks every non-improver
@@ -63,6 +66,7 @@ class PiPodmanRuntime:
             "image": image,
             "model": model,
             "api_base": api_base,
+            "api_key": api_key,
             "system_prompt": system_prompt,
             "timeout": timeout,
             "max_tokens": max_tokens,
@@ -169,11 +173,7 @@ class PiPodmanRuntime:
         answer = response.get("answer")
         if not isinstance(answer, str) or not answer.strip():
             raise PiRuntimeError("Pi session returned no final assistant answer")
-        calls = []
-        for step in response.get("trajectory") or []:
-            for call in step.get("tool_calls") or []:
-                calls.append({"tool": call.get("tool"), "arguments": call.get("input")})
-        return TurnResult(final_text=answer, tool_calls=tuple(calls))
+        return TurnResult(final_text=answer)
 
 
 def container_loopback_url(host_url: str) -> str:

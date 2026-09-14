@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import threading
 import urllib.error
 import urllib.request
@@ -158,6 +159,12 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
                 "strict": False,
             }
         )
+    requested_effort = body.get("reasoning_effort")
+    if isinstance(requested_effort, str) and requested_effort in EFFORTS:
+        effort = requested_effort
+    # max_tokens/max_completion_tokens are not forwarded: the upstream
+    # responses endpoint rejects output caps, so turn length is bounded only
+    # by the session timeout.
     payload: dict[str, object] = {
         "model": model,
         "instructions": "\n\n".join(part for part in instructions_parts if part) or None,
@@ -168,8 +175,6 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
         "stream": True,
         "store": False,
     }
-    if body.get("max_tokens"):
-        payload["max_output_tokens"] = body["max_tokens"]
     return {key: value for key, value in payload.items() if value is not None}
 
 
@@ -196,8 +201,10 @@ def _responses_to_chat(model: str, aggregated: Mapping[str, object]) -> dict:
     if tool_calls:
         message["tool_calls"] = tool_calls
     usage = aggregated.get("usage") or {}
+    status = str(aggregated.get("status") or "completed")
+    finish = "tool_calls" if tool_calls else ("length" if status == "incomplete" else "stop")
     return {
-        "id": f"chatcmpl-loopback-{aggregated.get('status', 'done')}",
+        "id": f"chatcmpl-loopback-{status}",
         "object": "chat.completion",
         "created": 0,
         "model": model,
@@ -205,7 +212,7 @@ def _responses_to_chat(model: str, aggregated: Mapping[str, object]) -> dict:
             {
                 "index": 0,
                 "message": message,
-                "finish_reason": "tool_calls" if tool_calls else "stop",
+                "finish_reason": finish,
             }
         ],
         "usage": {
@@ -260,7 +267,14 @@ def _stream_chunks(result: Mapping[str, object]) -> list[dict]:
 
 
 class CodexLoopback:
-    """Serves an OpenAI-compatible API backed by the local Codex account."""
+    """Serves an OpenAI-compatible API backed by the local Codex account.
+
+    Every request must carry ``Authorization: Bearer <api_token>``: the
+    loopback fronts the operator's Codex account, and loopback interfaces are
+    reachable by any process in the same network namespace. The token is
+    random per server instance and travels to the model client through the
+    harness ``api_key`` configuration.
+    """
 
     def __init__(
         self,
@@ -271,6 +285,7 @@ class CodexLoopback:
         timeout: float = 900.0,
         default_effort: str = DEFAULT_EFFORT,
         models: tuple[str, ...] = DEFAULT_MODELS,
+        api_token: str | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -278,6 +293,7 @@ class CodexLoopback:
         self._upstream = _Upstream(self._auth_path, proxy, timeout)
         self._default_effort = default_effort
         self._models = tuple(models)
+        self.api_token = api_token or secrets.token_urlsafe(32)
         self._server: ThreadingHTTPServer | None = None
 
     def chat_completions(self, body: Mapping[str, object]) -> dict:
@@ -292,7 +308,14 @@ class CodexLoopback:
             def log_message(self, *args):
                 return
 
+            def _authorized(self) -> bool:
+                header = self.headers.get("Authorization") or ""
+                return header == f"Bearer {loopback.api_token}"
+
             def do_GET(self):  # noqa: N802
+                if not self._authorized():
+                    self._respond(401, {"error": {"message": "missing loopback bearer token"}})
+                    return
                 if self.path == "/v1/models":
                     self._respond(
                         200,
@@ -305,6 +328,9 @@ class CodexLoopback:
                     self._respond(404, {"error": "unknown route"})
 
             def do_POST(self):  # noqa: N802
+                if not self._authorized():
+                    self._respond(401, {"error": {"message": "missing loopback bearer token"}})
+                    return
                 if self.path != "/v1/chat/completions":
                     self._respond(404, {"error": "unknown route"})
                     return
@@ -324,9 +350,9 @@ class CodexLoopback:
                         self._respond_stream(200, _stream_chunks(result))
                     else:
                         self._respond(200, result)
-                except (ValueError, KeyError, RuntimeError) as exc:
+                except (ValueError, KeyError, RuntimeError, OSError, urllib.error.URLError) as exc:
                     if os.environ.get("ALPHAHEBE_LOOPBACK_DEBUG"):
-                        print(f"[loopback] ERROR {exc}", flush=True)
+                        print(f"[loopback] ERROR {type(exc).__name__} {exc}", flush=True)
                     self._respond(502, {"error": {"message": str(exc), "type": "loopback_error"}})
 
             def _respond(self, code: int, payload: Mapping[str, object]) -> None:

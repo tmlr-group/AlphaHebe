@@ -80,6 +80,7 @@ def main() -> None:
             model=args.model,
             reasoning=args.effort,
             network=args.network,
+            api_key=loopback.api_token,
         )
         if args.network == "host":
             print("[live] isolation deviation: container shares the host network namespace")

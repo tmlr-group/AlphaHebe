@@ -5,9 +5,10 @@ Each turn hands the runtime the improver instructions plus the current
 observation and budget state; the runtime (Pi with GPT-5.6 in live mode, a
 scripted fixture in tests) calls the contract tools. Terminal decisions
 (``investigate``/``retain``/``stop``) and every accepted job are journaled as
-durable records bound to the run identity, and a restarted campaign replays
-the journal instead of resubmitting work. The incumbent version is only ever
-replaced by a measured ``improved`` job; it is never overwritten directly.
+durable records bound to the run identity, and the backend replays the
+journal on construction, so a restarted campaign reconciles instead of
+resubmitting work. The incumbent version is only ever replaced by a measured
+``improved`` job; it is never overwritten directly.
 """
 
 from __future__ import annotations
@@ -23,22 +24,31 @@ from alphahebe.improver.contracts import (
     ImprovementPlan,
     Observation,
 )
-from alphahebe.improver.tools import ImproverToolBackend, ToolError
+from alphahebe.improver.tools import (
+    ImproverToolBackend,
+    ToolError,
+    campaign_journal_path,
+    parse_journal,
+)
 
 DECISION_INSTRUCTIONS = """You are the AlphaHebe improver agent.
 
 Each turn you receive the current observation of the target run and the
 remaining campaign budget. Diagnose from the evidence you can see, then act
 exclusively through the registered tools: `observe` (evidence), `capabilities`
-(what may run and why), `submit` (an improvement plan), `status` (a submitted
-job) and `cancel`. Evidence you cannot see does not exist; do not fabricate
+(what may run and why), `diagnose` (one bounded diagnostic operation with its
+own budget), `submit` (an improvement plan), `status` (a submitted job) and
+`cancel`. Evidence you cannot see does not exist; do not fabricate
 trajectories or scores, and do not treat correlation as causation.
 
 Rules:
 - If the observation is invalid or the evidence is insufficient, decide
-  `investigate`, `retain` or `stop`; never force training.
+  `investigate` (optionally running a bounded `diagnose` first), `retain` or
+  `stop`; never force training.
 - Submit only methods the capability catalog reports available, with fully
   resolved configuration and a budget the campaign can still cover.
+- After submitting, poll `status` to learn the job outcome before deciding
+  the next step.
 - Preserve tool errors as errors; a failed measurement is not a zero score.
 - Finish every turn with exactly one JSON decision line:
   {"action": "improve_model" | "improve_harness" | "investigate" | "retain" | "stop",
@@ -64,7 +74,6 @@ class ToolClient(Protocol):
 @dataclass(frozen=True)
 class TurnResult:
     final_text: str
-    tool_calls: tuple[Mapping[str, object], ...] = ()
 
 
 @dataclass
@@ -98,6 +107,7 @@ class ImproverCampaign:
                 )
                 self.state.terminal = "retain"
                 break
+            self.state.incumbent_version = self.backend.incumbent_version
             instructions = self._instructions(observation, remaining)
             result = self.runtime.run_turn(instructions, self._client(), {})
             self.state.turns += 1
@@ -112,10 +122,7 @@ class ImproverCampaign:
                 continue
             if action in {"retain", "stop"}:
                 self.state.terminal = action
-            elif action == "investigate":
-                observation = self._observe()
-            else:
-                observation = self._observe()
+            observation = self._observe()
         if self.state.terminal is None:
             self._record_decision(
                 {
@@ -125,25 +132,14 @@ class ImproverCampaign:
                 }
             )
             self.state.terminal = "stop"
+        self.state.incumbent_version = self.backend.incumbent_version
         return self.state
 
     # -- internals ---------------------------------------------------------
 
     def _observe(self) -> Observation:
-        from alphahebe.improver.contracts import Observation as _Observation
-
         record = self.backend.call("observe", {})
-        return _Observation(
-            run_id=record["run_id"],
-            target_version_id=record["target_version_id"],
-            target_kind=record["target_kind"],
-            valid=record["valid"],
-            permitted_measurements=tuple(record["permitted_measurements"]),
-            measured=dict(record.get("measured") or {}),
-            executions=tuple(),
-            trajectories=tuple(),
-            errors=tuple(record.get("errors") or ()),
-        )
+        return _observation_from_record(record)
 
     def _instructions(self, observation: Observation, remaining: Mapping) -> str:
         return (
@@ -187,35 +183,55 @@ class ImproverCampaign:
         self.backend.journal("decision", entry)
 
 
-def _shrink(observation: Observation) -> dict:
-    return {
-        "run_id": observation.run_id,
-        "target_version_id": observation.target_version_id,
-        "target_kind": observation.target_kind,
-        "valid": observation.valid,
-        "permitted_measurements": list(observation.permitted_measurements),
-        "measured": dict(observation.measured),
-        "errors": list(observation.errors),
-    }
+def _observation_from_record(record: Mapping[str, object]) -> Observation:
+    from alphahebe.improver.contracts import (
+        ExecutionReference,
+        TrajectoryReference,
+    )
+    from alphahebe.improver.contracts import (
+        Observation as _Observation,
+    )
+
+    return _Observation(
+        run_id=record["run_id"],
+        target_version_id=record["target_version_id"],
+        target_kind=record["target_kind"],
+        valid=record["valid"],
+        permitted_measurements=tuple(record["permitted_measurements"]),
+        measured=dict(record.get("measured") or {}),
+        executions=tuple(
+            ExecutionReference(
+                execution_id=item["execution_id"],
+                kind=item["kind"],
+                status=item["status"],
+                error=item.get("error"),
+            )
+            for item in record.get("executions") or ()
+        ),
+        trajectories=tuple(
+            TrajectoryReference(
+                location=item["location"],
+                media_type=item["media_type"],
+                available=item["available"],
+                detail=item.get("detail"),
+            )
+            for item in record.get("trajectories") or ()
+        ),
+        errors=tuple(record.get("errors") or ()),
+    )
 
 
 def replay_campaign(journal_dir: Path, run_id: str) -> dict:
     """Rebuild campaign state from the journal after a restart.
 
     This is recovery, not replay execution: submitted jobs are recovered by
-    their durable identities so the next session reconciles instead of
-    duplicating (the backend deduplicates on ``request_digest`` anyway).
+    their durable identities, and the tool backend's journal replay
+    deduplicates resubmissions on ``request_digest``.
     """
 
-    path = journal_dir / f"campaign-{run_id}.jsonl"
     state = {"run_id": run_id, "decisions": [], "jobs": [], "incumbent_version": None}
-    if not path.exists():
-        return state
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        entry = json.loads(line)
-        kind, payload = entry["kind"], entry["payload"]
+    for entry in parse_journal(campaign_journal_path(journal_dir, run_id)):
+        kind, payload = entry.kind, entry.payload
         if kind == "decision":
             state["decisions"].append(payload)
             if payload.get("action") in {"retain", "stop"}:
@@ -241,3 +257,28 @@ def decision_plan(decision: Mapping[str, object]) -> ImprovementPlan | None:
         rationale=str(decision.get("rationale") or ""),
         evidence_refs=tuple(decision.get("evidence_refs") or ()),
     )
+
+
+def _shrink(observation: Observation) -> dict:
+    return {
+        "run_id": observation.run_id,
+        "target_version_id": observation.target_version_id,
+        "target_kind": observation.target_kind,
+        "valid": observation.valid,
+        "permitted_measurements": list(observation.permitted_measurements),
+        "measured": dict(observation.measured),
+        "executions": [
+            {
+                "execution_id": item.execution_id,
+                "kind": item.kind,
+                "status": item.status,
+                "error": item.error,
+            }
+            for item in observation.executions
+        ],
+        "trajectories": [
+            {"location": item.location, "available": item.available}
+            for item in observation.trajectories
+        ],
+        "errors": list(observation.errors),
+    }

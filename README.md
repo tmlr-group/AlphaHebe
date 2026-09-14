@@ -74,8 +74,8 @@ fixtures. Print one complete contract walkthrough (including the required
 failure examples) or the five required agent decision scenarios:
 
 ```bash
-python examples/improver_contract_walkthrough.py
-python examples/improver_agent_fixture.py
+PYTHONPATH=. python examples/improver_contract_walkthrough.py
+PYTHONPATH=. python examples/improver_agent_fixture.py
 ```
 
 The live agent runs real GPT-5.6 (default reasoning effort xhigh) through Pi
@@ -83,12 +83,12 @@ in a disposable rootless-Podman session with restricted tool permissions:
 `alphahebe/integrations/codex_loopback.py` serves the OpenAI-compatible
 model endpoint over the locally authenticated Codex account, and
 `alphahebe/integrations/improver_pi/` drives the pinned Diana native-harness
-image with an extension that registers exactly the five improver tools.
+image with an extension that registers exactly the six improver tools.
 Execution is still fixture-backed until B's integration lands; live-model
 results are labeled separately from fixture execution results:
 
 ```bash
-ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
+PYTHONPATH=. ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
 ```
 
 ## Inspect, export and replay
