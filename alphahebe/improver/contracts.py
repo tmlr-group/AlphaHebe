@@ -9,13 +9,19 @@ native records into these contracts.
 
 Boundaries encoded here rather than in tool implementations:
 
-- permitted measurement fields are declared by the observation, and feedback
-  measurements in a plan must be among them;
+- permitted measurement fields are declared by the observation (bound to the
+  run's evaluation manifest before execution and stable for one run), and
+  feedback measurements in a plan must be among them;
 - a method is only ``available`` when every prerequisite is satisfied, and an
   unavailable method must state why;
 - improvement actions require a method, fully resolved configuration (checked
-  against the capability's declared ``required`` keys), an explicit budget and
-  a validation plan, while investigate/retain/stop stay evidence-only;
+  against the capability's declared ``required`` keys, whose declaration is
+  itself validated), an explicit budget covering the improver call, the
+  mandatory validation measurement and any configured training steps, and a
+  validation plan; investigate/retain/stop stay evidence-only;
+- ``ImprovementPlan.request_digest`` is the stable submission identity used
+  for duplicate prevention and restart reconciliation, while ``digest``
+  identifies the full decision record;
 - job status is the one authority for cancellation and uncertain states;
   only ``failed`` carries a ``failure_kind`` (execution error or invalid
   measurement) plus its error, and measured outcomes require the produced
@@ -27,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 
@@ -35,14 +42,23 @@ from alphahebe.search.model.training import TrainingCost
 
 IMPROVER_CONTRACT_SCHEMA = "alphahebe.improver-contract.v1"
 
-TARGET_KINDS = frozenset({"model", "harness_config", "harness_source"})
+#: Observation target kinds. ``model`` maps to model artifacts;
+#: ``harness_source`` to ``artifact_kind == "source"`` trees and
+#: ``harness_config`` to serialized/native configuration artifacts. The
+#: observation adapter (B) applies this mapping; no other classification
+#: authority exists.
+HARNESS_TARGET_KINDS = frozenset({"harness_config", "harness_source"})
+TARGET_KINDS = frozenset({"model", *HARNESS_TARGET_KINDS})
 CAPABILITY_TARGET_KINDS = frozenset({"model", "harness"})
+EXECUTION_KINDS = frozenset({"search", "promotion", "measurement", "diagnostic"})
 PLAN_ACTIONS = frozenset({"improve_model", "improve_harness", "investigate", "retain", "stop"})
 IMPROVE_ACTIONS = frozenset({"improve_model", "improve_harness"})
 JOB_STATUSES = frozenset({"pending", "running", "succeeded", "failed", "cancelled", "uncertain"})
 JOB_FAILURE_KINDS = frozenset({"execution_error", "invalid_measurement"})
 JOB_OUTCOMES = frozenset({"improved", "no_improvement", "inconclusive"})
 MEASURED_OUTCOMES = frozenset({"improved", "no_improvement"})
+
+_PLAN_DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}")
 
 
 def _require_non_empty(value: str, name: str) -> None:
@@ -56,6 +72,14 @@ def _require_sequence(value, name: str) -> tuple:
     return tuple(value)
 
 
+def _canonical(value: object):
+    if isinstance(value, (set, frozenset)):
+        return sorted(value)
+    if isinstance(value, Mapping):
+        return dict(value)
+    raise TypeError(f"{type(value).__name__} is not canonically encodable")
+
+
 def _canonical_digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(
@@ -63,17 +87,17 @@ def _canonical_digest(value: object) -> str:
             sort_keys=True,
             separators=(",", ":"),
             allow_nan=False,
-            default=sorted,
+            default=_canonical,
         ).encode()
     ).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
 class ExecutionReference:
-    """One referenced execution or report, with its own validity.
+    """One referenced execution or report, with its own state.
 
-    Cancelled and blocked executions surface through ``Observation.errors``;
-    a referenced execution is terminal and complete, failed or cancelled.
+    ``pending`` and ``blocked`` references carry the execution identity a
+    restart must reconcile before resubmitting; ``failed`` requires its error.
     """
 
     execution_id: str
@@ -83,9 +107,12 @@ class ExecutionReference:
 
     def __post_init__(self) -> None:
         _require_non_empty(self.execution_id, "execution_id")
-        _require_non_empty(self.kind, "kind")
-        if self.status not in {"complete", "failed", "cancelled"}:
-            raise ValueError("status must be 'complete', 'failed' or 'cancelled'")
+        if self.kind not in EXECUTION_KINDS:
+            raise ValueError(f"kind must be one of {sorted(EXECUTION_KINDS)}")
+        if self.status not in {"complete", "failed", "cancelled", "pending", "blocked"}:
+            raise ValueError(
+                "status must be 'complete', 'failed', 'cancelled', 'pending' or 'blocked'"
+            )
         if self.status == "failed" and not self.error:
             raise ValueError("a failed execution reference requires an error")
         if self.error is not None:
@@ -94,7 +121,10 @@ class ExecutionReference:
 
 @dataclass(frozen=True, slots=True)
 class TrajectoryReference:
-    """Where interaction trajectories live; unavailable stays explicit."""
+    """Where interaction trajectories live; unavailable stays explicit.
+
+    Diana trajectory blobs use ``application/jsonl`` by convention.
+    """
 
     location: str
     media_type: str
@@ -112,7 +142,13 @@ class TrajectoryReference:
 
 @dataclass(frozen=True, slots=True)
 class Observation:
-    """Optimization-visible view of one run state; missing fields stay missing."""
+    """Optimization-visible view of one run state; missing fields stay missing.
+
+    ``permitted_measurements`` names the optimization-visible measurement
+    fields declared before execution (held-out and final-audit fields stay
+    out); the names are bound to the run's evaluation manifest and stable
+    across observations of one run.
+    """
 
     run_id: str
     target_version_id: str
@@ -178,8 +214,11 @@ class MethodCapability:
     """What one improvement method supports and whether it can run now.
 
     ``configuration_schema`` is a JSON-schema fragment describing a valid plan
-    configuration for this method. Its ``required`` key list is enforced when a
-    plan is submitted; deeper schema validation stays executor-side.
+    configuration for this method; its ``required`` key list (a list of
+    non-empty strings) is enforced when a plan is submitted, and a malformed
+    declaration is rejected here rather than silently disabling the check.
+    Deeper schema validation stays executor-side. ``supported_artifacts`` is
+    checked by B's executor when binding produced artifacts to a job.
     """
 
     method: str
@@ -212,6 +251,14 @@ class MethodCapability:
         if not isinstance(self.available, bool):
             raise TypeError("available must be a boolean")
         object.__setattr__(self, "configuration_schema", freeze_mapping(self.configuration_schema))
+        required = self.configuration_schema.get("required")
+        if required is not None:
+            if not isinstance(required, (list, tuple)) or not all(
+                isinstance(key, str) and key.strip() for key in required
+            ):
+                raise ValueError(
+                    "configuration_schema 'required' must be a list of non-empty strings"
+                )
         if self.available != all(item.satisfied for item in self.prerequisites):
             raise ValueError("availability must match the declared prerequisites")
         if self.available and self.unavailable_reason is not None:
@@ -223,11 +270,7 @@ class MethodCapability:
         """The plan-configuration keys this capability requires at submission."""
 
         required = self.configuration_schema.get("required")
-        if isinstance(required, (list, tuple)) and all(
-            isinstance(key, str) and key.strip() for key in required
-        ):
-            return tuple(required)
-        return ()
+        return tuple(required) if required is not None else ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,8 +302,9 @@ class ValidationPlan:
 class ImprovementBudget:
     """Explicit caps for one improvement job; unknown cost is never zero.
 
-    A cap of zero forbids that activity; ``check_against`` refuses improvement
-    submissions whose own improver call is not covered by the budget.
+    A cap of zero forbids that activity. ``training_steps`` of ``None`` leaves
+    training uncapped, but a plan whose configuration itself declares training
+    steps must cap them (``check_against`` refuses the combination).
     """
 
     improver_calls: int
@@ -285,14 +329,20 @@ class ImprovementBudget:
         if self.training_steps is not None and (
             isinstance(self.training_steps, bool)
             or not isinstance(self.training_steps, int)
-            or self.training_steps < 1
+            or self.training_steps < 0
         ):
-            raise ValueError("training_steps must be a positive integer or None")
+            raise ValueError("training_steps must be a non-negative integer or None")
 
 
 @dataclass(frozen=True, slots=True)
 class ImprovementPlan:
-    """One improver decision: improve, investigate, retain or stop."""
+    """One improver decision: improve, investigate, retain or stop.
+
+    ``digest`` identifies the full decision record. ``request_digest`` is the
+    stable submission identity — it ignores the rationale text and evidence
+    ordering so a regenerated plan after restart still reconciles with the
+    original request instead of duplicating it.
+    """
 
     parent_version_id: str
     action: str
@@ -321,8 +371,11 @@ class ImprovementPlan:
                 raise ValueError("improvement requires an explicit budget")
             if self.validation is None:
                 raise ValueError("improvement requires a planned validation measurement")
-        elif self.method is not None:
-            raise ValueError("method is only meaningful for improvement actions")
+        else:
+            if self.method is not None:
+                raise ValueError("method is only meaningful for improvement actions")
+            if self.budget is not None or self.validation is not None:
+                raise ValueError("investigate, retain and stop stay evidence-only")
         data_refs = _require_sequence(self.data_refs, "data_refs")
         for item in data_refs:
             if not isinstance(item, DataReference):
@@ -341,6 +394,19 @@ class ImprovementPlan:
     @property
     def digest(self) -> str:
         return _canonical_digest(asdict(self))
+
+    @property
+    def request_digest(self) -> str:
+        return _canonical_digest(
+            {
+                "action": self.action,
+                "method": self.method,
+                "parent_version_id": self.parent_version_id,
+                "configuration": dict(self.configuration),
+                "data_refs": sorted((item.ref, item.kind) for item in self.data_refs),
+                "measurement": self.validation.measurement if self.validation else None,
+            }
+        )
 
     def check_against(self, observation: Observation, capability: MethodCapability) -> None:
         """Reject plans that an observation or catalog entry does not support."""
@@ -367,16 +433,24 @@ class ImprovementPlan:
         if self.action == "improve_harness":
             if capability.target_kind != "harness":
                 raise ValueError("harness improvement requires a harness-targeted method")
-            if observation.target_kind not in {"harness_config", "harness_source"}:
+            if observation.target_kind not in HARNESS_TARGET_KINDS:
                 raise ValueError("harness improvement requires a harness observation")
         assert self.budget is not None and self.validation is not None
         if self.budget.improver_calls < 1:
             raise ValueError("the submitted improvement is not covered by the plan budget")
+        if self.budget.target_measurements < 1:
+            raise ValueError("the mandatory validation measurement is not covered by the budget")
         missing = [
             key for key in capability.required_configuration_keys() if key not in self.configuration
         ]
         if missing:
             raise ValueError(f"configuration misses schema-required keys: {sorted(missing)}")
+        configured_steps = self.configuration.get("total_steps")
+        if isinstance(configured_steps, int) and not isinstance(configured_steps, bool):
+            if self.budget.training_steps is None:
+                raise ValueError("a plan that configures training steps must cap them")
+            if self.budget.training_steps < configured_steps:
+                raise ValueError("the training-step cap does not cover the configured steps")
         if not observation.permits(self.validation.measurement):
             raise ValueError(
                 f"validation measurement {self.validation.measurement!r} is not "
@@ -385,14 +459,58 @@ class ImprovementPlan:
 
 
 @dataclass(frozen=True, slots=True)
+class JobUsage:
+    """Measured usage per budget category; ``None`` means not measured.
+
+    Adapters converting zero-defaulted upstream costs must pass ``None`` for
+    categories the source did not measure rather than a measured zero.
+    """
+
+    improver_calls: int | None = None
+    diagnostics: int | None = None
+    target_measurements: int | None = None
+    optimizer_calls: int | None = None
+    training_steps: int | None = None
+    wall_seconds: float | None = None
+
+    def __post_init__(self) -> None:
+        for name in (
+            "improver_calls",
+            "diagnostics",
+            "target_measurements",
+            "optimizer_calls",
+            "training_steps",
+        ):
+            value = getattr(self, name)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+                raise TypeError(f"{name} must be an integer or None")
+            if value is not None and value < 0:
+                raise ValueError(f"{name} must be non-negative or None")
+        value = self.wall_seconds
+        if value is not None and (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise ValueError("wall_seconds must be finite and non-negative or None")
+
+
+@dataclass(frozen=True, slots=True)
 class ImprovementJob:
     """Durable state of one submitted improvement request.
 
-    ``status`` is the single authority for cancellation and uncertain states:
-    they carry no ``failure_kind``. Only a ``failed`` job classifies its failure
-    as ``execution_error`` or ``invalid_measurement`` with a recorded error.
-    ``cost`` covers target sampling and measurement for this job; None means
-    not measured, and optimizer-internal passes stay the optimizer's accounting.
+    Job stores key duplicate prevention and restart reconciliation on
+    ``request_digest`` of the originating plan (``run_id`` and ``submitted_at``
+    link the job back to its run and submission time; an uncertain job records
+    why contact was lost in ``error``). ``status`` is the single authority for
+    cancellation and uncertain states: they carry no ``failure_kind``. Only a
+    ``failed`` job classifies its failure as ``execution_error`` or
+    ``invalid_measurement`` with a recorded error. ``cost`` aggregates target
+    sampling plus validation-measurement usage (``None`` means not measured;
+    optimizer-internal passes stay the optimizer's own accounting), and
+    ``usage`` records the per-category measured usage a budget is checked
+    against.
     """
 
     job_id: str
@@ -403,18 +521,32 @@ class ImprovementJob:
     artifacts: tuple[str, ...] = ()
     measurement_refs: tuple[str, ...] = ()
     cost: TrainingCost = field(default_factory=TrainingCost)
+    usage: JobUsage = field(default_factory=JobUsage)
     outcome: str | None = None
     validated: bool | None = None
     failure_kind: str | None = None
     error: str | None = None
+    run_id: str | None = None
+    submitted_at: str | None = None
     schema_version: str = IMPROVER_CONTRACT_SCHEMA
 
     def __post_init__(self) -> None:
         _require_non_empty(self.job_id, "job_id")
-        _require_non_empty(self.plan_digest, "plan_digest")
+        if not isinstance(self.plan_digest, str) or not _PLAN_DIGEST_PATTERN.fullmatch(
+            self.plan_digest
+        ):
+            raise ValueError("plan_digest must be a 64-character lowercase hex digest")
         _require_non_empty(self.schema_version, "schema_version")
         if self.status not in JOB_STATUSES:
             raise ValueError(f"status must be one of {sorted(JOB_STATUSES)}")
+        if self.validated is not None and not isinstance(self.validated, bool):
+            raise TypeError("validated must be a boolean or None")
+        if self.error is not None:
+            _require_non_empty(self.error, "error")
+        if self.run_id is not None:
+            _require_non_empty(self.run_id, "run_id")
+        if self.submitted_at is not None:
+            _require_non_empty(self.submitted_at, "submitted_at")
         object.__setattr__(
             self, "effective_configuration", freeze_mapping(self.effective_configuration)
         )
@@ -428,6 +560,8 @@ class ImprovementJob:
         object.__setattr__(self, "measurement_refs", measurement_refs)
         if not isinstance(self.cost, TrainingCost):
             raise TypeError("cost must be a TrainingCost")
+        if not isinstance(self.usage, JobUsage):
+            raise TypeError("usage must be a JobUsage")
         if self.status in {"pending", "running"}:
             if self.outcome is not None or self.failure_kind is not None:
                 raise ValueError("a live job carries no outcome or failure yet")
@@ -460,12 +594,23 @@ class ImprovementJob:
 
 
 __all__ = [
+    "CAPABILITY_TARGET_KINDS",
+    "EXECUTION_KINDS",
+    "HARNESS_TARGET_KINDS",
     "IMPROVER_CONTRACT_SCHEMA",
+    "IMPROVE_ACTIONS",
+    "JOB_FAILURE_KINDS",
+    "JOB_OUTCOMES",
+    "JOB_STATUSES",
+    "MEASURED_OUTCOMES",
+    "PLAN_ACTIONS",
+    "TARGET_KINDS",
     "DataReference",
     "ExecutionReference",
     "ImprovementBudget",
     "ImprovementJob",
     "ImprovementPlan",
+    "JobUsage",
     "MethodCapability",
     "MethodPrerequisite",
     "Observation",

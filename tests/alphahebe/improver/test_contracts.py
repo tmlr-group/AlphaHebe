@@ -8,12 +8,15 @@ from pathlib import Path
 import pytest
 
 from alphahebe.improver import (
+    CAPABILITY_TARGET_KINDS,
     IMPROVER_CONTRACT_SCHEMA,
+    TARGET_KINDS,
     DataReference,
     ExecutionReference,
     ImprovementBudget,
     ImprovementJob,
     ImprovementPlan,
+    JobUsage,
     MethodCapability,
     MethodPrerequisite,
     Observation,
@@ -55,7 +58,9 @@ def sft_plan(**overrides) -> ImprovementPlan:
         "method": "sft",
         "rationale": "fixture rationale",
         "configuration": {"total_steps": 2},
-        "budget": ImprovementBudget(improver_calls=1, wall_seconds=60.0),
+        "budget": ImprovementBudget(
+            improver_calls=1, wall_seconds=60.0, target_measurements=1, training_steps=2
+        ),
         "validation": ValidationPlan("dev_score"),
     }
     fields.update(overrides)
@@ -100,14 +105,24 @@ def test_schema_version_defaults_and_is_validated():
         valid_observation(schema_version=" ")
 
 
+def test_pending_execution_reference_needs_no_error():
+    reference = ExecutionReference(execution_id="e1", kind="measurement", status="pending")
+    assert reference.error is None
+
+
 def test_cancelled_execution_reference_needs_no_error():
     reference = ExecutionReference(execution_id="e1", kind="measurement", status="cancelled")
     assert reference.error is None
 
 
 def test_unknown_execution_status_is_rejected():
-    with pytest.raises(ValueError, match="'complete', 'failed' or 'cancelled'"):
-        ExecutionReference(execution_id="e1", kind="measurement", status="blocked")
+    with pytest.raises(ValueError, match="'complete', 'failed', 'cancelled'"):
+        ExecutionReference(execution_id="e1", kind="measurement", status="done")
+
+
+def test_execution_kind_vocabulary_is_enforced():
+    with pytest.raises(ValueError, match="kind must be one of"):
+        ExecutionReference(execution_id="e1", kind="audit", status="complete")
 
 
 @pytest.mark.parametrize(
@@ -158,6 +173,19 @@ def test_supported_artifacts_rejects_plain_string():
         sft_capability(supported_artifacts="model_checkpoint")
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"required": "total_steps"},
+        {"required": ["total_steps", None]},
+        {"required": ["total_steps", ""]},
+    ],
+)
+def test_malformed_required_schema_is_rejected(schema):
+    with pytest.raises(ValueError, match="'required' must be a list of non-empty strings"):
+        sft_capability(configuration_schema=schema)
+
+
 def test_required_configuration_keys_read_the_schema():
     capability = sft_capability(configuration_schema={"required": ["total_steps", "learning_rate"]})
     assert capability.required_configuration_keys() == ("total_steps", "learning_rate")
@@ -185,6 +213,23 @@ def test_improvement_requires_validation():
 def test_non_improvement_has_no_method():
     with pytest.raises(ValueError, match="only meaningful"):
         sft_plan(action="investigate", method="sft")
+
+
+def test_evidence_only_actions_reject_budget_and_validation():
+    with pytest.raises(ValueError, match="evidence-only"):
+        ImprovementPlan(
+            parent_version_id="version-a",
+            action="investigate",
+            rationale="not submittable",
+            budget=ImprovementBudget(improver_calls=1, wall_seconds=60.0),
+        )
+    with pytest.raises(ValueError, match="evidence-only"):
+        ImprovementPlan(
+            parent_version_id="version-a",
+            action="stop",
+            rationale="not submittable",
+            validation=ValidationPlan("dev_score"),
+        )
 
 
 def test_investigate_needs_no_method_budget_or_validation():
@@ -217,9 +262,15 @@ def test_budget_type_errors_are_type_errors():
         ImprovementBudget(improver_calls="1", wall_seconds=60.0)
 
 
-def test_budget_zero_cap_means_forbidden():
-    budget = ImprovementBudget(improver_calls=0, wall_seconds=60.0)
-    assert budget.improver_calls == 0
+def test_budget_zero_caps_forbid_activities():
+    budget = ImprovementBudget(
+        improver_calls=0,
+        wall_seconds=60.0,
+        target_measurements=0,
+        optimizer_calls=0,
+        training_steps=0,
+    )
+    assert budget.training_steps == 0
 
 
 def test_digest_is_stable_and_input_sensitive():
@@ -240,6 +291,24 @@ def test_digest_canonicalizes_frozensets():
 def test_plan_rejects_non_encodable_values_at_construction():
     with pytest.raises(ValueError, match="canonically encodable"):
         sft_plan(configuration={"learning_rate": float("nan")})
+    with pytest.raises(ValueError, match="canonically encodable"):
+        sft_plan(configuration={"payload": bytearray(b"ab")})
+
+
+def test_request_digest_ignores_rationale_and_evidence_order():
+    first = sft_plan()
+    reworded = sft_plan(
+        rationale="the same submission described differently after a restart",
+        evidence_refs=tuple(reversed(first.evidence_refs)),
+    )
+    assert first.digest != reworded.digest
+    assert first.request_digest == reworded.request_digest
+
+
+def test_request_digest_is_sensitive_to_configuration():
+    first = sft_plan()
+    different = sft_plan(configuration={"total_steps": 4})
+    assert first.request_digest != different.request_digest
 
 
 # --- plan submission boundary ---
@@ -307,7 +376,7 @@ def test_rejects_harness_plan_against_model_observation():
         method="gepa",
         rationale="fixture",
         configuration={"max_candidates": 2},
-        budget=ImprovementBudget(improver_calls=1, wall_seconds=60.0),
+        budget=ImprovementBudget(improver_calls=1, wall_seconds=60.0, target_measurements=1),
         validation=ValidationPlan("dev_score"),
     )
     with pytest.raises(ValueError, match="harness observation"):
@@ -315,8 +384,38 @@ def test_rejects_harness_plan_against_model_observation():
 
 
 def test_rejects_budget_that_forbids_the_submission():
-    plan = sft_plan(budget=ImprovementBudget(improver_calls=0, wall_seconds=60.0))
+    plan = sft_plan(
+        budget=ImprovementBudget(improver_calls=0, wall_seconds=60.0, target_measurements=1)
+    )
     with pytest.raises(ValueError, match="not covered by the plan budget"):
+        plan.check_against(valid_observation(), sft_capability())
+
+
+def test_rejects_budget_that_forbids_the_validation_measurement():
+    plan = sft_plan(
+        budget=ImprovementBudget(improver_calls=1, wall_seconds=60.0, target_measurements=0)
+    )
+    with pytest.raises(ValueError, match="validation measurement is not covered"):
+        plan.check_against(valid_observation(), sft_capability())
+
+
+def test_rejects_uncapped_configured_training_steps():
+    plan = sft_plan(
+        budget=ImprovementBudget(
+            improver_calls=1, wall_seconds=60.0, target_measurements=1, training_steps=None
+        )
+    )
+    with pytest.raises(ValueError, match="must cap them"):
+        plan.check_against(valid_observation(), sft_capability())
+
+
+def test_rejects_training_step_cap_below_configured_steps():
+    plan = sft_plan(
+        budget=ImprovementBudget(
+            improver_calls=1, wall_seconds=60.0, target_measurements=1, training_steps=1
+        )
+    )
+    with pytest.raises(ValueError, match="does not cover the configured steps"):
         plan.check_against(valid_observation(), sft_capability())
 
 
@@ -429,13 +528,29 @@ def test_terminal_failure_requires_classification():
         ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="failed", error="boom")
 
 
-def test_failed_job_records_its_error():
+def test_failed_job_records_a_real_error():
     with pytest.raises(ValueError, match="records its error"):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
             status="failed",
             failure_kind="execution_error",
+        )
+    with pytest.raises(ValueError, match="error must be a non-empty string"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            status="failed",
+            failure_kind="execution_error",
+            error="   ",
+        )
+    with pytest.raises(ValueError, match="error must be a non-empty string"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            status="failed",
+            failure_kind="execution_error",
+            error=5,
         )
 
 
@@ -464,8 +579,13 @@ def test_cancelled_job_is_classified_by_status_alone():
     assert cancelled.failure_kind is None and cancelled.error is None
 
 
-def test_uncertain_job_is_valid_and_unclassified():
-    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="uncertain")
+def test_uncertain_job_is_valid_unclassified_and_may_explain():
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        status="uncertain",
+        error="worker lost contact after restart",
+    )
     assert job.failure_kind is None and job.outcome is None
 
 
@@ -510,11 +630,87 @@ def test_no_improvement_is_a_valid_outcome():
 def test_unknown_cost_is_none_not_zero():
     job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
     assert job.cost.model_calls is None
+    assert job.usage.improver_calls is None
 
 
 def test_job_schema_version_is_validated():
     with pytest.raises(ValueError, match="schema_version"):
         ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", schema_version="")
+
+
+def test_plan_digest_must_be_a_hex_digest():
+    with pytest.raises(ValueError, match="64-character lowercase hex"):
+        ImprovementJob(job_id="job-1", plan_digest="not-a-digest", status="pending")
+
+
+def test_validated_must_be_bool_or_none():
+    with pytest.raises(TypeError, match="validated must be a boolean"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            status="succeeded",
+            outcome="inconclusive",
+            validated="yes",
+        )
+
+
+def test_run_linkage_fields_are_optional_but_validated():
+    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
+    assert job.run_id is None and job.submitted_at is None
+    with pytest.raises(ValueError, match="run_id"):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", run_id=" ")
+    with pytest.raises(ValueError, match="submitted_at"):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", submitted_at="")
+
+
+def test_usage_must_be_a_job_usage():
+    with pytest.raises(TypeError, match="usage must be a JobUsage"):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", usage={})
+
+
+def test_usage_rejects_negative_and_non_integer_counts():
+    with pytest.raises(ValueError, match="non-negative"):
+        JobUsage(training_steps=-1)
+    with pytest.raises(TypeError, match="integer or None"):
+        JobUsage(diagnostics="many")
+    with pytest.raises(ValueError, match="wall_seconds"):
+        JobUsage(wall_seconds=float("nan"))
+
+
+def test_usage_records_measured_categories():
+    usage = JobUsage(improver_calls=1, target_measurements=1, training_steps=8, wall_seconds=12.5)
+    assert usage.diagnostics is None and usage.training_steps == 8
+
+
+# --- vocabulary exports ---
+
+
+def test_vocabulary_constants_are_exported():
+    import alphahebe.improver as package
+    import alphahebe.improver.contracts as contracts
+
+    for name in (
+        "TARGET_KINDS",
+        "HARNESS_TARGET_KINDS",
+        "CAPABILITY_TARGET_KINDS",
+        "EXECUTION_KINDS",
+        "PLAN_ACTIONS",
+        "IMPROVE_ACTIONS",
+        "JOB_STATUSES",
+        "JOB_FAILURE_KINDS",
+        "JOB_OUTCOMES",
+        "MEASURED_OUTCOMES",
+    ):
+        assert name in package.__all__, f"{name} missing from package exports"
+        assert hasattr(contracts, name)
+
+
+def test_harness_target_kinds_are_the_target_kinds_minus_model():
+    from alphahebe.improver.contracts import HARNESS_TARGET_KINDS
+
+    assert TARGET_KINDS == frozenset({"model", *HARNESS_TARGET_KINDS})
+    assert "model" not in HARNESS_TARGET_KINDS
+    assert CAPABILITY_TARGET_KINDS.isdisjoint(HARNESS_TARGET_KINDS)
 
 
 # --- sub-record and example checks ---
@@ -527,7 +723,7 @@ def test_data_reference_and_execution_reference_validation():
         ExecutionReference(execution_id="e1", kind="measurement", status="failed", error=None)
 
 
-def test_walkthrough_prints_fixture_banner_and_all_five_rejections(capsys):
+def test_walkthrough_prints_fixture_banner_and_all_seven_rejections(capsys):
     load_walkthrough().main()
     out = capsys.readouterr().out
     assert "constructed fixtures" in out
@@ -537,10 +733,11 @@ def test_walkthrough_prints_fixture_banner_and_all_five_rejections(capsys):
         "hidden held-out measurement",
         "improvement without an explicit budget",
         "configuration missing schema-required keys",
+        "training-step cap below configured steps",
         "unvalidated improvement claim",
     ):
         assert title in out, f"missing rejection scenario: {title}"
-    assert out.count("rejected:") == 6
+    assert out.count("rejected:") == 7
 
 
 def test_walkthrough_shows_retain_after_no_improvement(capsys):
@@ -548,3 +745,13 @@ def test_walkthrough_shows_retain_after_no_improvement(capsys):
     out = capsys.readouterr().out
     assert "retain decision" in out
     assert "no_improvement" in out
+
+
+def test_walkthrough_configuration_binds_a_real_training_request():
+    module = load_walkthrough()
+    configuration = module.fixture_sft_configuration()
+    request = module.ModelTrainingRequest.from_dict(configuration)
+    assert request.algorithm == "sft"
+    assert request.total_steps == 8
+    rerun = module.fixture_sft_configuration()
+    assert module.ModelTrainingRequest.from_dict(rerun).digest == request.digest
