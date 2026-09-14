@@ -1,0 +1,308 @@
+"""Walkthrough of the improver shared contracts (issue #9, A proposal).
+
+Everything below is a constructed fixture: no model endpoint, Diana harness or
+training backend is contacted. The example shows one complete
+observation -> plan -> job -> result path and the required failure paths so B
+can validate execution feasibility against the same records.
+
+Run: python examples/improver_contract_walkthrough.py
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+
+from alphahebe.improver import (
+    DataReference,
+    ExecutionReference,
+    ImprovementBudget,
+    ImprovementJob,
+    ImprovementPlan,
+    MethodCapability,
+    MethodPrerequisite,
+    Observation,
+    TrajectoryReference,
+    ValidationPlan,
+)
+from alphahebe.search.model.training import TrainingCost
+
+
+def show(title: str, value: object) -> None:
+    print(f"\n== {title} ==")
+    print(json.dumps(asdict(value), indent=2, sort_keys=True, default=str))
+
+
+def rejection(title: str, build):
+    try:
+        build()
+    except (ValueError, TypeError) as exc:
+        print(f"\n== {title} ==\nrejected: {exc}")
+    else:
+        raise AssertionError(f"{title} was accepted")
+
+
+def fixture_observation() -> Observation:
+    return Observation(
+        run_id="fixture-run",
+        target_version_id="version-cfea7960f0b7",
+        target_kind="model",
+        valid=True,
+        permitted_measurements=("dev_exact_match", "dev_token_usage"),
+        executions=(
+            ExecutionReference(
+                execution_id="execution-8f559d78a547",
+                kind="measurement",
+                status="complete",
+            ),
+        ),
+        trajectories=(
+            TrajectoryReference(
+                location="runs/fixture/private/measurement/trajectory.jsonl",
+                media_type="application/jsonl",
+                available=True,
+            ),
+        ),
+    )
+
+
+def fixture_capabilities() -> tuple[MethodCapability, ...]:
+    return (
+        MethodCapability(
+            method="sft",
+            target_kind="model",
+            supported_artifacts=frozenset({"model_checkpoint"}),
+            available=True,
+            prerequisites=(
+                MethodPrerequisite("eligible training data", True),
+                MethodPrerequisite("training runtime", True),
+            ),
+            configuration_schema={
+                "type": "object",
+                "required": ["total_steps", "learning_rate", "batch_size", "seed"],
+            },
+        ),
+        MethodCapability(
+            method="grpo",
+            target_kind="model",
+            supported_artifacts=frozenset({"model_checkpoint"}),
+            available=False,
+            unavailable_reason="no on-policy sampler for this harness",
+            prerequisites=(
+                MethodPrerequisite("on-policy sampler", False, "harness lacks grouped sampling"),
+            ),
+            configuration_schema={
+                "type": "object",
+                "required": ["total_steps", "learning_rate", "group_size"],
+            },
+        ),
+    )
+
+
+def fixture_sft_plan() -> ImprovementPlan:
+    return ImprovementPlan(
+        parent_version_id="version-cfea7960f0b7",
+        action="improve_model",
+        method="sft",
+        rationale=(
+            "measurement execution-8f559d78a547 shows systematic format errors; "
+            "eligible assistant-masked data exists for the observed checkpoint"
+        ),
+        evidence_refs=("execution-8f559d78a547",),
+        data_refs=(DataReference("sha256:fixture-selection", "sft_selection_mask"),),
+        configuration={
+            "total_steps": 8,
+            "learning_rate": 1e-5,
+            "batch_size": 2,
+            "seed": 7,
+        },
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=600.0,
+            target_measurements=1,
+            optimizer_calls=0,
+            training_steps=8,
+        ),
+        validation=ValidationPlan(
+            measurement="dev_exact_match",
+            criteria={"compare": "baseline", "metric": "dev_exact_match"},
+        ),
+    )
+
+
+def complete_path() -> None:
+    observation = fixture_observation()
+    capabilities = fixture_capabilities()
+    plan = fixture_sft_plan()
+    sft, _grpo = capabilities
+    plan.check_against(observation, sft)
+
+    pending = ImprovementJob(job_id="job-fixture-1", plan_digest=plan.digest, status="pending")
+    running = ImprovementJob(
+        job_id="job-fixture-1",
+        plan_digest=plan.digest,
+        status="running",
+        effective_configuration={"total_steps": 8, "learning_rate": 1e-5},
+    )
+    succeeded = ImprovementJob(
+        job_id="job-fixture-1",
+        plan_digest=plan.digest,
+        status="succeeded",
+        effective_version_id="version-bbee8fa421b3",
+        effective_configuration={"total_steps": 8, "learning_rate": 1e-5},
+        artifacts=("version-bbee8fa421b3",),
+        measurement_refs=("execution-9c11d0eef001",),
+        cost=TrainingCost(model_calls=3, wall_seconds=12.5),
+        outcome="improved",
+        validated=True,
+    )
+
+    show("observation", observation)
+    for capability in capabilities:
+        show(f"capability {capability.method}", capability)
+    show("plan", plan)
+    print(f"\n== plan digest ==\n{plan.digest}")
+    show("job pending", pending)
+    show("job running", running)
+    show("job succeeded (result)", succeeded)
+
+
+def failure_paths() -> None:
+    observation = fixture_observation()
+    capabilities = fixture_capabilities()
+    sft, grpo = capabilities
+
+    invalid_observation = Observation(
+        run_id="fixture-run",
+        target_version_id="version-cfea7960f0b7",
+        target_kind="model",
+        valid=False,
+        errors=("measurement crashed before any trajectory was recorded",),
+        permitted_measurements=("dev_exact_match",),
+    )
+    show("invalid observation", invalid_observation)
+
+    def submit_despite_invalid_evidence():
+        fixture_sft_plan().check_against(invalid_observation, sft)
+
+    rejection("insufficient evidence refuses training", submit_despite_invalid_evidence)
+
+    investigate = ImprovementPlan(
+        parent_version_id="version-cfea7960f0b7",
+        action="investigate",
+        rationale="measurement failed; rerun diagnostics before deciding",
+        evidence_refs=("execution-8f559d78a547",),
+    )
+    show("investigate decision (allowed)", investigate)
+
+    def submit_grpo_without_prerequisites():
+        ImprovementPlan(
+            parent_version_id="version-cfea7960f0b7",
+            action="improve_model",
+            method="grpo",
+            rationale="attempt grouped on-policy training",
+            configuration={"total_steps": 4, "learning_rate": 1e-6, "group_size": 8},
+            budget=ImprovementBudget(improver_calls=1, wall_seconds=600.0, training_steps=4),
+            validation=ValidationPlan("dev_exact_match"),
+        ).check_against(observation, grpo)
+
+    rejection("missing GRPO prerequisites", submit_grpo_without_prerequisites)
+
+    def submit_hidden_measurement():
+        plan = fixture_sft_plan()
+        hidden = ImprovementPlan(
+            parent_version_id=plan.parent_version_id,
+            action=plan.action,
+            method=plan.method,
+            rationale=plan.rationale,
+            evidence_refs=plan.evidence_refs,
+            data_refs=plan.data_refs,
+            configuration=plan.configuration,
+            budget=plan.budget,
+            validation=ValidationPlan("heldout_final_audit", criteria={"compare": "baseline"}),
+        )
+        hidden.check_against(observation, sft)
+
+    rejection("hidden held-out measurement", submit_hidden_measurement)
+
+    def plan_without_budget():
+        ImprovementPlan(
+            parent_version_id="version-cfea7960f0b7",
+            action="improve_model",
+            method="sft",
+            rationale="unbounded training is not submittable",
+            configuration={"total_steps": 8},
+            validation=ValidationPlan("dev_exact_match"),
+        )
+
+    rejection("improvement without an explicit budget", plan_without_budget)
+
+    failed = ImprovementJob(
+        job_id="job-fixture-2",
+        plan_digest="0" * 64,
+        status="failed",
+        failure_kind="execution_error",
+        error="training worker exited before step 1",
+        cost=TrainingCost(wall_seconds=3.0),
+    )
+    show("job failed (execution_error)", failed)
+
+    invalid = ImprovementJob(
+        job_id="job-fixture-3",
+        plan_digest="0" * 64,
+        status="failed",
+        failure_kind="invalid_measurement",
+        error="scorer produced NaN for 2 of 4 tasks",
+        cost=TrainingCost(wall_seconds=8.0),
+    )
+    show("job failed (invalid_measurement)", invalid)
+
+    cancelled = ImprovementJob(
+        job_id="job-fixture-4",
+        plan_digest="0" * 64,
+        status="cancelled",
+        failure_kind="cancelled",
+        error=None,
+        cost=TrainingCost(wall_seconds=1.5),
+    )
+    show("job cancelled", cancelled)
+
+    def claim_improvement_without_validation():
+        ImprovementJob(
+            job_id="job-fixture-5",
+            plan_digest="0" * 64,
+            status="succeeded",
+            effective_version_id="version-bbee8fa421b3",
+            artifacts=("version-bbee8fa421b3",),
+            measurement_refs=("execution-9c11d0eef001",),
+            outcome="improved",
+            validated=False,
+        )
+
+    rejection("unvalidated improvement claim", claim_improvement_without_validation)
+
+    no_improvement = ImprovementJob(
+        job_id="job-fixture-6",
+        plan_digest="0" * 64,
+        status="succeeded",
+        effective_version_id="version-bbee8fa421b3",
+        artifacts=("version-bbee8fa421b3",),
+        measurement_refs=("execution-9c11d0eef002",),
+        cost=TrainingCost(model_calls=2, wall_seconds=10.0),
+        outcome="no_improvement",
+        validated=True,
+    )
+    show("valid result without improvement", no_improvement)
+
+
+def main() -> None:
+    print(
+        "improver contract walkthrough — all records are constructed fixtures; "
+        "no model, harness or training backend was contacted"
+    )
+    complete_path()
+    failure_paths()
+
+
+if __name__ == "__main__":
+    main()
