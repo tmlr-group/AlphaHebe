@@ -174,14 +174,19 @@ class CampaignLedger:
         self.release_budget(plan.budget)
 
     def release_budget(self, reserved: ImprovementBudget | None) -> None:
-        """Reverse one reservation (fixed amounts, no measured usage)."""
+        """Reverse one reservation (fixed amounts, no measured usage).
 
+        A null reservation releases nothing: releasing without a reservation
+        would mint budget.
+        """
+
+        if reserved is None:
+            return
         with self._lock:
             self._usage["improver_calls"] -= 1
-            if reserved is not None:
-                self._usage["target_measurements"] -= reserved.target_measurements
-                if reserved.training_steps is not None:
-                    self._training_steps -= reserved.training_steps
+            self._usage["target_measurements"] -= reserved.target_measurements
+            if reserved.training_steps is not None:
+                self._training_steps -= reserved.training_steps
 
     def rebuild_reservation(self, reserved: ImprovementBudget) -> None:
         """Re-create a journaled reservation during recovery (no gate)."""
@@ -193,34 +198,41 @@ class CampaignLedger:
                 self._training_steps += reserved.training_steps
 
     def settle_usage(self, reserved: ImprovementBudget | None, usage: JobUsage | None) -> None:
-        """Release one reservation and account its measured usage, if any.
+        """Release one reservation and account its measured usage.
 
-        An unmeasured terminal job (failed, cancelled, uncertain — usage all
-        None) keeps its improver call and measurements consumed: the attempt
-        was spent, unknown cost is not zero, and a failing store must not
-        refund submissions forever. Only the training steps that never ran
-        are released.
+        Categories settle individually so a partially-measured terminal job
+        (failed, cancelled, uncertain — the adapter reports None for
+        unmeasured categories) cannot refund what it never re-charges: the
+        improver call stays consumed whenever the job reports no improver
+        usage, and measurements stay consumed whenever no measurement usage
+        is reported. Unknown cost is not zero; a failing store must not
+        refund submissions forever. Training steps that ran unmeasured are
+        released conservatively only when no step usage is reported at all.
         """
 
-        unmeasured = usage is None or all(
-            getattr(usage, field) is None
-            for field in (
-                "improver_calls",
-                "diagnostics",
-                "target_measurements",
-                "optimizer_calls",
-                "training_steps",
-                "wall_seconds",
-            )
-        )
-        if unmeasured:
+        if usage is None:
             with self._lock:
                 if reserved is not None and reserved.training_steps is not None:
                     self._training_steps -= reserved.training_steps
             return
-        self.release_budget(reserved)
         with self._lock:
-            self._add_usage_locked(usage)
+            # Reserved axes settle individually; unreserved axes only add.
+            if usage.improver_calls is not None:
+                if reserved is not None:
+                    self._usage["improver_calls"] -= 1
+                self._usage["improver_calls"] += usage.improver_calls
+            if usage.target_measurements is not None:
+                if reserved is not None:
+                    self._usage["target_measurements"] -= reserved.target_measurements
+                self._usage["target_measurements"] += usage.target_measurements
+            if reserved is not None and reserved.training_steps is not None:
+                self._training_steps -= reserved.training_steps
+            if usage.diagnostics is not None:
+                self._usage["diagnostics"] += usage.diagnostics
+            if usage.optimizer_calls is not None:
+                self._usage["optimizer_calls"] += usage.optimizer_calls
+            if usage.training_steps is not None:
+                self._training_steps += usage.training_steps
 
     def _add_usage_locked(self, usage: JobUsage) -> None:
         for name in ("improver_calls", "diagnostics", "optimizer_calls"):
@@ -232,10 +244,19 @@ class CampaignLedger:
         if usage.training_steps is not None:
             self._training_steps += usage.training_steps
 
-    def check_diagnostics(self, request: DiagnosticRequest) -> None:
+    def check_and_charge_diagnostic(self) -> None:
+        """Atomically gate one diagnostic on remaining budget and charge it."""
+
         with self._lock:
             if self._usage["diagnostics"] >= self._initial.diagnostics:
                 raise ToolError("budget_exhausted", "campaign diagnostics budget is exhausted")
+            self._usage["diagnostics"] += 1
+
+    def refund_diagnostic(self) -> None:
+        """Reverse a charge when the diagnostic itself failed to execute."""
+
+        with self._lock:
+            self._usage["diagnostics"] -= 1
 
     def charge_diagnostic(self) -> None:
         with self._lock:
@@ -340,6 +361,8 @@ class ImproverToolBackend:
         """
 
         settled_with_usage: set[str] = set()
+        diagnostics_started = 0
+        diagnostics_completed = 0
         for entry in self.entries():
             self._sequence = max(self._sequence, entry.sequence)
             payload = entry.payload
@@ -354,7 +377,10 @@ class ImproverToolBackend:
                 budget = ImprovementBudget(**fields)
                 self._reserved[job_id] = budget
                 self._ledger.rebuild_reservation(budget)
+            elif entry.kind == "diagnostic_started":
+                diagnostics_started += 1
             elif entry.kind == "diagnostic_completed":
+                diagnostics_completed += 1
                 self._ledger.charge_diagnostic()
             elif entry.kind == "status_served":
                 job_id = payload["job_id"]
@@ -364,7 +390,10 @@ class ImproverToolBackend:
                     "cancelled",
                     "uncertain",
                 }
-                if terminal and job_id not in settled_with_usage:
+                # Ownership mirrors the live path: only this campaign's own
+                # submissions settle; a foreign job's poll is inert here, so
+                # it can neither mint budget nor consume a settle slot.
+                if terminal and job_id in self._jobs_index and job_id not in settled_with_usage:
                     settled_with_usage.add(job_id)
                     self._settled.add(job_id)
                     if payload.get("usage"):
@@ -382,6 +411,10 @@ class ImproverToolBackend:
                     if position > self._incumbent_position:
                         self._incumbent_position = position
                         self.incumbent_version = payload["effective_version_id"]
+        for _ in range(diagnostics_started - diagnostics_completed):
+            # A crash mid-diagnostic keeps its charge: the side-effecting
+            # diagnostic may have run, and a restart must not refund it.
+            self._ledger.charge_diagnostic()
 
     # -- tools -------------------------------------------------------------
 
@@ -545,7 +578,7 @@ class ImproverToolBackend:
             )
         except (TypeError, ValueError, OverflowError) as exc:
             raise ToolError("invalid_arguments", f"diagnostic payload is invalid: {exc}") from exc
-        self._ledger.check_diagnostics(request)
+        self._ledger.check_and_charge_diagnostic()
         self.journal(
             "diagnostic_started",
             {
@@ -554,8 +587,11 @@ class ImproverToolBackend:
                 "parent_version_id": request.parent_version_id,
             },
         )
-        result = self._diagnostics.diagnose(request.operation, request.parameters)
-        self._ledger.charge_diagnostic()
+        try:
+            result = self._diagnostics.diagnose(request.operation, request.parameters)
+        except Exception:
+            self._ledger.refund_diagnostic()
+            raise
         self.journal(
             "diagnostic_completed", {"operation": request.operation, "valid": result.valid}
         )
