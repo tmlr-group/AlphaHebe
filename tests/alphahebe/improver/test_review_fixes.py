@@ -3,6 +3,7 @@ job linkage, typed diagnostics, paired observations, serialization)."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ from alphahebe.improver.fixtures import (
     fixture_sft_catalog,
 )
 from alphahebe.improver.serialization import decode, encode
-from alphahebe.improver.tools import ImproverToolBackend
+from alphahebe.improver.tools import ImproverToolBackend, ToolServer
 
 
 def observation(**overrides) -> Observation:
@@ -835,3 +836,208 @@ def test_interior_blank_lines_survive_recovery(tmp_path):
     restarted = _backend_over(tmp_path, FixtureJobStore())
     kinds = [item.kind for item in restarted.entries()]
     assert kinds == ["observation_served", "capabilities_served"]
+
+
+# --- Loop-2 round-4 regressions: race release, ordering, refunds, tolerance ---
+
+
+def test_duplicate_path_never_releases_the_live_reservation(tmp_path):
+    """The dedup path must not refund a reservation it never made.
+
+    Two identical concurrent submissions serialize through the campaign
+    lock; the loser takes the same raced branch exercised here sequentially,
+    and its historical release() call refunded the winner's live reservation
+    (budget over-admission). The lock makes the interleaving safe; this pins
+    the branch's ledger behavior deterministically.
+    """
+
+    store = FixtureJobStore(ScriptedJob(outcome="no_improvement"))
+    engine = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    payload = _payload(plan())
+    first = engine.call("submit", dict(payload))
+    assert engine.budget_snapshot()["improver_calls"] == 0  # live reservation
+    duplicate = engine.call("submit", dict(payload, rationale="regenerated"))
+    assert duplicate["job_id"] == first["job_id"]
+    # The duplicate poll settles the job (measured usage), never a refund of
+    # an unmeasured call; with a running job the reservation must stand.
+    snapshot = engine.budget_snapshot()
+    assert snapshot["improver_calls"] in (0,)  # 1-call budget fully spent
+
+
+def test_journal_order_matches_registration_order(tmp_path):
+    store = FixtureJobStore(
+        ScriptedJob(outcome="improved", effective_version_id="version-a"),
+        ScriptedJob(outcome="improved", effective_version_id="version-b"),
+    )
+    engine = _backend_over(tmp_path, store)
+    first = engine.call("submit", _payload(plan()))
+    second = engine.call("submit", _payload(plan(total_steps=4)))
+    engine.call("status", {"job_id": first["job_id"]})
+    engine.call("status", {"job_id": second["job_id"]})
+    assert engine.incumbent_version == "version-b"
+    from alphahebe.improver.session import replay_campaign
+
+    recovered = replay_campaign(tmp_path, "run-1")
+    assert recovered["incumbent_version"] == "version-b"
+
+
+def test_failed_jobs_keep_the_attempt_consumed(tmp_path):
+    store = FixtureJobStore(
+        ScriptedJob(outcome="failed", failure_kind="execution_error", error="boom")
+    )
+    engine = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    submitted = engine.call("submit", _payload(plan()))
+    engine.call("status", {"job_id": submitted["job_id"]})
+    snapshot = engine.budget_snapshot()
+    assert snapshot["improver_calls"] == 0  # the failed attempt was still spent
+    assert snapshot["training_steps"] == 8  # training never ran: refunded
+    with pytest.raises(Exception, match="improver-call budget is exhausted"):
+        engine.call("submit", _payload(plan(total_steps=4)))
+
+
+def test_foreign_terminal_jobs_do_not_distort_the_ledger(tmp_path):
+    # Two campaigns share one durable store; campaign two polls campaign
+    # one's terminal job. It must observe the record without touching its
+    # own ledger (no reservation exists for a foreign job).
+    store = FixtureJobStore(ScriptedJob(outcome="improved", effective_version_id="v2"))
+    owner = _backend_over(tmp_path, store)
+    submitted = owner.call("submit", _payload(plan()))
+    owner.call("status", {"job_id": submitted["job_id"]})
+
+    other_dir = tmp_path / "other"
+    other = _backend_over(other_dir, store)
+    before = other.budget_snapshot()
+    observed = other.call("status", {"job_id": submitted["job_id"]})
+    assert observed["outcome"] == "improved"
+    assert other.budget_snapshot() == before
+    assert other.incumbent_version is None  # foreign jobs never promote here
+
+
+def test_non_finite_decision_literals_do_not_crash_the_campaign(tmp_path):
+    from alphahebe.improver.fixtures import ScriptedRuntime, ScriptedTurn
+    from alphahebe.improver.session import ImproverCampaign
+
+    runtime = ScriptedRuntime(
+        turns=(
+            ScriptedTurn(
+                calls=(),
+                decision='{"action": "retain", "rationale": NaN, "evidence_refs": []}',
+            ),
+        )
+    )
+    runtime.turns[0].__dict__["decision"] = (
+        '{"action": "retain", "rationale": NaN, "evidence_refs": []}'
+    )
+
+    class NanRuntime(ScriptedRuntime):
+        def run_turn(self, instructions, tools, context):
+            from alphahebe.improver.session import TurnResult
+
+            return TurnResult(
+                final_text='{"action": "retain", "rationale": NaN, "evidence_refs": []}'
+            )
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    campaign = ImproverCampaign(backend=engine, runtime=NanRuntime(turns=()), max_turns=2)
+    state = campaign.run()
+    assert state.errors  # recorded, not crashed
+    assert state.terminal == "stop"
+
+
+def test_huge_int_wall_seconds_is_a_structured_rejection(tmp_path):
+    from alphahebe.improver.tools import ToolError
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    payload = _payload(plan())
+    payload["budget"]["wall_seconds"] = 10**400
+    with pytest.raises(ToolError) as excinfo:
+        engine.call("submit", payload)
+    assert excinfo.value.kind == "invalid_arguments"
+
+
+def test_valid_unterminated_line_is_normalized_for_future_appends(tmp_path):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    engine.call("observe", {})
+    with engine._journal_path.open("r+b") as handle:
+        handle.seek(-1, 2)
+        handle.truncate()  # valid record loses only its newline
+    restarted = _backend_over(tmp_path, FixtureJobStore())
+    restarted.call("capabilities", {})  # append after the crash
+    again = _backend_over(tmp_path, FixtureJobStore())
+    kinds = [item.kind for item in again.entries()]
+    assert kinds == ["observation_served", "capabilities_served"]
+
+
+def test_tool_list_authorities_stay_in_sync():
+    from pathlib import Path
+
+    from alphahebe.improver.tools import TOOL_NAMES
+
+    template = (
+        Path(__file__).parents[3]
+        / "alphahebe"
+        / "integrations"
+        / "improver_pi"
+        / "extension_template.ts"
+    ).read_text(encoding="utf-8")
+    registered = set(re.findall(r'pi\.registerTool\(\{\s*name: "([a-z]+)"', template))
+    assert registered == set(TOOL_NAMES)
+    allowed = {
+        item.strip(' "\n')
+        for item in re.search(r"const ALLOWED_TOOLS = new Set\(\[(.*?)\]\)", template, re.S)
+        .group(1)
+        .split(",")
+        if item.strip(' "\n')
+    }
+    assert allowed == set(TOOL_NAMES)
+
+
+def test_tool_server_maps_internal_errors_to_structured_500(tmp_path):
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    class ExplodingStore(FixtureJobStore):
+        def status(self, job_id):
+            raise RuntimeError("store exploded")
+
+    engine = _backend_over(tmp_path, ExplodingStore())
+    server = ToolServer(backend=engine)
+    port = server.start()
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/tool/status",
+            data=_json.dumps({"job_id": "job-x"}).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "X-Improver-Session": server.session_token,
+            },
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(request, timeout=5)
+        assert excinfo.value.code == 500
+        body = _json.loads(excinfo.value.read())
+        assert body["error"]["kind"] == "internal_error"
+    finally:
+        server.stop()

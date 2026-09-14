@@ -114,7 +114,13 @@ class ImproverCampaign:
             if decision is None:
                 self.state.errors = (*self.state.errors, result.final_text[:200])
                 continue
-            self._record_decision(decision)
+            try:
+                self._record_decision(decision)
+            except ValueError:
+                # Non-finite floats in a model decision line are malformed
+                # input, not a campaign crash: record and continue.
+                self.state.errors = (*self.state.errors, result.final_text[:200])
+                continue
             action = decision.get("action")
             if action not in PLAN_ACTIONS:
                 self.state.errors = (*self.state.errors, f"unknown action {action!r}")
@@ -187,11 +193,8 @@ def _observation_from_record(record: Mapping[str, object]) -> Observation:
         ExecutionReference,
         TrajectoryReference,
     )
-    from alphahebe.improver.contracts import (
-        Observation as _Observation,
-    )
 
-    return _Observation(
+    return Observation(
         run_id=record["run_id"],
         target_version_id=record["target_version_id"],
         target_kind=record["target_kind"],
@@ -243,9 +246,7 @@ def replay_campaign(journal_dir: Path, run_id: str) -> dict:
             submission_order[payload["job_id"]] = len(submission_order)
         elif kind == "status_served" and payload.get("status") == "succeeded":
             job_id = payload["job_id"]
-            if job_id not in measured:
-                measured.add(job_id)
-                state.setdefault("measured_jobs", []).append(payload)
+            measured.add(job_id)
             if (
                 payload.get("outcome") == "improved"
                 and payload.get("effective_version_id")

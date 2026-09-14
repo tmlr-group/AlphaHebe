@@ -346,8 +346,8 @@ class CodexLoopback:
                 if self.path != "/v1/chat/completions":
                     self._respond(404, {"error": "unknown route"})
                     return
-                length = int(self.headers.get("Content-Length") or 0)
                 try:
+                    length = int(self.headers.get("Content-Length") or 0)
                     body = json.loads(self.rfile.read(length) or b"{}")
                     result = loopback.chat_completions(body)
                     if os.environ.get("ALPHAHEBE_LOOPBACK_DEBUG"):
@@ -362,7 +362,14 @@ class CodexLoopback:
                         self._respond_stream(200, _stream_chunks(result))
                     else:
                         self._respond(200, result)
-                except (ValueError, KeyError, RuntimeError, OSError, urllib.error.URLError) as exc:
+                except (
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    RuntimeError,
+                    OSError,
+                    urllib.error.URLError,
+                ) as exc:
                     if os.environ.get("ALPHAHEBE_LOOPBACK_DEBUG"):
                         print(f"[loopback] ERROR {type(exc).__name__} {exc}", flush=True)
                     self._respond(502, {"error": {"message": str(exc), "type": "loopback_error"}})
