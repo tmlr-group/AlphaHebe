@@ -110,6 +110,7 @@ original benchmark experiments; see the method guide for the exact boundaries.
 
 - [Architecture and provider integration](docs/integration.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
+- [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
 - [Development rules](AGENTS.md)

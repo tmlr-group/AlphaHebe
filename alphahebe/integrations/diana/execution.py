@@ -45,6 +45,7 @@ class EvaluationEnvelope:
     public_metadata_keys: tuple[str, ...] = ()
     timeout_seconds: float = 120.0
     credential_env: dict[str, str] = field(default_factory=dict, repr=False)
+    scorer_credential_env: dict[str, str] = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
         forbidden = {
@@ -83,10 +84,27 @@ class EvaluationEnvelope:
             raise ValueError(
                 "credential_env may only inject credential fields, not artifact settings"
             )
+        if any(not name.isidentifier() for name in self.scorer_credential_env.values()):
+            raise ValueError("Scorer credential references must name environment variables")
+        if set(self.scorer_credential_env) - {
+            "api_key",
+            "token",
+            "password",
+            "authorization",
+            "secret",
+        }:
+            raise ValueError(
+                "scorer_credential_env may only inject credential fields, not evaluator settings"
+            )
         object.__setattr__(self, "imports", tuple(self.imports))
         object.__setattr__(self, "public_metadata_keys", tuple(self.public_metadata_keys))
         object.__setattr__(self, "configuration", freeze_mapping(self.configuration))
         object.__setattr__(self, "credential_env", freeze_mapping(self.credential_env))
+        object.__setattr__(
+            self,
+            "scorer_credential_env",
+            freeze_mapping(self.scorer_credential_env),
+        )
 
     def public_identity(self) -> dict:
         # Digests identify protected data without persisting it in public history.
@@ -98,6 +116,7 @@ class EvaluationEnvelope:
             "public_metadata_keys": list(self.public_metadata_keys),
             "timeout_seconds": self.timeout_seconds,
             "credential_env_names": dict(self.credential_env),
+            "scorer_credential_env_names": dict(self.scorer_credential_env),
         }
 
 
@@ -198,6 +217,15 @@ class DianaExecutor:
                     f"Required credential environment variable {env_name} is unavailable"
                 )
             material["config"][field_name] = value
+        scorer_credentials = {}
+        for field_name, env_name in self.envelope.scorer_credential_env.items():
+            value = os.environ.get(env_name)
+            if not value:
+                raise ValueError(
+                    f"Required scorer credential environment variable {env_name} is unavailable"
+                )
+            scorer_credentials[field_name] = value
+        request["scorer_credentials"] = scorer_credentials
         with request_path.open("x") as output:
             output.write(canonical_bytes(request).decode())
         process_env = {
