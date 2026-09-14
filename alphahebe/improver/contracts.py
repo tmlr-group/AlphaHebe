@@ -360,8 +360,8 @@ class ImprovementPlan:
     restart still reconciles with the original request instead of duplicating
     it. Evidence-only decisions are the durable decision records of a
     campaign; the improver persists them in the run history. ``evidence_refs``
-    must resolve to records the observation or the run store exposes, and the
-    submission boundary validates that resolution.
+    must resolve to records the observation or the run store exposes; B's job
+    store validates that resolution when binding a submission.
     """
 
     parent_version_id: str
@@ -578,6 +578,8 @@ class ImprovementJob:
             _require_non_empty(self.error, "error")
         if self.run_id is not None:
             _require_non_empty(self.run_id, "run_id")
+        if self.effective_version_id is not None:
+            _require_non_empty(self.effective_version_id, "effective_version_id")
         if self.submitted_at is not None:
             _require_non_empty(self.submitted_at, "submitted_at")
             try:
@@ -618,7 +620,7 @@ class ImprovementJob:
                     raise ValueError("a measured outcome names its effective version")
                 if not self.artifacts or not self.measurement_refs:
                     raise ValueError("a measured outcome requires artifacts and measurements")
-                if self.usage.improver_calls is None or self.usage.target_measurements is None:
+                if not self.usage.improver_calls or not self.usage.target_measurements:
                     raise ValueError("a measured outcome records the usage it actually consumed")
         else:
             if self.outcome is not None:

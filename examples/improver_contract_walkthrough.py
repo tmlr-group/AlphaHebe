@@ -13,7 +13,7 @@ Run: python examples/improver_contract_walkthrough.py
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.improver import (
@@ -295,15 +295,8 @@ def failure_paths() -> None:
 
     def submit_hidden_measurement():
         plan = fixture_sft_plan()
-        hidden = ImprovementPlan(
-            parent_version_id=plan.parent_version_id,
-            action=plan.action,
-            method=plan.method,
-            rationale=plan.rationale,
-            evidence_refs=plan.evidence_refs,
-            data_refs=plan.data_refs,
-            configuration=plan.configuration,
-            budget=plan.budget,
+        hidden = replace(
+            plan,
             validation=ValidationPlan("heldout_final_audit", criteria={"compare": "baseline"}),
         )
         hidden.check_against(observation, sft)
