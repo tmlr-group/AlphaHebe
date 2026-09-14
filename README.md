@@ -50,7 +50,7 @@ See [integration boundaries](docs/integration.md) for pin upgrades and limitatio
 No model API key, GPU, paid endpoint or AlphaApollo checkout is required.
 
 ```bash
-python examples/offline_source.py --output runs/offline-source
+PYTHONPATH=. python examples/offline_source.py --output runs/offline-source
 python -m alphahebe.runs runs/offline-source/history inspect offline-source
 ```
 
