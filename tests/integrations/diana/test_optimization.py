@@ -132,6 +132,71 @@ def test_split_overlap_rejected_before_output_creation(tmp_path):
     assert not (tmp_path / "absent").exists()
 
 
+def test_aggregate_gepa_reflection_retains_original_tasks_and_excludes_private_feedback(
+    tmp_path, model_endpoint
+):
+    """Real GEPA reflection sees projected task details, not evaluator-private fields."""
+    pytest.importorskip("gepa")
+    endpoint, requests = model_endpoint
+    config = configuration(endpoint)
+    training = [
+        {"id": "train-zero", "problem": "Training context: first original task.", "answer": "0"},
+        {
+            "id": "train-other",
+            "problem": "Training context: second original task.",
+            "answer": "PRIVATE_GOLD_SENTINEL",
+            "memory_mode": "PRIVATE_METADATA_SENTINEL",
+        },
+    ]
+    config["search"]["configuration"]["benchmark_config"]["problems"] = training
+    config["promotion"]["configuration"]["benchmark_config"]["problems"] = [
+        {"id": "heldout", "problem": "PRIVATE_HELDOUT_PROBLEM", "answer": "PRIVATE_HELDOUT_GOLD"}
+    ]
+    model = Reflection()
+    output = tmp_path / "aggregate"
+    result = run(config, output, reflection=model)
+    assert model.calls, "The test must capture an actual GEPA reflection request"
+    reflected = "\n".join(message["content"] for call in model.calls for message in call)
+    for task in training:
+        assert task["problem"] in reflected
+        assert task["id"] in reflected
+    assert "per_task" in reflected and "trajectory" in reflected
+    assert "predicted" in reflected and "score" in reflected
+    for private in (
+        "PRIVATE_GOLD_SENTINEL",
+        "PRIVATE_METADATA_SENTINEL",
+        "PRIVATE_HELDOUT_PROBLEM",
+        "PRIVATE_HELDOUT_GOLD",
+        "ground_truth",
+    ):
+        assert private not in reflected
+
+    solver_problems = [request["messages"][-1]["content"] for request in requests]
+    for task in training:
+        assert task["problem"] in solver_problems
+    synthetic = "Evaluate the bound training tasks using this system prompt."
+    assert synthetic not in solver_problems
+    terminal = json.loads((output / "private/method-calls.json").read_text())["state"]["terminal"]
+    baseline = json.loads(terminal["samples"][0]["completion"])
+    assert baseline["score"] == 0.5
+    assert baseline["feedback"]["per_task"] == {"train-zero": 1.0, "train-other": 0.0}
+    allowed = {"task_id", "sample_index", "problem", "predicted", "score", "trajectory"}
+    assert all(set(trace) == allowed for trace in baseline["feedback"]["traces"])
+    search_results = list((output / "private/search").glob("*/result.json"))
+    assert len(search_results) == result["trial_count"] == len(terminal["samples"])
+    for path in search_results:
+        records = json.loads(path.read_text())["records"]
+        assert {record["task_id"] for record in records} == {task["id"] for task in training}
+        assert len(records) == 2
+        private_record = next(record for record in records if record["task_id"] == "train-other")
+        assert private_record["ground_truth"] == "PRIVATE_GOLD_SENTINEL"
+        assert private_record["task_metadata"]["memory_mode"] == "PRIVATE_METADATA_SENTINEL"
+        assert private_record["rationale"]
+        assert private_record["rationale"] not in reflected
+    checkpoint = json.loads((output / "private/search-result.json").read_text())
+    assert checkpoint["search_record"]["evaluation_unit"] == "complete-training-envelope"
+
+
 def test_unchanged_gepa_winner_gets_heldout_evidence_and_can_resume(tmp_path, model_endpoint):
     pytest.importorskip("gepa")
     endpoint, requests = model_endpoint

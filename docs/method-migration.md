@@ -20,7 +20,42 @@ This composition is not the per-example Circle Packing experiment protocol.
 The existing `optimize_text` and `run_prompt_search` APIs remain available for
 per-example samplers. GEPA's optional Git pin is unchanged and verified on entry.
 
-`MetaHarnessOptimizer` adapts the basic search loop from
+### GEPA protocol boundaries
+
+The aggregate evaluation unit is a choice of this workflow adapter, **not a
+requirement of GEPA or Hebe's lifecycle**. The current `SearchTrialRunner` call
+selects a candidate artifact; its collector owns a frozen training envelope and
+returns one score for that entire execution. Consequently, this adapter supplies
+one synthetic GEPA example and charges each complete-envelope evaluation as one
+training trial. Hebe's lifecycle requires ownership, identity, budgets and a
+separate promotion boundary; it does not require aggregating examples.
+
+| Review point | Current behavior | Boundary |
+| --- | --- | --- |
+| Evaluation unit | One GEPA metric call evaluates all configured training tasks and returns the envelope score | A scoped workflow adapter, not upstream task-level selection or evaluation semantics. |
+| Task context | The synthetic sampler `problem` does not select a task. Diana receives the original problem strings from the frozen training envelope | Original solver inputs are preserved, but individual task context is not the GEPA example input in this adapter. |
+| Reflection feedback | Reflection receives the envelope score plus per-task scores and projected problem, prediction and trajectory records | Supports feedback-driven prompt reflection; does not reproduce the full upstream example-level interface or establish equivalent search quality. |
+
+Restoring task-level semantics in this workflow would require explicit task-scoped
+execution identity, journal requests and budget accounting while retaining the
+independent promotion envelope. Merely forwarding the sampler's `problem` string
+would not change which tasks the existing collector executes. The direct
+per-example GEPA APIs above remain available; this CLI does not claim that mode.
+
+The feedback projection intentionally excludes evaluator ground truth, scorer
+rationale/metadata and raw private records, and never includes held-out tasks.
+This is an allowlist of result fields, not a recursive redactor of arbitrary
+text in authorized training problems, predictions or agent trajectories.
+Those protected-evidence restrictions are lifecycle requirements. The use of one
+aggregate example and the precise training-feedback representation are adapter
+choices. Per-task scores and projected traces provide observed outcomes for
+reflection, but integration tests demonstrate their delivery and isolation, not
+that this projection is as effective as the full upstream feedback protocol.
+
+### Meta-Harness protocol boundaries
+
+`MetaHarnessOptimizer` is a **scoped Pi/TypeScript adaptation**, not a full
+reproduction of the upstream Meta-Harness protocol or experiments. It adapts the basic search loop from
 [Stanford Meta-Harness](https://github.com/stanford-iris-lab/meta-harness/tree/44b9942127847f7421db70d8c7e48407f09a3c70).
 It evaluates a baseline, supplies the evaluated population and training traces
 to a code proposer, evaluates one proposal per iteration, and updates per-task
@@ -68,6 +103,21 @@ The upstream MIT notice is retained under
 The first Meta-Harness artifact is an allowlisted Pi TypeScript extension. This
 is a narrower search space than the original full Python AgentHarness. Neither
 this port nor the demo claims a reproduction of paper results or improved quality.
+
+The scope choices have separate reasons:
+
+| Upstream/reference feature | This integration | Reason and fidelity limit |
+| --- | --- | --- |
+| Terminal-Bench reference analyzer and implementer subagents | One Codex proposer performs analysis, implementation and local checks | Deliberate proposer configuration; Hebe's lifecycle does not require collapsing the roles. The analysis/check requirements remain, but the subagent procedure is not reproduced. |
+| Proposer-memory treatment in the local Pi reference | Each proposal receives evaluated population, observations and frontier; no separate persistent proposer memory | Deliberate scope choice. Durable execution journals support recovery and evidence, not the reference's proposer-memory treatment. |
+| Arbitrary Python `AgentHarness` code in the Terminal-Bench reference | One allowlisted Pi TypeScript entrypoint in the current CLI | Deliberate runtime/search-space restriction, not a general Hebe artifact limitation. Changes to the Python harness, its dependencies or runtime are outside this adapter. |
+| Original benchmark/search loop | Hebe owns search execution records and independent promotion; Diana executes and scores explicitly configured tasks | Execution ownership, protected evidence and replay identity are lifecycle requirements. The choice of Pi/custom tasks and the tiny GSM8K smoke are scoped demonstrations, not reproductions of the original benchmark protocol. |
+
+The common method behavior retained here is population search, evaluated-parent
+selection, successful/failed trajectory analysis, one falsifiable mechanism per
+candidate, local implementation checks, strict-improvement frontiers and external
+evaluation. A claim of full upstream protocol fidelity would require additional
+proposer, runtime and benchmark work beyond these delivered capabilities.
 
 ## Run a bounded demonstration
 

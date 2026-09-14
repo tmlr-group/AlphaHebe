@@ -1,7 +1,10 @@
 """Connect the existing GEPA text engine to bounded artifact evaluations.
 
-One metric call evaluates the bound training envelope. GEPA's internal validation
-is search-visible; it never receives the independent promotion envelope.
+One metric call evaluates the bound training envelope, not one benchmark task.
+This is the workflow adapter's scope; the underlying text engine still supports
+per-example sampling. The current trial runner binds an entire envelope and has
+no task selector. GEPA's internal validation is search-visible; it never receives
+the independent promotion envelope.
 """
 
 from __future__ import annotations
@@ -55,6 +58,9 @@ class GEPAWorkflowOptimizer:
                 return self.sample_with_timeout(system_prompt, problem, timeout_s=None)
 
             def sample_with_timeout(self, system_prompt, problem, *, timeout_s):
+                # `problem` is the engine's aggregate-example label, not a solver
+                # prompt. The bound executor supplies each original task; its
+                # training feedback carries task context back to reflection.
                 try:
                     candidate = owner.replace_prompt(incumbent, system_prompt)
                     evidence = run_trial.run(
