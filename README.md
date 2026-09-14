@@ -65,6 +65,16 @@ checkout is never edited. Output must be a new directory.
 version is stored in the CAS, including the search trial that was not itself the
 final promotion execution.
 
+## Improver shared contracts
+
+`alphahebe.improver` holds the provider-neutral observation, capability, plan
+and job records for the improver loop. Print one complete fixture walkthrough,
+including the required failure examples, with:
+
+```bash
+python examples/improver_contract_walkthrough.py
+```
+
 ## Inspect, export and replay
 
 Replace the two IDs with values from the inspection output or `summary.json`:

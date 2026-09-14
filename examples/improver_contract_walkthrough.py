@@ -29,15 +29,17 @@ from alphahebe.search.model.training import TrainingCost
 
 
 def show(title: str, value: object) -> None:
-    print(f"\n== {title} ==")
+    print(f"\n== [fixture] {title} ==")
     print(json.dumps(asdict(value), indent=2, sort_keys=True, default=str))
 
 
-def rejection(title: str, build):
+def rejection(title: str, expected: str, build):
     try:
         build()
     except (ValueError, TypeError) as exc:
-        print(f"\n== {title} ==\nrejected: {exc}")
+        if expected not in str(exc):
+            raise AssertionError(f"{title} failed for an unexpected reason: {exc}") from exc
+        print(f"\n== [fixture] {title} ==\nrejected: {exc}")
     else:
         raise AssertionError(f"{title} was accepted")
 
@@ -161,10 +163,10 @@ def complete_path() -> None:
     for capability in capabilities:
         show(f"capability {capability.method}", capability)
     show("plan", plan)
-    print(f"\n== plan digest ==\n{plan.digest}")
+    print(f"\n== [fixture] plan digest ==\n{plan.digest}")
     show("job pending", pending)
     show("job running", running)
-    show("job succeeded (result)", succeeded)
+    show("job succeeded (result; fixture record, no live execution)", succeeded)
 
 
 def failure_paths() -> None:
@@ -185,7 +187,11 @@ def failure_paths() -> None:
     def submit_despite_invalid_evidence():
         fixture_sft_plan().check_against(invalid_observation, sft)
 
-    rejection("insufficient evidence refuses training", submit_despite_invalid_evidence)
+    rejection(
+        "insufficient evidence refuses training",
+        "observation is invalid",
+        submit_despite_invalid_evidence,
+    )
 
     investigate = ImprovementPlan(
         parent_version_id="version-cfea7960f0b7",
@@ -206,7 +212,11 @@ def failure_paths() -> None:
             validation=ValidationPlan("dev_exact_match"),
         ).check_against(observation, grpo)
 
-    rejection("missing GRPO prerequisites", submit_grpo_without_prerequisites)
+    rejection(
+        "missing GRPO prerequisites",
+        "is unavailable",
+        submit_grpo_without_prerequisites,
+    )
 
     def submit_hidden_measurement():
         plan = fixture_sft_plan()
@@ -223,7 +233,11 @@ def failure_paths() -> None:
         )
         hidden.check_against(observation, sft)
 
-    rejection("hidden held-out measurement", submit_hidden_measurement)
+    rejection(
+        "hidden held-out measurement",
+        "not optimization-visible",
+        submit_hidden_measurement,
+    )
 
     def plan_without_budget():
         ImprovementPlan(
@@ -235,7 +249,28 @@ def failure_paths() -> None:
             validation=ValidationPlan("dev_exact_match"),
         )
 
-    rejection("improvement without an explicit budget", plan_without_budget)
+    rejection(
+        "improvement without an explicit budget",
+        "explicit budget",
+        plan_without_budget,
+    )
+
+    def submit_configuration_missing_required_keys():
+        ImprovementPlan(
+            parent_version_id="version-cfea7960f0b7",
+            action="improve_model",
+            method="sft",
+            rationale="configuration is not fully resolved",
+            configuration={"seed": 7},
+            budget=ImprovementBudget(improver_calls=1, wall_seconds=600.0),
+            validation=ValidationPlan("dev_exact_match"),
+        ).check_against(observation, sft)
+
+    rejection(
+        "configuration missing schema-required keys",
+        "schema-required keys",
+        submit_configuration_missing_required_keys,
+    )
 
     failed = ImprovementJob(
         job_id="job-fixture-2",
@@ -261,11 +296,17 @@ def failure_paths() -> None:
         job_id="job-fixture-4",
         plan_digest="0" * 64,
         status="cancelled",
-        failure_kind="cancelled",
-        error=None,
         cost=TrainingCost(wall_seconds=1.5),
     )
-    show("job cancelled", cancelled)
+    show("job cancelled (status is its own classification)", cancelled)
+
+    uncertain = ImprovementJob(
+        job_id="job-fixture-7",
+        plan_digest="0" * 64,
+        status="uncertain",
+        error="job worker lost contact after restart; reconcile before resubmitting",
+    )
+    show("job uncertain (reconcile, do not resubmit blindly)", uncertain)
 
     def claim_improvement_without_validation():
         ImprovementJob(
@@ -279,7 +320,11 @@ def failure_paths() -> None:
             validated=False,
         )
 
-    rejection("unvalidated improvement claim", claim_improvement_without_validation)
+    rejection(
+        "unvalidated improvement claim",
+        "loaded and measured",
+        claim_improvement_without_validation,
+    )
 
     no_improvement = ImprovementJob(
         job_id="job-fixture-6",
@@ -293,6 +338,17 @@ def failure_paths() -> None:
         validated=True,
     )
     show("valid result without improvement", no_improvement)
+
+    retain = ImprovementPlan(
+        parent_version_id="version-cfea7960f0b7",
+        action="retain",
+        rationale=(
+            "measured no_improvement on execution-9c11d0eef002 and the budget no longer "
+            "covers another improver call; keep the incumbent and stop this campaign"
+        ),
+        evidence_refs=("execution-9c11d0eef002",),
+    )
+    show("retain decision after no improvement and budget exhaustion", retain)
 
 
 def main() -> None:
