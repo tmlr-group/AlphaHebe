@@ -294,10 +294,14 @@ class CodexLoopback:
         self._upstream = _Upstream(self._auth_path, proxy, timeout)
         self._default_effort = default_effort
         self._models = tuple(models)
+        if effort_pin is not None and effort_pin not in EFFORTS:
+            raise ValueError(f"effort_pin must be one of {sorted(EFFORTS)}")
         self.api_token = api_token or secrets.token_urlsafe(32)
         # An operator-pinned effort outranks any request field: middleboxes on
         # the model path (the Pi harness clamps xhigh to high) must not be
-        # able to silently downgrade the configured campaign mode.
+        # able to silently downgrade the configured campaign mode. The tool
+        # server in alphahebe.improver.tools is deliberately separate: its
+        # routes and session-token auth are a different contract.
         self._effort_pin = effort_pin
         self._server: ThreadingHTTPServer | None = None
 

@@ -229,6 +229,9 @@ def replay_campaign(journal_dir: Path, run_id: str) -> dict:
     """
 
     state = {"run_id": run_id, "decisions": [], "jobs": [], "incumbent_version": None}
+    submission_order: dict[str, int] = {}
+    incumbent_position = -1
+    measured: set[str] = set()
     for entry in parse_journal(campaign_journal_path(journal_dir, run_id)):
         kind, payload = entry.kind, entry.payload
         if kind == "decision":
@@ -237,9 +240,18 @@ def replay_campaign(journal_dir: Path, run_id: str) -> dict:
                 state["terminal"] = payload["action"]
         elif kind == "submission_accepted":
             state["jobs"].append(payload)
+            submission_order[payload["job_id"]] = len(submission_order)
         elif kind == "status_served" and payload.get("status") == "succeeded":
-            state.setdefault("measured_jobs", []).append(payload)
-            if payload.get("outcome") == "improved" and payload.get("effective_version_id"):
+            job_id = payload["job_id"]
+            if job_id not in measured:
+                measured.add(job_id)
+                state.setdefault("measured_jobs", []).append(payload)
+            if (
+                payload.get("outcome") == "improved"
+                and payload.get("effective_version_id")
+                and submission_order.get(job_id, -1) > incumbent_position
+            ):
+                incumbent_position = submission_order[job_id]
                 state["incumbent_version"] = payload["effective_version_id"]
     return state
 

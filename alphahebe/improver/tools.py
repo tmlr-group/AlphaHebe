@@ -168,17 +168,6 @@ class CampaignLedger:
             if plan.budget.training_steps is not None:
                 self._training_steps += plan.budget.training_steps
 
-    def settle(self, job: ImprovementJob, reserved: ImprovementBudget | None) -> None:
-        """Replace one submission reservation with the job's measured usage."""
-
-        with self._lock:
-            self._usage["improver_calls"] -= 1
-            if reserved is not None:
-                self._usage["target_measurements"] -= reserved.target_measurements
-                if reserved.training_steps is not None:
-                    self._training_steps -= reserved.training_steps
-            self._add_usage_locked(job.usage)
-
     def release(self, plan: ImprovementPlan) -> None:
         """Reverse a reservation when the store rejected the dispatch."""
 
@@ -210,12 +199,6 @@ class CampaignLedger:
         if usage is not None:
             with self._lock:
                 self._add_usage_locked(usage)
-
-    def record_usage(self, usage: JobUsage) -> None:
-        """Account a job's measured usage without a reservation."""
-
-        with self._lock:
-            self._add_usage_locked(usage)
 
     def _add_usage_locked(self, usage: JobUsage) -> None:
         for name in ("improver_calls", "diagnostics", "optimizer_calls"):
@@ -299,19 +282,27 @@ class ImproverToolBackend:
         return parse_journal(self._journal_path)
 
     def _truncate_torn_tail(self) -> None:
-        """Drop a crash-torn trailing line so appends start on a clean boundary."""
+        """Drop a crash-torn trailing line so appends start on a clean boundary.
+
+        Only an UNPARSEABLE unterminated tail counts as torn: a complete
+        final record that merely lost its newline is preserved.
+        """
 
         if not self._journal_path.exists():
             return
         text = self._journal_path.read_text(encoding="utf-8")
         lines = text.splitlines()
-        if text and not text.endswith("\n"):
-            lines = lines[:-1]
-        kept = []
-        for line in lines:
-            if line.strip():
-                kept.append(line)
-        if len(kept) != len(lines) or (text and not text.endswith("\n")):
+        dropped = False
+        if text and not text.endswith("\n") and lines:
+            import json as _json
+
+            try:
+                _json.loads(lines[-1])
+            except ValueError:
+                lines = lines[:-1]
+                dropped = True
+        kept = [line for line in lines if line.strip()]
+        if dropped or len(kept) != len(lines):
             self._journal_path.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
 
     def _recover(self) -> None:
@@ -340,7 +331,13 @@ class ImproverToolBackend:
                 self._ledger.rebuild_reservation(budget)
             elif entry.kind == "status_served":
                 job_id = payload["job_id"]
-                if job_id not in settled_with_usage:
+                terminal = payload.get("status") in {
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "uncertain",
+                }
+                if terminal and job_id not in settled_with_usage:
                     settled_with_usage.add(job_id)
                     self._settled.add(job_id)
                     if payload.get("usage"):
@@ -421,22 +418,35 @@ class ImproverToolBackend:
             )
             return self._status({"job_id": existing})
         # Check-and-reserve, then dispatch, all under the campaign lock:
-        # concurrent submissions cannot both pass the gate, and an identical
-        # concurrent submission can never observe a half-registered request.
+        # concurrent submissions cannot both pass the gate, and the dedup
+        # re-check closes the window where an identical concurrent submission
+        # registered between the outer lookup and this critical section.
         job_id = f"job-{plan.request_digest[:12]}"
         with self._lock:
-            self._ledger.check_and_reserve(plan)
-            try:
-                job = self._jobs.submit(plan, job_id, self.run_id)
-            except Exception:
-                # The store rejected the dispatch; release the reservation and
-                # leave the request identity unregistered for a clean retry.
+            raced = self._request_index.get((self.run_id, plan.request_digest))
+            if raced is not None:
                 self._ledger.release(plan)
-                raise
-            self._request_index[(self.run_id, plan.request_digest)] = job.job_id
-            self._jobs_index[job.job_id] = plan.request_digest
-            assert plan.budget is not None
-            self._reserved[job.job_id] = plan.budget
+                self.journal(
+                    "duplicate_submission",
+                    {"job_id": raced, "request_digest": plan.request_digest},
+                )
+                won = raced
+            else:
+                self._ledger.check_and_reserve(plan)
+                try:
+                    job = self._jobs.submit(plan, job_id, self.run_id)
+                except Exception:
+                    # The store rejected the dispatch; release the reservation
+                    # and leave the identity unregistered for a clean retry.
+                    self._ledger.release(plan)
+                    raise
+                self._request_index[(self.run_id, plan.request_digest)] = job.job_id
+                self._jobs_index[job.job_id] = plan.request_digest
+                assert plan.budget is not None
+                self._reserved[job.job_id] = plan.budget
+                won = None
+        if won is not None:
+            return self._status({"job_id": won})
         self.journal(
             "submission_accepted",
             {
@@ -622,6 +632,11 @@ class ToolServer:
                     self._respond(
                         400,
                         {"ok": False, "error": {"kind": "invalid_payload", "message": str(exc)}},
+                    )
+                except Exception as exc:  # keep the wire contract under store failures
+                    self._respond(
+                        500,
+                        {"ok": False, "error": {"kind": "internal_error", "message": str(exc)}},
                     )
 
             def _respond(self, code: int, payload: Mapping[str, object]) -> None:

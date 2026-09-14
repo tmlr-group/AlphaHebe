@@ -680,3 +680,158 @@ def test_loopback_effort_pin_overrides_clamped_requests():
     unpinned = CodexLoopback()
     payload = _chat_to_responses(body, unpinned._default_effort)
     assert payload["reasoning"] == {"effort": "high"}
+
+
+# --- Loop-2 round-3 regressions: running-poll crashes, pin, exact asserts ---
+
+
+class _RunningOnceStore(FixtureJobStore):
+    """Returns 'running' on the first poll, then the scripted terminal state."""
+
+    def __init__(self, *script) -> None:
+        super().__init__(*script)
+        self._polled: set[str] = set()
+
+    def status(self, job_id: str):
+        job = self._resolve(job_id)
+        if job.job_id not in self._polled:
+            self._polled.add(job.job_id)
+            from alphahebe.improver.contracts import ImprovementJob
+
+            return ImprovementJob(
+                job_id=job.job_id,
+                plan_digest=job.plan_digest,
+                status="running",
+                run_id=job.run_id,
+                request_digest=job.request_digest,
+                effective_configuration=job.effective_configuration,
+                submitted_at=job.submitted_at,
+            )
+        return super().status(job_id)
+
+
+def test_crash_after_running_poll_keeps_the_reservation(tmp_path):
+    store = _RunningOnceStore(ScriptedJob(outcome="improved", effective_version_id="v2"))
+    first = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    submitted = first.call("submit", _payload(plan()))
+    first.call("status", {"job_id": submitted["job_id"]})  # running poll, then crash
+    assert first.budget_snapshot()["improver_calls"] == 0
+
+    second = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    assert second.budget_snapshot()["improver_calls"] == 0
+    with pytest.raises(Exception, match="improver-call budget is exhausted"):
+        second.call("submit", _payload(plan(total_steps=4)))
+    terminal = second.call("status", {"job_id": submitted["job_id"]})
+    assert terminal["outcome"] == "improved"
+    assert second.incumbent_version == "v2"
+    assert second.budget_snapshot()["training_steps"] == 8 - 4
+
+
+def test_duplicate_resubmission_settles_and_promotes(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="improved", effective_version_id="v2"))
+    first = _backend_over(tmp_path, store)
+    submitted = first.call("submit", _payload(plan()))
+    second = _backend_over(tmp_path, store)
+    replayed = second.call("submit", _payload(plan()))
+    assert replayed["job_id"] == submitted["job_id"]
+    assert second.incumbent_version == "v2"
+    assert second.budget_snapshot()["target_measurements"] == 4 - 1
+    kinds = [entry.kind for entry in second.entries()]
+    assert kinds.count("status_served") == 1
+
+
+def test_effort_pin_overrides_the_request_field_end_to_end():
+    from alphahebe.integrations.codex_loopback import CodexLoopback
+
+    captured = {}
+
+    class StubUpstream:
+        def responses(self, payload):
+            captured.update(payload)
+            return {
+                "items": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "ok"}],
+                    }
+                ],
+                "usage": {},
+                "status": "completed",
+            }
+
+    server = CodexLoopback(effort_pin="xhigh")
+    server._upstream = StubUpstream()
+    result = server.chat_completions(
+        {
+            "model": "gpt-5.6-terra",
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "high",  # the harness clamped xhigh on the wire
+        }
+    )
+    assert captured["reasoning"] == {"effort": "xhigh"}
+    assert result["choices"][0]["message"]["content"] == "ok"
+    with pytest.raises(ValueError, match="effort_pin"):
+        CodexLoopback(effort_pin="ultra")
+
+
+def test_inflight_recovery_preserves_declared_remainders(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="improved", training_steps=4))
+    budget = ImprovementBudget(
+        improver_calls=4,
+        wall_seconds=3600.0,
+        target_measurements=4,
+        diagnostics=2,
+        training_steps=64,
+    )
+    payload = _payload(plan())
+    payload["budget"]["target_measurements"] = 2
+    first = _backend_over(tmp_path, store, budget=budget)
+    first.call("submit", payload)
+    assert first.budget_snapshot()["target_measurements"] == 2  # 4 - reserved 2
+    second = _backend_over(tmp_path, store, budget=budget)
+    assert second.budget_snapshot()["target_measurements"] == 2  # journaled budget
+
+
+def test_torn_tail_never_drops_a_valid_final_line(tmp_path):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    engine.call("observe", {})
+    engine.journal("capabilities_served", {"methods": []})
+    # A complete final record that lost only its trailing newline must survive.
+    with engine._journal_path.open("r+b") as handle:
+        handle.seek(-1, 2)
+        handle.truncate()
+    restarted = _backend_over(tmp_path, FixtureJobStore())
+    kinds = [item.kind for item in restarted.entries()]
+    assert kinds == ["observation_served", "capabilities_served"]
+
+
+def test_interior_blank_lines_survive_recovery(tmp_path):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    engine.call("observe", {})
+    engine.call("capabilities", {})
+    path = engine._journal_path
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text(lines[0] + "\n" + lines[1], encoding="utf-8")
+    restarted = _backend_over(tmp_path, FixtureJobStore())
+    kinds = [item.kind for item in restarted.entries()]
+    assert kinds == ["observation_served", "capabilities_served"]
