@@ -51,7 +51,12 @@ class PiPodmanRuntime:
         timeout: float = 900.0,
         max_tokens: int = 4096,
         system_prompt: str = SYSTEM_PROMPT,
+        network: str = "slirp4netns:allow_host_loopback=true",
     ) -> None:
+        # "host" is the fallback for hosts whose firewall rejects slirp4netns
+        # host-loopback traffic; the extension still blocks every non-improver
+        # tool, but the container then shares the host network namespace —
+        # record it as an isolation deviation when used.
         from alphadiana.harness._internal.podman_agent import validate_config
 
         self._request_config = {
@@ -65,6 +70,7 @@ class PiPodmanRuntime:
         }
         self._tool_base_url = tool_base_url
         self._session_token = session_token
+        self._network = network
         validate_config(self._request_config)
 
     def run_turn(
@@ -119,7 +125,7 @@ class PiPodmanRuntime:
                     command=["/opt/runtime/bin/python", "/opt/bridge.py"],
                     user="1000:1000",
                     workdir="/work",
-                    network="slirp4netns:allow_host_loopback=true",
+                    network=self._network,
                     volumes=[f"{candidate.resolve()}:/candidate:ro"],
                     env={"HOME": "/tmp/home", "PYTHONDONTWRITEBYTECODE": "1"},
                     extra_args=[

@@ -12,6 +12,7 @@ effort is ``xhigh`` (the terra-xhigh mode), overridable per request via a
 from __future__ import annotations
 
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -118,12 +119,13 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
         tool_calls = message.get("tool_calls") or []
         content = message.get("content")
         if content and role != "tool":
-            kind = "input_text" if role == "user" else "output_text"
+            # The Codex responses backend requires input_text blocks for every
+            # input message item, including prior assistant turns.
             inputs.append(
                 {
                     "type": "message",
                     "role": role,
-                    "content": [{"type": kind, "text": str(content)}],
+                    "content": [{"type": "input_text", "text": str(content)}],
                 }
             )
         for call in tool_calls:
@@ -214,6 +216,49 @@ def _responses_to_chat(model: str, aggregated: Mapping[str, object]) -> dict:
     }
 
 
+def _stream_chunks(result: Mapping[str, object]) -> list[dict]:
+    """Chat-completion SSE chunks for one aggregated completion."""
+
+    choice = result["choices"][0]
+    message = choice["message"]
+    base = {
+        "id": result["id"],
+        "object": "chat.completion.chunk",
+        "created": result["created"],
+        "model": result["model"],
+    }
+    chunks = [
+        {**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}
+    ]
+    if message.get("content"):
+        chunks.append(
+            {
+                **base,
+                "choices": [
+                    {"index": 0, "delta": {"content": message["content"]}, "finish_reason": None}
+                ],
+            }
+        )
+    for index, call in enumerate(message.get("tool_calls") or []):
+        delta_call = {"index": index, "id": call["id"], "type": "function"}
+        delta_call["function"] = call["function"]
+        chunks.append(
+            {
+                **base,
+                "choices": [
+                    {"index": 0, "delta": {"tool_calls": [delta_call]}, "finish_reason": None}
+                ],
+            }
+        )
+    chunks.append(
+        {
+            **base,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": choice["finish_reason"]}],
+        }
+    )
+    return chunks
+
+
 class CodexLoopback:
     """Serves an OpenAI-compatible API backed by the local Codex account."""
 
@@ -267,8 +312,21 @@ class CodexLoopback:
                 try:
                     body = json.loads(self.rfile.read(length) or b"{}")
                     result = loopback.chat_completions(body)
-                    self._respond(200, result)
+                    if os.environ.get("ALPHAHEBE_LOOPBACK_DEBUG"):
+                        finish = result["choices"][0]["finish_reason"]
+                        print(
+                            f"[loopback] model={body.get('model')} stream={body.get('stream')} "
+                            f"messages={len(body.get('messages') or [])} "
+                            f"tools={len(body.get('tools') or [])} finish={finish}",
+                            flush=True,
+                        )
+                    if body.get("stream"):
+                        self._respond_stream(200, _stream_chunks(result))
+                    else:
+                        self._respond(200, result)
                 except (ValueError, KeyError, RuntimeError) as exc:
+                    if os.environ.get("ALPHAHEBE_LOOPBACK_DEBUG"):
+                        print(f"[loopback] ERROR {exc}", flush=True)
                     self._respond(502, {"error": {"message": str(exc), "type": "loopback_error"}})
 
             def _respond(self, code: int, payload: Mapping[str, object]) -> None:
@@ -278,6 +336,17 @@ class CodexLoopback:
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+
+            def _respond_stream(self, code: int, chunks: list[dict]) -> None:
+                self.send_response(code)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                for chunk in chunks:
+                    self.wfile.write(
+                        b"data: " + json.dumps(chunk, allow_nan=False).encode() + b"\n\n"
+                    )
+                self.wfile.write(b"data: [DONE]\n\n")
 
         self._server = ThreadingHTTPServer((self._host, self._port), Handler)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
