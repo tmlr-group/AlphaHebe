@@ -1369,3 +1369,15 @@ def test_crash_mid_diagnostic_keeps_its_charge(tmp_path):
         ),
     )
     assert restarted.budget_snapshot()["diagnostics"] == 0
+
+
+def test_foreign_jobs_cannot_be_cancelled(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="no_improvement"))
+    owner = _backend_over(tmp_path, store)
+    submitted = owner.call("submit", _payload(plan()))
+    other = _backend_over(tmp_path / "other", store)
+    from alphahebe.improver.tools import ToolError
+
+    with pytest.raises(ToolError, match="not one of this campaign's jobs"):
+        other.call("cancel", {"job_id": submitted["job_id"]})
+    assert store.jobs[submitted["job_id"]].status == "running"

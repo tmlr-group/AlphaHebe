@@ -559,6 +559,13 @@ class ImproverToolBackend:
 
     def _cancel(self, arguments: Mapping[str, object]) -> dict:
         job_id = _require_job_id(arguments)
+        with self._lock:
+            owned = job_id in self._jobs_index
+        if not owned:
+            # A job another campaign owns is not this campaign's to cancel.
+            raise ToolError(
+                "unknown_job", f"job {job_id!r} is not one of this campaign's jobs"
+            )
         job = self._jobs.cancel(job_id)
         self.journal("cancel_requested", {"job_id": job.job_id, "status": job.status})
         return _record_dict(job)
