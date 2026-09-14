@@ -246,13 +246,13 @@ class CampaignLedger:
             snapshot = {
                 name: None
                 if getattr(self._initial, name) is None
-                else getattr(self._initial, name) - used
+                else max(0, getattr(self._initial, name) - used)
                 for name, used in self._usage.items()
             }
             snapshot["training_steps"] = (
                 None
                 if self._initial.training_steps is None
-                else self._initial.training_steps - self._training_steps
+                else max(0, self._initial.training_steps - self._training_steps)
             )
             return snapshot
 
@@ -354,6 +354,8 @@ class ImproverToolBackend:
                 budget = ImprovementBudget(**fields)
                 self._reserved[job_id] = budget
                 self._ledger.rebuild_reservation(budget)
+            elif entry.kind == "diagnostic_completed":
+                self._ledger.charge_diagnostic()
             elif entry.kind == "status_served":
                 job_id = payload["job_id"]
                 terminal = payload.get("status") in {
@@ -450,7 +452,7 @@ class ImproverToolBackend:
         with self._lock:
             raced = self._request_index.get((self.run_id, plan.request_digest))
             if raced is not None:
-                self._ledger.release(plan)
+                # This call reserved nothing; the winner's reservation stands.
                 self.journal(
                     "duplicate_submission",
                     {"job_id": raced, "request_digest": plan.request_digest},
@@ -470,19 +472,21 @@ class ImproverToolBackend:
                 assert plan.budget is not None
                 self._reserved[job.job_id] = plan.budget
                 won = None
+                # Journaled under the same lock as registration, so recovery
+                # order can never invert against in-memory submission order.
+                self.journal(
+                    "submission_accepted",
+                    {
+                        "job_id": job.job_id,
+                        "request_digest": plan.request_digest,
+                        "plan_digest": plan.digest,
+                        "action": plan.action,
+                        "method": plan.method,
+                        "budget": _record_dict(plan.budget),
+                    },
+                )
         if won is not None:
             return self._status({"job_id": won})
-        self.journal(
-            "submission_accepted",
-            {
-                "job_id": job.job_id,
-                "request_digest": plan.request_digest,
-                "plan_digest": plan.digest,
-                "action": plan.action,
-                "method": plan.method,
-                "budget": _record_dict(plan.budget),
-            },
-        )
         return _record_dict(job)
 
     def _status(self, arguments: Mapping[str, object]) -> dict:
@@ -491,10 +495,12 @@ class ImproverToolBackend:
         if job.status in {"succeeded", "failed", "cancelled", "uncertain"}:
             with self._lock:
                 first_terminal = job.job_id not in self._settled
-                if first_terminal:
+                if first_terminal and job.job_id in self._jobs_index:
+                    # Only own submissions settle; a foreign job poll tracks
+                    # nothing, so a later own submission of the same request
+                    # can still settle and promote.
                     self._settled.add(job.job_id)
-                    if job.job_id in self._jobs_index:
-                        self._ledger.settle_usage(self._reserved.get(job.job_id), job.usage)
+                    self._ledger.settle_usage(self._reserved.get(job.job_id), job.usage)
                 promotion = (
                     first_terminal
                     and job.status == "succeeded"

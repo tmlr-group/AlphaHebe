@@ -1041,3 +1041,135 @@ def test_tool_server_maps_internal_errors_to_structured_500(tmp_path):
         assert body["error"]["kind"] == "internal_error"
     finally:
         server.stop()
+
+
+# --- Loop-2 round-5 regressions: raced branch, foreign-then-own, diagnostics ---
+
+
+class _OnceMissingIndex(dict):
+    """A request index whose get() misses exactly once, forcing the raced path."""
+
+    def __init__(self, target):
+        super().__init__(target)
+        self._missed = False
+
+    def get(self, key, default=None):
+        if not self._missed:
+            self._missed = True
+            return default
+        return super().get(key, default)
+
+
+def test_raced_branch_never_releases_the_winners_reservation(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="no_improvement"))
+    engine = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    payload = _payload(plan())
+    first = engine.call("submit", dict(payload))
+    assert engine.budget_snapshot()["improver_calls"] == 0  # winner reserved
+    # Force the raced interleaving: outer lookup misses, inner re-check hits.
+    engine._request_index = _OnceMissingIndex(engine._request_index)
+    duplicate = engine.call("submit", dict(payload, rationale="regenerated"))
+    assert duplicate["job_id"] == first["job_id"]
+    snapshot = engine.budget_snapshot()
+    assert snapshot["improver_calls"] == 0  # the loser refunded nothing
+    assert snapshot["target_measurements"] == 0
+
+
+def test_foreign_poll_then_own_submit_still_settles(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="improved", effective_version_id="v2"))
+    owner = _backend_over(tmp_path, store)
+    submitted = owner.call("submit", _payload(plan()))
+
+    other_dir = tmp_path / "other"
+    other = _backend_over(other_dir, store)
+    other.call("status", {"job_id": submitted["job_id"]})  # foreign terminal poll
+    # Campaign two now submits the same request through the shared store and
+    # polls it: its own submission must still settle and promote.
+    own = other.call("submit", _payload(plan()))
+    observed = other.call("status", {"job_id": own["job_id"]})
+    assert observed["outcome"] == "improved"
+    assert other.incumbent_version == "v2"
+    assert other.budget_snapshot()["improver_calls"] == 4 - 1
+
+
+def test_diagnostics_budget_survives_a_restart(tmp_path):
+    class FixtureDiagnostics:
+        def diagnose(self, operation, parameters):
+            return observation()
+
+    budget = ImprovementBudget(
+        improver_calls=2, wall_seconds=3600.0, target_measurements=2, diagnostics=1
+    )
+    first = _backend_over(
+        tmp_path, FixtureJobStore(), budget=budget, diagnostics=FixtureDiagnostics()
+    )
+    first.call(
+        "diagnose",
+        {
+            "operation": "rerun_measurement",
+            "parameters": {},
+            "budget": {"improver_calls": 1, "wall_seconds": 60.0, "diagnostics": 1},
+        },
+    )
+    assert first.budget_snapshot()["diagnostics"] == 0
+    second = _backend_over(
+        tmp_path, FixtureJobStore(), budget=budget, diagnostics=FixtureDiagnostics()
+    )
+    assert second.budget_snapshot()["diagnostics"] == 0  # recovered, not refunded
+    from alphahebe.improver.tools import ToolError
+
+    with pytest.raises(ToolError, match="diagnostics budget is exhausted"):
+        second.call(
+            "diagnose",
+            {
+                "operation": "rerun_measurement",
+                "parameters": {},
+                "budget": {"improver_calls": 1, "wall_seconds": 60.0, "diagnostics": 1},
+            },
+        )
+
+
+def test_snapshot_never_reports_negative_remainders(tmp_path):
+    from alphahebe.improver.contracts import JobUsage
+
+    class OverReportingStore(FixtureJobStore):
+        def status(self, job_id):
+            job = self._resolve(job_id)
+            if job.status == "running":
+                job = ImprovementJob(
+                    job_id=job.job_id,
+                    plan_digest=job.plan_digest,
+                    status="succeeded",
+                    run_id=job.run_id,
+                    request_digest=job.request_digest,
+                    effective_version_id="v-huge",
+                    effective_configuration=job.effective_configuration,
+                    artifacts=("v-huge",),
+                    measurement_refs=("e1",),
+                    outcome="improved",
+                    validated=True,
+                    usage=JobUsage(
+                        improver_calls=10**9,
+                        target_measurements=10**9,
+                        training_steps=10**9,
+                    ),
+                )
+                self.jobs[job.job_id] = job
+            return job
+
+    engine = _backend_over(tmp_path, OverReportingStore())
+    submitted = engine.call("submit", _payload(plan()))
+    engine.call("status", {"job_id": submitted["job_id"]})
+    for axis, remaining in engine.budget_snapshot().items():
+        if remaining is not None:
+            assert remaining >= 0, axis

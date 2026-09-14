@@ -91,6 +91,11 @@ results are labeled separately from fixture execution results:
 PYTHONPATH=. ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
 ```
 
+On hosts whose firewall rejects slirp4netns host-loopback traffic, pass
+`--network host`: the container then shares the host network namespace, which
+the run journals as an explicit isolation deviation (the extension still
+blocks every non-improver tool).
+
 ## Inspect, export and replay
 
 Replace the two IDs with values from the inspection output or `summary.json`:
