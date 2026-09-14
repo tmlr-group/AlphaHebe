@@ -104,6 +104,7 @@ for what is retained, what is exercised, and which integrations need explicit
 model/adapter bindings. A placeholder directory does not advertise tool optimization.
 
 - [Architecture and provider integration](docs/integration.md)
+- [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
 - [Development rules](AGENTS.md)
