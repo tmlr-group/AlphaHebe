@@ -45,13 +45,14 @@ IMPROVER_CONTRACT_SCHEMA = "alphahebe.improver-contract.v1"
 
 #: Observation target kinds. ``model`` maps to model artifacts;
 #: ``harness_source`` to ``artifact_kind == "source"`` trees and
-#: ``harness_config`` to serialized/native configuration artifacts. The
+#: ``harness_config`` to serialized/native configuration artifacts
+#: (including committed ``workflow`` configs and ``prompt`` artifacts). The
 #: observation adapter (B) applies this mapping; no other classification
 #: authority exists.
 HARNESS_TARGET_KINDS = frozenset({"harness_config", "harness_source"})
 TARGET_KINDS = frozenset({"model", *HARNESS_TARGET_KINDS})
 CAPABILITY_TARGET_KINDS = frozenset({"model", "harness"})
-EXECUTION_KINDS = frozenset({"search", "promotion", "measurement", "diagnostic"})
+EXECUTION_KINDS = frozenset({"search", "promotion", "training", "measurement", "diagnostic"})
 PLAN_ACTIONS = frozenset({"improve_model", "improve_harness", "investigate", "retain", "stop"})
 IMPROVE_ACTIONS = frozenset({"improve_model", "improve_harness"})
 JOB_STATUSES = frozenset(
@@ -151,8 +152,14 @@ class Observation:
     ``permitted_measurements`` names the optimization-visible measurement
     fields declared before execution (held-out and final-audit fields stay
     out); the names are bound to the run's evaluation manifest and stable
-    across observations of one run. ``measured`` carries the current values of
-    any subset of those fields; a missing field was not measured, not zero.
+    across observations of one run — the adapter derives them from the
+    declaring evaluation's benchmark/scorer identity. Model-target
+    observations additionally require a declared non-protected
+    dev-measurement evaluation: today's model flow only records protected
+    promotion evaluations, so B's adapter must add that producer before
+    ``improve_model`` plans can pass the submission boundary. ``measured``
+    carries the current values of any subset of those fields; a missing field
+    was not measured, not zero.
     """
 
     run_id: str
@@ -320,7 +327,8 @@ class ImprovementBudget:
     A cap of zero forbids that activity. ``training_steps`` of ``None`` leaves
     training uncapped, but a plan whose configuration declares ``total_steps``
     must cap them (``check_against`` refuses the combination); methods naming
-    their step key differently are validated executor-side.
+    their step key differently, and optimizer-call coverage for harness
+    methods, are validated executor-side.
     """
 
     improver_calls: int
@@ -582,8 +590,11 @@ class ImprovementJob:
             _require_non_empty(self.effective_version_id, "effective_version_id")
         if self.submitted_at is not None:
             _require_non_empty(self.submitted_at, "submitted_at")
+            candidate = (
+                self.submitted_at[:-1] + "+00:00" if self.submitted_at.endswith("Z") else None
+            )
             try:
-                datetime.fromisoformat(self.submitted_at)
+                datetime.fromisoformat(candidate or self.submitted_at)
             except ValueError as exc:
                 raise ValueError("submitted_at must be an ISO 8601 timestamp") from exc
         object.__setattr__(

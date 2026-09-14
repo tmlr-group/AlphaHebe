@@ -86,12 +86,15 @@ def fixture_observation() -> Observation:
     )
 
 
+GRPO_REQUIRED_KEYS = tuple(key for key in SFT_REQUIRED_KEYS if key != "data_selection")
+
+
 def fixture_capabilities() -> tuple[MethodCapability, ...]:
     return (
         MethodCapability(
             method="sft",
             target_kind="model",
-            supported_artifacts=frozenset({"model_checkpoint"}),
+            supported_artifacts=frozenset({"model"}),
             available=True,
             prerequisites=(
                 MethodPrerequisite("eligible training data", True),
@@ -102,13 +105,13 @@ def fixture_capabilities() -> tuple[MethodCapability, ...]:
         MethodCapability(
             method="grpo",
             target_kind="model",
-            supported_artifacts=frozenset({"model_checkpoint"}),
+            supported_artifacts=frozenset({"model"}),
             available=False,
             unavailable_reason="no on-policy sampler for this harness",
             prerequisites=(
                 MethodPrerequisite("on-policy sampler", False, "harness lacks grouped sampling"),
             ),
-            configuration_schema={"type": "object", "required": ["total_steps", "group_size"]},
+            configuration_schema={"type": "object", "required": list(GRPO_REQUIRED_KEYS)},
         ),
     )
 

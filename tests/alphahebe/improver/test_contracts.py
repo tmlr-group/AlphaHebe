@@ -40,7 +40,7 @@ def sft_capability(**overrides) -> MethodCapability:
     fields = {
         "method": "sft",
         "target_kind": "model",
-        "supported_artifacts": frozenset({"model_checkpoint"}),
+        "supported_artifacts": frozenset({"model"}),
         "available": True,
         "prerequisites": (MethodPrerequisite("training runtime", True),),
         "configuration_schema": {"type": "object", "required": ["total_steps"]},
@@ -55,6 +55,7 @@ def sft_plan(**overrides) -> ImprovementPlan:
         "action": "improve_model",
         "method": "sft",
         "rationale": "fixture rationale",
+        "evidence_refs": ("execution-1", "execution-2"),
         "configuration": {"total_steps": 2},
         "budget": ImprovementBudget(
             improver_calls=1, wall_seconds=60.0, target_measurements=1, training_steps=2
@@ -97,6 +98,21 @@ def test_permits_declares_visibility():
     assert not observation.permits("heldout_final_audit")
 
 
+def test_target_kind_vocabulary_is_enforced():
+    with pytest.raises(ValueError, match="target_kind must be one of"):
+        valid_observation(target_kind="dataset")
+
+
+def test_plan_action_vocabulary_is_enforced():
+    with pytest.raises(ValueError, match="action must be one of"):
+        sft_plan(action="train")
+
+
+def test_job_status_vocabulary_is_enforced():
+    with pytest.raises(ValueError, match="status must be one of"):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="done")
+
+
 def test_schema_version_defaults_and_is_validated():
     assert valid_observation().schema_version == IMPROVER_CONTRACT_SCHEMA
     with pytest.raises(ValueError, match="schema_version"):
@@ -117,6 +133,8 @@ def test_unknown_execution_status_is_rejected():
 def test_execution_kind_vocabulary_is_enforced():
     with pytest.raises(ValueError, match="kind must be one of"):
         ExecutionReference(execution_id="e1", kind="audit", status="complete")
+    training = ExecutionReference(execution_id="e1", kind="training", status="complete")
+    assert training.kind == "training"
 
 
 @pytest.mark.parametrize(
@@ -291,8 +309,21 @@ def test_request_digest_ignores_rationale_and_evidence_order():
         rationale="the same submission described differently after a restart",
         evidence_refs=tuple(reversed(first.evidence_refs)),
     )
+    assert first.evidence_refs != reworded.evidence_refs
     assert first.digest != reworded.digest
     assert first.request_digest == reworded.request_digest
+
+
+def test_request_digest_ignores_budget_and_criteria():
+    first = sft_plan()
+    changed = sft_plan(
+        budget=ImprovementBudget(
+            improver_calls=2, wall_seconds=120.0, target_measurements=1, training_steps=4
+        ),
+        validation=ValidationPlan("dev_score", criteria={"compare": "baseline"}),
+    )
+    assert first.digest != changed.digest
+    assert first.request_digest == changed.request_digest
 
 
 def test_request_digest_is_sensitive_to_configuration():
@@ -744,6 +775,13 @@ def test_submitted_at_must_be_iso8601():
         submitted_at="2026-09-14T12:00:00+00:00",
     )
     assert job.submitted_at == "2026-09-14T12:00:00+00:00"
+    zulu = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        status="pending",
+        submitted_at="2026-09-14T12:00:00Z",
+    )
+    assert zulu.submitted_at == "2026-09-14T12:00:00Z"
 
 
 def test_job_carries_the_plan_request_digest():
@@ -818,13 +856,7 @@ def test_walkthrough_prints_fixture_banner_and_all_seven_rejections(capsys):
     ):
         assert title in out, f"missing rejection scenario: {title}"
     assert out.count("rejected:") == 7
-
-
-def test_walkthrough_shows_retain_after_no_improvement(capsys):
-    load_walkthrough().main()
-    out = capsys.readouterr().out
-    assert "retain decision" in out
-    assert "no_improvement" in out
+    assert "retain decision" in out and "no_improvement" in out
 
 
 def test_walkthrough_configuration_binds_a_real_training_request():
@@ -835,3 +867,103 @@ def test_walkthrough_configuration_binds_a_real_training_request():
     assert request.total_steps == 8
     rerun = module.fixture_sft_configuration()
     assert module.ModelTrainingRequest.from_dict(rerun).digest == request.digest
+
+
+# --- type guards across record families ---
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("trajectories", ("not-a-reference",)),
+        ("executions", ("not-a-reference",)),
+        ("errors", (42,)),
+    ],
+)
+def test_observation_item_types_are_enforced(field, value):
+    with pytest.raises((TypeError, ValueError)):
+        valid_observation(**{field: value})
+
+
+def test_capability_item_types_are_enforced():
+    with pytest.raises(TypeError, match="prerequisites must contain"):
+        sft_capability(prerequisites=("runtime",))
+    with pytest.raises(TypeError, match="available must be a boolean"):
+        sft_capability(available="yes")
+    with pytest.raises(ValueError, match="must declare its supported artifacts"):
+        sft_capability(supported_artifacts=frozenset())
+
+
+def test_prerequisite_satisfied_must_be_boolean():
+    with pytest.raises(TypeError, match="satisfied must be a boolean"):
+        MethodPrerequisite("runtime", "yes")
+
+
+def test_trajectory_available_must_be_boolean():
+    with pytest.raises(TypeError, match="available must be a boolean"):
+        TrajectoryReference(location="l", media_type="jsonl", available="yes")
+
+
+def test_plan_item_types_are_enforced():
+    with pytest.raises(TypeError, match="data_refs must contain"):
+        sft_plan(data_refs=("selection",))
+    with pytest.raises(TypeError, match="validation must be a ValidationPlan"):
+        sft_plan(validation={"measurement": "dev_score"})
+    with pytest.raises(TypeError, match="budget must be an ImprovementBudget"):
+        sft_plan(budget={"improver_calls": 1})
+
+
+def test_check_against_type_guards():
+    with pytest.raises(TypeError, match="observation must be an Observation"):
+        sft_plan().check_against("observation", sft_capability())
+    with pytest.raises(TypeError, match="capability must be a MethodCapability"):
+        sft_plan().check_against(valid_observation(), "capability")
+
+
+def test_budget_value_errors_are_enforced():
+    with pytest.raises(ValueError, match="diagnostics must be non-negative"):
+        ImprovementBudget(improver_calls=1, wall_seconds=60.0, diagnostics=-1)
+    with pytest.raises(ValueError, match="training_steps"):
+        ImprovementBudget(improver_calls=1, wall_seconds=60.0, training_steps=-1)
+    with pytest.raises(TypeError, match="wall_seconds must be numeric"):
+        ImprovementBudget(improver_calls=1, wall_seconds="60")
+
+
+def test_succeeded_job_cannot_carry_failure_kind():
+    with pytest.raises(ValueError, match="succeeded job carries no failure"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            status="succeeded",
+            outcome="inconclusive",
+            failure_kind="execution_error",
+        )
+
+
+@pytest.mark.parametrize("status", ["cancelled", "uncertain"])
+def test_terminal_non_failed_jobs_are_classified_by_status_alone(status):
+    fields = {"status": status}
+    if status == "uncertain":
+        fields["error"] = "worker lost contact after restart"
+    with pytest.raises(ValueError, match="classified by its status alone"):
+        ImprovementJob(
+            job_id="job-1", plan_digest="0" * 64, failure_kind="execution_error", **fields
+        )
+
+
+def test_job_cost_must_be_training_cost():
+    with pytest.raises(TypeError, match="cost must be a TrainingCost"):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", cost={})
+
+
+def test_improvement_requires_a_method_name():
+    with pytest.raises(ValueError, match="method must be a non-empty string"):
+        ImprovementPlan(
+            parent_version_id="version-a",
+            action="improve_model",
+            method="",
+            rationale="fixture",
+            configuration={"total_steps": 2},
+            budget=ImprovementBudget(improver_calls=1, wall_seconds=60.0),
+            validation=ValidationPlan("dev_score"),
+        )
