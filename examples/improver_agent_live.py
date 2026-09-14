@@ -38,6 +38,12 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("runs/improver-live"))
     parser.add_argument("--model", default="gpt-5.6-terra")
     parser.add_argument("--effort", default="xhigh")
+    parser.add_argument(
+        "--network",
+        default=os.environ.get("ALPHAHEBE_PI_NETWORK", "slirp4netns:allow_host_loopback=true"),
+        help="container network mode; use 'host' where the host firewall "
+        "rejects slirp host-loopback traffic (recorded as an isolation deviation)",
+    )
     args = parser.parse_args()
 
     image = os.environ.get("ALPHAHEBE_PI_IMAGE", "")
@@ -65,14 +71,18 @@ def main() -> None:
     print(f"[live] tool server: {tools.url()} | loopback: {loopback.url()}")
     print("[live] model:", args.model, "| effort:", args.effort)
     try:
+        rewrite = container_loopback_url if args.network.startswith("slirp") else (lambda u: u)
         runtime = PiPodmanRuntime(
             image=image,
-            api_base=container_loopback_url(loopback.url()),
-            tool_base_url=container_loopback_url(tools.url()),
+            api_base=rewrite(loopback.url()),
+            tool_base_url=rewrite(tools.url()),
             session_token=tools.session_token,
             model=args.model,
             reasoning=args.effort,
+            network=args.network,
         )
+        if args.network == "host":
+            print("[live] isolation deviation: container shares the host network namespace")
         campaign = ImproverCampaign(backend=backend, runtime=runtime, max_turns=3)
         state = campaign.run()
         print(f"[live] terminal: {state.terminal} | turns: {state.turns}")
