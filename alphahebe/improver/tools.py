@@ -142,57 +142,74 @@ class CampaignLedger:
         }
         self._training_steps = 0
 
-    def check_submission(self, plan: ImprovementPlan) -> None:
-        """Refuse a plan the remaining campaign budget cannot cover."""
-        with self._lock:
-            self._check_submission_locked(plan)
+    def check_and_reserve(self, plan: ImprovementPlan) -> None:
+        """Atomically refuse an uncoverable plan or charge its declared budget.
 
-    def _check_submission_locked(self, plan: ImprovementPlan) -> None:
-        assert plan.budget is not None
-        if self._usage["improver_calls"] >= self._initial.improver_calls:
-            raise ToolError("budget_exhausted", "campaign improver-call budget is exhausted")
-        if self._usage["target_measurements"] >= self._initial.target_measurements:
-            raise ToolError("budget_exhausted", "campaign measurement budget is exhausted")
-        if (
-            plan.budget.target_measurements
-            > self._initial.target_measurements - self._usage["target_measurements"]
-        ):
-            raise ToolError("budget_exhausted", "plan measurement budget exceeds what remains")
-        if plan.budget.training_steps is not None and (
-            self._initial.training_steps is not None
-            and plan.budget.training_steps > self._initial.training_steps - self._training_steps
-        ):
-            raise ToolError("budget_exhausted", "plan training budget exceeds what remains")
-
-    def reserve(self, plan: ImprovementPlan) -> None:
-        """Charge the plan's declared budget at submission time."""
+        Check and reserve share one ledger lock, so concurrent submissions
+        cannot both pass the gate against the same remainder.
+        """
 
         assert plan.budget is not None
         with self._lock:
+            if self._usage["improver_calls"] >= self._initial.improver_calls:
+                raise ToolError("budget_exhausted", "campaign improver-call budget is exhausted")
+            if (
+                plan.budget.target_measurements
+                > self._initial.target_measurements - self._usage["target_measurements"]
+            ):
+                raise ToolError("budget_exhausted", "plan measurement budget exceeds what remains")
+            if plan.budget.training_steps is not None and (
+                self._initial.training_steps is not None
+                and plan.budget.training_steps > self._initial.training_steps - self._training_steps
+            ):
+                raise ToolError("budget_exhausted", "plan training budget exceeds what remains")
             self._usage["improver_calls"] += 1
             self._usage["target_measurements"] += plan.budget.target_measurements
             if plan.budget.training_steps is not None:
                 self._training_steps += plan.budget.training_steps
 
-    def settle(self, job: ImprovementJob, reserved_steps: int | None = None) -> None:
+    def settle(self, job: ImprovementJob, reserved: ImprovementBudget | None) -> None:
         """Replace one submission reservation with the job's measured usage."""
 
         with self._lock:
             self._usage["improver_calls"] -= 1
-            self._usage["target_measurements"] -= 1
-            if reserved_steps is not None:
-                self._training_steps -= reserved_steps
+            if reserved is not None:
+                self._usage["target_measurements"] -= reserved.target_measurements
+                if reserved.training_steps is not None:
+                    self._training_steps -= reserved.training_steps
             self._add_usage_locked(job.usage)
 
     def release(self, plan: ImprovementPlan) -> None:
         """Reverse a reservation when the store rejected the dispatch."""
 
-        assert plan.budget is not None
+        self.release_budget(plan.budget)
+
+    def release_budget(self, reserved: ImprovementBudget | None) -> None:
+        """Reverse one reservation (fixed amounts, no measured usage)."""
+
         with self._lock:
             self._usage["improver_calls"] -= 1
-            self._usage["target_measurements"] -= plan.budget.target_measurements
-            if plan.budget.training_steps is not None:
-                self._training_steps -= plan.budget.training_steps
+            if reserved is not None:
+                self._usage["target_measurements"] -= reserved.target_measurements
+                if reserved.training_steps is not None:
+                    self._training_steps -= reserved.training_steps
+
+    def rebuild_reservation(self, reserved: ImprovementBudget) -> None:
+        """Re-create a journaled reservation during recovery (no gate)."""
+
+        with self._lock:
+            self._usage["improver_calls"] += 1
+            self._usage["target_measurements"] += reserved.target_measurements
+            if reserved.training_steps is not None:
+                self._training_steps += reserved.training_steps
+
+    def settle_usage(self, reserved: ImprovementBudget | None, usage: JobUsage | None) -> None:
+        """Release one reservation and account its measured usage, if any."""
+
+        self.release_budget(reserved)
+        if usage is not None:
+            with self._lock:
+                self._add_usage_locked(usage)
 
     def record_usage(self, usage: JobUsage) -> None:
         """Account a job's measured usage without a reservation."""
@@ -258,12 +275,14 @@ class ImproverToolBackend:
         self._jobs_index: dict[str, str] = {}
         self._request_index: dict[tuple[str, str], str] = {}
         self._settled: set[str] = set()
-        self._reserved_steps: dict[str, int | None] = {}
+        self._reserved: dict[str, ImprovementBudget] = {}
+        self._incumbent_position: int = -1
         self._journal_path = campaign_journal_path(journal_dir, run_id)
         journal_dir.mkdir(parents=True, exist_ok=True)
         self._sequence = 0
         self._journal_lock = threading.Lock()
         self.incumbent_version: str | None = None
+        self._truncate_torn_tail()
         self._recover()
 
     # -- journal -----------------------------------------------------------
@@ -279,24 +298,66 @@ class ImproverToolBackend:
     def entries(self) -> tuple[JournalEntry, ...]:
         return parse_journal(self._journal_path)
 
+    def _truncate_torn_tail(self) -> None:
+        """Drop a crash-torn trailing line so appends start on a clean boundary."""
+
+        if not self._journal_path.exists():
+            return
+        text = self._journal_path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        if text and not text.endswith("\n"):
+            lines = lines[:-1]
+        kept = []
+        for line in lines:
+            if line.strip():
+                kept.append(line)
+        if len(kept) != len(lines) or (text and not text.endswith("\n")):
+            self._journal_path.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
+
     def _recover(self) -> None:
-        """Replay the journal so a restarted campaign reconciles, not resubmits."""
+        """Replay the journal so a restarted campaign reconciles, not resubmits.
+
+        Accepted jobs re-reserve their journaled plan budget (in-flight jobs
+        keep their reservation), terminal ``status_served`` entries settle it
+        against measured usage, and incumbent promotion follows submission
+        order so an older job can never regress it.
+        """
 
         settled_with_usage: set[str] = set()
         for entry in self.entries():
             self._sequence = max(self._sequence, entry.sequence)
             payload = entry.payload
             if entry.kind == "submission_accepted":
-                self._request_index[(self.run_id, payload["request_digest"])] = payload["job_id"]
-                self._jobs_index[payload["job_id"]] = payload["request_digest"]
-                self._settled.add(payload["job_id"])
+                job_id = payload["job_id"]
+                self._request_index[(self.run_id, payload["request_digest"])] = job_id
+                self._jobs_index[job_id] = payload["request_digest"]
+                fields = dict(payload.get("budget") or {})
+                if not fields:
+                    # Conservative legacy fallback for pre-budget journals.
+                    fields = {"improver_calls": 1, "wall_seconds": 1.0, "target_measurements": 1}
+                budget = ImprovementBudget(**fields)
+                self._reserved[job_id] = budget
+                self._ledger.rebuild_reservation(budget)
             elif entry.kind == "status_served":
                 job_id = payload["job_id"]
-                if job_id not in settled_with_usage and payload.get("usage"):
+                if job_id not in settled_with_usage:
                     settled_with_usage.add(job_id)
-                    self._ledger.record_usage(JobUsage(**dict(payload["usage"])))
-                if payload.get("outcome") == "improved" and payload.get("effective_version_id"):
-                    self.incumbent_version = payload["effective_version_id"]
+                    self._settled.add(job_id)
+                    if payload.get("usage"):
+                        self._ledger.settle_usage(
+                            self._reserved.get(job_id), JobUsage(**dict(payload["usage"]))
+                        )
+                    else:
+                        self._ledger.settle_usage(self._reserved.get(job_id), None)
+                if (
+                    payload.get("outcome") == "improved"
+                    and payload.get("effective_version_id")
+                    and job_id in self._jobs_index
+                ):
+                    position = list(self._jobs_index).index(job_id)
+                    if position > self._incumbent_position:
+                        self._incumbent_position = position
+                        self.incumbent_version = payload["effective_version_id"]
 
     # -- tools -------------------------------------------------------------
 
@@ -347,19 +408,24 @@ class ImproverToolBackend:
                 {"reason": str(exc), "request_digest": plan.request_digest},
             )
             raise ToolError("invalid_submission", str(exc)) from exc
-        self._ledger.check_submission(plan)
-        job_id = f"job-{plan.request_digest[:12]}"
-        # Reserve and dispatch under the campaign lock: an identical concurrent
-        # or restarted submission can never observe a half-registered request.
+        # Dedup is free and comes first: an exhausted budget must not block a
+        # restarted agent from reconciling its own earlier request. The
+        # duplicate resolves through the normal status path (settling usage
+        # and journaling) outside the campaign lock.
         with self._lock:
             existing = self._request_index.get((self.run_id, plan.request_digest))
-            if existing is not None:
-                self.journal(
-                    "duplicate_submission",
-                    {"job_id": existing, "request_digest": plan.request_digest},
-                )
-                return _record_dict(self._jobs.status(existing))
-            self._ledger.reserve(plan)
+        if existing is not None:
+            self.journal(
+                "duplicate_submission",
+                {"job_id": existing, "request_digest": plan.request_digest},
+            )
+            return self._status({"job_id": existing})
+        # Check-and-reserve, then dispatch, all under the campaign lock:
+        # concurrent submissions cannot both pass the gate, and an identical
+        # concurrent submission can never observe a half-registered request.
+        job_id = f"job-{plan.request_digest[:12]}"
+        with self._lock:
+            self._ledger.check_and_reserve(plan)
             try:
                 job = self._jobs.submit(plan, job_id, self.run_id)
             except Exception:
@@ -369,7 +435,8 @@ class ImproverToolBackend:
                 raise
             self._request_index[(self.run_id, plan.request_digest)] = job.job_id
             self._jobs_index[job.job_id] = plan.request_digest
-            self._reserved_steps[job.job_id] = plan.budget.training_steps
+            assert plan.budget is not None
+            self._reserved[job.job_id] = plan.budget
         self.journal(
             "submission_accepted",
             {
@@ -378,6 +445,7 @@ class ImproverToolBackend:
                 "plan_digest": plan.digest,
                 "action": plan.action,
                 "method": plan.method,
+                "budget": _record_dict(plan.budget),
             },
         )
         return _record_dict(job)
@@ -390,13 +458,18 @@ class ImproverToolBackend:
                 first_terminal = job.job_id not in self._settled
                 if first_terminal:
                     self._settled.add(job.job_id)
-                    if job.job_id in self._jobs_index:
-                        self._ledger.settle(job, self._reserved_steps.get(job.job_id))
-                    else:
-                        self._ledger.record_usage(job.usage)
-            if first_terminal and job.status == "succeeded" and job.outcome == "improved":
-                assert job.effective_version_id is not None
-                self.incumbent_version = job.effective_version_id
+                    self._ledger.settle_usage(self._reserved.get(job.job_id), job.usage)
+                promotion = (
+                    first_terminal
+                    and job.status == "succeeded"
+                    and job.outcome == "improved"
+                    and job.effective_version_id is not None
+                    and job.job_id in self._jobs_index
+                    and list(self._jobs_index).index(job.job_id) > self._incumbent_position
+                )
+                if promotion:
+                    self._incumbent_position = list(self._jobs_index).index(job.job_id)
+                    self.incumbent_version = job.effective_version_id
         self.journal(
             "status_served",
             {

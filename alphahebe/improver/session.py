@@ -21,7 +21,6 @@ from typing import Protocol
 
 from alphahebe.improver.contracts import (
     PLAN_ACTIONS,
-    ImprovementPlan,
     Observation,
 )
 from alphahebe.improver.tools import (
@@ -243,20 +242,6 @@ def replay_campaign(journal_dir: Path, run_id: str) -> dict:
             if payload.get("outcome") == "improved" and payload.get("effective_version_id"):
                 state["incumbent_version"] = payload["effective_version_id"]
     return state
-
-
-def decision_plan(decision: Mapping[str, object]) -> ImprovementPlan | None:
-    """Build the contract record for an evidence-only terminal decision."""
-
-    action = decision.get("action")
-    if action not in {"investigate", "retain", "stop"}:
-        return None
-    return ImprovementPlan(
-        parent_version_id=str(decision.get("parent_version_id") or "unknown"),
-        action=action,
-        rationale=str(decision.get("rationale") or ""),
-        evidence_refs=tuple(decision.get("evidence_refs") or ()),
-    )
 
 
 def _shrink(observation: Observation) -> dict:
