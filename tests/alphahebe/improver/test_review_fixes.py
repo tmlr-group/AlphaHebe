@@ -385,7 +385,7 @@ def test_submissions_reserve_budget_without_status_polls(tmp_path):
     assert engine.budget_snapshot()["improver_calls"] == 0
 
 
-def test_campaign_turn_limit_forces_stop():
+def test_campaign_turn_limit_forces_stop(tmp_path):
     from alphahebe.improver.fixtures import ScriptedRuntime, ScriptedTurn
     from alphahebe.improver.session import ImproverCampaign
 
@@ -395,7 +395,7 @@ def test_campaign_turn_limit_forces_stop():
             for _ in range(3)
         )
     )
-    engine = backend(Path("/tmp/hebe-turn-limit"), ScriptedJob(outcome="no_improvement"))
+    engine = backend(tmp_path, ScriptedJob(outcome="no_improvement"))
     campaign = ImproverCampaign(backend=engine, runtime=runtime, max_turns=3)
     state = campaign.run()
     assert state.turns == 3
@@ -485,3 +485,198 @@ def test_loopback_honors_reasoning_effort_field():
     assert "max_output_tokens" not in payload
     default = _chat_to_responses({"model": "gpt-5.6-terra", "messages": []}, "xhigh")
     assert default["reasoning"] == {"effort": "xhigh"}
+
+
+# --- Loop-2 round-2 regressions: in-flight recovery, arithmetic edges ---
+
+
+def _backend_over(tmp_path, store, **overrides):
+    fields = {
+        "run_id": "run-1",
+        "observation_source": FixtureObservationSource(observation()),
+        "catalog": fixture_sft_catalog(),
+        "jobs": store,
+        "journal_dir": tmp_path,
+        "budget": overrides.pop(
+            "budget",
+            ImprovementBudget(
+                improver_calls=4,
+                wall_seconds=3600.0,
+                target_measurements=4,
+                diagnostics=2,
+                training_steps=64,
+            ),
+        ),
+    }
+    fields.update(overrides)
+    return ImproverToolBackend(**fields)
+
+
+def test_inflight_job_recovery_reserves_and_settles(tmp_path):
+    from alphahebe.improver.fixtures import FixtureJobStore
+
+    # One-call campaign; the job is still running when the process crashes.
+    store = FixtureJobStore(
+        ScriptedJob(outcome="improved", effective_version_id="version-fixture-candidate")
+    )
+    first = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    submitted = first.call("submit", _payload(plan()))
+    assert first.budget_snapshot()["improver_calls"] == 0
+
+    second = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    # The in-flight reservation survived the restart: no over-admission...
+    assert second.budget_snapshot()["improver_calls"] == 0
+    with pytest.raises(Exception, match="improver-call budget is exhausted"):
+        second.call("submit", _payload(plan(total_steps=4)))
+    # ...and the terminal poll settles the recovered reservation.
+    second.call("status", {"job_id": submitted["job_id"]})
+    assert second.budget_snapshot()["training_steps"] == 8 - 4
+    assert second.incumbent_version == "version-fixture-candidate"
+
+
+def test_multi_measurement_plan_settles_exactly(tmp_path):
+    engine = _backend_over(
+        tmp_path,
+        FixtureJobStore(
+            ScriptedJob(outcome="improved", effective_version_id="version-v2", training_steps=1)
+        ),
+    )
+    payload = _payload(plan())
+    payload["budget"]["target_measurements"] = 3
+    submitted = engine.call("submit", payload)
+    assert engine.budget_snapshot()["target_measurements"] == 4 - 3
+    engine.call("status", {"job_id": submitted["job_id"]})
+    assert engine.budget_snapshot()["target_measurements"] == 4 - 1
+
+
+def test_measurement_remainder_gate_individually_enforced(tmp_path):
+    engine = _backend_over(
+        tmp_path,
+        FixtureJobStore(),
+        budget=ImprovementBudget(
+            improver_calls=4,
+            wall_seconds=3600.0,
+            target_measurements=3,
+            diagnostics=2,
+            training_steps=64,
+        ),
+    )
+    first = _payload(plan())
+    first["budget"]["target_measurements"] = 2
+    engine.call("submit", first)  # reserves 2 of 3; aggregate check cannot fire
+    second = _payload(plan(total_steps=4))
+    second["budget"]["target_measurements"] = 2
+    with pytest.raises(Exception, match="plan measurement budget exceeds what remains"):
+        engine.call("submit", second)
+
+
+def test_duplicate_submission_reconciles_after_budget_exhaustion(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="improved", effective_version_id="v2"))
+    engine = _backend_over(
+        tmp_path,
+        store,
+        budget=ImprovementBudget(
+            improver_calls=1,
+            wall_seconds=3600.0,
+            target_measurements=1,
+            diagnostics=2,
+            training_steps=8,
+        ),
+    )
+    submitted = engine.call("submit", _payload(plan()))
+    engine.call("status", {"job_id": submitted["job_id"]})
+    replayed = engine.call("submit", _payload(plan()))
+    assert replayed["job_id"] == submitted["job_id"]
+    assert replayed["outcome"] == "improved"
+
+
+def test_out_of_order_polls_never_regress_the_incumbent(tmp_path):
+    store = FixtureJobStore(
+        ScriptedJob(outcome="improved", effective_version_id="version-old"),
+        ScriptedJob(outcome="improved", effective_version_id="version-new"),
+    )
+    engine = _backend_over(tmp_path, store)
+    engine.call("submit", _payload(plan()))  # older job -> version-old
+    newer = engine.call("submit", _payload(plan(total_steps=4)))  # -> version-new
+    engine.call("status", {"job_id": newer["job_id"]})
+    assert engine.incumbent_version == "version-new"
+    # Polling the OLDER improved job afterwards must not regress the incumbent.
+    older = engine.call("status", {"job_id": "job-1"})
+    assert older["outcome"] == "improved"
+    assert engine.incumbent_version == "version-new"
+
+
+def test_torn_tail_survives_subsequent_appends(tmp_path):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    engine.call("observe", {})
+    with engine._journal_path.open("a", encoding="utf-8") as handle:
+        handle.write('{"run_id": "run-1", "kind": "dec')  # crash-torn, no newline
+    restarted = _backend_over(tmp_path, FixtureJobStore())
+    restarted.call("capabilities", {})
+    again = _backend_over(tmp_path, FixtureJobStore())
+    kinds = [entry.kind for entry in again.entries()]
+    assert "capabilities_served" in kinds  # the post-torn append survived
+    assert "observation_served" in kinds
+
+
+def test_loopback_bearer_gate():
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    from alphahebe.integrations.codex_loopback import CodexLoopback
+
+    server = CodexLoopback()
+    port = server.start()
+    try:
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/v1/models", headers=headers)
+            with pytest.raises(urllib.error.HTTPError) as excinfo:
+                urllib.request.urlopen(request, timeout=5)
+            assert excinfo.value.code == 401
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/v1/models",
+            headers={"Authorization": f"Bearer {server.api_token}"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert _json.load(response)["object"] == "list"
+    finally:
+        server.stop()
+
+
+def test_loopback_effort_pin_overrides_clamped_requests():
+    from alphahebe.integrations.codex_loopback import CodexLoopback, _chat_to_responses
+
+    server = CodexLoopback(effort_pin="xhigh")
+    body = {
+        "model": "gpt-5.6-terra",
+        "messages": [{"role": "user", "content": "hi"}],
+        "reasoning_effort": "high",  # the Pi harness clamped the operator's xhigh
+    }
+    effective = dict(body)
+    effective["reasoning_effort"] = server._effort_pin
+    payload = _chat_to_responses(effective, server._default_effort)
+    assert payload["reasoning"] == {"effort": "xhigh"}
+    unpinned = CodexLoopback()
+    payload = _chat_to_responses(body, unpinned._default_effort)
+    assert payload["reasoning"] == {"effort": "high"}

@@ -286,6 +286,7 @@ class CodexLoopback:
         default_effort: str = DEFAULT_EFFORT,
         models: tuple[str, ...] = DEFAULT_MODELS,
         api_token: str | None = None,
+        effort_pin: str | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -294,10 +295,17 @@ class CodexLoopback:
         self._default_effort = default_effort
         self._models = tuple(models)
         self.api_token = api_token or secrets.token_urlsafe(32)
+        # An operator-pinned effort outranks any request field: middleboxes on
+        # the model path (the Pi harness clamps xhigh to high) must not be
+        # able to silently downgrade the configured campaign mode.
+        self._effort_pin = effort_pin
         self._server: ThreadingHTTPServer | None = None
 
     def chat_completions(self, body: Mapping[str, object]) -> dict:
-        payload = _chat_to_responses(body, self._default_effort)
+        effective = dict(body)
+        if self._effort_pin:
+            effective["reasoning_effort"] = self._effort_pin
+        payload = _chat_to_responses(effective, self._default_effort)
         aggregated = self._upstream.responses(payload)
         return _responses_to_chat(str(body.get("model", "")), aggregated)
 

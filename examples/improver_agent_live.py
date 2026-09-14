@@ -66,7 +66,7 @@ def main() -> None:
     )
     tools = ToolServer(backend=backend)
     tools.start()
-    loopback = CodexLoopback()
+    loopback = CodexLoopback(effort_pin=args.effort)
     loopback.start()
     print(f"[live] tool server: {tools.url()} | loopback: {loopback.url()}")
     print("[live] model:", args.model, "| effort:", args.effort)
@@ -84,6 +84,10 @@ def main() -> None:
         )
         if args.network == "host":
             print("[live] isolation deviation: container shares the host network namespace")
+            backend.journal(
+                "isolation_deviation",
+                {"network": "host", "reason": "host firewall rejects slirp host-loopback"},
+            )
         campaign = ImproverCampaign(backend=backend, runtime=runtime, max_turns=3)
         state = campaign.run()
         print(f"[live] terminal: {state.terminal} | turns: {state.turns}")
