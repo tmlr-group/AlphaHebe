@@ -13,6 +13,8 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `control/`: fixed proposal, materialization, comparison, promotion, and durable
   evidence-recording lifecycle.
 - `evidence/`: immutable search feedback and complete execution evidence.
+- `improver/`: provider-neutral agent-facing observation, capability, plan, and
+  job contracts for the improver loop.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
 - `integrations/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
