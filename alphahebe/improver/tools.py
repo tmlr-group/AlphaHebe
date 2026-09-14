@@ -1,18 +1,23 @@
 """Agent-facing improver tools enforcing the shared contracts at execution.
 
-The tool server is the one place where the improver's actions meet the PR #10
-contracts: every observation, capability lookup, submission, status poll and
-cancellation goes through here, so budgets are checked before execution,
-submissions are deduplicated on ``(run_id, request_digest)`` and every decision
-is journaled. Bindings (Pi extensions, fixtures) only translate transports;
-they must not reimplement these rules.
+The tool server is the one place where the improver's actions meet the shared
+contracts: every observation, capability lookup, submission, status poll,
+diagnostic and cancellation goes through here, so budgets are reserved before
+execution and settled against measured usage, submissions are deduplicated on
+``(run_id, request_digest)``, the incumbent is only ever replaced by a
+measured ``improved`` job and every decision is journaled. The journal is the
+recovery log: constructing a backend over an existing journal replays it, so
+a restarted campaign reconciles instead of resubmitting. Bindings (Pi
+extensions, fixtures) only translate transports; they must not reimplement
+these rules.
 """
 
 from __future__ import annotations
 
 import json
+import secrets
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +29,7 @@ from alphahebe.improver.contracts import (
     ImprovementBudget,
     ImprovementJob,
     ImprovementPlan,
+    JobUsage,
     MethodCapability,
     Observation,
 )
@@ -63,6 +69,34 @@ class ImprovementJobStore(Protocol):
     def cancel(self, job_id: str) -> ImprovementJob: ...
 
 
+def campaign_journal_path(journal_dir: Path, run_id: str) -> Path:
+    """The one owner of the campaign journal filename convention."""
+
+    return journal_dir / f"campaign-{run_id}.jsonl"
+
+
+def parse_journal(path: Path) -> tuple[JournalEntry, ...]:
+    """Read a journal, tolerating a torn final line from a crashed writer."""
+
+    if not path.exists():
+        return ()
+    entries = []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+            entries.append(
+                JournalEntry(data["run_id"], data["kind"], data["payload"], data["sequence"])
+            )
+        except (ValueError, KeyError, TypeError):
+            if index == len(lines) - 1:
+                break  # torn trailing write; everything before it is durable
+            raise
+    return tuple(entries)
+
+
 @dataclass(frozen=True)
 class JournalEntry:
     """One durable campaign event; the journal is the session recovery log."""
@@ -86,12 +120,18 @@ class JournalEntry:
 
 
 class CampaignLedger:
-    """Campaign-level budget accounting across submitted jobs and turns."""
+    """Campaign budget accounting: reserve at submission, settle on measurement.
+
+    Usage is counted exactly once per job: a submission reserves the plan's
+    declared budget, and the first terminal status observation settles the
+    reservation against the job's measured usage. Repeated polls of a settled
+    job are free.
+    """
 
     def __init__(self, budget: ImprovementBudget) -> None:
         self._lock = threading.Lock()
         self._initial = budget
-        self._usage: dict[str, int] = {
+        self._usage = {
             name: 0
             for name in (
                 "improver_calls",
@@ -105,40 +145,72 @@ class CampaignLedger:
     def check_submission(self, plan: ImprovementPlan) -> None:
         """Refuse a plan the remaining campaign budget cannot cover."""
         with self._lock:
-            if self._usage["improver_calls"] >= self._initial.improver_calls:
-                raise ToolError("budget_exhausted", "campaign improver-call budget is exhausted")
-            if self._usage["target_measurements"] >= self._initial.target_measurements:
-                raise ToolError("budget_exhausted", "campaign measurement budget is exhausted")
-            assert plan.budget is not None
-            if (
-                plan.budget.target_measurements
-                > self._initial.target_measurements - self._usage["target_measurements"]
-            ):
-                raise ToolError("budget_exhausted", "plan measurement budget exceeds what remains")
-            if plan.budget.training_steps is not None and (
-                self._initial.training_steps is not None
-                and plan.budget.training_steps > self._initial.training_steps - self._training_steps
-            ):
-                raise ToolError("budget_exhausted", "plan training budget exceeds what remains")
+            self._check_submission_locked(plan)
 
-    def record_usage(self, job: ImprovementJob) -> None:
-        with self._lock:
-            usage = job.usage
-            for name in self._usage:
-                value = getattr(usage, name)
-                if value is not None:
-                    self._usage[name] += value
-            if usage.training_steps is not None:
-                self._training_steps += usage.training_steps
+    def _check_submission_locked(self, plan: ImprovementPlan) -> None:
+        assert plan.budget is not None
+        if self._usage["improver_calls"] >= self._initial.improver_calls:
+            raise ToolError("budget_exhausted", "campaign improver-call budget is exhausted")
+        if self._usage["target_measurements"] >= self._initial.target_measurements:
+            raise ToolError("budget_exhausted", "campaign measurement budget is exhausted")
+        if (
+            plan.budget.target_measurements
+            > self._initial.target_measurements - self._usage["target_measurements"]
+        ):
+            raise ToolError("budget_exhausted", "plan measurement budget exceeds what remains")
+        if plan.budget.training_steps is not None and (
+            self._initial.training_steps is not None
+            and plan.budget.training_steps > self._initial.training_steps - self._training_steps
+        ):
+            raise ToolError("budget_exhausted", "plan training budget exceeds what remains")
 
-    def charge_turn(self) -> None:
+    def reserve(self, plan: ImprovementPlan) -> None:
+        """Charge the plan's declared budget at submission time."""
+
+        assert plan.budget is not None
         with self._lock:
             self._usage["improver_calls"] += 1
+            self._usage["target_measurements"] += plan.budget.target_measurements
+            if plan.budget.training_steps is not None:
+                self._training_steps += plan.budget.training_steps
 
-    def check_diagnostics(self, request: object) -> None:
-        from alphahebe.improver.contracts import DiagnosticRequest as _Request
+    def settle(self, job: ImprovementJob, reserved_steps: int | None = None) -> None:
+        """Replace one submission reservation with the job's measured usage."""
 
-        assert isinstance(request, _Request)
+        with self._lock:
+            self._usage["improver_calls"] -= 1
+            self._usage["target_measurements"] -= 1
+            if reserved_steps is not None:
+                self._training_steps -= reserved_steps
+            self._add_usage_locked(job.usage)
+
+    def release(self, plan: ImprovementPlan) -> None:
+        """Reverse a reservation when the store rejected the dispatch."""
+
+        assert plan.budget is not None
+        with self._lock:
+            self._usage["improver_calls"] -= 1
+            self._usage["target_measurements"] -= plan.budget.target_measurements
+            if plan.budget.training_steps is not None:
+                self._training_steps -= plan.budget.training_steps
+
+    def record_usage(self, usage: JobUsage) -> None:
+        """Account a job's measured usage without a reservation."""
+
+        with self._lock:
+            self._add_usage_locked(usage)
+
+    def _add_usage_locked(self, usage: JobUsage) -> None:
+        for name in ("improver_calls", "diagnostics", "optimizer_calls"):
+            value = getattr(usage, name)
+            if value is not None:
+                self._usage[name] += value
+        if usage.target_measurements is not None:
+            self._usage["target_measurements"] += usage.target_measurements
+        if usage.training_steps is not None:
+            self._training_steps += usage.training_steps
+
+    def check_diagnostics(self, request: DiagnosticRequest) -> None:
         with self._lock:
             if self._usage["diagnostics"] >= self._initial.diagnostics:
                 raise ToolError("budget_exhausted", "campaign diagnostics budget is exhausted")
@@ -149,17 +221,18 @@ class CampaignLedger:
 
     def snapshot(self) -> dict[str, int | None]:
         with self._lock:
-            remaining = {name: self.remaining_locked(name) for name in self._usage}
-            remaining["training_steps"] = (
+            snapshot = {
+                name: None
+                if getattr(self._initial, name) is None
+                else getattr(self._initial, name) - used
+                for name, used in self._usage.items()
+            }
+            snapshot["training_steps"] = (
                 None
                 if self._initial.training_steps is None
                 else self._initial.training_steps - self._training_steps
             )
-            return remaining
-
-    def remaining_locked(self, name: str) -> int | None:
-        cap = getattr(self._initial, name)
-        return None if cap is None else cap - self._usage[name]
+            return snapshot
 
 
 class ImproverToolBackend:
@@ -173,7 +246,6 @@ class ImproverToolBackend:
         jobs: ImprovementJobStore,
         journal_dir: Path,
         budget: ImprovementBudget,
-        guard: Callable[[str, Mapping[str, object]], None] | None = None,
         diagnostics: DiagnosticsSource | None = None,
     ) -> None:
         self.run_id = run_id
@@ -182,15 +254,17 @@ class ImproverToolBackend:
         self._jobs = jobs
         self._diagnostics = diagnostics
         self._ledger = CampaignLedger(budget)
-        self._guard = guard
         self._lock = threading.Lock()
         self._jobs_index: dict[str, str] = {}
         self._request_index: dict[tuple[str, str], str] = {}
-        self._journal_path = journal_dir / f"campaign-{run_id}.jsonl"
+        self._settled: set[str] = set()
+        self._reserved_steps: dict[str, int | None] = {}
+        self._journal_path = campaign_journal_path(journal_dir, run_id)
         journal_dir.mkdir(parents=True, exist_ok=True)
         self._sequence = 0
         self._journal_lock = threading.Lock()
         self.incumbent_version: str | None = None
+        self._recover()
 
     # -- journal -----------------------------------------------------------
 
@@ -203,24 +277,34 @@ class ImproverToolBackend:
             return entry
 
     def entries(self) -> tuple[JournalEntry, ...]:
-        if not self._journal_path.exists():
-            return ()
-        records = []
-        for line in self._journal_path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                data = json.loads(line)
-                records.append(
-                    JournalEntry(data["run_id"], data["kind"], data["payload"], data["sequence"])
-                )
-        return tuple(records)
+        return parse_journal(self._journal_path)
+
+    def _recover(self) -> None:
+        """Replay the journal so a restarted campaign reconciles, not resubmits."""
+
+        settled_with_usage: set[str] = set()
+        for entry in self.entries():
+            self._sequence = max(self._sequence, entry.sequence)
+            payload = entry.payload
+            if entry.kind == "submission_accepted":
+                self._request_index[(self.run_id, payload["request_digest"])] = payload["job_id"]
+                self._jobs_index[payload["job_id"]] = payload["request_digest"]
+                self._settled.add(payload["job_id"])
+            elif entry.kind == "status_served":
+                job_id = payload["job_id"]
+                if job_id not in settled_with_usage and payload.get("usage"):
+                    settled_with_usage.add(job_id)
+                    self._ledger.record_usage(JobUsage(**dict(payload["usage"])))
+                if payload.get("outcome") == "improved" and payload.get("effective_version_id"):
+                    self.incumbent_version = payload["effective_version_id"]
 
     # -- tools -------------------------------------------------------------
 
     def call(self, name: str, arguments: Mapping[str, object]) -> object:
         if name not in TOOL_NAMES:
             raise ToolError("unknown_tool", f"tool {name!r} is not registered")
-        if self._guard is not None:
-            self._guard(name, arguments)
+        if not isinstance(arguments, Mapping):
+            raise ToolError("invalid_arguments", "arguments must be an object")
         handler = {
             "observe": self._observe,
             "capabilities": self._capabilities,
@@ -264,19 +348,28 @@ class ImproverToolBackend:
             )
             raise ToolError("invalid_submission", str(exc)) from exc
         self._ledger.check_submission(plan)
+        job_id = f"job-{plan.request_digest[:12]}"
+        # Reserve and dispatch under the campaign lock: an identical concurrent
+        # or restarted submission can never observe a half-registered request.
         with self._lock:
-            key = (self.run_id, plan.request_digest)
-            existing = self._request_index.get(key)
+            existing = self._request_index.get((self.run_id, plan.request_digest))
             if existing is not None:
                 self.journal(
                     "duplicate_submission",
                     {"job_id": existing, "request_digest": plan.request_digest},
                 )
                 return _record_dict(self._jobs.status(existing))
-            job_id = f"job-{plan.request_digest[:12]}"
-            self._request_index[key] = job_id
-            self._jobs_index[job_id] = plan.request_digest
-        job = self._jobs.submit(plan, job_id, self.run_id)
+            self._ledger.reserve(plan)
+            try:
+                job = self._jobs.submit(plan, job_id, self.run_id)
+            except Exception:
+                # The store rejected the dispatch; release the reservation and
+                # leave the request identity unregistered for a clean retry.
+                self._ledger.release(plan)
+                raise
+            self._request_index[(self.run_id, plan.request_digest)] = job.job_id
+            self._jobs_index[job.job_id] = plan.request_digest
+            self._reserved_steps[job.job_id] = plan.budget.training_steps
         self.journal(
             "submission_accepted",
             {
@@ -290,32 +383,36 @@ class ImproverToolBackend:
         return _record_dict(job)
 
     def _status(self, arguments: Mapping[str, object]) -> dict:
-        job_id = arguments.get("job_id")
-        if not isinstance(job_id, str) or not job_id.strip():
-            raise ToolError("invalid_arguments", "job_id must be a non-empty string")
+        job_id = _require_job_id(arguments)
         job = self._jobs.status(job_id)
         if job.status in {"succeeded", "failed", "cancelled", "uncertain"}:
-            self._ledger.record_usage(job)
-            if job.status == "succeeded" and job.outcome == "improved":
+            with self._lock:
+                first_terminal = job.job_id not in self._settled
+                if first_terminal:
+                    self._settled.add(job.job_id)
+                    if job.job_id in self._jobs_index:
+                        self._ledger.settle(job, self._reserved_steps.get(job.job_id))
+                    else:
+                        self._ledger.record_usage(job.usage)
+            if first_terminal and job.status == "succeeded" and job.outcome == "improved":
                 assert job.effective_version_id is not None
                 self.incumbent_version = job.effective_version_id
         self.journal(
             "status_served",
             {
-                "job_id": job_id,
+                "job_id": job.job_id,
                 "status": job.status,
                 "outcome": job.outcome,
                 "effective_version_id": job.effective_version_id,
+                "usage": _record_dict(job.usage),
             },
         )
         return _record_dict(job)
 
     def _cancel(self, arguments: Mapping[str, object]) -> dict:
-        job_id = arguments.get("job_id")
-        if not isinstance(job_id, str) or not job_id.strip():
-            raise ToolError("invalid_arguments", "job_id must be a non-empty string")
+        job_id = _require_job_id(arguments)
         job = self._jobs.cancel(job_id)
-        self.journal("cancel_requested", {"job_id": job_id, "status": job.status})
+        self.journal("cancel_requested", {"job_id": job.job_id, "status": job.status})
         return _record_dict(job)
 
     def _diagnose(self, arguments: Mapping[str, object]) -> dict:
@@ -345,13 +442,19 @@ class ImproverToolBackend:
         result = self._diagnostics.diagnose(request.operation, request.parameters)
         self._ledger.charge_diagnostic()
         self.journal(
-            "diagnostic_completed",
-            {"operation": request.operation, "valid": result.valid},
+            "diagnostic_completed", {"operation": request.operation, "valid": result.valid}
         )
         return _record_dict(result)
 
     def budget_snapshot(self) -> dict[str, int | None]:
         return self._ledger.snapshot()
+
+
+def _require_job_id(arguments: Mapping[str, object]) -> str:
+    job_id = arguments.get("job_id")
+    if not isinstance(job_id, str) or not job_id.strip():
+        raise ToolError("invalid_arguments", "job_id must be a non-empty string")
+    return job_id
 
 
 def _record_dict(record: object) -> dict:
@@ -370,6 +473,8 @@ def _plan_from_arguments(arguments: Mapping[str, object]) -> ImprovementPlan:
             "investigate/retain/stop are returned as decisions, not jobs",
         )
     fields = dict(arguments)
+    if isinstance(fields.get("evidence_refs"), (str, bytes)):
+        raise ToolError("invalid_arguments", "evidence_refs must be a sequence, not a string")
     try:
         budget = dict(fields.get("budget") or {})
         fields["budget"] = ImprovementBudget(**budget)
@@ -390,20 +495,25 @@ def _plan_from_arguments(arguments: Mapping[str, object]) -> ImprovementPlan:
         fields["configuration"] = dict(fields.get("configuration") or {})
         fields.setdefault("method", None)
         return ImprovementPlan(**fields)
-    except ToolError:
-        raise
     except (TypeError, ValueError, KeyError) as exc:
         raise ToolError("invalid_arguments", f"plan payload is not contract-shaped: {exc}") from exc
 
 
 @dataclass
 class ToolServer:
-    """Loopback HTTP transport for the tools; contract rules live in the backend."""
+    """Loopback HTTP transport for the tools; contract rules live in the backend.
+
+    The lifecycle skeleton (ephemeral ThreadingHTTPServer on a daemon thread)
+    is shared in shape with the codex loopback; the route and auth semantics
+    differ deliberately, so the two servers stay separate. The session token
+    binds one Pi session to exactly one campaign; it is random per server by
+    default so repository knowledge alone cannot drive a live campaign.
+    """
 
     backend: ImproverToolBackend
     host: str = "127.0.0.1"
     port: int = 0
-    session_token: str = "improver-session"
+    session_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     _server: ThreadingHTTPServer | None = field(default=None, init=False, repr=False)
 
     def start(self) -> int:
@@ -419,8 +529,12 @@ class ToolServer:
                     self._respond(404, {"ok": False, "error": "unknown route"})
                     return
                 name = self.path.rsplit("/", 1)[-1]
-                length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length) or b"{}")
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except (ValueError, TypeError):
+                    self._respond(400, {"ok": False, "error": "invalid payload"})
+                    return
                 if self.headers.get("X-Improver-Session") != token:
                     self._respond(403, {"ok": False, "error": "session token mismatch"})
                     return
@@ -446,8 +560,7 @@ class ToolServer:
                 self.wfile.write(data)
 
         self._server = ThreadingHTTPServer((self.host, self.port), Handler)
-        thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        thread.start()
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self._server.server_address[1]
 
     def stop(self) -> None:

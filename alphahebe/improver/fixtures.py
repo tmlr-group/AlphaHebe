@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -102,6 +103,18 @@ class FixtureJobStore:
         job = self.jobs.get(job_id)
         if job is None and len(self.jobs) == 1:
             job = next(iter(self.jobs.values()))
+        if job is None and re.fullmatch(r"job-[0-9]+", job_id):
+            # Scripted turns cannot predict digest-derived ids; an ordinal id
+            # resolves to the Nth submitted job (insertion order).
+            index = int(job_id.rsplit("-", 1)[-1]) - 1
+            if 0 <= index < len(self.jobs):
+                job = list(self.jobs.values())[index]
+        if job is None:
+            # A requested id that prefixes exactly one existing job resolves
+            # to it.
+            matches = [item for key, item in self.jobs.items() if key.startswith(job_id)]
+            if len(matches) == 1:
+                job = matches[0]
         if job is None:
             raise ToolError("unknown_job", f"job {job_id!r} does not exist")
         return job
@@ -205,12 +218,12 @@ class ScriptedRuntime:
             )
         turn = self.turns[self._turn_index]
         self._turn_index += 1
-        calls = []
         for call in turn.calls:
             result = tools.call(call.tool, dict(call.arguments))
-            calls.append({"tool": call.tool, "arguments": dict(call.arguments)})
-            self.transcript.append({"tool": call.tool, "result": result})
-        return TurnResult(final_text=turn.final_text(), tool_calls=tuple(calls))
+            self.transcript.append(
+                {"tool": call.tool, "arguments": dict(call.arguments), "result": result}
+            )
+        return TurnResult(final_text=turn.final_text())
 
 
 def fixture_sft_catalog(*, available: bool = True) -> FixtureCatalog:
