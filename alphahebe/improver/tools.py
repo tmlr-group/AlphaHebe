@@ -193,12 +193,34 @@ class CampaignLedger:
                 self._training_steps += reserved.training_steps
 
     def settle_usage(self, reserved: ImprovementBudget | None, usage: JobUsage | None) -> None:
-        """Release one reservation and account its measured usage, if any."""
+        """Release one reservation and account its measured usage, if any.
 
-        self.release_budget(reserved)
-        if usage is not None:
+        An unmeasured terminal job (failed, cancelled, uncertain — usage all
+        None) keeps its improver call and measurements consumed: the attempt
+        was spent, unknown cost is not zero, and a failing store must not
+        refund submissions forever. Only the training steps that never ran
+        are released.
+        """
+
+        unmeasured = usage is None or all(
+            getattr(usage, field) is None
+            for field in (
+                "improver_calls",
+                "diagnostics",
+                "target_measurements",
+                "optimizer_calls",
+                "training_steps",
+                "wall_seconds",
+            )
+        )
+        if unmeasured:
             with self._lock:
-                self._add_usage_locked(usage)
+                if reserved is not None and reserved.training_steps is not None:
+                    self._training_steps -= reserved.training_steps
+            return
+        self.release_budget(reserved)
+        with self._lock:
+            self._add_usage_locked(usage)
 
     def _add_usage_locked(self, usage: JobUsage) -> None:
         for name in ("improver_calls", "diagnostics", "optimizer_calls"):
@@ -302,7 +324,10 @@ class ImproverToolBackend:
                 lines = lines[:-1]
                 dropped = True
         kept = [line for line in lines if line.strip()]
-        if dropped or len(kept) != len(lines):
+        unterminated = bool(text) and not text.endswith("\n")
+        if dropped or len(kept) != len(lines) or unterminated:
+            # Always leave the file newline-terminated so the next append
+            # cannot glue onto an unterminated (possibly torn) record.
             self._journal_path.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
 
     def _recover(self) -> None:
@@ -468,7 +493,8 @@ class ImproverToolBackend:
                 first_terminal = job.job_id not in self._settled
                 if first_terminal:
                     self._settled.add(job.job_id)
-                    self._ledger.settle_usage(self._reserved.get(job.job_id), job.usage)
+                    if job.job_id in self._jobs_index:
+                        self._ledger.settle_usage(self._reserved.get(job.job_id), job.usage)
                 promotion = (
                     first_terminal
                     and job.status == "succeeded"
@@ -511,7 +537,7 @@ class ImproverToolBackend:
                 parameters=dict(arguments.get("parameters") or {}),
                 budget=ImprovementBudget(**dict(arguments.get("budget") or {})),
             )
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ToolError("invalid_arguments", f"diagnostic payload is invalid: {exc}") from exc
         self._ledger.check_diagnostics(request)
         self.journal(
@@ -578,7 +604,7 @@ def _plan_from_arguments(arguments: Mapping[str, object]) -> ImprovementPlan:
         fields["configuration"] = dict(fields.get("configuration") or {})
         fields.setdefault("method", None)
         return ImprovementPlan(**fields)
-    except (TypeError, ValueError, KeyError) as exc:
+    except (TypeError, ValueError, KeyError, OverflowError) as exc:
         raise ToolError("invalid_arguments", f"plan payload is not contract-shaped: {exc}") from exc
 
 
