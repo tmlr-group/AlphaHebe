@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
@@ -75,7 +76,8 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         self.identity = json.loads(canonical_bytes(self.identity))
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
 
-    def execute(self, payload, *, candidate_id):
+    def execute(self, payload, *, candidate_id, timeout_s=None):
+        deadline = Deadline(timeout_s)
         from alphadiana.harness._internal.podman_agent import tree_digest
 
         tree = self.materializer.load(payload)
@@ -98,4 +100,6 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 candidate_entry=self.entrypoint,
                 candidate_digest=tree_digest(workspace),
             )
-            return self._execute_material(payload, material, candidate_id=candidate_id)
+            return self._execute_material(
+                payload, material, candidate_id=candidate_id, **deadline.kwargs()
+            )

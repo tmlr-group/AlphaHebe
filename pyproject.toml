@@ -29,6 +29,9 @@ Repository = "https://example.invalid/private-reference"
 where = ["."]
 include = ["alphahebe*"]
 
+[tool.setuptools]
+license-files = ["LICENSE", "third_party/licenses/*.txt"]
+
 [tool.setuptools.package-data]
 "*" = ["README.md"]
 "alphahebe.integrations.diana" = ["pin.json"]
