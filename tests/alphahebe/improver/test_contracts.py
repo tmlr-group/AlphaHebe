@@ -110,7 +110,13 @@ def test_plan_action_vocabulary_is_enforced():
 
 def test_job_status_vocabulary_is_enforced():
     with pytest.raises(ValueError, match="status must be one of"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="done")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="done",
+        )
 
 
 def test_schema_version_defaults_and_is_validated():
@@ -314,16 +320,19 @@ def test_request_digest_ignores_rationale_and_evidence_order():
     assert first.request_digest == reworded.request_digest
 
 
-def test_request_digest_ignores_budget_and_criteria():
+def test_request_digest_distinguishes_attempts_by_budget_and_criteria():
     first = sft_plan()
-    changed = sft_plan(
+    extended = sft_plan(
         budget=ImprovementBudget(
-            improver_calls=2, wall_seconds=120.0, target_measurements=1, training_steps=4
+            improver_calls=1, wall_seconds=300.0, target_measurements=1, training_steps=2
         ),
+    )
+    same_budget_other_criteria = sft_plan(
         validation=ValidationPlan("dev_score", criteria={"compare": "baseline"}),
     )
-    assert first.digest != changed.digest
-    assert first.request_digest == changed.request_digest
+    assert first.request_digest != extended.request_digest
+    assert first.request_digest != same_budget_other_criteria.request_digest
+    assert first.digest != extended.digest
 
 
 def test_request_digest_is_sensitive_to_configuration():
@@ -461,12 +470,25 @@ def test_accepts_matched_submission():
 
 def test_live_job_carries_no_outcome():
     with pytest.raises(ValueError, match="no outcome or failure yet"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="running", outcome="improved")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="running",
+            outcome="improved",
+        )
 
 
 def test_succeeded_job_requires_outcome():
     with pytest.raises(ValueError, match="reports a job outcome"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="succeeded")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="succeeded",
+        )
 
 
 @pytest.mark.parametrize("outcome", ["improved", "no_improvement"])
@@ -475,6 +497,8 @@ def test_measured_outcome_requires_load_and_measurement(outcome):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome=outcome,
             effective_version_id="version-b",
@@ -490,6 +514,8 @@ def test_measured_outcome_requires_effective_version(outcome):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome=outcome,
             artifacts=("version-b",),
@@ -504,6 +530,8 @@ def test_measured_outcome_requires_artifacts_and_measurements(outcome):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome=outcome,
             effective_version_id="version-b",
@@ -515,6 +543,8 @@ def test_inconclusive_outcome_is_allowed_without_measurements():
     job = ImprovementJob(
         job_id="job-1",
         plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
         status="succeeded",
         outcome="inconclusive",
     )
@@ -523,7 +553,14 @@ def test_inconclusive_outcome_is_allowed_without_measurements():
 
 def test_terminal_failure_requires_classification():
     with pytest.raises(ValueError, match="classifies execution_error or invalid_measurement"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="failed", error="boom")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="failed",
+            error="boom",
+        )
 
 
 def test_failed_job_records_a_real_error():
@@ -531,6 +568,8 @@ def test_failed_job_records_a_real_error():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="failed",
             failure_kind="execution_error",
         )
@@ -538,6 +577,8 @@ def test_failed_job_records_a_real_error():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="failed",
             failure_kind="execution_error",
             error="   ",
@@ -546,6 +587,8 @@ def test_failed_job_records_a_real_error():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="failed",
             failure_kind="execution_error",
             error=5,
@@ -557,6 +600,8 @@ def test_failed_job_cannot_claim_cancellation_kind():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="failed",
             failure_kind="cancelled",
         )
@@ -567,13 +612,21 @@ def test_terminal_job_reports_no_outcome():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="cancelled",
             outcome="improved",
         )
 
 
 def test_cancelled_job_is_classified_by_status_alone():
-    cancelled = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="cancelled")
+    cancelled = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
+        status="cancelled",
+    )
     assert cancelled.failure_kind is None and cancelled.error is None
 
 
@@ -581,6 +634,8 @@ def test_uncertain_job_is_valid_unclassified_and_may_explain():
     job = ImprovementJob(
         job_id="job-1",
         plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
         status="uncertain",
         error="worker lost contact after restart",
     )
@@ -592,6 +647,8 @@ def test_uncertain_job_cannot_carry_failure_kind():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="uncertain",
             error="worker lost contact after restart",
             failure_kind="execution_error",
@@ -602,6 +659,8 @@ def test_no_improvement_is_a_valid_outcome():
     job = ImprovementJob(
         job_id="job-1",
         plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
         status="succeeded",
         outcome="no_improvement",
         effective_version_id="version-b",
@@ -615,7 +674,13 @@ def test_no_improvement_is_a_valid_outcome():
 
 
 def test_unknown_cost_is_none_not_zero():
-    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
+        status="pending",
+    )
     assert job.cost.model_calls is None
     assert job.usage == JobUsage()
 
@@ -623,22 +688,45 @@ def test_unknown_cost_is_none_not_zero():
 def test_effective_version_id_is_validated_when_present():
     with pytest.raises(ValueError, match="effective_version_id"):
         ImprovementJob(
-            job_id="job-1", plan_digest="0" * 64, status="pending", effective_version_id=" "
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+            effective_version_id=" ",
         )
     with pytest.raises(ValueError, match="effective_version_id"):
         ImprovementJob(
-            job_id="job-1", plan_digest="0" * 64, status="pending", effective_version_id=123
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+            effective_version_id=123,
         )
 
 
 def test_job_schema_version_is_validated():
     with pytest.raises(ValueError, match="schema_version"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", schema_version="")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+            schema_version="",
+        )
 
 
 def test_plan_digest_must_be_a_hex_digest():
     with pytest.raises(ValueError, match="64-character lowercase hex"):
-        ImprovementJob(job_id="job-1", plan_digest="not-a-digest", status="pending")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="not-a-digest",
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+        )
 
 
 def test_validated_must_be_bool_or_none():
@@ -646,24 +734,53 @@ def test_validated_must_be_bool_or_none():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome="inconclusive",
             validated="yes",
         )
 
 
-def test_run_linkage_fields_are_optional_but_validated():
-    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
-    assert job.run_id is None and job.submitted_at is None
+def test_run_linkage_fields_are_required_for_submitted_jobs():
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
+        status="pending",
+    )
+    assert job.run_id == "run-1" and job.submitted_at is None
     with pytest.raises(ValueError, match="run_id"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", run_id=" ")
-    with pytest.raises(ValueError, match="submitted_at"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", submitted_at="")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id=" ",
+            request_digest="0" * 64,
+            status="pending",
+        )
+    with pytest.raises(ValueError, match="request_digest is required linkage"):
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="abc",
+            status="pending",
+        )
+    with pytest.raises(TypeError):
+        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
 
 
 def test_usage_must_be_a_job_usage():
     with pytest.raises(TypeError, match="usage must be a JobUsage"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", usage={})
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+            usage={},
+        )
 
 
 def test_usage_rejects_negative_and_non_integer_counts():
@@ -707,7 +824,13 @@ def test_total_steps_must_be_a_positive_integer(steps):
 
 def test_uncertain_job_requires_its_reason():
     with pytest.raises(ValueError, match="records why contact was lost"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="uncertain")
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="uncertain",
+        )
 
 
 def test_succeeded_job_carries_no_error():
@@ -715,6 +838,8 @@ def test_succeeded_job_carries_no_error():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome="inconclusive",
             error="stale note",
@@ -734,6 +859,8 @@ def test_measured_outcomes_record_consumed_usage(usage):
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome="improved",
             effective_version_id="version-b",
@@ -746,31 +873,59 @@ def test_measured_outcomes_record_consumed_usage(usage):
 
 
 def test_cancelling_is_a_live_status():
-    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="cancelling")
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
+        status="cancelling",
+    )
     assert job.outcome is None and job.failure_kind is None
     with pytest.raises(ValueError, match="no outcome or failure yet"):
         ImprovementJob(
-            job_id="job-1", plan_digest="0" * 64, status="cancelling", outcome="improved"
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="cancelling",
+            outcome="improved",
         )
 
 
-def test_job_request_digest_is_validated_when_present():
-    with pytest.raises(ValueError, match="request_digest must be a 64-character"):
+def test_job_request_digest_is_validated():
+    with pytest.raises(ValueError, match="request_digest is required linkage"):
         ImprovementJob(
-            job_id="job-1", plan_digest="0" * 64, status="pending", request_digest="not-hex"
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="not-hex",
+            status="pending",
         )
-    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
-    assert job.request_digest is None
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
+        status="pending",
+    )
+    assert job.request_digest == "0" * 64
 
 
 def test_submitted_at_must_be_iso8601():
     with pytest.raises(ValueError, match="ISO 8601"):
         ImprovementJob(
-            job_id="job-1", plan_digest="0" * 64, status="pending", submitted_at="tomorrow"
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+            submitted_at="tomorrow",
         )
     job = ImprovementJob(
         job_id="job-1",
         plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
         status="pending",
         submitted_at="2026-09-14T12:00:00+00:00",
     )
@@ -778,6 +933,8 @@ def test_submitted_at_must_be_iso8601():
     zulu = ImprovementJob(
         job_id="job-1",
         plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
         status="pending",
         submitted_at="2026-09-14T12:00:00Z",
     )
@@ -789,8 +946,9 @@ def test_job_carries_the_plan_request_digest():
     job = ImprovementJob(
         job_id="job-1",
         plan_digest=plan.digest,
-        status="pending",
+        run_id="run-1",
         request_digest=plan.request_digest,
+        status="pending",
     )
     assert job.request_digest == plan.request_digest
 
@@ -798,7 +956,13 @@ def test_job_carries_the_plan_request_digest():
 def test_frozen_mappings_reject_mutation():
     plan = sft_plan()
     capability = sft_capability()
-    job = ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending")
+    job = ImprovementJob(
+        job_id="job-1",
+        plan_digest="0" * 64,
+        run_id="run-1",
+        request_digest="0" * 64,
+        status="pending",
+    )
     with pytest.raises(TypeError):
         plan.configuration["total_steps"] = 4
     with pytest.raises(TypeError):
@@ -934,6 +1098,8 @@ def test_succeeded_job_cannot_carry_failure_kind():
         ImprovementJob(
             job_id="job-1",
             plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
             status="succeeded",
             outcome="inconclusive",
             failure_kind="execution_error",
@@ -947,13 +1113,25 @@ def test_terminal_non_failed_jobs_are_classified_by_status_alone(status):
         fields["error"] = "worker lost contact after restart"
     with pytest.raises(ValueError, match="classified by its status alone"):
         ImprovementJob(
-            job_id="job-1", plan_digest="0" * 64, failure_kind="execution_error", **fields
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            failure_kind="execution_error",
+            **fields,
         )
 
 
 def test_job_cost_must_be_training_cost():
     with pytest.raises(TypeError, match="cost must be a TrainingCost"):
-        ImprovementJob(job_id="job-1", plan_digest="0" * 64, status="pending", cost={})
+        ImprovementJob(
+            job_id="job-1",
+            plan_digest="0" * 64,
+            run_id="run-1",
+            request_digest="0" * 64,
+            status="pending",
+            cost={},
+        )
 
 
 def test_improvement_requires_a_method_name():

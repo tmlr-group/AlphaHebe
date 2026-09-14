@@ -65,14 +65,30 @@ checkout is never edited. Output must be a new directory.
 version is stored in the CAS, including the search trial that was not itself the
 final promotion execution.
 
-## Improver shared contracts
+## Improver shared contracts and agent
 
 `alphahebe.improver` holds the provider-neutral observation, capability, plan
-and job records for the improver loop. Print one complete fixture walkthrough,
-including the required failure examples, with:
+and job records for the improver loop, plus the contract-enforcing tool
+backend, the multi-turn campaign session and the controlled execution
+fixtures. Print one complete contract walkthrough (including the required
+failure examples) or the five required agent decision scenarios:
 
 ```bash
 python examples/improver_contract_walkthrough.py
+python examples/improver_agent_fixture.py
+```
+
+The live agent runs real GPT-5.6 (default reasoning effort xhigh) through Pi
+in a disposable rootless-Podman session with restricted tool permissions:
+`alphahebe/integrations/codex_loopback.py` serves the OpenAI-compatible
+model endpoint over the locally authenticated Codex account, and
+`alphahebe/integrations/improver_pi/` drives the pinned Diana native-harness
+image with an extension that registers exactly the five improver tools.
+Execution is still fixture-backed until B's integration lands; live-model
+results are labeled separately from fixture execution results:
+
+```bash
+ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
 ```
 
 ## Inspect, export and replay

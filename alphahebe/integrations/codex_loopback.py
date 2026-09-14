@@ -1,0 +1,294 @@
+"""OpenAI-compatible loopback over the locally authenticated Codex CLI account.
+
+Serves ``/v1/chat/completions`` (with tool calling) and ``/v1/models`` by
+translating to the ChatGPT Codex ``responses`` endpoint using the tokens in
+the operator's ``~/.codex/auth.json``. This is the loopback Codex adapter the
+repository docs describe for GPT-5.6 access: no credentials are stored here,
+and traffic egresses through the configured proxy. The default reasoning
+effort is ``xhigh`` (the terra-xhigh mode), overridable per request via a
+``<model>-<effort>`` suffix or the ``reasoning_effort`` field.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+DEFAULT_EFFORT = "xhigh"
+EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+DEFAULT_PROXY = "http://127.0.0.1:17890"
+UPSTREAM = "https://chatgpt.com/backend-api/codex/responses"
+DEFAULT_MODELS = (
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.5",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+)
+
+
+def split_model(model: str, default_effort: str = DEFAULT_EFFORT) -> tuple[str, str]:
+    if ":" in model:
+        model, effort = model.split(":", 1)
+        return model, effort
+    base, _, suffix = model.rpartition("-")
+    if base and suffix in EFFORTS:
+        return base, suffix
+    return model, default_effort
+
+
+class _Upstream:
+    def __init__(self, auth_path: Path, proxy: str | None, timeout: float) -> None:
+        self._auth_path = auth_path
+        self._proxy = proxy
+        self._timeout = timeout
+
+    def _credentials(self) -> tuple[str, str]:
+        auth = json.loads(self._auth_path.read_text(encoding="utf-8"))
+        tokens = auth.get("tokens", {})
+        return tokens["access_token"], tokens.get("account_id", "")
+
+    def responses(self, payload: Mapping[str, object]) -> dict:
+        token, account = self._credentials()
+        request = urllib.request.Request(
+            UPSTREAM,
+            data=json.dumps(payload, allow_nan=False).encode(),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "chatgpt-account-id": account,
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+                "OpenAI-Beta": "responses=experimental",
+                "originator": "codex_cli_rs",
+                "User-Agent": "codex_cli_rs",
+            },
+            method="POST",
+        )
+        handlers = [urllib.request.ProxyHandler({"https": self._proxy})] if self._proxy else None
+        opener = urllib.request.build_opener(*(handlers or []))
+        try:
+            with opener.open(request, timeout=self._timeout) as response:
+                return _aggregate_sse(response)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(400).decode(errors="replace")
+            raise RuntimeError(f"upstream {exc.code}: {detail}") from exc
+
+
+def _aggregate_sse(response) -> dict:
+    items: list[dict] = []
+    usage: dict = {}
+    status = "completed"
+    for raw in response:
+        line = raw.decode("utf-8", errors="replace").strip()
+        if not line.startswith("data: "):
+            continue
+        data = line[6:]
+        if data == "[DONE]":
+            break
+        event = json.loads(data)
+        kind = event.get("type")
+        if kind == "response.output_item.done":
+            items.append(event["item"])
+        elif kind == "response.completed":
+            finished = event["response"]
+            usage = finished.get("usage") or {}
+            status = finished.get("status", "completed")
+        elif kind == "response.failed":
+            raise RuntimeError(
+                f"upstream response failed: {event.get('response', {}).get('error')}"
+            )
+    return {"items": items, "usage": usage, "status": status}
+
+
+def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
+    model, effort = split_model(str(body.get("model", "")), default_effort)
+    instructions_parts = []
+    inputs: list[dict] = []
+    for message in body.get("messages") or []:
+        role = message.get("role")
+        if role == "system":
+            instructions_parts.append(str(message.get("content") or ""))
+            continue
+        tool_calls = message.get("tool_calls") or []
+        content = message.get("content")
+        if content and role != "tool":
+            kind = "input_text" if role == "user" else "output_text"
+            inputs.append(
+                {
+                    "type": "message",
+                    "role": role,
+                    "content": [{"type": kind, "text": str(content)}],
+                }
+            )
+        for call in tool_calls:
+            function = call.get("function") or {}
+            inputs.append(
+                {
+                    "type": "function_call",
+                    "call_id": call.get("id"),
+                    "name": function.get("name"),
+                    "arguments": function.get("arguments") or "{}",
+                }
+            )
+        if role == "tool":
+            inputs.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": message.get("tool_call_id"),
+                    "output": str(message.get("content") or ""),
+                }
+            )
+    tools = []
+    for tool in body.get("tools") or []:
+        function = tool.get("function") or {}
+        tools.append(
+            {
+                "type": "function",
+                "name": function.get("name"),
+                "description": function.get("description") or "",
+                "parameters": function.get("parameters") or {"type": "object", "properties": {}},
+                "strict": False,
+            }
+        )
+    payload: dict[str, object] = {
+        "model": model,
+        "instructions": "\n\n".join(part for part in instructions_parts if part) or None,
+        "input": inputs,
+        "tools": tools,
+        "tool_choice": "auto" if tools else None,
+        "reasoning": {"effort": effort},
+        "stream": True,
+        "store": False,
+    }
+    if body.get("max_tokens"):
+        payload["max_output_tokens"] = body["max_tokens"]
+    return {key: value for key, value in payload.items() if value is not None}
+
+
+def _responses_to_chat(model: str, aggregated: Mapping[str, object]) -> dict:
+    text_parts: list[str] = []
+    tool_calls = []
+    for item in aggregated.get("items") or []:
+        if item.get("type") == "message":
+            for block in item.get("content") or []:
+                if block.get("type") in {"output_text", "text"}:
+                    text_parts.append(block.get("text", ""))
+        elif item.get("type") == "function_call":
+            tool_calls.append(
+                {
+                    "id": item.get("call_id") or item.get("id"),
+                    "type": "function",
+                    "function": {
+                        "name": item.get("name"),
+                        "arguments": item.get("arguments") or "{}",
+                    },
+                }
+            )
+    message: dict[str, object] = {"role": "assistant", "content": "".join(text_parts) or None}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    usage = aggregated.get("usage") or {}
+    return {
+        "id": f"chatcmpl-loopback-{aggregated.get('status', 'done')}",
+        "object": "chat.completion",
+        "created": 0,
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": message,
+                "finish_reason": "tool_calls" if tool_calls else "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": usage.get("input_tokens", 0),
+            "completion_tokens": usage.get("output_tokens", 0),
+            "total_tokens": usage.get("total_tokens", 0),
+        },
+    }
+
+
+class CodexLoopback:
+    """Serves an OpenAI-compatible API backed by the local Codex account."""
+
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        auth_path: str | Path | None = None,
+        proxy: str | None = DEFAULT_PROXY,
+        timeout: float = 900.0,
+        default_effort: str = DEFAULT_EFFORT,
+        models: tuple[str, ...] = DEFAULT_MODELS,
+    ) -> None:
+        self._host = host
+        self._port = port
+        self._auth_path = Path(auth_path or Path.home() / ".codex" / "auth.json")
+        self._upstream = _Upstream(self._auth_path, proxy, timeout)
+        self._default_effort = default_effort
+        self._models = tuple(models)
+        self._server: ThreadingHTTPServer | None = None
+
+    def chat_completions(self, body: Mapping[str, object]) -> dict:
+        payload = _chat_to_responses(body, self._default_effort)
+        aggregated = self._upstream.responses(payload)
+        return _responses_to_chat(str(body.get("model", "")), aggregated)
+
+    def start(self) -> int:
+        loopback = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_GET(self):  # noqa: N802
+                if self.path == "/v1/models":
+                    self._respond(
+                        200,
+                        {
+                            "object": "list",
+                            "data": [{"id": m, "object": "model"} for m in loopback._models],
+                        },
+                    )
+                else:
+                    self._respond(404, {"error": "unknown route"})
+
+            def do_POST(self):  # noqa: N802
+                if self.path != "/v1/chat/completions":
+                    self._respond(404, {"error": "unknown route"})
+                    return
+                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    result = loopback.chat_completions(body)
+                    self._respond(200, result)
+                except (ValueError, KeyError, RuntimeError) as exc:
+                    self._respond(502, {"error": {"message": str(exc), "type": "loopback_error"}})
+
+            def _respond(self, code: int, payload: Mapping[str, object]) -> None:
+                data = json.dumps(payload, allow_nan=False).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self._server = ThreadingHTTPServer((self._host, self._port), Handler)
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self._server.server_address[1]
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+
+    def url(self) -> str:
+        assert self._server is not None
+        return f"http://{self._host}:{self._server.server_address[1]}/v1"
