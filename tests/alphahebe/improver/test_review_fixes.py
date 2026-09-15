@@ -1427,3 +1427,19 @@ def test_runtime_failures_enter_the_error_path(tmp_path):
     assert state.terminal == "stop"
     assert len(state.errors) == 2
     assert any("Pi session failed" in error for error in state.errors)
+
+
+def test_non_iterable_evidence_refs_do_not_crash_the_campaign(tmp_path):
+    from alphahebe.improver.session import ImproverCampaign, TurnResult
+
+    class HostileRuntime:
+        def run_turn(self, instructions, tools, context):
+            return TurnResult(
+                final_text='{"action": "stop", "rationale": "done", "evidence_refs": 5}'
+            )
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    campaign = ImproverCampaign(backend=engine, runtime=HostileRuntime(), max_turns=2)
+    state = campaign.run()
+    assert state.terminal == "stop"
+    assert state.errors

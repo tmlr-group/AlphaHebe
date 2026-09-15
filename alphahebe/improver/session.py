@@ -123,9 +123,10 @@ class ImproverCampaign:
                 continue
             try:
                 self._record_decision(decision)
-            except ValueError:
-                # Non-finite floats in a model decision line are malformed
-                # input, not a campaign crash: record and continue.
+            except (ValueError, TypeError):
+                # Malformed decision payloads (non-finite floats, non-iterable
+                # evidence refs) are model-input errors, not campaign crashes:
+                # record and continue.
                 self.state.errors = (*self.state.errors, result.final_text[:200])
                 continue
             action = decision.get("action")
