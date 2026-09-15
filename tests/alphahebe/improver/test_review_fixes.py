@@ -1494,3 +1494,27 @@ def test_cross_campaign_submissions_never_adopt_or_cancel(tmp_path):
     with pytest.raises(ToolError, match="not one of this campaign's jobs"):
         other.call("cancel", {"job_id": submitted["job_id"]})
     assert store.jobs[submitted["job_id"]].status == "running"
+
+
+def test_incomplete_stream_maps_to_length_not_error():
+    from alphahebe.integrations.codex_loopback import _aggregate_sse
+
+    class IncompleteStream:
+        def __iter__(self):
+            yield (
+                b'data: {"type":"response.output_item.done","item":'
+                b'{"type":"message","content":[{"type":"output_text","text":"partial"}]}}\n\n'
+            )
+            yield (
+                b'data: {"type":"response.incomplete","response":{"status":"incomplete",'
+                b'"usage":{"input_tokens":9,"output_tokens":1,"total_tokens":10}}}\n\n'
+            )
+            yield b"data: [DONE]\n\n"
+
+    aggregated = _aggregate_sse(IncompleteStream())
+    assert aggregated["status"] == "incomplete"
+    assert aggregated["usage"]["total_tokens"] == 10
+    from alphahebe.integrations.codex_loopback import _responses_to_chat
+
+    chat = _responses_to_chat("gpt-5.6-terra", aggregated)
+    assert chat["choices"][0]["finish_reason"] == "length"
