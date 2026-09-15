@@ -382,6 +382,10 @@ class ImproverToolBackend:
             elif entry.kind == "diagnostic_completed":
                 diagnostics_completed += 1
                 self._ledger.charge_diagnostic()
+            elif entry.kind == "diagnostic_refunded":
+                # The live execution failed and refunded; recovery must not
+                # re-charge it as a crash-mid-diagnostic.
+                diagnostics_started -= 1
             elif entry.kind == "status_served":
                 job_id = payload["job_id"]
                 terminal = payload.get("status") in {
@@ -596,6 +600,7 @@ class ImproverToolBackend:
             result = self._diagnostics.diagnose(request.operation, request.parameters)
         except Exception:
             self._ledger.refund_diagnostic()
+            self.journal("diagnostic_refunded", {"operation": request.operation})
             raise
         self.journal(
             "diagnostic_completed", {"operation": request.operation, "valid": result.valid}

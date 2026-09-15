@@ -1381,3 +1381,49 @@ def test_foreign_jobs_cannot_be_cancelled(tmp_path):
     with pytest.raises(ToolError, match="not one of this campaign's jobs"):
         other.call("cancel", {"job_id": submitted["job_id"]})
     assert store.jobs[submitted["job_id"]].status == "running"
+
+
+# --- Loop-2 round-7 regressions: refunded diagnostics, runtime failures ---
+
+
+def test_refunded_diagnostics_are_not_recharged_by_restart(tmp_path):
+
+    class ExplodingDiagnostics:
+        def diagnose(self, operation, parameters):
+            raise RuntimeError("diagnostic infrastructure failed")
+
+    budget = ImprovementBudget(
+        improver_calls=2, wall_seconds=3600.0, target_measurements=2, diagnostics=3
+    )
+    payload = {
+        "operation": "rerun_measurement",
+        "parameters": {},
+        "budget": {"improver_calls": 1, "wall_seconds": 60.0, "diagnostics": 1},
+    }
+    first = _backend_over(
+        tmp_path, FixtureJobStore(), budget=budget, diagnostics=ExplodingDiagnostics()
+    )
+    for _ in range(3):
+        with pytest.raises(RuntimeError):
+            first.call("diagnose", payload)
+    assert first.budget_snapshot()["diagnostics"] == 3  # all refunded live
+
+    restarted = _backend_over(
+        tmp_path, FixtureJobStore(), budget=budget, diagnostics=ExplodingDiagnostics()
+    )
+    assert restarted.budget_snapshot()["diagnostics"] == 3  # not re-charged
+
+
+def test_runtime_failures_enter_the_error_path(tmp_path):
+    from alphahebe.improver.session import ImproverCampaign
+
+    class ExplodingRuntime:
+        def run_turn(self, instructions, tools, context):
+            raise RuntimeError("Pi session failed")
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    campaign = ImproverCampaign(backend=engine, runtime=ExplodingRuntime(), max_turns=2)
+    state = campaign.run()
+    assert state.terminal == "stop"
+    assert len(state.errors) == 2
+    assert any("Pi session failed" in error for error in state.errors)
