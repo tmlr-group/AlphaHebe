@@ -7,7 +7,9 @@ execution and settled against measured usage, submissions are deduplicated on
 ``(run_id, request_digest)``, the incumbent is only ever replaced by a
 measured ``improved`` job and every decision is journaled. The journal is the
 recovery log: constructing a backend over an existing journal replays it, so
-a restarted campaign reconciles instead of resubmitting. Bindings (Pi
+a restarted campaign reconciles instead of resubmitting. One campaign journal
+has one live writer; recovery assumes the previous writer is gone before a
+new backend opens the same journal. Bindings (Pi
 extensions, fixtures) only translate transports; they must not reimplement
 these rules.
 """
@@ -233,16 +235,6 @@ class CampaignLedger:
                 self._usage["optimizer_calls"] += usage.optimizer_calls
             if usage.training_steps is not None:
                 self._training_steps += usage.training_steps
-
-    def _add_usage_locked(self, usage: JobUsage) -> None:
-        for name in ("improver_calls", "diagnostics", "optimizer_calls"):
-            value = getattr(usage, name)
-            if value is not None:
-                self._usage[name] += value
-        if usage.target_measurements is not None:
-            self._usage["target_measurements"] += usage.target_measurements
-        if usage.training_steps is not None:
-            self._training_steps += usage.training_steps
 
     def check_and_charge_diagnostic(self) -> None:
         """Atomically gate one diagnostic on remaining budget and charge it."""
@@ -694,19 +686,54 @@ class ToolServer:
             def log_message(self, *args):  # silence per-request stderr noise
                 return
 
+            def do_GET(self):  # noqa: N802 - stdlib handler naming
+                # Tools are POST-only; answer GET in the wire shape instead of
+                # BaseHTTPRequestHandler's HTML 501.
+                self._respond(
+                    405,
+                    {
+                        "ok": False,
+                        "error": {"kind": "method_not_allowed", "message": "tools are POST-only"},
+                    },
+                )
+
             def do_POST(self):  # noqa: N802 - stdlib handler naming
                 if not self.path.startswith("/tool/"):
-                    self._respond(404, {"ok": False, "error": "unknown route"})
+                    self._respond(
+                        404,
+                        {
+                            "ok": False,
+                            "error": {"kind": "unknown_route", "message": "unknown route"},
+                        },
+                    )
                     return
                 name = self.path.rsplit("/", 1)[-1]
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                     body = json.loads(self.rfile.read(length) or b"{}")
-                except (ValueError, TypeError):
-                    self._respond(400, {"ok": False, "error": "invalid payload"})
+                except (ValueError, TypeError) as exc:
+                    self._respond(
+                        400,
+                        {
+                            "ok": False,
+                            "error": {
+                                "kind": "invalid_payload",
+                                "message": f"invalid payload: {exc}",
+                            },
+                        },
+                    )
                     return
                 if self.headers.get("X-Improver-Session") != token:
-                    self._respond(403, {"ok": False, "error": "session token mismatch"})
+                    self._respond(
+                        403,
+                        {
+                            "ok": False,
+                            "error": {
+                                "kind": "session_token_mismatch",
+                                "message": "session token mismatch",
+                            },
+                        },
+                    )
                     return
                 try:
                     result = backend.call(name, body)

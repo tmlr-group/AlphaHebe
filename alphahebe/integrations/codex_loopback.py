@@ -45,6 +45,43 @@ def split_model(model: str, default_effort: str = DEFAULT_EFFORT) -> tuple[str, 
     return model, default_effort
 
 
+class _BadRequest(ValueError):
+    """A client request shape the loopback refuses instead of mangling."""
+
+
+def _content_text(content: object) -> str:
+    # Chat-completions content is ``string | array``; text parts fold into one
+    # string, and anything else is refused rather than shipped upstream as a
+    # Python repr of the part list.
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if not isinstance(part, Mapping) or part.get("type") != "text":
+                raise _BadRequest("message content parts must be {'type': 'text', 'text': ...}")
+            parts.append(str(part.get("text") or ""))
+        return "".join(parts)
+    raise _BadRequest("message content must be a string or a list of text parts")
+
+
+def _tool_choice(choice: object, tools: list[dict]) -> object:
+    # tool_choice is honored, not silently forced to auto: a client that asks
+    # for 'none' on a finalization turn must be able to trust that no tool
+    # call comes back.
+    if choice is None or choice == "auto":
+        return "auto" if tools else None
+    if isinstance(choice, str) and choice in {"none", "required"}:
+        return choice
+    if isinstance(choice, Mapping) and choice.get("type") == "function":
+        name = (choice.get("function") or {}).get("name")
+        if isinstance(name, str) and name:
+            return {"type": "function", "name": name}
+    raise _BadRequest("tool_choice must be 'auto', 'none', 'required', or a named function choice")
+
+
 class _Upstream:
     def __init__(self, auth_path: Path, proxy: str | None, timeout: float) -> None:
         self._auth_path = auth_path
@@ -125,7 +162,7 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
     for message in body.get("messages") or []:
         role = message.get("role")
         if role == "system":
-            instructions_parts.append(str(message.get("content") or ""))
+            instructions_parts.append(_content_text(message.get("content")))
             continue
         tool_calls = message.get("tool_calls") or []
         content = message.get("content")
@@ -136,7 +173,7 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
                 {
                     "type": "message",
                     "role": role,
-                    "content": [{"type": "input_text", "text": str(content)}],
+                    "content": [{"type": "input_text", "text": _content_text(content)}],
                 }
             )
         for call in tool_calls:
@@ -154,7 +191,7 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
                 {
                     "type": "function_call_output",
                     "call_id": message.get("tool_call_id"),
-                    "output": str(message.get("content") or ""),
+                    "output": _content_text(message.get("content")),
                 }
             )
     tools = []
@@ -180,7 +217,7 @@ def _chat_to_responses(body: Mapping[str, object], default_effort: str) -> dict:
         "instructions": "\n\n".join(part for part in instructions_parts if part) or None,
         "input": inputs,
         "tools": tools,
-        "tool_choice": "auto" if tools else None,
+        "tool_choice": _tool_choice(body.get("tool_choice"), tools),
         "reasoning": {"effort": effort},
         "stream": True,
         "store": False,
@@ -347,14 +384,20 @@ class CodexLoopback:
                         },
                     )
                 else:
-                    self._respond(404, {"error": "unknown route"})
+                    self._respond(
+                        404,
+                        {"error": {"message": "unknown route", "type": "invalid_request_error"}},
+                    )
 
             def do_POST(self):  # noqa: N802
                 if not self._authorized():
                     self._respond(401, {"error": {"message": "missing loopback bearer token"}})
                     return
                 if self.path != "/v1/chat/completions":
-                    self._respond(404, {"error": "unknown route"})
+                    self._respond(
+                        404,
+                        {"error": {"message": "unknown route", "type": "invalid_request_error"}},
+                    )
                     return
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
@@ -372,6 +415,10 @@ class CodexLoopback:
                         self._respond_stream(200, _stream_chunks(result))
                     else:
                         self._respond(200, result)
+                except _BadRequest as exc:
+                    self._respond(
+                        400, {"error": {"message": str(exc), "type": "invalid_request_error"}}
+                    )
                 except (
                     ValueError,
                     KeyError,

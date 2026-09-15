@@ -1559,3 +1559,200 @@ def test_uncertain_then_resolved_job_promotes_like_a_restart(tmp_path):
     assert replayed["incumbent_version"] == "v-resolved"
     restarted = _backend_over(tmp_path, store)
     assert restarted.incumbent_version == "v-resolved"
+
+
+# --- Loop-2 rounds 16-18 regressions: wire honesty at both HTTP surfaces ---
+
+
+def test_chat_content_parts_fold_to_text_not_repr():
+    from alphahebe.integrations.codex_loopback import _chat_to_responses
+
+    body = {
+        "model": "gpt-5.6-terra-xhigh",
+        "messages": [
+            {
+                "role": "system",
+                "content": [
+                    {"type": "text", "text": "be terse"},
+                    {"type": "text", "text": " and exact"},
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "improve the prompt"},
+                    {"type": "text", "text": " using dev_score"},
+                ],
+            },
+        ],
+    }
+    payload = _chat_to_responses(body, "xhigh")
+    assert payload["instructions"] == "be terse and exact"
+    user_item = next(item for item in payload["input"] if item["role"] == "user")
+    assert user_item["content"] == [
+        {"type": "input_text", "text": "improve the prompt using dev_score"}
+    ]
+
+
+def test_non_text_content_parts_are_refused():
+    from alphahebe.integrations.codex_loopback import _BadRequest, _chat_to_responses
+
+    body = {
+        "model": "gpt-5.6-terra",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image_url", "image_url": {"url": "https://example/x.png"}},
+                ],
+            },
+        ],
+    }
+    with pytest.raises(_BadRequest, match="content parts must be"):
+        _chat_to_responses(body, "xhigh")
+    with pytest.raises(_BadRequest, match="must be a string or a list"):
+        _chat_to_responses(
+            {"model": "gpt-5.6-terra", "messages": [{"role": "user", "content": {"text": "hi"}}]},
+            "xhigh",
+        )
+
+
+def test_tool_choice_is_honored_not_forced_to_auto():
+    from alphahebe.integrations.codex_loopback import _BadRequest, _chat_to_responses
+
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "improve",
+                "description": "",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+    ]
+    base = {
+        "model": "gpt-5.6-terra",
+        "messages": [{"role": "user", "content": "go"}],
+        "tools": tools,
+    }
+
+    assert _chat_to_responses(base, "xhigh")["tool_choice"] == "auto"
+    assert _chat_to_responses({**base, "tool_choice": "none"}, "xhigh")["tool_choice"] == "none"
+    assert (
+        _chat_to_responses({**base, "tool_choice": "required"}, "xhigh")["tool_choice"]
+        == "required"
+    )
+    forced = _chat_to_responses(
+        {**base, "tool_choice": {"type": "function", "function": {"name": "improve"}}}, "xhigh"
+    )["tool_choice"]
+    assert forced == {"type": "function", "name": "improve"}
+    with pytest.raises(_BadRequest, match="tool_choice"):
+        _chat_to_responses({**base, "tool_choice": "bogus"}, "xhigh")
+
+    # Without tools and without a choice the payload omits tool_choice entirely.
+    bare = _chat_to_responses(
+        {"model": "gpt-5.6-terra", "messages": [{"role": "user", "content": "hi"}]}, "xhigh"
+    )
+    assert "tool_choice" not in bare
+
+
+def test_tool_server_transport_errors_share_the_structured_shape(tmp_path):
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    server = ToolServer(backend=engine)
+    port = server.start()
+    base = f"http://127.0.0.1:{port}"
+    auth = {"X-Improver-Session": server.session_token}
+    try:
+        cases = []
+        get = urllib.request.Request(f"{base}/tool/status", method="GET")
+        cases.append(("GET tool", get, 405, "method_not_allowed"))
+        cases.append(
+            (
+                "unknown route",
+                urllib.request.Request(
+                    f"{base}/not-a-tool", data=b"{}", headers=auth, method="POST"
+                ),
+                404,
+                "unknown_route",
+            )
+        )
+        cases.append(
+            (
+                "bad json",
+                urllib.request.Request(
+                    f"{base}/tool/status", data=b"{not json", headers=auth, method="POST"
+                ),
+                400,
+                "invalid_payload",
+            )
+        )
+        cases.append(
+            (
+                "wrong token",
+                urllib.request.Request(
+                    f"{base}/tool/status",
+                    data=_json.dumps({"job_id": "job-1"}).encode(),
+                    headers={"X-Improver-Session": "wrong-token"},
+                    method="POST",
+                ),
+                403,
+                "session_token_mismatch",
+            )
+        )
+        for label, request, code, kind in cases:
+            with pytest.raises(urllib.error.HTTPError) as excinfo:
+                urllib.request.urlopen(request, timeout=5)
+            assert excinfo.value.code == code, label
+            body = _json.loads(excinfo.value.read())
+            assert body["ok"] is False, label
+            assert body["error"]["kind"] == kind, label
+            assert isinstance(body["error"]["message"], str) and body["error"]["message"], label
+    finally:
+        server.stop()
+
+
+def test_loopback_refuses_bad_requests_with_400_and_structured_404():
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    from alphahebe.integrations.codex_loopback import CodexLoopback
+
+    loopback = CodexLoopback(api_token="tok", auth_path="/nonexistent/auth.json")
+    port = loopback.start()
+    auth = {"Authorization": "Bearer tok"}
+    try:
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(
+                urllib.request.Request(
+                    f"http://127.0.0.1:{port}/v1/nope", headers=auth, method="POST"
+                ),
+                timeout=5,
+            )
+        assert excinfo.value.code == 404
+        assert _json.loads(excinfo.value.read())["error"]["type"] == "invalid_request_error"
+
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/v1/chat/completions",
+            data=_json.dumps(
+                {
+                    "model": "gpt-5.6-terra",
+                    "messages": [
+                        {"role": "user", "content": [{"type": "image_url", "image_url": {}}]}
+                    ],
+                }
+            ).encode(),
+            headers=auth,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(request, timeout=5)
+        assert excinfo.value.code == 400
+        assert _json.loads(excinfo.value.read())["error"]["type"] == "invalid_request_error"
+    finally:
+        loopback.stop()

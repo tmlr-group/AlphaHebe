@@ -335,7 +335,9 @@ class ImprovementBudget:
     training uncapped, but a plan whose configuration declares ``total_steps``
     must cap them (``check_against`` refuses the combination); methods naming
     their step key differently, and optimizer-call coverage for harness
-    methods, are validated executor-side.
+    methods, are validated executor-side. ``wall_seconds`` is declared on
+    plans and reported through usage, but the campaign enforces no wall
+    clock: the cap is advisory.
     """
 
     improver_calls: int
