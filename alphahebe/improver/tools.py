@@ -544,9 +544,12 @@ class ImproverToolBackend:
                     # can still settle and promote.
                     self._settled.add(job.job_id)
                     self._ledger.settle_usage(self._reserved.get(job.job_id), job.usage)
+                # Promotion is idempotent via the submission position, not
+                # coupled to the first terminal poll: a job first seen
+                # 'uncertain' and later reconciled to improved must promote
+                # the same way a restart or replay would.
                 promotion = (
-                    first_terminal
-                    and job.status == "succeeded"
+                    job.status == "succeeded"
                     and job.outcome == "improved"
                     and job.effective_version_id is not None
                     and job.job_id in self._jobs_index

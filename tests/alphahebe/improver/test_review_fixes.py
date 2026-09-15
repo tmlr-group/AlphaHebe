@@ -1518,3 +1518,42 @@ def test_incomplete_stream_maps_to_length_not_error():
 
     chat = _responses_to_chat("gpt-5.6-terra", aggregated)
     assert chat["choices"][0]["finish_reason"] == "length"
+
+
+# --- Loop-2 round-12 regression: uncertain-then-resolved promotion ---
+
+
+def test_uncertain_then_resolved_job_promotes_like_a_restart(tmp_path):
+    from alphahebe.improver.contracts import ImprovementJob
+    from alphahebe.improver.session import replay_campaign
+
+    class UncertainThenResolvedStore(FixtureJobStore):
+        def __init__(self):
+            super().__init__(ScriptedJob(outcome="improved", effective_version_id="v-resolved"))
+            self._phases: dict[str, int] = {}
+
+        def status(self, job_id):
+            job = self._resolve(job_id)
+            phase = self._phases.get(job.job_id, 0)
+            if job.status == "running" and phase == 0:
+                self._phases[job.job_id] = 1
+                return ImprovementJob(
+                    job_id=job.job_id, plan_digest=job.plan_digest,
+                    status="uncertain", run_id=job.run_id,
+                    request_digest=job.request_digest,
+                    effective_configuration=job.effective_configuration,
+                    error="worker lost contact; reconcile before resubmitting",
+                )
+            return super().status(job_id)
+
+    store = UncertainThenResolvedStore()
+    engine = _backend_over(tmp_path, store)
+    submitted = engine.call("submit", _payload(plan()))
+    engine.call("status", {"job_id": submitted["job_id"]})  # uncertain
+    assert engine.incumbent_version is None
+    engine.call("status", {"job_id": submitted["job_id"]})  # resolved: improved
+    assert engine.incumbent_version == "v-resolved"
+    replayed = replay_campaign(tmp_path, "run-1")
+    assert replayed["incumbent_version"] == "v-resolved"
+    restarted = _backend_over(tmp_path, store)
+    assert restarted.incumbent_version == "v-resolved"
