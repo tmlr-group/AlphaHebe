@@ -108,7 +108,14 @@ class ImproverCampaign:
                 break
             self.state.incumbent_version = self.backend.incumbent_version
             instructions = self._instructions(observation, remaining)
-            result = self.runtime.run_turn(instructions, self._client(), {})
+            try:
+                result = self.runtime.run_turn(instructions, self._client(), {})
+            except Exception as exc:
+                # Runtime failures (e.g. a Pi session error) enter the
+                # campaign error path, never a silent or scored outcome.
+                self.state.errors = (*self.state.errors, f"{type(exc).__name__}: {exc}"[:200])
+                self.state.turns += 1
+                continue
             self.state.turns += 1
             decision = self._decision_from(result)
             if decision is None:
