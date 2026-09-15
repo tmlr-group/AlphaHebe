@@ -39,6 +39,9 @@ Diana-specific files under `integrations/diana/`:
 - `worker.py`: actual Diana Runner invocation and public task projection.
 - `benchmarks/`: evaluator-owned HLE-Verified, ALE-Bench, and SkyDiscover/EvoX
   benchmark/scorer plugins loaded through `EvaluationEnvelope.imports`.
+- `measurement/`: reference-free judgment contracts, restricted Pi execution,
+  direct-call control, private evidence and development Observation projection.
+  See the [measurement-agent guide](../docs/measurement-agent.md).
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
 - `provenance.py` and `pin.json`: imported runtime verification and installed-code identity.
 - `replay.py`: strict, new-process linked replay without rewriting old records.
