@@ -86,6 +86,7 @@ def _aggregate_sse(response) -> dict:
     items: list[dict] = []
     usage: dict = {}
     status = "completed"
+    terminated = False
     for raw in response:
         line = raw.decode("utf-8", errors="replace").strip()
         if not line.startswith("data: "):
@@ -98,13 +99,19 @@ def _aggregate_sse(response) -> dict:
         if kind == "response.output_item.done":
             items.append(event["item"])
         elif kind == "response.completed":
+            terminated = True
             finished = event["response"]
             usage = finished.get("usage") or {}
             status = finished.get("status", "completed")
         elif kind == "response.failed":
+            terminated = True
             raise RuntimeError(
                 f"upstream response failed: {event.get('response', {}).get('error')}"
             )
+    if not terminated:
+        # A stream that ends without a terminal event is a truncated response,
+        # never a silently-completed one.
+        raise RuntimeError("upstream stream ended without a terminal event")
     return {"items": items, "usage": usage, "status": status}
 
 

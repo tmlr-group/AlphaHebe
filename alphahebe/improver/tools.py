@@ -485,7 +485,13 @@ class ImproverToolBackend:
         # concurrent submissions cannot both pass the gate, and the dedup
         # re-check closes the window where an identical concurrent submission
         # registered between the outer lookup and this critical section.
-        job_id = f"job-{plan.request_digest[:12]}"
+        import hashlib
+
+        # The composite identity scopes the job id to one campaign: two
+        # campaigns sharing a store must never adopt (or cancel) each other's
+        # job by submitting the same request.
+        composite = f"{self.run_id}:{plan.request_digest}".encode()
+        job_id = f"job-{hashlib.sha256(composite).hexdigest()[:12]}"
         with self._lock:
             raced = self._request_index.get((self.run_id, plan.request_digest))
             if raced is not None:
