@@ -46,6 +46,10 @@ def fixture_record() -> dict[str, object]:
                 "tool_results": [{"tool_use_id": "call-1", "content": "4", "is_error": False}],
             },
         ],
+        # This content-addressed reference is bound into the request digest.
+        # The observation still marks it unavailable because no resolver is
+        # configured by this offline walkthrough.
+        "solver_trajectory_ref": "solver://sha256/" + "f" * 64,
         # These are present to demonstrate that the raw-record adapter drops
         # evaluator-owned values before constructing the request.
         "ground_truth": "PRIVATE_GOLD",
@@ -101,7 +105,6 @@ def main() -> None:
             target_version_id="solver-v1",
             execution_id="measurement-fixture-1",
             measurement_name="dev_judge_correct",
-            solver_trajectory_ref="solver://run-fixture/fixture-item-1/0",
         )
     except MeasurementContractError as exc:
         # This is the expected state before #10's shared improver contracts

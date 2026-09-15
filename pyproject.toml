@@ -35,6 +35,7 @@ license-files = ["LICENSE", "third_party/licenses/*.txt"]
 [tool.setuptools.package-data]
 "*" = ["README.md"]
 "alphahebe.integrations.diana" = ["pin.json"]
+"alphahebe.integrations.diana.measurement" = ["pi_extension.ts"]
 "alphahebe.integrations.apollo" = ["pin.json"]
 
 [tool.pytest.ini_options]

@@ -9,6 +9,7 @@ import pytest
 from alphahebe.integrations.diana.measurement.contracts import (
     JudgeIdentity,
     JudgmentRequest,
+    JudgmentResult,
     MeasurementUsage,
     ProtectedFieldError,
     RequestValidationError,
@@ -139,9 +140,55 @@ def test_raw_projection_drops_actual_private_fields_and_unknown_columns():
             },
             "trajectory_ref": "private://evaluator/normalized_trace.json",
         },
-        solver_trajectory_ref="solver://item-1/0",
+        solver_trajectory_ref="solver://sha256/" + "c" * 64,
     )
-    assert safe.solver_trajectory_ref == "solver://item-1/0"
+    assert safe.solver_trajectory_ref == "solver://sha256/" + "c" * 64
+
+    with pytest.raises(ValueError, match="content-addressed"):
+        project_solver_record(
+            {
+                "task_id": "item-1",
+                "sample_index": 0,
+                "problem": "Compute 2 + 2.",
+                "predicted": "4",
+                "answer_type": "exactMatch",
+                "dataset_revision": "dataset-2026-09-15",
+                "trajectory": [],
+            },
+            solver_trajectory_ref="private://evaluator/normalized_trace.json",
+        )
+
+
+@pytest.mark.parametrize(
+    "trajectory",
+    [
+        None,
+        "not a trajectory",
+        1,
+        [None],
+        [{"type": "tool_use", "role": "assistant", "tool_calls": "not a list"}],
+        [
+            {
+                "type": "tool_use",
+                "role": "assistant",
+                "tool_calls": ["not a mapping"],
+            }
+        ],
+    ],
+)
+def test_raw_projection_rejects_malformed_trajectory_shapes(trajectory: object):
+    with pytest.raises((TypeError, RequestValidationError)):
+        project_solver_record(
+            {
+                "task_id": "item-1",
+                "sample_index": 0,
+                "problem": "Compute 2 + 2.",
+                "predicted": "4",
+                "answer_type": "exactMatch",
+                "dataset_revision": "dataset-2026-09-15",
+                "trajectory": trajectory,
+            }
+        )
 
 
 def test_empty_solver_answer_is_explicitly_supported_for_no_answer_labels():
@@ -180,6 +227,8 @@ def test_raw_projection_can_read_task_metadata_without_publishing_it():
         ),
         ('{"verdict":"cannot determine","rationale":"?","evidence":[]}', "cannot_determine"),
         ('{"verdict":"maybe","rationale":"?","evidence":[]}', "protocol_violation"),
+        ('{"verdict":[],"rationale":"?","evidence":[]}', "protocol_violation"),
+        ('{"verdict":{},"rationale":"?","evidence":[]}', "protocol_violation"),
         ('{"verdict":"correct","rationale":"?","evidence":[],"score":1}', "protocol_violation"),
     ],
 )
@@ -205,6 +254,20 @@ def test_runtime_failures_are_invalid_with_preserved_reason(reason: str):
     assert result.verdict is None
     assert result.invalid_reason == reason
     assert result.usage.model_calls == 1
+
+
+def test_result_constructor_and_wire_cannot_smuggle_private_text_as_error_classification():
+    req = request()
+    with pytest.raises(ValueError, match="known invalid_reason"):
+        JudgmentResult.invalid(
+            sample_id=req.sample_id,
+            identity=identity(req),
+            reason="PRIVATE_INSTRUCTION_SENTINEL",
+        )
+    result = invalid_judgment("timeout", sample_id=req.sample_id, identity=identity(req))
+    payload = {**result.to_dict(), "invalid_reason": "PRIVATE_INSTRUCTION_SENTINEL"}
+    with pytest.raises(ValueError, match="known invalid_reason"):
+        JudgmentResult.from_dict(payload)
 
 
 def test_valid_binary_result_carries_identity_usage_and_trace_reference():

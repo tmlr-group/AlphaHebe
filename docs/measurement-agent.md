@@ -90,6 +90,64 @@ the issue's human reviewers. No upstream change is necessary for this option.
 
 ## Batch semantics
 
+Install the normal `.[dev,diana]` dependencies and the exact Diana checkout as
+described in the root README. Provide an immutable native Pi image, a
+GPT-5.6-compatible Chat Completions endpoint and credentials through environment
+variables. The direct worker and Pi use the same model, reasoning setting and
+instruction text. The native Pi runtime adds its own harness/tool context.
+
+Create an evaluator-private configuration before freezing the run:
+
+```python
+import json
+import os
+from pathlib import Path
+
+root = Path("private/measurement")
+root.mkdir(parents=True, exist_ok=True, mode=0o700)
+config = {
+    "model": "gpt-5.6-luna",
+    "api_base": os.environ["MEASUREMENT_API_BASE"],
+    "image": os.environ["ALPHAHEBE_MEASUREMENT_IMAGE"],
+    "reasoning": "high",
+    "pi_version": "0.85.1",
+    "timeout_seconds": 180,
+    "max_tokens": 4096,
+    "transport_network": "slirp4netns:allow_host_loopback=true",
+    "tool_timeout_seconds": 15,
+    "max_tool_calls": 8,
+}
+with (root / "config.json").open("x") as stream:
+    json.dump(config, stream, indent=2)
+```
+
+Set `transport_network` to `host` only when that model-transport policy is
+intended. `instructions` can be supplied in this private configuration;
+otherwise the packaged verification instructions are used. After configuration
+is frozen, changing any result-affecting setting or packaged measurement code
+produces a different judge identity. Pi's declared version is checked inside
+the immutable image. API keys are separate from identity and never belong in
+this configuration file.
+
+Supply B's protected `manifest.json` and matching public `requests.jsonl`, then
+run:
+
+```bash
+python -m alphahebe.integrations.diana.measurement \
+  --config private/measurement/config.json \
+  --manifest private/measurement/manifest.json \
+  --requests private/measurement/requests.jsonl \
+  --api-key-env MEASUREMENT_API_KEY \
+  --output private/measurement/calibration-run-1 \
+  --repeats 3
+```
+
+The first runtime accepts text-only requests up to one megabyte. Attachment
+references are supported in the shared contract but rejected by this runtime;
+no file or URL is silently retrieved. Both answer types are accepted. The
+direct control uses one subprocess per request to enforce an overall deadline,
+including provider stalls, and does not retry failed remote calls automatically.
+
 `measurement.batch.run_calibration` takes the frozen manifest, the complete
 public request tuple and Pi/direct measurement callbacks. Only the public
 request, an execution ID and a private output directory cross each callback
@@ -110,3 +168,48 @@ Unexpected errors stop execution and preserve completed records with a failed
 state. There is no automatic retry or implicit continuation of a paid partial
 run; a new run receives a new directory and distinct execution IDs. The
 hold-out split is never selected by this runner.
+
+## Diana scorer plugin
+
+`alphahebe.integrations.diana.measurement.scorer` registers
+`reference_free_measurement`. Select it through `EvaluationEnvelope.imports`.
+Its `scorer_config` takes the configuration above plus `output_dir` (private
+judge evidence), `arm` (`pi` or `direct`), `scope` (default `calibration`), and
+optional `dataset_revision`/`answer_type` overrides when task metadata does not
+provide them. Pass the key through `scorer_credential_env={"api_key":
+"MEASUREMENT_API_KEY"}`. Unknown configuration fields are rejected.
+
+This scorer actually invokes the judge on an allowlist projection of the
+solver response. It does not read `task.ground_truth`. A valid verdict becomes
+a Diana `ScoreResult`; an invalid judgment raises a classified scorer/provider
+error with the solver response and private judgment evidence retained. Every
+invocation has a unique execution ID and a solver-record digest; the scorer's
+single-response interface uses sample index zero. The standalone batch accepts
+explicit sample indices from the data producer.
+
+Calibration scorer envelopes are terminal evaluation evidence only. Do not
+attach them to a search collector or use their scores for checkpoint selection.
+For development feedback, declare a development request and metric explicitly
+and use `project_observation`. That function needs #10's actual improver
+contracts; when they are absent it raises a clear dependency error. It reports
+solver trajectories as unavailable until a trusted resolver is implemented.
+Optional references use `solver://sha256/<digest>` and bind to the request;
+arbitrary reference overrides are rejected. The projection never exports the
+private judge trace or detailed provider error, and requires the result's
+execution ID to match the dispatched measurement.
+
+## Usage and runtime limits
+
+Usage is aggregated from completed native assistant messages, with duplicate
+completed events counted once. Pi 0.85.1 initializes missing usage to zero, so
+an all-zero native usage record is reported as unavailable (`null`), including
+when that record could have represented a reported zero. The direct control
+preserves the distinction between absent usage and explicitly reported zero.
+Partial or unavailable usage is never presented as a complete token total.
+
+`low`, `medium` and `high` reasoning settings are supported by both arms. Python
+calls share the remaining overall judge deadline. A verifier's code error is
+returned as tool evidence; sandbox infrastructure or cleanup failures invalidate
+the measurement. Timeout cleanup may extend wall time beyond the model deadline
+while stopping owned processes and containers. Remote provider cancellation is
+not guaranteed merely because a local worker reached its deadline.

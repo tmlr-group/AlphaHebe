@@ -159,6 +159,8 @@ TOOL_CALL_FIELDS = frozenset({"id", "tool", "input"})
 TOOL_RESULT_FIELDS = frozenset({"tool_use_id", "content", "is_error"})
 
 _DIGEST = re.compile(r"^(?:[0-9a-f]{64}|sha256:[0-9a-f]{64})$")
+_SOLVER_TRAJECTORY_REF = re.compile(r"^solver://sha256/[0-9a-f]{64}$")
+_MISSING = object()
 
 
 class MeasurementContractError(ValueError):
@@ -482,6 +484,10 @@ class JudgmentRequest:
             raise ValueError("sample_index must be non-negative")
         if self.solver_trajectory_ref is not None:
             _require_text(self.solver_trajectory_ref, "solver_trajectory_ref")
+            if not _SOLVER_TRAJECTORY_REF.fullmatch(self.solver_trajectory_ref):
+                raise ValueError(
+                    "solver_trajectory_ref must be a content-addressed solver://sha256 reference"
+                )
         if self.solver_id is not None:
             _require_text(self.solver_id, "solver_id")
         refs = _require_sequence(self.attachment_refs, "attachment_refs")
@@ -620,8 +626,11 @@ class JudgmentResult:
         else:
             if self.verdict is not None:
                 raise ValueError("invalid judgment must not carry a verdict")
-            if not isinstance(self.invalid_reason, str) or not self.invalid_reason.strip():
-                raise ValueError("invalid judgment requires invalid_reason")
+            if (
+                not isinstance(self.invalid_reason, str)
+                or self.invalid_reason not in INVALID_REASONS
+            ):
+                raise ValueError("invalid judgment requires a known invalid_reason")
 
     @classmethod
     def invalid(
@@ -732,7 +741,7 @@ def parse_judgment_output(
         if set(payload) != {"verdict", "rationale", "evidence"}:
             raise ValueError("judge output must contain verdict, rationale and evidence")
         verdict = payload["verdict"]
-        if verdict not in JUDGMENT_VERDICTS:
+        if not isinstance(verdict, str) or verdict not in JUDGMENT_VERDICTS:
             reason = (
                 "cannot_determine"
                 if str(verdict).strip().lower() == "cannot determine"
@@ -861,11 +870,11 @@ def _project_trajectory(value: object) -> list[dict[str, object]]:
     """Select the solver-visible normalized trace fields from raw steps."""
 
     if not isinstance(value, (list, tuple)):
-        return []
+        raise TypeError("raw trajectory must be a sequence of step mappings")
     projected: list[dict[str, object]] = []
-    for raw_step in value:
+    for index, raw_step in enumerate(value):
         if not isinstance(raw_step, Mapping):
-            continue
+            raise TypeError(f"raw trajectory step {index} must be a mapping")
         step: dict[str, object] = {}
         for key in TRAJECTORY_STEP_FIELDS:
             if key not in raw_step:
@@ -873,12 +882,16 @@ def _project_trajectory(value: object) -> list[dict[str, object]]:
             if key in {"tool_calls", "tool_results"}:
                 items = raw_step[key]
                 if not isinstance(items, (list, tuple)):
-                    continue
+                    raise TypeError(
+                        f"raw trajectory step {index}.{key} must be a sequence of mappings"
+                    )
                 nested_allowed = TOOL_CALL_FIELDS if key == "tool_calls" else TOOL_RESULT_FIELDS
                 nested_items: list[dict[str, object]] = []
-                for item in items:
+                for item_index, item in enumerate(items):
                     if not isinstance(item, Mapping):
-                        continue
+                        raise TypeError(
+                            f"raw trajectory step {index}.{key}[{item_index}] must be a mapping"
+                        )
                     nested: dict[str, object] = {}
                     for nested_key in nested_allowed:
                         if (
@@ -886,10 +899,19 @@ def _project_trajectory(value: object) -> list[dict[str, object]]:
                             and str(nested_key).lower() not in PROTECTED_FIELD_NAMES
                         ):
                             nested[nested_key] = _drop_protected(item[nested_key])
+                    if not nested:
+                        raise RequestValidationError(
+                            f"raw trajectory step {index}.{key}[{item_index}] has no "
+                            "declared fields"
+                        )
                     nested_items.append(nested)
                 step[key] = nested_items
             elif str(key).lower() not in PROTECTED_FIELD_NAMES:
                 step[key] = _drop_protected(raw_step[key])
+        if not step:
+            raise RequestValidationError(
+                f"raw trajectory step {index} has no declared solver-visible fields"
+            )
         if "type" not in step:
             step["type"] = "message"
         if "role" not in step:
@@ -968,6 +990,7 @@ def project_solver_record(
     elif attachments not in (None, (), []):
         raise TypeError("raw attachments must be a mapping of names to digest references")
 
+    raw_trajectory = raw_record.get("trajectory", _MISSING)
     public = {
         "dataset_revision": revision,
         "task_id": task_id,
@@ -977,7 +1000,9 @@ def project_solver_record(
         "scope": scope,
         "attachment_refs": attachment_refs,
         "solver_final_answer": final_answer,
-        "solver_trajectory": _project_trajectory(raw_record.get("trajectory", [])),
+        "solver_trajectory": (
+            [] if raw_trajectory is _MISSING else _project_trajectory(raw_trajectory)
+        ),
         # A generic native ``trajectory_ref`` can point at an evaluator trace
         # containing prompts or provider metadata.  Only an explicit safe
         # solver reference may cross this adapter.

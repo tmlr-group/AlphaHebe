@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -19,7 +20,9 @@ from alphahebe.integrations.diana.measurement.contracts import (
 from alphahebe.integrations.diana.measurement.observation import project_observation
 
 
-def _request(*, scope: str = "development") -> JudgmentRequest:
+def _request(
+    *, scope: str = "development", solver_trajectory_ref: str | None = None
+) -> JudgmentRequest:
     return JudgmentRequest(
         "dataset-2026-09-15",
         "item-1",
@@ -29,6 +32,7 @@ def _request(*, scope: str = "development") -> JudgmentRequest:
         "4",
         scope=scope,
         solver_trajectory=({"type": "message", "role": "assistant", "content": "4"},),
+        solver_trajectory_ref=solver_trajectory_ref,
     )
 
 
@@ -47,8 +51,8 @@ def _identity(request: JudgmentRequest) -> JudgeIdentity:
     )
 
 
-def _valid():
-    request = _request()
+def _valid(*, solver_trajectory_ref: str | None = None):
+    request = _request(solver_trajectory_ref=solver_trajectory_ref)
     result = parse_judgment_output(
         '{"verdict":"correct","rationale":"verified","evidence":["step-1"]}',
         sample_id=request.sample_id,
@@ -61,7 +65,8 @@ def _valid():
 
 
 def test_development_observation_only_emits_explicit_metric_and_solver_trace():
-    request, result = _valid()
+    solver_trajectory_ref = "solver://sha256/" + "e" * 64
+    request, result = _valid(solver_trajectory_ref=solver_trajectory_ref)
     observation = project_observation(
         request,
         result,
@@ -69,14 +74,15 @@ def test_development_observation_only_emits_explicit_metric_and_solver_trace():
         target_version_id="solver-v1",
         execution_id="measurement-1",
         measurement_name="dev_judge_accuracy",
-        solver_trajectory_ref="solver://run-1/item-1/0",
     )
     assert observation.valid is True
     assert observation.permitted_measurements == ("dev_judge_accuracy",)
     assert dict(observation.measured) == {"dev_judge_accuracy": 1.0}
     assert observation.executions[0].kind == "measurement"
     assert observation.executions[0].status == "complete"
-    assert observation.trajectories[0].location == "solver://run-1/item-1/0"
+    assert observation.trajectories[0].location == solver_trajectory_ref
+    assert observation.trajectories[0].available is False
+    assert "no trusted resolver" in observation.trajectories[0].detail
     assert "private://judge" not in json.dumps(observation, default=str)
 
 
@@ -87,6 +93,7 @@ def test_invalid_judgment_is_invalid_observation_without_zero_measurement():
         sample_id=request.sample_id,
         identity=_identity(request),
         error="judge deadline exceeded",
+        execution_id="measurement-timeout",
     )
     observation = project_observation(
         request,
@@ -134,6 +141,18 @@ def test_projection_rejects_caller_scope_relabeling():
             target_version_id="solver-v1",
             execution_id="measurement-1",
             scope="calibration",
+        )
+
+
+def test_projection_rejects_result_without_execution_identity():
+    request, result = _valid()
+    with pytest.raises(ValueError, match="does not bind the measurement execution"):
+        project_observation(
+            request,
+            replace(result, execution_id=None),
+            run_id="run-1",
+            target_version_id="solver-v1",
+            execution_id="measurement-1",
         )
 
 
