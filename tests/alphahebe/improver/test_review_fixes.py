@@ -1756,3 +1756,92 @@ def test_loopback_refuses_bad_requests_with_400_and_structured_404():
         assert _json.loads(excinfo.value.read())["error"]["type"] == "invalid_request_error"
     finally:
         loopback.stop()
+
+
+# --- Loop-2 rounds 19-20 regressions: unhashable actions, wire containment ---
+
+
+def test_unhashable_decision_action_is_an_error_not_a_crash(tmp_path):
+    from alphahebe.improver.session import ImproverCampaign, TurnResult
+
+    class HostileRuntime:
+        def __init__(self):
+            self.turns = 0
+
+        def run_turn(self, instructions, tools, context):
+            self.turns += 1
+            if self.turns == 1:
+                return TurnResult(
+                    final_text='{"action": ["retain"], "rationale": "degenerate output"}'
+                )
+            return TurnResult(final_text='{"action": "stop", "rationale": "done"}')
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    campaign = ImproverCampaign(backend=engine, runtime=HostileRuntime(), max_turns=2)
+    state = campaign.run()
+    assert state.terminal == "stop"
+    assert any("degenerate output" in error for error in state.errors)
+
+
+def test_unhashable_submit_action_gets_invalid_submission(tmp_path):
+    from alphahebe.improver.tools import ToolError
+
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    with pytest.raises(ToolError) as excinfo:
+        engine.call("submit", {"action": ["improve"], "method": "sft", "rationale": "x"})
+    assert excinfo.value.kind == "invalid_submission"
+
+
+def test_loopback_answers_every_malformed_shape_on_the_wire():
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    from alphahebe.integrations.codex_loopback import CodexLoopback
+
+    loopback = CodexLoopback(api_token="tok", auth_path="/nonexistent/auth.json")
+    port = loopback.start()
+    try:
+        url = f"http://127.0.0.1:{port}/v1/chat/completions"
+        headers = {"Authorization": "Bearer tok", "Content-Type": "application/json"}
+
+        # Non-object message entries previously died mid-handler and closed
+        # the socket without any status line at all.
+        request = urllib.request.Request(
+            url,
+            data=_json.dumps({"model": "gpt-5.6-terra", "messages": ["hello"]}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(request, timeout=5)
+        assert excinfo.value.code == 502
+        assert _json.loads(excinfo.value.read())["error"]["type"] == "loopback_error"
+
+        # A non-object function choice is refused as a 400, not an escape.
+        request = urllib.request.Request(
+            url,
+            data=_json.dumps(
+                {
+                    "model": "gpt-5.6-terra",
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "tool_choice": {"type": "function", "function": "improve"},
+                }
+            ).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(request, timeout=5)
+        assert excinfo.value.code == 400
+        assert _json.loads(excinfo.value.read())["error"]["type"] == "invalid_request_error"
+    finally:
+        loopback.stop()
+
+
+def test_capabilities_wire_encodes_frozensets_as_sorted_lists(tmp_path):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    result = engine.call("capabilities", {})
+    artifacts = result["capabilities"][0]["supported_artifacts"]
+    assert artifacts == ["model"]
+    assert not isinstance(artifacts, str)
