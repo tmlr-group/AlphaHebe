@@ -98,7 +98,10 @@ def _aggregate_sse(response) -> dict:
         kind = event.get("type")
         if kind == "response.output_item.done":
             items.append(event["item"])
-        elif kind == "response.completed":
+        elif kind in {"response.completed", "response.incomplete"}:
+            # An incomplete response (output/context limit) is a legitimate
+            # terminal event mapped to finish_reason "length", not a
+            # truncated stream.
             terminated = True
             finished = event["response"]
             usage = finished.get("usage") or {}
