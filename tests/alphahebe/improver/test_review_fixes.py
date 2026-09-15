@@ -1538,8 +1538,10 @@ def test_uncertain_then_resolved_job_promotes_like_a_restart(tmp_path):
             if job.status == "running" and phase == 0:
                 self._phases[job.job_id] = 1
                 return ImprovementJob(
-                    job_id=job.job_id, plan_digest=job.plan_digest,
-                    status="uncertain", run_id=job.run_id,
+                    job_id=job.job_id,
+                    plan_digest=job.plan_digest,
+                    status="uncertain",
+                    run_id=job.run_id,
                     request_digest=job.request_digest,
                     effective_configuration=job.effective_configuration,
                     error="worker lost contact; reconcile before resubmitting",
