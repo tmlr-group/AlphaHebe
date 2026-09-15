@@ -11,8 +11,10 @@ nor its Git pin changes for this integration.
 ```text
 Evaluation side                         Judge-visible input
 ------------------------------------    ---------------------------------
-Original solver record --allowlist-->   task, final answer, public trajectory
-Private reference answer                attachment references + identities
+Original solver record --allowlist-->   problem, final answer, trajectory,
+                                        answer type, attachment references
+Private reference answer, identity and
+evaluation scope
 Ground-truth correctness label                        |
                                                       v
                                         Frozen instructions + model
@@ -26,11 +28,14 @@ HLE calibration / hold-out ---------------------------+--> protected report
 ```
 
 The request boundary rejects undeclared structured fields, including reference
-answers and scoring data. The raw-record adapter selects allowed fields before
-constructing that request. It does not sanitize arbitrary model prose: the
-producer must supply only solver-visible trajectory text. A solver can discuss
-an answer in its own reasoning; that is distinct from evaluator-owned gold or
-scorer metadata.
+answers and scoring data. The judge and restricted Python tool receive exactly
+`problem`, `solver_final_answer`, `solver_trajectory`, `answer_type` and
+`attachment_refs`. Request identity, scope and solver-record provenance remain
+in the evaluator's private request and trace. The raw-record adapter selects
+allowed fields before constructing that request. It does not sanitize arbitrary
+model prose: the producer must supply only solver-visible trajectory text. A
+solver can discuss an answer in its own reasoning; that is distinct from
+evaluator-owned gold or scorer metadata.
 
 The judge's binary output describes the solver answer. Failure to parse or
 execute the judge is an **invalid measurement**, with no score. In particular,
@@ -95,6 +100,12 @@ described in the root README. Provide an immutable native Pi image, a
 GPT-5.6-compatible Chat Completions endpoint and credentials through environment
 variables. The direct worker and Pi use the same model, reasoning setting and
 instruction text. The native Pi runtime adds its own harness/tool context.
+Before a result is scored, a direct response's `model` and every completed Pi
+assistant message's native `model` must exactly match the frozen configured
+model; a missing or different identifier is a provider error. These checks
+bind the model identifier visible in the response or native catalog metadata.
+A loopback endpoint can echo the requested identifier, so this check cannot
+attest to routing inside that endpoint.
 
 Create an evaluator-private configuration before freezing the run:
 

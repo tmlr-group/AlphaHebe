@@ -21,11 +21,21 @@ from alphahebe.integrations.diana.measurement.runtime import MeasurementConfig, 
 IMAGE = os.environ.get("ALPHAHEBE_MEASUREMENT_IMAGE")
 FAKE_IMAGE = "sha256:" + "a" * 64
 GOOD = json.dumps({"verdict": "correct", "rationale": "Computed four", "evidence": ["2 + 2 = 4"]})
+_MISSING = object()
 
 
 @contextmanager
 def model_server(
-    *, answer=GOOD, status=200, delay=0, tool_code=None, reported_usage=True, usage_override=None
+    *,
+    answer=GOOD,
+    status=200,
+    delay=0,
+    tool_code=None,
+    reported_usage=True,
+    usage_override=None,
+    reported_model=None,
+    omit_model=False,
+    top_level_error=_MISSING,
 ):
     requests = []
 
@@ -77,10 +87,14 @@ def model_server(
                 "id": "fixture-completion",
                 "object": "chat.completion",
                 "created": 0,
-                "model": body["model"],
+                "model": body["model"] if reported_model is None else reported_model,
                 "choices": [{"index": 0, "message": message, "finish_reason": finish}],
                 "usage": usage if reported_usage else None,
             }
+            if omit_model:
+                result.pop("model")
+            if top_level_error is not _MISSING:
+                result["error"] = top_level_error
             self.send_response(200)
             if body.get("stream"):
                 self.send_header("Content-Type", "text/event-stream")
@@ -127,6 +141,8 @@ def request():
         "Compute 2 + 2",
         "exactMatch",
         "4",
+        solver_id="solver-private",
+        solver_trajectory_ref="solver://sha256/" + "c" * 64,
         solver_trajectory=({"role": "assistant", "content": "I obtain four"},),
     )
 
@@ -150,7 +166,17 @@ def test_direct_roundtrip_uses_same_instructions_and_persists_trace(tmp_path):
     assert result.usage.prompt_tokens == 10 and result.usage.completion_tokens == 4
     assert result.usage.model_calls == 1
     assert calls[0]["messages"][0]["content"] == settings.instructions
-    assert json.loads(calls[0]["messages"][1]["content"]) == request().to_dict()
+    visible = json.loads(calls[0]["messages"][1]["content"])
+    assert set(visible) == {
+        "problem",
+        "solver_final_answer",
+        "solver_trajectory",
+        "answer_type",
+        "attachment_refs",
+    }
+    assert visible["problem"] == request().problem
+    assert visible["solver_final_answer"] == request().solver_final_answer
+    assert "scope" not in visible and "solver_record_digest" not in visible
     trace = json.loads(Path(result.trace_ref).read_text())
     assert trace["schema_version"] == "alphadiana_trace.v1"
     assert trace["request"]["system_prompt"] == settings.instructions
@@ -158,6 +184,7 @@ def test_direct_roundtrip_uses_same_instructions_and_persists_trace(tmp_path):
     row = json.loads((tmp_path / "measurement/judgment.jsonl").read_text())
     assert row["score_status"] == "valid_scored" and row["score"] == 1
     assert row["ground_truth"] == ""
+    assert json.loads(row["problem"]) == request().to_dict()
 
 
 @pytest.mark.parametrize(
@@ -182,6 +209,54 @@ def test_provider_error_is_not_incorrect(tmp_path):
         result = run(MeasurementJudge(config(endpoint), arm="direct"), tmp_path)
     assert not result.valid and result.invalid_reason == "provider_error"
     assert "fixture provider failure" in result.error
+    assert len(calls) == 1
+
+
+def test_direct_top_level_provider_error_is_invalid_and_keeps_private_response(tmp_path):
+    error = {"message": "provider callback failure", "type": "server_error"}
+    with model_server(top_level_error=error) as (endpoint, calls):
+        result = run(MeasurementJudge(config(endpoint), arm="direct"), tmp_path)
+    assert not result.valid and result.invalid_reason == "provider_error"
+    assert "provider callback failure" in result.error
+    assert result.usage.prompt_tokens == 10 and result.usage.completion_tokens == 4
+    row = json.loads((tmp_path / "measurement/judgment.jsonl").read_text())
+    assert row["correct"] is None and row["score"] is None
+    assert row["token_usage"]["prompt_tokens"] == 10
+    assert row["token_usage"]["completion_tokens"] == 4
+    assert row["response_json"]["error"] == error
+    assert len(calls) == 1
+
+
+def test_direct_null_provider_error_field_is_ignored(tmp_path):
+    with model_server(top_level_error=None) as (endpoint, calls):
+        result = run(MeasurementJudge(config(endpoint), arm="direct"), tmp_path)
+    assert result.valid, result.error
+    assert result.usage.prompt_tokens == 10 and result.usage.completion_tokens == 4
+    assert len(calls) == 1
+
+
+def test_direct_reported_model_must_match_frozen_identity(tmp_path):
+    with model_server(reported_model="actual-other-model") as (endpoint, calls):
+        result = run(MeasurementJudge(config(endpoint), arm="direct"), tmp_path)
+    assert not result.valid and result.invalid_reason == "provider_error"
+    assert "actual-other-model" in result.error
+    assert result.usage.prompt_tokens == 10 and result.usage.completion_tokens == 4
+    row = json.loads((tmp_path / "measurement/judgment.jsonl").read_text())
+    assert row["correct"] is None and row["score"] is None
+    assert row["token_usage"]["prompt_tokens"] == 10
+    assert row["token_usage"]["completion_tokens"] == 4
+    assert row["response_json"]["model"] == "actual-other-model"
+    assert len(calls) == 1
+
+
+def test_direct_missing_reported_model_is_invalid(tmp_path):
+    with model_server(omit_model=True) as (endpoint, calls):
+        result = run(MeasurementJudge(config(endpoint), arm="direct"), tmp_path)
+    assert not result.valid and result.invalid_reason == "provider_error"
+    assert "None" in result.error
+    row = json.loads((tmp_path / "measurement/judgment.jsonl").read_text())
+    assert row["correct"] is None and row["score"] is None
+    assert row["response_json"]["model"] is None
     assert len(calls) == 1
 
 
@@ -270,6 +345,48 @@ def test_pi_completed_usage_counts_duplicates_once_and_requires_known_totals():
     assert _model_calls(response, "pi") == 2
     second["usage"] = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
     assert _pi_usage(response) == {}
+
+
+@pytest.mark.parametrize("reported_model", ["other-model", None])
+def test_pi_reported_model_identity_is_required(tmp_path, monkeypatch, reported_model):
+    from alphadiana.harness.base import AgentResponse
+
+    message = {"role": "assistant"}
+    if reported_model is not None:
+        message["model"] = reported_model
+    response = AgentResponse(
+        answer=GOOD,
+        finish_reason="stop",
+        response_json={"native_events": [{"type": "message_end", "message": message}]},
+    )
+    judge = MeasurementJudge(config("http://127.0.0.1:1"), arm="pi")
+    monkeypatch.setattr(judge, "_pi", lambda *_args: (response, []))
+    result = run(judge, tmp_path)
+    assert not result.valid and result.invalid_reason == "provider_error", result.error
+    row = json.loads((tmp_path / "measurement/judgment.jsonl").read_text())
+    assert row["correct"] is None and row["score"] is None
+    assert row["response_json"]["native_events"][0]["message"].get("model") == reported_model
+
+
+def test_pi_matching_reported_model_is_accepted(tmp_path, monkeypatch):
+    from alphadiana.harness.base import AgentResponse
+
+    response = AgentResponse(
+        answer=GOOD,
+        finish_reason="stop",
+        response_json={
+            "native_events": [
+                {
+                    "type": "message_end",
+                    "message": {"role": "assistant", "model": "fixture"},
+                }
+            ]
+        },
+    )
+    judge = MeasurementJudge(config("http://127.0.0.1:1"), arm="pi")
+    monkeypatch.setattr(judge, "_pi", lambda *_args: (response, []))
+    result = run(judge, tmp_path)
+    assert result.valid, result.error
 
 
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHAHEBE_MEASUREMENT_IMAGE for real Pi/container tests")

@@ -284,3 +284,14 @@ def test_real_container_bounds_stdout_and_cleans_up_after_timeout():
     assert exited["ok"] is False
     assert exited["error"] == "python_execution_error"
     assert PodmanCLI().list_ids(labels={"alphahebe.measurement": "python-tool"}) == []
+
+
+@pytest.mark.skipif(not _IMAGE, reason="Set ALPHAHEBE_MEASUREMENT_IMAGE for real container tests")
+@pytest.mark.parametrize("payload", [b'{"ok":[]}', b"[" * 2000 + b"]" * 2000])
+def test_real_container_malformed_protocol_is_recorded_as_tool_failure(payload):
+    sandbox = PythonSandbox(_IMAGE, 10, _REQUEST)
+    result = sandbox.run(f"import os; os.write(1, {payload!r}); os._exit(0)")
+    assert result["ok"] is False
+    assert result["error"] == "python_tool_protocol_error"
+    assert len(sandbox.records) == 1
+    assert sandbox.records[0].error == "python_tool_protocol_error"

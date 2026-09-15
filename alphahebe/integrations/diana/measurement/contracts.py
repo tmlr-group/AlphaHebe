@@ -36,12 +36,10 @@ from alphahebe._internal.immutable import FrozenMapping, freeze_mapping
 
 MEASUREMENT_CONTRACT_SCHEMA = "alphahebe.diana-measurement.v1"
 JUDGMENT_OUTPUT_SCHEMA = "alphahebe.diana-judgment-output.v1"
-JUDGMENT_PROTOCOL = MEASUREMENT_CONTRACT_SCHEMA
 VALIDITY_VALID = "valid"
 VALIDITY_INVALID = "invalid"
 
 JUDGMENT_VERDICTS = frozenset({"correct", "incorrect"})
-VERDICTS = JUDGMENT_VERDICTS
 ANSWER_TYPES = frozenset({"multipleChoice", "exactMatch"})
 MEASUREMENT_SCOPES = frozenset({"development", "calibration", "holdout"})
 INVALID_REASONS = frozenset(
@@ -798,27 +796,6 @@ def parse_judgment_output(
         )
 
 
-def parse_judgment(
-    raw_output: object,
-    *,
-    sample_id: str,
-    identity: JudgeIdentity,
-    usage: MeasurementUsage | None = None,
-    execution_id: str | None = None,
-    trace_ref: str | None = None,
-) -> JudgmentResult:
-    """Short alias for :func:`parse_judgment_output`."""
-
-    return parse_judgment_output(
-        raw_output,
-        sample_id=sample_id,
-        identity=identity,
-        usage=usage,
-        execution_id=execution_id,
-        trace_ref=trace_ref,
-    )
-
-
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
@@ -1017,7 +994,6 @@ __all__ = [
     "IDENTITY_FIELDS",
     "INVALID_REASONS",
     "JUDGMENT_OUTPUT_SCHEMA",
-    "JUDGMENT_PROTOCOL",
     "JUDGMENT_RESULT_FIELDS",
     "JUDGMENT_VERDICTS",
     "MEASUREMENT_CONTRACT_SCHEMA",
@@ -1035,9 +1011,7 @@ __all__ = [
     "parse_judgment_output",
     "project_solver_record",
     "judgment_request_digest",
-    "parse_judgment",
     "validate_judgment_request",
-    "VERDICTS",
     "VALIDITY_INVALID",
     "VALIDITY_VALID",
 ]
