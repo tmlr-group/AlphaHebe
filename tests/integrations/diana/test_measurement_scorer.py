@@ -159,12 +159,22 @@ def assert_public_request(body: dict, request: dict, *, scope: str) -> None:
     encoded = json.dumps(body, sort_keys=True)
     assert PRIVATE_GOLD not in encoded
     assert PRIVATE_SENTINEL not in encoded
+    assert set(request) == {
+        "problem",
+        "solver_final_answer",
+        "solver_trajectory",
+        "answer_type",
+        "attachment_refs",
+    }
     assert request["problem"] == PROBLEM
     assert request["solver_trajectory"] == TRAJECTORY
-    assert request["scope"] == scope
     assert request["solver_final_answer"] == "solver answer"
-    assert "ground_truth" not in request
-    assert "private_sentinel" not in request
+    assert request["answer_type"] == "exactMatch"
+    assert request["attachment_refs"] == []
+    assert "scope" not in request
+    assert "dataset_revision" not in request
+    assert "solver_record_digest" not in request
+    assert scope in {"calibration", "development"}
 
 
 def test_reference_free_scorer_direct_good_preserves_public_solver_context(tmp_path):

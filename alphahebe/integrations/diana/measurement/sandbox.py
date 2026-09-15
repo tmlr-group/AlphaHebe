@@ -432,9 +432,9 @@ class PythonSandbox:
                     else:
                         try:
                             parsed = json.loads(stdout.decode("utf-8"))
-                        except (UnicodeDecodeError, json.JSONDecodeError):
+                        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
                             parsed = {"ok": False, "error": "python_tool_protocol_error"}
-                        if not isinstance(parsed, dict) or parsed.get("ok") not in {True, False}:
+                        if not isinstance(parsed, dict) or type(parsed.get("ok")) is not bool:
                             parsed = {"ok": False, "error": "python_tool_protocol_error"}
                         response = parsed
         except _SandboxCancelled:
