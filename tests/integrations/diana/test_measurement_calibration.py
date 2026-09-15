@@ -9,7 +9,10 @@ from alphahebe.integrations.diana.measurement.calibration import (
     CalibrationSample,
     request_digest,
 )
-from alphahebe.integrations.diana.measurement.contracts import JudgmentRequest
+from alphahebe.integrations.diana.measurement.contracts import (
+    JudgmentRequest,
+    judgment_request_digest,
+)
 
 
 def sample(sample_id="one", item_id="item-one"):
@@ -84,3 +87,16 @@ def test_request_gate_rejects_drift_duplicates_missing_and_holdout():
     ):
         with pytest.raises(ValueError, match=error):
             manifest.validate_requests(requests)
+
+
+def test_request_digest_uses_shared_utf8_canonicalization():
+    request = JudgmentRequest("b" * 40, "item-é", 0, "café", "exactMatch", "réponse")
+    assert request_digest(request) == judgment_request_digest(request)
+    sample = CalibrationSample(
+        request.sample_id,
+        request.item_id,
+        judgment_request_digest(request),
+        True,
+        "normalized_exact",
+    )
+    CalibrationManifest("b" * 40, (sample,), ()).validate_requests((request,))

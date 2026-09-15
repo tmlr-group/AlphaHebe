@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .contracts import JudgmentRequest
+from .contracts import JudgmentRequest, judgment_request_digest
 
 CALIBRATION_SCHEMA = "alphahebe.measurement-calibration.v1"
 MATCHING_RULES = frozenset({"multiple_choice_exact", "normalized_exact", "no_answer"})
@@ -16,8 +16,7 @@ MATCHING_RULES = frozenset({"multiple_choice_exact", "normalized_exact", "no_ans
 
 def request_digest(request: JudgmentRequest) -> str:
     """Bind the exact public request, including its versioned wire schema."""
-    payload = json.dumps(request.to_dict(), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(payload.encode()).hexdigest()
+    return judgment_request_digest(request)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +101,14 @@ class CalibrationManifest:
 
     @property
     def digest(self) -> str:
-        payload = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(payload.encode()).hexdigest()
+        payload = json.dumps(
+            self.to_dict(),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     @classmethod
     def from_dict(cls, value: dict) -> CalibrationManifest:

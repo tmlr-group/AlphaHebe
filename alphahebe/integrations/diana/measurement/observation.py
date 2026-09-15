@@ -1,11 +1,15 @@
 """Projection of a measurement verdict onto the #10 improver observation.
 
-The projection is deliberately narrow.  It publishes the solver trajectory
-reference, the measurement execution state, and a caller-declared development
-metric.  It never publishes ``JudgmentResult.trace_ref``: that path can contain
-the judge's frozen instructions and private provider trace.  Calibration and
-hold-out verdicts stay on the evaluation side and are rejected before an
-``Observation`` can be built.
+The projection is deliberately narrow.  It publishes the request-bound solver
+trajectory reference, the measurement execution state, and a caller-declared
+development metric.  It never publishes ``JudgmentResult.trace_ref``: that path
+can contain the judge's frozen instructions and private provider trace.
+Calibration and hold-out verdicts stay on the evaluation side and are rejected
+before an ``Observation`` can be built.
+
+Content-addressed solver references are retained for a future resolver but are
+marked unavailable here.  This adapter has no resolver and does not infer
+provenance or availability from a URI scheme.
 
 ``alphahebe.improver`` is the #10 contract and is not imported at module load
 time.  This keeps the measurement package importable while #10 is an
@@ -53,7 +57,6 @@ def project_observation(
     target_kind: str = "model",
     scope: str | None = None,
     measurement_name: str | None = None,
-    solver_trajectory_ref: str | None = None,
     trajectory_media_type: str = "application/json",
 ) -> object:
     """Map one development judgment onto #10's ``Observation``.
@@ -84,7 +87,7 @@ def project_observation(
         or identity.solver_record_digest != request.solver_record_digest
     ):
         raise ValueError("judgment identity does not bind the request")
-    if result.execution_id is not None and result.execution_id != execution_id:
+    if result.execution_id is None or result.execution_id != execution_id:
         raise ValueError("judgment result does not bind the measurement execution")
     request_scope = request.scope
     if request_scope not in MEASUREMENT_SCOPES:
@@ -124,12 +127,16 @@ def project_observation(
         error=execution_error,
     )
 
-    trajectory_ref = solver_trajectory_ref or request.solver_trajectory_ref
+    trajectory_ref = request.solver_trajectory_ref
     if trajectory_ref:
         trajectory = TrajectoryReference(
             location=trajectory_ref,
             media_type=trajectory_media_type,
-            available=True,
+            available=False,
+            detail=(
+                "solver trajectory reference is content-addressed but no trusted "
+                "resolver is configured"
+            ),
         )
     else:
         trajectory = TrajectoryReference(
