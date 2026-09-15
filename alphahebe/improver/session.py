@@ -182,7 +182,11 @@ class ImproverCampaign:
                     decision = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(decision, dict) and decision.get("action") in PLAN_ACTIONS:
+                # Guard the membership test on type: a degenerate action
+                # (list/dict from the model) is unhashable and must fall
+                # through to the final-text error path, not crash the parse.
+                action = decision.get("action") if isinstance(decision, dict) else None
+                if isinstance(action, str) and action in PLAN_ACTIONS:
                     return decision
         return None
 

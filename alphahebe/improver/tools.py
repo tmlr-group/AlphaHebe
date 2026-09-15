@@ -620,7 +620,14 @@ def _require_job_id(arguments: Mapping[str, object]) -> str:
 
 
 def _record_dict(record: object) -> dict:
-    return json.loads(json.dumps(asdict(record), allow_nan=False, default=str))
+    def _wire_default(value: object) -> object:
+        # asdict does not recurse into set/frozenset fields; emit the same
+        # sorted array the canonical encoder emits, never a repr string.
+        if isinstance(value, (set, frozenset)):
+            return sorted(value)
+        return str(value)
+
+    return json.loads(json.dumps(asdict(record), allow_nan=False, default=_wire_default))
 
 
 def _plan_from_arguments(arguments: Mapping[str, object]) -> ImprovementPlan:
@@ -628,7 +635,10 @@ def _plan_from_arguments(arguments: Mapping[str, object]) -> ImprovementPlan:
 
     if not isinstance(arguments, dict):
         raise ToolError("invalid_arguments", "arguments must be an object")
-    if arguments.get("action") not in IMPROVE_ACTIONS:
+    # Guard the membership test on type first: an unhashable action must
+    # reach this error, not a TypeError.
+    action = arguments.get("action")
+    if not isinstance(action, str) or action not in IMPROVE_ACTIONS:
         raise ToolError(
             "invalid_submission",
             "only improvement actions are submitted; "

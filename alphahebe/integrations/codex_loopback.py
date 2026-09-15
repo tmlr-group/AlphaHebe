@@ -76,7 +76,8 @@ def _tool_choice(choice: object, tools: list[dict]) -> object:
     if isinstance(choice, str) and choice in {"none", "required"}:
         return choice
     if isinstance(choice, Mapping) and choice.get("type") == "function":
-        name = (choice.get("function") or {}).get("name")
+        function = choice.get("function")
+        name = function.get("name") if isinstance(function, Mapping) else None
         if isinstance(name, str) and name:
             return {"type": "function", "name": name}
     raise _BadRequest("tool_choice must be 'auto', 'none', 'required', or a named function choice")
@@ -419,14 +420,10 @@ class CodexLoopback:
                     self._respond(
                         400, {"error": {"message": str(exc), "type": "invalid_request_error"}}
                     )
-                except (
-                    ValueError,
-                    KeyError,
-                    TypeError,
-                    RuntimeError,
-                    OSError,
-                    urllib.error.URLError,
-                ) as exc:
+                except Exception as exc:
+                    # Every failure still answers on the wire: a handler that
+                    # dies mid-request closes the socket with no status line
+                    # at all (the tool server keeps the same guarantee).
                     if os.environ.get("ALPHAHEBE_LOOPBACK_DEBUG"):
                         print(f"[loopback] ERROR {type(exc).__name__} {exc}", flush=True)
                     self._respond(502, {"error": {"message": str(exc), "type": "loopback_error"}})
