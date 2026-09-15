@@ -1443,3 +1443,54 @@ def test_non_iterable_evidence_refs_do_not_crash_the_campaign(tmp_path):
     state = campaign.run()
     assert state.terminal == "stop"
     assert state.errors
+
+
+# --- Loop-2 round-9 regressions: truncated streams, cross-campaign identity ---
+
+
+def test_truncated_sse_stream_is_an_error():
+    from alphahebe.integrations.codex_loopback import _aggregate_sse
+
+    class TruncatedStream:
+        def __iter__(self):
+            yield (
+                b'data: {"type":"response.output_item.done","item":'
+                b'{"type":"message","content":[{"type":"output_text","text":"partial"}]}}\n\n'
+            )
+            # EOF: no response.completed
+
+    with pytest.raises(RuntimeError, match="without a terminal event"):
+        _aggregate_sse(TruncatedStream())
+
+    class CompleteStream:
+        def __iter__(self):
+            yield (
+                b'data: {"type":"response.output_item.done","item":'
+                b'{"type":"message","content":[{"type":"output_text","text":"ok"}]}}\n\n'
+            )
+            yield (
+                b'data: {"type":"response.completed","response":{"status":"completed",'
+                b'"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}}\n\n'
+            )
+            yield b"data: [DONE]\n\n"
+
+    aggregated = _aggregate_sse(CompleteStream())
+    assert aggregated["status"] == "completed"
+    assert aggregated["usage"]["total_tokens"] == 3
+
+
+def test_cross_campaign_submissions_never_adopt_or_cancel(tmp_path):
+    store = FixtureJobStore(ScriptedJob(outcome="no_improvement"))
+    owner = _backend_over(tmp_path, store)
+    submitted = owner.call("submit", _payload(plan()))
+
+    other_dir = tmp_path / "other"
+    other = _backend_over(other_dir, store, run_id="camp-b")
+    adopted = other.call("submit", _payload(plan()))
+    assert adopted["job_id"] != submitted["job_id"]  # separate identities
+    assert len(store.jobs) == 2
+    from alphahebe.improver.tools import ToolError
+
+    with pytest.raises(ToolError, match="not one of this campaign's jobs"):
+        other.call("cancel", {"job_id": submitted["job_id"]})
+    assert store.jobs[submitted["job_id"]].status == "running"
