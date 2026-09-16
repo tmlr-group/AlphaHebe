@@ -68,6 +68,9 @@ def _envelopes(config):
 
 
 def _ale_bench_split(search, promotion):
+    for envelope in (search, promotion):
+        if "benchmark_config" not in envelope.configuration:
+            raise ValueError("ALE-Bench envelopes require benchmark_config")
     if dict(search.configuration["benchmark_config"]) != dict(
         promotion.configuration["benchmark_config"]
     ):
@@ -85,9 +88,13 @@ def _ale_bench_split(search, promotion):
 def _evox_problems_split(search, promotion):
     roots = {}
     for authority, envelope in (("search", search), ("promotion", promotion)):
+        if "benchmark_config" not in envelope.configuration:
+            raise ValueError("EvoX envelopes require benchmark_config")
         config = dict(envelope.configuration["benchmark_config"])
         if "repository_path" not in config or "revision" not in config:
             raise ValueError("EvoX envelopes require a pinned repository_path and revision")
+        if not isinstance(config.get("problems"), (list, tuple)) or not config["problems"]:
+            raise ValueError("EvoX envelopes require a non-empty problems list")
         roots[authority] = (config["repository_path"], config["revision"])
     if roots["search"] != roots["promotion"]:
         raise ValueError("EvoX search and promotion must use the same pinned checkout")

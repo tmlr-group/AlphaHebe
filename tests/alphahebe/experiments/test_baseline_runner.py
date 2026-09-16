@@ -29,8 +29,9 @@ BASE = "http://127.0.0.1:8000/v1"
 def resolved_none_config() -> dict:
     config = json.loads(json.dumps(ALE_NONE))
     config["harness"]["image"] = IMAGE
-    config["model"]["api_base"] = BASE
     config["harness"].pop("image_env", None)
+    config["model"]["api_base"] = BASE
+    config["model"].pop("api_base_env", None)
     return config
 
 
@@ -292,8 +293,9 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
         wiring.clear()
         config = ale_model_arm(algorithm, checkpoint=checkpoint_directory)
         config["harness"]["image"] = IMAGE
-        config["model"]["api_base"] = BASE
         config["harness"].pop("image_env", None)
+        config["model"]["api_base"] = BASE
+        config["model"].pop("api_base_env", None)
         spec = load_spec(config)
         output = tmp_path / f"run-{algorithm}"
         experiment = run_baseline(spec, output)

@@ -18,9 +18,12 @@ python scripts/run_baseline.py \
 The four CLI identity selections (`--harness`, `--model`, `--algorithm`,
 `--benchmark`) override the same fields in the YAML configuration; every other
 experimental decision lives in the configuration file. Structural keys are
-validated strictly: unknown or misspelled keys in any section, and
-`harness.config` overrides of the frozen `image`/`model`/`api_base`/`api_key`
-inputs, are rejected at load time before anything executes. Both are frozen before
+validated strictly: unknown or misspelled keys in any section, `harness.config`
+overrides of the frozen `image`/`model`/`api_base`/`api_key` inputs, and
+declarations of both the literal and the environment-variable form of one input
+(for example `image` together with `image_env`) are rejected at load time
+before anything executes. The resolved specification and its digest are
+computed at load time and persisted with the arm result when it completes. Both are frozen before
 execution: the fully resolved specification, its digest and the arm result are
 persisted to `experiment.json` in the output directory.
 

@@ -8,8 +8,10 @@ the evaluation envelope at execution time.
 
 from __future__ import annotations
 
+import json
+import math
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,6 @@ HARNESSES = ("pi", "deepseek_harness")
 ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo")
-HARNESS_ALGORITHMS = ("none", "gepa", "meta_harness")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode")
 
 BENCHMARK_PLUGINS = {
@@ -86,13 +87,8 @@ _TRAINING_KEYS = {
     "device",
     "selection",
 }
-_SELECTION_KEYS = {
-    "policy",
-    "score_threshold",
-    "top_k_per_task",
-    "min_selected_trajectories",
-    "on_insufficient",
-}
+# Derived from SFTSelection itself: one authority for selection option keys.
+_SELECTION_KEYS = {item.name for item in fields(SFTSelection)}
 # Frozen per-arm inputs owned by the specification, not by harness.config.
 _HARNESS_RESERVED_CONFIG_KEYS = frozenset({"image", "model", "api_base", "api_key"})
 
@@ -225,6 +221,8 @@ def _mapping(value: object, label: str) -> dict:
     """Free-form passthrough payload validated by the owning integration."""
     if not isinstance(value, dict):
         raise SpecificationError(f"{label} must be a mapping")
+    if any(not isinstance(key, str) or not key for key in value):
+        raise SpecificationError(f"{label} keys must be non-empty strings")
     return dict(value)
 
 
@@ -255,9 +253,15 @@ def _positive_int(value: object, label: str) -> int:
     return value
 
 
+def _nonnegative_int(value: object, label: str) -> int:
+    if type(value) is not int or value < 0:
+        raise SpecificationError(f"{label} must be a non-negative integer")
+    return value
+
+
 def _positive_float(value: object, label: str) -> float:
-    if type(value) not in (int, float) or value <= 0:
-        raise SpecificationError(f"{label} must be positive")
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        raise SpecificationError(f"{label} must be positive and finite")
     return float(value)
 
 
@@ -332,6 +336,8 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         )
     if harness.image_env is not None and not harness.image_env.isidentifier():
         raise SpecificationError("harness.image_env must name an environment variable")
+    if "image" in harness_raw and "image_env" in harness_raw:
+        raise SpecificationError("harness declares both image and image_env; keep exactly one")
     if harness.image_env in IMAGE_ENV.values() and harness.image_env != IMAGE_ENV[harness.name]:
         raise SpecificationError(
             f"harness.image_env {harness.image_env!r} belongs to the other harness; "
@@ -347,6 +353,8 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         raise SpecificationError("harness.source must be a mapping")
 
     model_raw = _section(config, "model", _MODEL_KEYS)
+    if "api_base" in model_raw and "api_base_env" in model_raw:
+        raise SpecificationError("model declares both api_base and api_base_env; keep exactly one")
     model = ModelSpec(
         name=_optional_str(model_raw.get("name"), "model.name"),
         api_base=_optional_str(model_raw.get("api_base"), "model.api_base"),
@@ -394,6 +402,10 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     proposer = None
     if config.get("proposer") is not None:
         proposer_raw = _section(config, "proposer", _PROPOSER_KEYS)
+        if "api_base" in proposer_raw and "api_base_env" in proposer_raw:
+            raise SpecificationError(
+                "proposer declares both api_base and api_base_env; keep exactly one"
+            )
         proposer = ProposerSpec(
             model=_optional_str(proposer_raw.get("model"), "proposer.model"),
             api_base=_optional_str(proposer_raw.get("api_base"), "proposer.api_base"),
@@ -456,7 +468,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             temperature=_positive_float(
                 training_raw.get("temperature", 1.0), "training.temperature"
             ),
-            seed=_positive_int(training_raw.get("seed", 23), "training.seed"),
+            seed=_nonnegative_int(training_raw.get("seed", 23), "training.seed"),
             group_size=_positive_int(training_raw.get("group_size", 8), "training.group_size"),
             device=_identifier(training_raw.get("device", "cuda"), "training.device"),
             selection=None if selection is None else dict(selection),
@@ -478,7 +490,14 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     )
     if spec.run_id is not None:
         spec = replace(spec, run_id=_identifier(spec.run_id, "run_id"))
-    return _validate_capabilities(spec)
+    spec = _validate_capabilities(spec)
+    try:
+        json.dumps(spec.resolved(), sort_keys=True, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise SpecificationError(
+            f"specification is not canonically serializable: {type(exc).__name__}: {exc}"
+        ) from exc
+    return spec
 
 
 def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
@@ -514,11 +533,16 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
                 "ale_bench requires a frozen problem_ids inventory (a list of ids or a "
                 "comma-separated string); the full benchmark catalog is not a valid split"
             )
-        if not isinstance(ids, str):
+        if isinstance(ids, str):
+            if not ids.strip():
+                raise SpecificationError("ale_bench problem_ids must name at least one problem")
+        else:
+            seen: set[str] = set()
             for item in ids:
-                _identifier(item, "ale_bench problem_ids entry")
-        if isinstance(ids, str) and not ids.strip():
-            raise SpecificationError("ale_bench problem_ids must name at least one problem")
+                problem_id = _identifier(item, "ale_bench problem_ids entry")
+                if problem_id in seen:
+                    raise SpecificationError(f"duplicate ale_bench problem id {problem_id!r}")
+                seen.add(problem_id)
 
 
 def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
@@ -573,6 +597,13 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             )
         if not spec.algorithm.optimizer.get("objective"):
             raise SpecificationError("meta_harness requires algorithm.optimizer.objective")
+    for option in ("reflection", "proposer"):
+        if option in spec.algorithm.optimizer and not isinstance(
+            spec.algorithm.optimizer[option], dict
+        ):
+            raise SpecificationError(
+                f"algorithm.optimizer.{option} must be a mapping of connection overrides"
+            )
     if spec.algorithm.name == "gepa":
         unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["gepa"]
         if unknown:
@@ -629,6 +660,9 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
         raise SpecificationError(
             f"training and held-out problems must be disjoint; shared: {sorted(overlap)}"
         )
+    for label, id_list in (("train_problem_ids", train_ids), ("heldout_problem_ids", heldout_ids)):
+        if len(set(id_list)) != len(id_list):
+            raise SpecificationError(f"benchmark.{label} must not repeat a problem id")
     if spec.algorithm.name == "grpo" and training.group_size < 2:
         raise SpecificationError("grpo requires training.group_size >= 2")
     if spec.algorithm.name == "grpo" and training.harness == "hebe_opencode":
@@ -642,6 +676,10 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
         raise SpecificationError(
             "grpo requires train problem count times group_size to divide into "
             "micro_batch_size batches"
+        )
+    if spec.algorithm.name != "sft" and training.selection is not None:
+        raise SpecificationError(
+            "training.selection applies to sft only; GRPO groups are not filtered"
         )
     if spec.algorithm.name == "sft" and training.selection is None:
         raise SpecificationError("sft requires training.selection with an explicit policy")
@@ -665,7 +703,7 @@ def _problem_inventory(spec: BaselineSpec) -> set[str]:
     ids = config.get("problem_ids")
     if isinstance(ids, str):
         return {part.strip() for part in ids.split(",") if part.strip()}
-    return {str(item) for item in ids or ()}
+    return set(ids or ())
 
 
 def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
@@ -679,7 +717,7 @@ def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
     ids = benchmark.config.get("problem_ids")
     if isinstance(ids, str):
         return tuple(part.strip() for part in ids.split(",") if part.strip())
-    return tuple(str(item) for item in ids or ())
+    return tuple(ids or ())
 
 
 def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
