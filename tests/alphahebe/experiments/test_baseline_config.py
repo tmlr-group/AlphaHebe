@@ -735,3 +735,35 @@ def test_source_scope_and_split_shapes_and_paths_fail_cleanly(tmp_path) -> None:
     config = mutate(ALE_NONE, model={"checkpoint_path": "check\0pt"})
     with pytest.raises(SpecificationError, match="cannot be resolved"):
         load_spec(config, base_dir=tmp_path)
+
+
+def test_uninspectable_paths_and_bad_yaml_tags_fail_cleanly(tmp_path) -> None:
+    import os
+
+    denied = tmp_path / "denied"
+    denied.mkdir(mode=0o000)
+    try:
+        config = ale_model_arm("sft", checkpoint=denied / "checkpoint")
+        with pytest.raises(SpecificationError, match="cannot be inspected"):
+            load_spec(config)
+    finally:
+        os.chmod(denied, 0o755)
+    long_name = "c" * 300
+    config = ale_model_arm("sft", checkpoint=tmp_path / long_name)
+    with pytest.raises(SpecificationError, match="cannot be inspected"):
+        load_spec(config)
+    tagged = tmp_path / "tagged.yaml"
+    tagged.write_text("max_trials: !!int four\n")
+    from alphahebe.experiments.config import read_yaml
+
+    with pytest.raises(SpecificationError, match="invalid explicit tag or value"):
+        read_yaml(tagged)
+
+
+def test_task_ids_names_the_unsupported_hle_family() -> None:
+    config = mutate(
+        ALE_NONE,
+        benchmark={"name": "hle_verified", "config": {"max_tasks": 4}},
+    )
+    with pytest.raises(SpecificationError, match="HLE-Verified"):
+        task_ids(load_spec(config), "promotion")
