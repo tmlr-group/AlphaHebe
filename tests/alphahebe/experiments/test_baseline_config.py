@@ -827,3 +827,31 @@ def test_proposer_scope_follows_the_arm() -> None:
         load_spec(hle)
     hle["proposer"] = {"api_key_env": "JUDGE_KEY"}
     assert load_spec(hle).proposer.api_key_env == "JUDGE_KEY"
+
+
+def test_unread_proposer_keys_and_optimizer_value_types_are_rejected() -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": 1}},
+        proposer={
+            "model": "gpt-5.6",
+            "api_base": "http://127.0.0.1:8000/v1",
+            "timeout_seconds": 900,
+        },
+    )
+    with pytest.raises(SpecificationError, match="are not read by 'gepa'"):
+        load_spec(config)
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": "3"}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="steps must be"):
+        load_spec(config)
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"engine": None}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="engine must be"):
+        load_spec(config)

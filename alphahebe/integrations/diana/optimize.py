@@ -75,8 +75,11 @@ def _ale_bench_split(search, promotion):
         promotion.configuration["benchmark_config"]
     ):
         raise ValueError("ALE-Bench search and promotion must load the same problem set")
+    for envelope in (search, promotion):
+        if not isinstance(envelope.configuration.get("scorer_config"), Mapping):
+            raise ValueError("ALE-Bench envelopes require a mapping scorer_config")
     modes = {
-        authority: (envelope.configuration.get("scorer_config") or {}).get("evaluation_mode")
+        authority: envelope.configuration.get("scorer_config").get("evaluation_mode")
         for authority, envelope in (("search", search), ("promotion", promotion))
     }
     if modes != {"search": "public", "promotion": "private"}:
