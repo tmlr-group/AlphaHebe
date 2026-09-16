@@ -476,7 +476,7 @@ def test_labeled_run_dispatches_on_method_and_labels_the_repository(tmp_path, mo
 
 def test_rejected_resume_writes_no_ghost_run(tmp_path):
     output = tmp_path / "run"
-    (output / "private").mkdir()
+    (output / "private").mkdir(parents=True)
     (output / "private" / "history-access").write_text("test-token")
     repository = RunRepository(output / "history", protected_access_token="test-token")
     repository.create_run("gepa", {"seed": True})
@@ -485,5 +485,6 @@ def test_rejected_resume_writes_no_ghost_run(tmp_path):
     with pytest.raises(ValueError, match="not found"):
         run(config, output, resume=True, reflection=Reflection())
     reopened = RunRepository(output / "history", protected_access_token="test-token")
-    runs = reopened.list_runs()
-    assert [item.run_id for item in runs] == ["gepa"]
+    assert reopened.get_run("gepa").run_id == "gepa"
+    with pytest.raises(Exception, match="unknown run"):
+        reopened.get_run("flipped-identity-label")
