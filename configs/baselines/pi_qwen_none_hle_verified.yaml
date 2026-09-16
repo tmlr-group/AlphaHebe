@@ -30,10 +30,8 @@ model:
   api_key_env: OPENAI_API_KEY
 
 proposer:
-  # Semantic judge for non-exact HLE answers; credential injected through the
-  # dedicated scorer channel, never persisted.
-  model: gpt-5-mini
-  api_base_env: OPENAI_BASE_URL
+  # The HLE arm reads only the judge credential reference here. The judge
+  # model and endpoint come from benchmark.scorer_config (judge_model/api_base).
   api_key_env: OPENAI_API_KEY
 
 benchmark:

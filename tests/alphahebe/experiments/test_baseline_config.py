@@ -434,7 +434,8 @@ def test_literal_and_env_pairs_are_rejected(tmp_path) -> None:
 def test_non_sft_arms_reject_selection(algorithm, tmp_path, checkpoint: Path) -> None:
     config = ale_model_arm("grpo", checkpoint=checkpoint, selection={"policy": "all_valid"})
     config["algorithm"]["name"] = algorithm
-    config["proposer"] = {"model": "gpt-5.6"}
+    if algorithm in ("gepa", "meta_harness"):
+        config["proposer"] = {"model": "gpt-5.6"}
     if algorithm == "meta_harness":
         (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
         config["harness"]["source"] = {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}
@@ -806,3 +807,23 @@ def test_read_yaml_wraps_decode_and_recursion_failures(tmp_path) -> None:
     deep.write_text("[" * 1000 + "]" * 1000 + "\n")
     with pytest.raises(SpecificationError, match="too deeply nested"):
         read_yaml(deep)
+
+
+def test_proposer_scope_follows_the_arm() -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": 1}},
+        proposer={"model": "gpt-5.6", "api_base": "http://127.0.0.1:8000/v1"},
+    )
+    assert load_spec(config).proposer.model == "gpt-5.6"
+    with pytest.raises(SpecificationError, match="silently ignore"):
+        load_spec(mutate(ALE_NONE, proposer={"model": "gpt-5.6"}))
+    hle = mutate(
+        ALE_NONE,
+        benchmark={"name": "hle_verified", "config": {"max_tasks": 4}},
+        proposer={"model": "gpt-5-mini", "api_key_env": "JUDGE_KEY"},
+    )
+    with pytest.raises(SpecificationError, match="judge_model"):
+        load_spec(hle)
+    hle["proposer"] = {"api_key_env": "JUDGE_KEY"}
+    assert load_spec(hle).proposer.api_key_env == "JUDGE_KEY"

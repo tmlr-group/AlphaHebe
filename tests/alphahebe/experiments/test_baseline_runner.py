@@ -81,7 +81,7 @@ def test_envelope_kwargs_route_hle_target_and_judge_credentials_separately() -> 
         "config": {"max_tasks": 4},
         "scorer_config": {"judge_model": "gpt-5-mini"},
     }
-    config["proposer"] = {"model": "gpt-5-mini", "api_key_env": "JUDGE_API_KEY"}
+    config["proposer"] = {"api_key_env": "JUDGE_API_KEY"}
     kwargs = _envelope_kwargs(load_spec(config), "promotion", credentials=True)
     assert kwargs["credential_env"] == {"api_key": "OPENAI_API_KEY"}
     assert kwargs["scorer_credential_env"] == {"api_key": "JUDGE_API_KEY"}
@@ -95,7 +95,7 @@ def test_hle_judge_credential_falls_back_to_the_target_model() -> None:
         "config": {"max_tasks": 4},
         "scorer_config": {"judge_model": "gpt-5-mini"},
     }
-    config["proposer"] = {"model": "gpt-5-mini"}
+    config["proposer"] = {}
     kwargs = _envelope_kwargs(load_spec(config), "promotion", credentials=True)
     assert kwargs["credential_env"] == {"api_key": "MODEL_KEY"}
     assert kwargs["scorer_credential_env"] == {"api_key": "MODEL_KEY"}
