@@ -426,10 +426,29 @@ def test_literal_and_env_pairs_are_rejected(tmp_path) -> None:
         load_spec(config)
 
 
-def test_grpo_rejects_sft_selection(checkpoint: Path) -> None:
+@pytest.mark.parametrize("algorithm", ["grpo", "gepa", "meta_harness", "none"])
+def test_non_sft_arms_reject_selection(algorithm, tmp_path, checkpoint: Path) -> None:
     config = ale_model_arm("grpo", checkpoint=checkpoint, selection={"policy": "all_valid"})
+    config["algorithm"]["name"] = algorithm
+    config["proposer"] = {"model": "gpt-5.6"}
+    if algorithm == "meta_harness":
+        (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
+        config["harness"]["source"] = {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}
+        config["algorithm"]["optimizer"] = {"objective": "Improve."}
+    if algorithm == "gepa":
+        config["algorithm"]["optimizer"] = {"steps": 1}
     with pytest.raises(SpecificationError, match="sft only"):
         load_spec(config)
+
+
+def test_ale_list_problem_ids_are_normalized(tmp_path) -> None:
+    config = mutate(
+        ALE_NONE,
+        benchmark={"config": {"lite_version": True, "problem_ids": [" ahc027 ", "ahc026"]}},
+    )
+    spec = load_spec(config)
+    assert spec.benchmark.config["problem_ids"] == ["ahc027", "ahc026"]
+    assert task_ids(spec, "promotion") == ("ale_bench_ahc027", "ale_bench_ahc026")
 
 
 def test_duplicate_split_ids_are_rejected(checkpoint: Path) -> None:

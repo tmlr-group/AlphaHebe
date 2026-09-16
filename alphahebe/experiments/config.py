@@ -543,11 +543,18 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
                 if problem_id in seen:
                     raise SpecificationError(f"duplicate ale_bench problem id {problem_id!r}")
                 seen.add(problem_id)
+            # Normalize once so the stored inventory, deduplication and the
+            # task-id mapping all see identical values.
+            config["problem_ids"] = [item.strip() for item in ids]
 
 
 def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     algorithm = spec.algorithm.name
     benchmark = spec.benchmark.name
+    if spec.training is not None and spec.training.selection is not None and algorithm != "sft":
+        raise SpecificationError(
+            "training.selection applies to sft only; no other arm filters its data"
+        )
     if benchmark == "hle_verified" and algorithm != "none":
         raise SpecificationError(
             "HLE-Verified keeps its protected final-audit role: only algorithm 'none' "
@@ -676,10 +683,6 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
         raise SpecificationError(
             "grpo requires train problem count times group_size to divide into "
             "micro_batch_size batches"
-        )
-    if spec.algorithm.name != "sft" and training.selection is not None:
-        raise SpecificationError(
-            "training.selection applies to sft only; GRPO groups are not filtered"
         )
     if spec.algorithm.name == "sft" and training.selection is None:
         raise SpecificationError("sft requires training.selection with an explicit policy")
