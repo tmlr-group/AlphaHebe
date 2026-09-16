@@ -240,6 +240,23 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         "promotion": executors[1].identity,
         "proposer": proposer_identity,
     }
+    if resume:
+        # A rejected resume must not leave state behind: validate the target
+        # run and the persisted identity before any repository write.
+        from alphahebe.runs import UnknownRecordError
+
+        try:
+            repository.get_run(run_id)
+        except UnknownRecordError as exc:
+            raise ValueError(
+                f"Resume target run {run_id!r} not found; rerun into a fresh output"
+            ) from exc
+        for authority in ("search", "promotion"):
+            journal_path = private / f"{authority}-calls.json"
+            if journal_path.exists():
+                persisted = json.loads(journal_path.read_text())["state"]["identity"]
+                if persisted.get("config_digest") != identity["config_digest"]:
+                    raise ValueError("Search resume identity changed")
     # Run creation is idempotent only for an exactly matching immutable manifest.
     repository.create_run(run_id, identity)
     if resume:
