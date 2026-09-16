@@ -6,6 +6,9 @@
 # ALE-Bench public seeds on the training problems, promotion uses private seeds
 # on the disjoint held-out problems.
 #
+# No model-endpoint environment variables are read by this arm: sampling and
+# evaluation run from the local checkpoint inside the trainer environment.
+#
 # Required before running:
 #   - model.checkpoint_path, training.python, one idle GPU: see pi_qwen_sft_ale.
 #   - Freeze train/heldout problem ids during preflight; they must be disjoint.
