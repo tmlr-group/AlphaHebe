@@ -626,3 +626,41 @@ def test_yaml_repeated_mapping_keys_are_rejected(tmp_path) -> None:
     )
     with pytest.raises(SpecificationError, match="repeats mapping key 'algorithm'"):
         read_yaml(document)
+
+
+def test_yaml_merge_keys_and_aliases_load_and_duplicates_still_rejected(tmp_path) -> None:
+    from alphahebe.experiments.config import read_yaml
+
+    merged = tmp_path / "merged.yaml"
+    merged.write_text(
+        "defaults: &defaults\n"
+        "  api_base_env: OPENAI_BASE_URL\n"
+        "  api_key_env: OPENAI_API_KEY\n"
+        "model:\n"
+        "  <<: *defaults\n"
+        "  name: Qwen/Qwen3.6-35B-A3B\n"
+        "proposer: *defaults\n"
+    )
+    document = read_yaml(merged)
+    assert document["model"] == {
+        "api_base_env": "OPENAI_BASE_URL",
+        "api_key_env": "OPENAI_API_KEY",
+        "name": "Qwen/Qwen3.6-35B-A3B",
+    }
+    assert document["proposer"] == {
+        "api_base_env": "OPENAI_BASE_URL",
+        "api_key_env": "OPENAI_API_KEY",
+    }
+    nested = tmp_path / "nested.yaml"
+    nested.write_text(
+        "benchmark:\n  config:\n    problem_ids: [ahc027]\n    problem_ids: [ahc026]\n"
+    )
+    with pytest.raises(SpecificationError, match="repeats mapping key 'problem_ids'"):
+        read_yaml(nested)
+
+
+def test_specification_error_is_exported_from_the_package() -> None:
+    from alphahebe.experiments import SpecificationError as exported
+    from alphahebe.experiments.config import SpecificationError
+
+    assert exported is SpecificationError

@@ -803,6 +803,10 @@ class _UniqueKeyLoader(yaml.SafeLoader):
     def construct_mapping(self, node, deep=False):
         seen = set()
         for key_node, _ in node.value:
+            if key_node.tag in {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}:
+                # Merge (<<:) and value (=) keys are resolved by
+                # SafeConstructor.flatten_mapping during the real construction.
+                continue
             key = self.construct_object(key_node, deep=deep)
             try:
                 duplicate = key in seen
