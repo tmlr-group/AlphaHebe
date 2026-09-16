@@ -1,0 +1,66 @@
+# GRPO arm: on-policy group sampling around the frozen baseline, followed by
+# policy updates and fresh sampling each round. Sampling runs through the
+# checkpoint-v1 model harness (training-capable Pi sampling is pending the
+# agreed AlphaDiana delivery); training feedback uses ALE-Bench public seeds on
+# the training problems, promotion uses private seeds on the disjoint held-out
+# problems.
+#
+# Required before running:
+#   - model.checkpoint_path, training.python, one idle GPU: see pi_qwen_sft_ale.
+#   - Freeze train/heldout problem ids during preflight; they must be disjoint.
+#   - train problem count x group_size must divide into micro_batch_size.
+#   - Training sampling is text-only: prefer ALE problems without statement
+#     images.
+#
+# python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
+#   --algorithm grpo --benchmark ale_bench \
+#   --config configs/baselines/pi_qwen_grpo_ale.yaml --output runs/pi_qwen_grpo_ale
+
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-grpo-ale
+
+harness:
+  name: pi
+  image_env: PI_HARNESS_IMAGE
+  config:
+    timeout: 3600
+    max_tokens: 32768
+    system_prompt: >-
+      Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+  checkpoint_path: /models/Qwen3.6-35B-A3B
+
+benchmark:
+  name: ale_bench
+  config:
+    lite_version: true
+    # Placeholder split; freeze real ids from list_problem_ids(lite_version=true).
+    problem_ids: [ahc027, ahc026]
+    code_language: cpp20
+    judge_version: "202301"
+  timeout_seconds: 7200
+  train_problem_ids: [ahc027]
+  heldout_problem_ids: [ahc026]
+
+algorithm:
+  name: grpo
+
+training:
+  python: /opt/apollo-venv/bin/python
+  gpu: "0"
+  harness: hebe_local_model
+  timeout_seconds: 604800
+  total_steps: 4
+  learning_rate: 1.0e-6
+  micro_batch_size: 8
+  max_prompt_tokens: 32768
+  max_new_tokens: 16384
+  temperature: 1.0
+  seed: 23
+  group_size: 8
+  device: cuda

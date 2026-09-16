@@ -1,0 +1,393 @@
+"""One frozen experiment arm: evaluation, harness optimization or model training.
+
+The runner owns no optimization logic. It resolves the frozen specification into
+the existing executor, optimization-controller and training boundaries, then
+persists one report with the selected artifact locations.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+
+from alphahebe._internal.json_file import write_json
+from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.experiments.config import (
+    BENCHMARK_PLUGINS,
+    IMAGE_ENV,
+    MODEL_ALGORITHMS,
+    SCHEMA,
+    BaselineSpec,
+    SpecificationError,
+    _authority_problems,
+    spec_digest,
+    task_ids,
+)
+from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.execution import (
+    DianaEvidenceCollector,
+    DianaExecutor,
+    EvaluationEnvelope,
+)
+from alphahebe.runs import RunRepository
+from alphahebe.runs.models import export_model
+from alphahebe.runs.operations import export_artifact
+
+_IMAGE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def run_baseline(spec: BaselineSpec, output: str | Path, *, resume: bool = False) -> dict:
+    """Execute one arm end to end and persist its report under ``output``."""
+    output = Path(output).resolve()
+    if resume and not output.is_dir():
+        raise FileNotFoundError("Resume requires an existing run directory")
+    algorithm = spec.algorithm.name
+    if resume and algorithm not in ("gepa", "meta_harness"):
+        raise ValueError(
+            "Only optimization arms support resume; evaluation and training reruns "
+            "must be explicit linked replays instead"
+        )
+    if algorithm == "none":
+        result = _run_evaluation_arm(spec, output)
+    elif algorithm in MODEL_ALGORITHMS:
+        result = _run_model_arm(spec, output)
+    else:
+        from alphahebe.integrations.diana.optimize import run as run_optimization
+
+        result = run_optimization(_optimize_config(spec), output, resume=resume)
+    experiment = {
+        "schema": SCHEMA,
+        "spec_digest": spec_digest(spec),
+        "spec": spec.resolved(),
+        "result": result,
+    }
+    write_json(output / "experiment.json", experiment)
+    return experiment
+
+
+def _image_id(spec: BaselineSpec) -> str:
+    value = spec.harness.image
+    if value is None and spec.harness.image_env is not None:
+        value = os.environ.get(spec.harness.image_env)
+    elif value is None:
+        value = os.environ.get(IMAGE_ENV.get(spec.harness.name, ""))
+    value = (value or "").strip()
+    if not value:
+        expected = spec.harness.image_env or IMAGE_ENV.get(spec.harness.name)
+        raise SpecificationError(
+            "harness image is required: set harness.image or export the image-ID "
+            f"environment variable {expected!r}"
+        )
+    if not _IMAGE.fullmatch(value):
+        raise SpecificationError(
+            f"harness image {value!r} must be an installed sha256:<64 hex> image ID"
+        )
+    return value
+
+
+def _api_base(spec: BaselineSpec) -> str:
+    model = spec.model
+    value = (model.api_base or "").strip() or (
+        os.environ.get(model.api_base_env or "").strip() if model.api_base_env else ""
+    )
+    if not value:
+        raise SpecificationError(
+            "model endpoint is required: set model.api_base or export "
+            f"{(model.api_base_env or 'OPENAI_BASE_URL')!r}"
+        )
+    return value
+
+
+def _agent_material(spec: BaselineSpec) -> dict:
+    config = {
+        "image": _image_id(spec),
+        "model": spec.model.name,
+        "api_base": _api_base(spec),
+    }
+    config.update(spec.harness.config)
+    material = {"name": spec.harness.name, "version": spec.harness.version, "config": config}
+    DianaAgentConfigCodec().validate(material)
+    return material
+
+
+def _benchmark_config(spec: BaselineSpec, authority: str) -> dict:
+    config = dict(spec.benchmark.config)
+    if spec.benchmark.name == "ale_bench":
+        problems = _authority_problems(spec, authority)
+        if not problems:
+            raise SpecificationError(f"{authority} has an empty ALE-Bench problem set")
+        config["problem_ids"] = list(problems)
+    elif spec.benchmark.name == "evox_problems":
+        mode = "train" if authority in ("search", "training") else "test"
+        selected = set(_authority_problems(spec, authority))
+        problems = [item for item in config.get("problems", []) if item["id"] in selected]
+        if not problems:
+            raise SpecificationError(f"{authority} has an empty EvoX problem set")
+        config["problems"] = [{**item, "mode": mode} for item in problems]
+    return config
+
+
+def _scorer_config(spec: BaselineSpec, authority: str) -> dict:
+    config = dict(spec.benchmark.scorer_config)
+    if spec.benchmark.name == "ale_bench":
+        config["evaluation_mode"] = "public" if authority in ("search", "training") else "private"
+    return config
+
+
+def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -> dict:
+    benchmark = spec.benchmark
+    configuration = {
+        "benchmark_name": benchmark.name,
+        "scorer_name": benchmark.name,
+        "benchmark_config": _benchmark_config(spec, authority),
+        "scorer_config": _scorer_config(spec, authority),
+        "num_samples": benchmark.num_samples,
+    }
+    kwargs = {
+        "configuration": configuration,
+        "imports": (BENCHMARK_PLUGINS[benchmark.name],),
+        "timeout_seconds": benchmark.timeout_seconds,
+    }
+    if not credentials:
+        return kwargs
+    if benchmark.name == "hle_verified":
+        judge = spec.proposer
+        key_env = (judge.api_key_env if judge and judge.api_key_env else None) or (
+            spec.model.api_key_env
+        )
+        kwargs["scorer_credential_env"] = {"api_key": key_env}
+    else:
+        kwargs["credential_env"] = {"api_key": spec.model.api_key_env}
+    return kwargs
+
+
+def _git(workspace: Path, *args: str) -> str:
+    return subprocess.check_output(
+        ["git", "-C", str(workspace), *args], text=True, stderr=subprocess.DEVNULL
+    ).strip()
+
+
+def _proposer_base_url(spec: BaselineSpec) -> str:
+    proposer = spec.proposer
+    value = (proposer.api_base or "").strip() or (
+        os.environ.get(proposer.api_base_env or "").strip() if proposer.api_base_env else ""
+    )
+    if not value:
+        raise SpecificationError(
+            "proposer endpoint is required: set proposer.api_base or export "
+            f"{(proposer.api_base_env or 'OPENAI_BASE_URL')!r}"
+        )
+    return value
+
+
+def _optimize_config(spec: BaselineSpec) -> dict:
+    algorithm = spec.algorithm.name
+    agent = _agent_material(spec)
+    options = dict(spec.algorithm.optimizer)
+    base_url = _proposer_base_url(spec)
+    proposer = spec.proposer
+    if algorithm == "gepa":
+        reflection = {
+            "base_url": base_url,
+            "model": proposer.model,
+            "api_key_env": proposer.api_key_env,
+            "max_tokens": proposer.max_tokens,
+            "request_timeout_s": proposer.request_timeout_s,
+        }
+        reflection.update(options.pop("reflection", {}))
+        options["reflection"] = reflection
+        artifact = {"kind": "configuration", "agent": agent}
+    else:
+        proposer_config = {
+            "base_url": base_url,
+            "model": proposer.model,
+            "api_key_env": proposer.api_key_env,
+            "timeout_seconds": proposer.timeout_seconds,
+        }
+        proposer_config.update(options.pop("proposer", {}))
+        options["proposer"] = proposer_config
+        source = spec.harness.source or {}
+        workspace = Path(source["workspace"]).resolve()
+        tracked = _git(workspace, "ls-files").splitlines()
+        if tracked != [source["entrypoint"]]:
+            raise SpecificationError(
+                "meta_harness requires one tracked source file; tracked files: "
+                f"{tracked or ['<none>']}"
+            )
+        artifact = {
+            "kind": "source",
+            "workspace": str(workspace),
+            "revision": _git(workspace, "rev-parse", "HEAD"),
+            "entrypoint": source["entrypoint"],
+            "agent": agent,
+        }
+    return {
+        "method": algorithm,
+        "artifact": artifact,
+        "search": _envelope_kwargs(spec, "search", credentials=True),
+        "promotion": _envelope_kwargs(spec, "promotion", credentials=True),
+        "optimizer": options,
+        "max_trials": spec.max_trials,
+    }
+
+
+def _new_repository(output: Path) -> RunRepository:
+    private = output / "private"
+    private.mkdir(parents=True, exist_ok=True, mode=0o700)
+    access_path = private / "history-access"
+    if not access_path.exists():
+        with access_path.open("x") as stream:
+            access_path.chmod(0o600)
+            stream.write(secrets.token_hex(32))
+    return RunRepository(output / "history", protected_access_token=access_path.read_text())
+
+
+def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
+    material = _agent_material(spec)
+    envelope = EvaluationEnvelope(**_envelope_kwargs(spec, "promotion", credentials=True))
+    output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    repository = _new_repository(output)
+    run_id = spec.run_id or spec.default_run_id
+    executor = DianaExecutor(output / "private" / "promotion", envelope)
+    repository.create_run(
+        run_id,
+        {
+            "schema": "alphahebe.baseline-evaluation.v1",
+            "spec_digest": spec_digest(spec),
+            "promotion": executor.identity,
+        },
+    )
+    attempt = repository.record_attempt(
+        run_id=run_id, method_id="baseline", status="materialized", idempotency_key="baseline"
+    )
+    baseline = repository.commit_artifact(
+        run_id=run_id,
+        attempt_id=attempt.attempt_id,
+        payload=DianaAgentConfigCodec().dump(material),
+        idempotency_key="baseline",
+    )
+    collector = RepositoryEvidenceCollector(
+        DianaEvidenceCollector(repository, executor),
+        repository,
+        run_id=run_id,
+        authority="promotion",
+        envelope=executor.identity,
+    )
+    evidence = collector.collect(baseline, "baseline")
+    if evidence.status != "complete":
+        raise RuntimeError(
+            "Baseline evaluation failed; inspect the private execution record "
+            "before rerunning anything"
+        )
+    export_artifact(repository, baseline.version_id, output / "selected")
+    summary = {
+        "run_id": run_id,
+        "algorithm": "none",
+        "selected_version": baseline.version_id,
+        "selected_execution": collector.execution_id_for("baseline"),
+        "score": evidence.score,
+        "task_count": len(evidence.rewards),
+        "successes": sum(evidence.successes),
+        "cost": {
+            "prompt_tokens": evidence.cost.prompt_tokens,
+            "completion_tokens": evidence.cost.completion_tokens,
+            "wall_seconds": evidence.cost.wall_seconds,
+        },
+        "artifacts": {
+            "selected": str(output / "selected"),
+            "history": str(output / "history"),
+            "private": str(output / "private"),
+        },
+    }
+    write_json(output / "summary.json", summary)
+    return summary
+
+
+def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
+    from alphahebe.control.model import ModelOptimizationController
+    from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
+    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+    from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.search.model.sampling import SamplingPlan
+    from alphahebe.search.model.selection import SFTSelection
+    from alphahebe.search.model.training import ModelTrainingRequest
+
+    training = spec.training
+    algorithm = spec.algorithm.name
+    checkpoint = capture_checkpoint(spec.model.checkpoint_path)
+    harness = ModelHarnessConfig(training.harness, config=dict(training.harness_config))
+    training_envelope = EvaluationEnvelope(**_envelope_kwargs(spec, "training", credentials=False))
+    promotion_envelope = EvaluationEnvelope(
+        **_envelope_kwargs(spec, "promotion", credentials=False)
+    )
+    plan = SamplingPlan(
+        f"{algorithm}-round-1",
+        checkpoint.policy,
+        task_ids(spec, "training"),
+        training.group_size,
+        training.max_new_tokens,
+        training.temperature,
+        training.seed,
+    )
+    request = ModelTrainingRequest(
+        algorithm,
+        checkpoint,
+        plan,
+        training.total_steps,
+        training.learning_rate,
+        training.micro_batch_size,
+        training.max_prompt_tokens,
+        data_selection=SFTSelection(**training.selection) if algorithm == "sft" else None,
+    )
+    output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    repository = _new_repository(output)
+    run_id = spec.run_id or spec.default_run_id
+    evaluator = DianaModelEvaluator(
+        repository,
+        output / "private-evaluation",
+        promotion_envelope,
+        task_ids=task_ids(spec, "promotion"),
+        max_new_tokens=training.max_new_tokens,
+        temperature=training.temperature,
+        seed=training.seed,
+        device=training.device,
+        harness=harness,
+    )
+    trainer = ApolloTrainingBackend(
+        training.python or sys.executable,
+        output / "jobs",
+        training_envelope,
+        gpu=training.gpu,
+        harness=harness,
+        timeout_seconds=training.timeout_seconds,
+        library_path=training.library_path,
+    )
+    result = ModelOptimizationController(repository, trainer, evaluator).run(run_id, request)
+    exported = export_model(
+        repository, result.candidate_versions[-1].version_id, output / "exported-model"
+    )
+    summary = {
+        "run_id": run_id,
+        "algorithm": algorithm,
+        "training_execution": result.training_execution_id,
+        "selected_version": result.selected_version.version_id,
+        "candidate_version": result.candidate_versions[-1].version_id,
+        "decision": {
+            "outcome": result.decision.outcome,
+            "reason": result.decision.reason,
+            "incumbent_execution": result.decision.incumbent_execution_id,
+            "candidate_execution": result.decision.candidate_execution_id,
+        },
+        "artifacts": {
+            "exported_model": str(exported),
+            "history": str(output / "history"),
+            "jobs": str(output / "jobs"),
+        },
+    }
+    write_json(output / "summary.json", summary)
+    return summary

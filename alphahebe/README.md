@@ -13,6 +13,8 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `control/`: fixed proposal, materialization, comparison, promotion, and durable
   evidence-recording lifecycle.
 - `evidence/`: immutable search feedback and complete execution evidence.
+- `experiments/`: frozen baseline-experiment specifications and the unified
+  none/SFT/GRPO/GEPA/Meta-Harness arm runner behind `scripts/run_baseline.py`.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
 - `integrations/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.

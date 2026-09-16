@@ -1,0 +1,69 @@
+# GEPA arm on the EvoX scientific problems: optimized Pi system prompt, original
+# Qwen3.6-35B-A3B weights. Search uses train-mode evaluators, promotion uses
+# test-mode evaluators from the pinned SkyDiscover checkout's own verifiers.
+#
+# Required before running:
+#   - SKYDISCOVER_PATH: clean SkyDiscover checkout at the pinned revision
+#     (set benchmark.config.repository_path to a stable absolute path instead
+#     if the checkout location is fixed per machine).
+#   - Containerized evaluators need a working Docker installation.
+#
+# python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
+#   --algorithm gepa --benchmark evox_problems \
+#   --config configs/baselines/pi_qwen_gepa_evox.yaml --output runs/pi_qwen_gepa_evox
+
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-gepa-evox
+
+harness:
+  name: pi
+  image_env: PI_HARNESS_IMAGE
+  config:
+    timeout: 3600
+    max_tokens: 32768
+    system_prompt: >-
+      Improve the provided seed program for the stated objective. Return the
+      complete rewritten program as a single fenced code block.
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+
+proposer:
+  model: gpt-5.6
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+  max_tokens: 8192
+  request_timeout_s: 600
+
+benchmark:
+  name: evox_problems
+  config:
+    repository_path: /opt/skydiscover
+    revision: 700711ec4c37d0be677456f66d38461310c0bcf8
+    # Freeze the problem inventory during preflight; modes are forced to
+    # train/test per authority by the entrypoint.
+    problems:
+      - id: third_autocorr_ineq
+        path: benchmarks/math/third_autocorr_ineq
+  timeout_seconds: 7200
+  num_samples: 1
+
+algorithm:
+  name: gepa
+  optimizer:
+    steps: 4
+    budget:
+      task_calls: 12
+      verify_calls: 12
+      reflection_calls: 8
+      wall_time_s: 86400
+      max_tokens: 8192
+    engine:
+      objective: >-
+        Improve the harness system prompt for scientific program optimization:
+        preserve the required output contract while improving objective scores.
+        Never embed problem-specific constants discovered from evaluators.
+
+max_trials: 6

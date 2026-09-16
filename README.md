@@ -109,8 +109,10 @@ reproduce the full upstream proposer procedure, Python harness search space or
 original benchmark experiments; see the method guide for the exact boundaries.
 
 - [Architecture and provider integration](docs/integration.md)
+- [Unified baseline experiments: none, SFT, GRPO, GEPA, Meta-Harness](docs/baselines.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
 - [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
+- [AlphaDiana integration contract and open decisions](docs/diana-integration-contract.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
 - [Development rules](AGENTS.md)
