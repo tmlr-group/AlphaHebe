@@ -280,30 +280,32 @@ def _resolve_path(value: object, base_dir: Path | None) -> object:
 
 
 def _resolve_paths(config: dict, base_dir: str | Path | None) -> dict:
+    """Resolve relative paths in place; absent keys stay absent (never null-injected)."""
     root = Path(base_dir).resolve() if base_dir is not None else None
     config = dict(config)
+
+    def resolved(mapping: dict, key: str) -> dict:
+        value = _resolve_path(mapping.get(key), root)
+        return {**mapping, key: value} if isinstance(value, str) else mapping
+
     harness = dict(_section(config, "harness", _HARNESS_KEYS))
-    if isinstance(harness.get("source"), dict):
-        source = dict(harness["source"])
-        source["workspace"] = _resolve_path(source.get("workspace"), root)
-        harness["source"] = source
+    if isinstance(harness.get("source"), dict) and isinstance(
+        harness["source"].get("workspace"), str
+    ):
+        harness["source"] = resolved(dict(harness["source"]), "workspace")
     config["harness"] = harness
-    model = dict(_section(config, "model", _MODEL_KEYS))
-    model["checkpoint_path"] = _resolve_path(model.get("checkpoint_path"), root)
-    config["model"] = model
+    config["model"] = resolved(dict(_section(config, "model", _MODEL_KEYS)), "checkpoint_path")
     if config.get("training") is not None:
         training = dict(_section(config, "training", _TRAINING_KEYS))
-        training["python"] = _resolve_path(training.get("python"), root)
-        training["library_path"] = _resolve_path(training.get("library_path"), root)
+        for key in ("python", "library_path"):
+            if isinstance(training.get(key), str):
+                training = resolved(training, key)
         config["training"] = training
     benchmark = dict(_section(config, "benchmark", _BENCHMARK_KEYS))
-    if (
-        isinstance(benchmark.get("config"), dict)
-        and benchmark["config"].get("repository_path") is not None
+    if isinstance(benchmark.get("config"), dict) and isinstance(
+        benchmark["config"].get("repository_path"), str
     ):
-        payload = dict(benchmark["config"])
-        payload["repository_path"] = _resolve_path(payload.get("repository_path"), root)
-        benchmark["config"] = payload
+        benchmark["config"] = resolved(dict(benchmark["config"]), "repository_path")
     config["benchmark"] = benchmark
     return config
 
@@ -500,22 +502,24 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
 
     model_arm = algorithm.name in MODEL_ALGORITHMS
     optimization_arm = algorithm.name in ("gepa", "meta_harness")
-    if not model_arm and training is not None:
+    if not model_arm and "training" in config:
         raise SpecificationError(
             "training applies to sft and grpo only; this arm would silently ignore it"
         )
-    if not model_arm and (benchmark.train_problem_ids or benchmark.heldout_problem_ids):
+    if not model_arm and any(
+        name in benchmark_raw for name in ("train_problem_ids", "heldout_problem_ids")
+    ):
         raise SpecificationError(
             "benchmark train/held-out problem ids apply to sft and grpo only; "
             "harness arms evaluate the full frozen inventory"
         )
-    if not model_arm and model_raw.get("checkpoint_path") is not None:
+    if not model_arm and "checkpoint_path" in model_raw:
         raise SpecificationError(
             "model.checkpoint_path applies to sft and grpo; harness arms sample the "
             "deployed endpoint model"
         )
     if model_arm:
-        dead_harness = [key for key in ("image", "image_env") if harness_raw.get(key) is not None]
+        dead_harness = [key for key in ("image", "image_env", "version") if key in harness_raw]
         if harness_raw.get("config"):
             dead_harness.append("config")
         if dead_harness:
@@ -535,6 +539,14 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     if not optimization_arm and "max_trials" in config:
         raise SpecificationError(
             "max_trials applies to gepa and meta_harness only; this arm would silently ignore it"
+        )
+    if algorithm.name != "sft" and "selection" in (config.get("training") or {}):
+        raise SpecificationError(
+            "training.selection applies to sft only; no other arm filters its data"
+        )
+    if algorithm.name != "meta_harness" and "source" in harness_raw:
+        raise SpecificationError(
+            "harness.source applies to meta_harness only; remove it from this arm"
         )
     if proposer is not None:
         proposer_only_keys = set(proposer_raw)
@@ -651,14 +663,6 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
 def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     algorithm = spec.algorithm.name
     benchmark = spec.benchmark.name
-    if spec.training is not None and spec.training.selection is not None and algorithm != "sft":
-        raise SpecificationError(
-            "training.selection applies to sft only; no other arm filters its data"
-        )
-    if spec.harness.source is not None and algorithm != "meta_harness":
-        raise SpecificationError(
-            "harness.source applies to meta_harness only; remove it from this arm"
-        )
     if spec.algorithm.optimizer and algorithm not in ("gepa", "meta_harness"):
         raise SpecificationError(
             f"algorithm.optimizer applies to gepa and meta_harness only; this "

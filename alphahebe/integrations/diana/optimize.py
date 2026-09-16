@@ -145,8 +145,13 @@ specification validation pins itself against this mapping."""
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
-    if set(config) != allowed or config["method"] not in {"gepa", "meta_harness"}:
+    optional = {"run_id"}
+    if set(config) - allowed - optional or not allowed <= set(config):
         raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
+    if config["method"] not in {"gepa", "meta_harness"}:
+        raise ValueError("Expected a gepa or meta_harness method")
+    if "run_id" in config and not isinstance(config["run_id"], str) or (config.get("run_id") == ""):
+        raise ValueError("Optional run_id must be a non-empty string")
     option_fields = OPTIMIZER_OPTION_FIELDS[config["method"]]
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
@@ -174,7 +179,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             stream.write(secrets.token_hex(32))
     access_token = access_path.read_text()
     repository = RunRepository(output / "history", protected_access_token=access_token)
-    run_id = config["method"]
+    run_id = config.get("run_id") or config["method"]
     artifact = config["artifact"]
     options = config["optimizer"]
     executors = []

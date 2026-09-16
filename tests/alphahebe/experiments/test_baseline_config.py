@@ -907,3 +907,45 @@ def test_present_but_null_steps_and_iterations_are_rejected(tmp_path) -> None:
     )
     with pytest.raises(SpecificationError, match="iterations must be"):
         load_spec(config)
+
+
+def test_matrix_guards_are_presence_based_for_nulls(tmp_path) -> None:
+    for mutation, message in (
+        ({"model": {"checkpoint_path": None}}, "deployed endpoint model"),
+        ({"benchmark": {"train_problem_ids": None}}, "full frozen inventory"),
+    ):
+        config = mutate(ALE_NONE, **mutation)
+        with pytest.raises(SpecificationError, match=message):
+            load_spec(config)
+    config = ale_model_arm("sft", checkpoint=tmp_path)
+    config["harness"]["image"] = None
+    with pytest.raises(SpecificationError, match="training.harness_config"):
+        load_spec(config)
+    config = ale_model_arm("sft", checkpoint=tmp_path)
+    config["harness"]["version"] = "v9"
+    with pytest.raises(SpecificationError, match="training.harness_config"):
+        load_spec(config)
+    config = ale_model_arm("grpo", checkpoint=tmp_path)
+    config["training"]["selection"] = None
+    with pytest.raises(SpecificationError, match="sft only"):
+        load_spec(config)
+    config = mutate(ALE_NONE, harness={"source": None})
+    with pytest.raises(SpecificationError, match="meta_harness only"):
+        load_spec(config)
+
+
+def test_optimization_arms_label_their_repository_runs() -> None:
+    config = {
+        **ALE_NONE,
+        "harness": {"name": "pi", "image": "sha256:" + "0" * 64},
+        "model": {
+            "name": ALE_NONE["model"]["name"],
+            "api_base": "http://127.0.0.1:8000/v1",
+        },
+        "algorithm": {"name": "gepa", "optimizer": {"steps": 1}},
+        "proposer": {"model": "gpt-5.6", "api_base": "http://127.0.0.1:8000/v1"},
+        "run_id": "my-gepa-label",
+    }
+    from alphahebe.experiments.runner import _optimize_config
+
+    assert _optimize_config(load_spec(config))["run_id"] == "my-gepa-label"
