@@ -797,8 +797,28 @@ def merge_cli(config: dict, overrides: dict) -> dict:
     return merged
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Reject repeated mapping keys instead of letting the last one win."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            try:
+                duplicate = key in seen
+            except TypeError:
+                continue
+            if duplicate:
+                raise SpecificationError(
+                    f"Configuration repeats mapping key {key!r}; merge duplicate blocks "
+                    "explicitly instead of relying on last-wins"
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
 def read_yaml(path: str | Path) -> dict:
-    document = yaml.safe_load(Path(path).read_text())
+    document = yaml.load(Path(path).read_text(), Loader=_UniqueKeyLoader)
     if not isinstance(document, dict):
         raise SpecificationError(f"Configuration {str(path)!r} must be a YAML mapping")
     return document

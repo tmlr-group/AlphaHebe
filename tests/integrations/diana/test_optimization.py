@@ -426,3 +426,23 @@ def test_split_validators_reject_missing_configuration_sections_with_value_error
         }
     with pytest.raises(ValueError, match="problems list"):
         _envelopes(config)
+
+
+def test_evox_split_rejects_config_drift_and_duplicate_ids():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = evox_configuration("train", "test")
+    config["search"]["configuration"]["benchmark_config"]["max_source_chars"] = 100
+    with pytest.raises(ValueError, match="same problem definitions"):
+        _envelopes(config)
+    config = evox_configuration("train", "test")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"]["benchmark_config"]["problems"].append(
+            {
+                "id": "third_autocorr_ineq",
+                "path": "benchmarks/math/third_autocorr_ineq",
+                "mode": "train" if authority == "search" else "test",
+            }
+        )
+    with pytest.raises(ValueError, match="repeats within one envelope"):
+        _envelopes(config)

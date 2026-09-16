@@ -611,3 +611,18 @@ def test_proposer_auth_file_is_not_a_baseline_override(tmp_path) -> None:
     }
     with pytest.raises(SpecificationError, match="auth_file"):
         load_spec(config)
+
+
+def test_yaml_repeated_mapping_keys_are_rejected(tmp_path) -> None:
+    from alphahebe.experiments.config import read_yaml
+
+    document = tmp_path / "duplicated.yaml"
+    document.write_text(
+        "schema: alphahebe.baseline-experiment.v1\n"
+        "algorithm:\n"
+        "  name: none\n"
+        "algorithm:\n"
+        "  name: gepa\n"
+    )
+    with pytest.raises(SpecificationError, match="repeats mapping key 'algorithm'"):
+        read_yaml(document)

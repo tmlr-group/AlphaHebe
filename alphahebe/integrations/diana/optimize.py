@@ -86,30 +86,42 @@ def _ale_bench_split(search, promotion):
 
 
 def _evox_problems_split(search, promotion):
-    roots = {}
-    for authority, envelope in (("search", search), ("promotion", promotion)):
+    def normalized(envelope):
         if "benchmark_config" not in envelope.configuration:
             raise ValueError("EvoX envelopes require benchmark_config")
         config = dict(envelope.configuration["benchmark_config"])
         if "repository_path" not in config or "revision" not in config:
             raise ValueError("EvoX envelopes require a pinned repository_path and revision")
-        if not isinstance(config.get("problems"), (list, tuple)) or not config["problems"]:
+        problems = config.get("problems")
+        if not isinstance(problems, (list, tuple)) or not problems:
             raise ValueError("EvoX envelopes require a non-empty problems list")
-        roots[authority] = (config["repository_path"], config["revision"])
-    if roots["search"] != roots["promotion"]:
-        raise ValueError("EvoX search and promotion must use the same pinned checkout")
-
-    def problems(envelope):
-        result = {}
-        for item in envelope.configuration["benchmark_config"]["problems"]:
+        entries = []
+        seen = set()
+        for item in problems:
             if not isinstance(item, Mapping) or not item.get("id"):
                 raise ValueError("EvoX problem entries require a non-empty id")
             if item.get("mode") not in {"train", "test"}:
                 raise ValueError(f"EvoX problem {item.get('id')!r} needs mode train or test")
-            result[item["id"]] = {key: value for key, value in item.items() if key != "mode"}
-        return result
+            if item["id"] in seen:
+                raise ValueError(f"EvoX problem {item['id']!r} repeats within one envelope")
+            seen.add(item["id"])
+            entries.append({key: value for key, value in item.items() if key != "mode"})
+        config["problems"] = entries
+        return config
 
-    if not problems(search) or problems(search) != problems(promotion):
+    # The whole benchmark configuration except problem modes must match, so
+    # the authorities materialize identical tasks; only modes may diverge.
+    configurations = {
+        authority: normalized(envelope)
+        for authority, envelope in (("search", search), ("promotion", promotion))
+    }
+    roots = {
+        authority: (config["repository_path"], config["revision"])
+        for authority, config in configurations.items()
+    }
+    if roots["search"] != roots["promotion"]:
+        raise ValueError("EvoX search and promotion must use the same pinned checkout")
+    if configurations["search"] != configurations["promotion"]:
         raise ValueError("EvoX search and promotion must cover the same problem definitions")
     modes = {
         authority: {item["mode"] for item in envelope.configuration["benchmark_config"]["problems"]}
