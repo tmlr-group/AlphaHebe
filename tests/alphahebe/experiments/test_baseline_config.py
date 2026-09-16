@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -60,6 +61,9 @@ def ale_model_arm(algorithm: str, checkpoint: Path | None = None, **training_ove
     training.update(training_overrides)
     return {
         **ALE_NONE,
+        # Copy nested sections: tests mutate the returned config in place and
+        # must never pollute the shared ALE_NONE constant.
+        "harness": json.loads(json.dumps(ALE_NONE["harness"])),
         "algorithm": {"name": algorithm},
         "model": {**ALE_NONE["model"], "checkpoint_path": str(checkpoint) if checkpoint else None},
         "benchmark": {
@@ -683,3 +687,25 @@ def test_explicit_keys_still_override_merged_anchors(tmp_path) -> None:
         "  api_base_env: OTHER_BASE\n"
     )
     assert read_yaml(document)["model"]["api_base_env"] == "OTHER_BASE"
+
+
+def test_harness_source_keys_and_scope_are_validated(tmp_path) -> None:
+    extension = tmp_path / "extension"
+    extension.mkdir()
+    (extension / "candidate.ts").write_text("export default function (pi) {}\n")
+    source = {"workspace": str(extension), "entrypoint": "candidate.ts", "revision": "0" * 40}
+    config = {
+        **ALE_NONE,
+        "harness": {**ALE_NONE["harness"], "source": source},
+        "algorithm": {"name": "meta_harness", "optimizer": {"objective": "Improve."}},
+        "proposer": {"model": "gpt-5.6"},
+    }
+    with pytest.raises(SpecificationError, match="Unknown harness.source keys"):
+        load_spec(config)
+    clean_source = {"workspace": str(extension), "entrypoint": "candidate.ts"}
+    none_with_source = {
+        **ALE_NONE,
+        "harness": {**ALE_NONE["harness"], "source": clean_source},
+    }
+    with pytest.raises(SpecificationError, match="meta_harness only"):
+        load_spec(none_with_source)

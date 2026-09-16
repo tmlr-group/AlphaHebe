@@ -91,6 +91,7 @@ _TRAINING_KEYS = {
 _SELECTION_KEYS = {item.name for item in fields(SFTSelection)}
 # Frozen per-arm inputs owned by the specification, not by harness.config.
 _HARNESS_RESERVED_CONFIG_KEYS = frozenset({"image", "model", "api_base", "api_key"})
+_SOURCE_KEYS = {"workspace", "entrypoint"}
 
 
 class SpecificationError(ValueError):
@@ -349,8 +350,16 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             f"harness.config must not override frozen inputs {sorted(reserved)}; "
             "set them through harness.image, model.name and model.api_base"
         )
-    if harness.source is not None and not isinstance(harness.source, dict):
-        raise SpecificationError("harness.source must be a mapping")
+    if harness.source is not None:
+        if not isinstance(harness.source, dict):
+            raise SpecificationError("harness.source must be a mapping")
+        unknown = set(harness.source) - _SOURCE_KEYS
+        if unknown:
+            raise SpecificationError(
+                f"Unknown harness.source keys {sorted(unknown)}; allowed: "
+                f"{sorted(_SOURCE_KEYS)} (the revision is pinned from the workspace's "
+                "own git history)"
+            )
 
     model_raw = _section(config, "model", _MODEL_KEYS)
     if "api_base" in model_raw and "api_base_env" in model_raw:
@@ -583,6 +592,10 @@ _OPTIMIZER_KEYS = {
 
 def _validate_harness_arm(spec: BaselineSpec) -> None:
     model = spec.model
+    if spec.harness.source is not None and spec.algorithm.name != "meta_harness":
+        raise SpecificationError(
+            "harness.source applies to meta_harness only; remove it from this arm"
+        )
     if not model.name:
         raise SpecificationError(
             "harness arms require model.name (the target model name at the endpoint)"
@@ -751,10 +764,8 @@ def _problem_inventory(spec: BaselineSpec) -> set[str]:
     config = spec.benchmark.config
     if spec.benchmark.name == "evox_problems":
         return {problem["id"] for problem in config.get("problems", [])}
-    ids = config.get("problem_ids")
-    if isinstance(ids, str):
-        return {part.strip() for part in ids.split(",") if part.strip()}
-    return set(ids or ())
+    # load_spec normalizes problem_ids to a list of stripped ids.
+    return set(config.get("problem_ids") or ())
 
 
 def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
@@ -765,10 +776,8 @@ def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
         return benchmark.heldout_problem_ids
     if benchmark.name == "evox_problems":
         return tuple(problem["id"] for problem in benchmark.config.get("problems", []))
-    ids = benchmark.config.get("problem_ids")
-    if isinstance(ids, str):
-        return tuple(part.strip() for part in ids.split(",") if part.strip())
-    return tuple(ids or ())
+    # load_spec normalizes problem_ids to a list of stripped ids.
+    return tuple(benchmark.config.get("problem_ids") or ())
 
 
 def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
