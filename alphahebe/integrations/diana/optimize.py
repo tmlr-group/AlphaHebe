@@ -166,8 +166,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
     if resume and not (output / "private" / "history-access").is_file():
         raise FileNotFoundError(
-            "Resume requires the original output's access token; rerun into a "
-            "fresh output"
+            "Resume requires the original output's access token; rerun into a fresh output"
         )
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     with (output / ".lock").open("a") as lock:
