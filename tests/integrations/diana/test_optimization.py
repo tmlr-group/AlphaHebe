@@ -488,3 +488,17 @@ def test_rejected_resume_writes_no_ghost_run(tmp_path):
     assert reopened.get_run("gepa").run_id == "gepa"
     with pytest.raises(Exception, match="unknown run"):
         reopened.get_run("flipped-identity-label")
+
+
+def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    with pytest.raises(FileNotFoundError, match="existing run history"):
+        run(configuration("http://unused"), bare, resume=True, reflection=Reflection())
+    assert list(bare.iterdir()) == []
+    tokened = tmp_path / "tokened"
+    (tokened / "private").mkdir(parents=True)
+    (tokened / "private" / "history-access").write_text("test-token")
+    with pytest.raises(FileNotFoundError, match="existing run history"):
+        run(configuration("http://unused"), tokened, resume=True, reflection=Reflection())
+    assert [path.name for path in tokened.iterdir()] == ["private"]
