@@ -11,7 +11,6 @@ import os
 import re
 import secrets
 import subprocess
-import sys
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
@@ -92,7 +91,7 @@ def _image_id(spec: BaselineSpec) -> str:
 def _api_base(spec: BaselineSpec) -> str:
     model = spec.model
     value = (model.api_base or "").strip() or (
-        os.environ.get(model.api_base_env or "").strip() if model.api_base_env else ""
+        (os.environ.get(model.api_base_env) or "").strip() if model.api_base_env else ""
     )
     if not value:
         raise SpecificationError(
@@ -104,11 +103,12 @@ def _api_base(spec: BaselineSpec) -> str:
 
 def _agent_material(spec: BaselineSpec) -> dict:
     config = {
+        **spec.harness.config,
+        # Frozen specification inputs win over any passthrough harness settings.
         "image": _image_id(spec),
         "model": spec.model.name,
         "api_base": _api_base(spec),
     }
-    config.update(spec.harness.config)
     material = {"name": spec.harness.name, "version": spec.harness.version, "config": config}
     DianaAgentConfigCodec().validate(material)
     return material
@@ -154,14 +154,15 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
     }
     if not credentials:
         return kwargs
+    # The target agent credential always enters through the agent channel; the
+    # HLE semantic judge additionally reads its key through the scorer channel.
+    kwargs["credential_env"] = {"api_key": spec.model.api_key_env}
     if benchmark.name == "hle_verified":
         judge = spec.proposer
         key_env = (judge.api_key_env if judge and judge.api_key_env else None) or (
             spec.model.api_key_env
         )
         kwargs["scorer_credential_env"] = {"api_key": key_env}
-    else:
-        kwargs["credential_env"] = {"api_key": spec.model.api_key_env}
     return kwargs
 
 
@@ -171,10 +172,39 @@ def _git(workspace: Path, *args: str) -> str:
     ).strip()
 
 
+def _source_revision(workspace: Path, entrypoint: str) -> str:
+    """Validate the meta-harness workspace against its own pinned git repository."""
+    try:
+        toplevel = _git(workspace, "rev-parse", "--show-toplevel")
+        tracked = _git(workspace, "ls-files").splitlines()
+        dirty = _git(workspace, "status", "--porcelain", "--untracked-files=all")
+        revision = _git(workspace, "rev-parse", "HEAD")
+    except (subprocess.CalledProcessError, OSError) as exc:
+        raise SpecificationError(
+            f"harness.source.workspace {str(workspace)!r} is not a usable git repository; "
+            "prepare it with git init && git add <entrypoint> && git commit"
+        ) from exc
+    if Path(toplevel).resolve() != workspace.resolve():
+        raise SpecificationError(
+            f"harness.source.workspace {str(workspace)!r} is tracked by the enclosing "
+            f"repository {toplevel!r}; prepare a standalone single-file git workspace"
+        )
+    if tracked != [entrypoint]:
+        raise SpecificationError(
+            f"meta_harness requires one tracked source file; tracked files: {tracked or ['<none>']}"
+        )
+    if dirty:
+        raise SpecificationError(
+            "harness.source.workspace must be clean (commit or remove untracked "
+            f"files); status: {dirty.splitlines()[:3]}"
+        )
+    return revision
+
+
 def _proposer_base_url(spec: BaselineSpec) -> str:
     proposer = spec.proposer
     value = (proposer.api_base or "").strip() or (
-        os.environ.get(proposer.api_base_env or "").strip() if proposer.api_base_env else ""
+        (os.environ.get(proposer.api_base_env) or "").strip() if proposer.api_base_env else ""
     )
     if not value:
         raise SpecificationError(
@@ -212,17 +242,12 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         options["proposer"] = proposer_config
         source = spec.harness.source or {}
         workspace = Path(source["workspace"]).resolve()
-        tracked = _git(workspace, "ls-files").splitlines()
-        if tracked != [source["entrypoint"]]:
-            raise SpecificationError(
-                "meta_harness requires one tracked source file; tracked files: "
-                f"{tracked or ['<none>']}"
-            )
+        entrypoint = source["entrypoint"]
         artifact = {
             "kind": "source",
             "workspace": str(workspace),
-            "revision": _git(workspace, "rev-parse", "HEAD"),
-            "entrypoint": source["entrypoint"],
+            "revision": _source_revision(workspace, entrypoint),
+            "entrypoint": entrypoint,
             "agent": agent,
         }
     return {
@@ -358,12 +383,15 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         device=training.device,
         harness=harness,
     )
+    # GRPO samples through the trainer's native single-turn token client; the
+    # configured checkpoint-v1 harness serves promotion evaluation for both
+    # algorithms (verify_lifecycle.py established this wiring).
     trainer = ApolloTrainingBackend(
-        training.python or sys.executable,
+        training.python,
         output / "jobs",
         training_envelope,
         gpu=training.gpu,
-        harness=harness,
+        harness=harness if algorithm == "sft" else None,
         timeout_seconds=training.timeout_seconds,
         library_path=training.library_path,
     )

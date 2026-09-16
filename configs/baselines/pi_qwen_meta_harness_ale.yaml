@@ -2,10 +2,15 @@
 # extension source. Search feedback uses ALE-Bench public seeds; promotion uses
 # private seeds. The proposer model is separate from the target model.
 #
-# One-time preparation of the frozen baseline extension workspace:
+# One-time preparation of the frozen baseline extension workspace. The
+# workspace must be its OWN git repository root containing exactly one tracked
+# file and a clean status (in-place git init works: the nested repository is
+# invisible to the enclosing AlphaHebe checkout; copying the directory outside
+# the checkout works equally well):
 #   cd configs/baselines/pi_extension_baseline
 #   git init && git add candidate.ts && git -c user.name=Hebe \
 #     -c user.email=hebe@example.invalid commit -m "Baseline Pi extension"
+# The run fails with an explicit message until this preparation is done.
 #
 # Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY.
 #

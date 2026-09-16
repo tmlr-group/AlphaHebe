@@ -3,9 +3,8 @@
 # test-mode evaluators from the pinned SkyDiscover checkout's own verifiers.
 #
 # Required before running:
-#   - SKYDISCOVER_PATH: clean SkyDiscover checkout at the pinned revision
-#     (set benchmark.config.repository_path to a stable absolute path instead
-#     if the checkout location is fixed per machine).
+#   - benchmark.config.repository_path: clean SkyDiscover checkout at the pinned
+#     revision (an absolute path on this machine; it is validated at load time).
 #   - Containerized evaluators need a working Docker installation.
 #
 # python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \

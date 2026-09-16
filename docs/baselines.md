@@ -85,9 +85,11 @@ Every arm writes into its output directory:
 - `experiment.json` — resolved specification, digest and arm result.
 - `summary.json` — arm-level scores, decisions and artifact locations.
 - `history/` — the durable run repository (versions, executions, promotions).
-- `private/` — execution-private evidence (mode 0o700, access token guarded).
-- Arm-specific exports: `selected/` (harness/config artifacts) or
-  `exported-model/` (trained checkpoint manifest).
+- `private/` — run-private material (mode 0o700, access token guarded); for
+  the `none` arm this also holds execution-private evidence.
+- Arm-specific outputs: `selected/` (harness/config artifacts) or, for SFT/GRPO,
+  `exported-model/` (trained checkpoint manifest) plus `private-evaluation/`
+  (promotion evidence) and `jobs/` (isolated trainer job directories).
 
 GEPA/Meta-Harness arms accept `--resume` to recover interrupted optimization
 from the durable call journals. Evaluation and training arms reject `--resume`:
@@ -95,15 +97,22 @@ their reruns must be explicit linked replays (`python -m
 alphahebe.integrations.diana.replay` / `DianaModelEvaluator.replay`), never
 silent re-execution.
 
+The entrypoint and the `configs/baselines/` examples live in the repository
+checkout; they are not part of the installed wheel. Run `scripts/run_baseline.py`
+from a checkout with the pinned AlphaDiana submodule present.
+
 ## Current limitations
 
-- SFT/GRPO sampling runs through the checkpoint-v1 model harnesses
-  (`hebe_local_model`, SFT-only `hebe_opencode`), not through Pi containers.
-  Training-capable Pi sampling — native token IDs, assistant masks and behavior
-  logprobs captured through the Pi serving path, plus GRPO group collection and
-  weight publication — is pending the agreed AlphaDiana delivery; when it
-  lands, the arm binds it by changing `training.harness` without CLI changes.
-- `hebe_local_model` is text-only and single-turn: ALE problems with statement
+- SFT/GRPO sampling does not run through Pi containers: SFT samples through the
+  configured checkpoint-v1 harness (`hebe_local_model`, or SFT-only
+  `hebe_opencode`), and GRPO samples through the trainer's native single-turn
+  token client (`training.harness` names the promotion-evaluation harness for
+  both algorithms). Training-capable Pi sampling — native token IDs, assistant
+  masks and behavior logprobs captured through the Pi serving path, plus GRPO
+  group collection and weight publication — is pending the agreed AlphaDiana
+  delivery; when it lands, the arm binds it by changing `training.harness`
+  without CLI changes.
+- Training sampling is text-only and single-turn: ALE problems with statement
   images cannot be sampled for training; prefer text-only problems.
 - The DeepSeek harness sends `reasoning_effort: high`; endpoints that reject
   that field fail every request.

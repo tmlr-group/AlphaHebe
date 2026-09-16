@@ -40,10 +40,12 @@ ALE_NONE = {
     "algorithm": {"name": "none"},
 }
 
+TRAINER_PYTHON = "/usr/bin/python3"
+
 
 def ale_model_arm(algorithm: str, checkpoint: Path | None = None, **training_overrides) -> dict:
     training = {
-        "python": "/opt/apollo-venv/bin/python",
+        "python": TRAINER_PYTHON,
         "gpu": "0",
         "harness": "hebe_local_model",
         "group_size": 8 if algorithm == "grpo" else 2,
@@ -75,13 +77,23 @@ def checkpoint(tmp_path) -> Path:
     return directory
 
 
+def mutate(base: dict, **sections) -> dict:
+    config = dict(base)
+    for key, value in sections.items():
+        if isinstance(value, dict) and isinstance(config.get(key), dict):
+            config[key] = {**config[key], **value}
+        else:
+            config[key] = value
+    return config
+
+
 def test_loads_minimal_none_arm() -> None:
     spec = load_spec(ALE_NONE)
     assert spec.harness.name == "pi"
     assert spec.model.name == "Qwen/Qwen3.6-35B-A3B"
     assert spec.algorithm.name == "none"
     assert spec.benchmark.name == "ale_bench"
-    assert spec.default_run_id == "pi-qwen-none-ale"
+    assert spec.default_run_id == "pi-qwen3-6-35b-a3b-none-ale"
 
 
 @pytest.mark.parametrize(
@@ -93,49 +105,132 @@ def test_loads_minimal_none_arm() -> None:
         ({"schema": "other.v9"}, "schema"),
         ({"benchmark": {"name": "ale_bench", "timeout_seconds": 0}}, "timeout_seconds"),
         ({"model": {"api_key_env": "not a name"}}, "api_key_env"),
+        ({"harness": {"image": 123}}, "harness.image must be"),
+        ({"harness": {"image_env": 5}}, "harness.image_env"),
     ],
 )
-def test_rejects_unknown_selections(mutation: dict, message: str) -> None:
-    config = dict(ALE_NONE)
-    for key, value in mutation.items():
-        if isinstance(value, dict) and isinstance(config.get(key), dict):
-            config[key] = {**config[key], **value}
-        else:
-            config[key] = value
+def test_rejects_unknown_selections_and_malformed_values(mutation: dict, message: str) -> None:
     with pytest.raises(SpecificationError, match=message):
-        load_spec(config)
+        load_spec(mutate(ALE_NONE, **mutation))
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ({"gruop_size": 4}, "Unknown training keys"),
+        ({"training": {"gruop_size": 4}}, "Unknown training keys"),
+        ({"num_samples": 5}, "Unknown top-level keys"),
+        ({"benchmark": {"num_sample": 5}}, "Unknown benchmark keys"),
+    ],
+)
+def test_rejects_unknown_structural_keys(mutation: dict, message: str) -> None:
+    base = dict(ALE_NONE)
+    if "gruop_size" in mutation:
+        base["training"] = mutation
+    else:
+        base = mutate(base, **mutation)
+    with pytest.raises(SpecificationError, match=message):
+        load_spec(base)
 
 
 def test_rejects_hle_optimization_arms() -> None:
-    config = {
-        **ALE_NONE,
-        "benchmark": {"name": "hle_verified", "config": {"max_tasks": 10}},
-        "algorithm": {"name": "gepa"},
-        "proposer": {"model": "gpt-5.6"},
-    }
+    config = mutate(
+        ALE_NONE,
+        benchmark={"name": "hle_verified", "config": {"max_tasks": 10}},
+        algorithm={"name": "gepa"},
+        proposer={"model": "gpt-5.6"},
+    )
     with pytest.raises(SpecificationError, match="final-audit"):
         load_spec(config)
 
 
-def test_meta_harness_requires_source_workspace_and_objective(tmp_path) -> None:
-    config = {
-        **ALE_NONE,
-        "algorithm": {"name": "meta_harness"},
-        "proposer": {"model": "gpt-5.6"},
+def test_harness_config_must_not_override_frozen_inputs() -> None:
+    for key in ("image", "model", "api_base", "api_key"):
+        config = mutate(ALE_NONE, harness={"config": {key: "other"}})
+        with pytest.raises(SpecificationError, match="frozen inputs"):
+            load_spec(config)
+
+
+def test_image_env_must_belong_to_the_selected_harness() -> None:
+    config = mutate(ALE_NONE, harness={"image_env": "DEEPSEEK_HARNESS_IMAGE"})
+    with pytest.raises(SpecificationError, match="other harness"):
+        load_spec(config)
+    assert load_spec(ALE_NONE).harness.image_env == "PI_HARNESS_IMAGE"
+
+
+def test_endpoint_and_credential_env_defaults_are_restored() -> None:
+    config = mutate(
+        ALE_NONE,
+        model={"api_base_env": None},
+        algorithm={"name": "gepa", "optimizer": {"steps": 1}},
+        proposer={"model": "gpt-5.6"},
+    )
+    config["model"] = {
+        "name": config["model"]["name"],
+        "api_key_env": config["model"]["api_key_env"],
     }
+    spec = load_spec(config)
+    assert spec.model.api_base_env == "OPENAI_BASE_URL"
+    assert spec.proposer.api_key_env == "OPENAI_API_KEY"
+    assert spec.proposer.api_base_env == "OPENAI_BASE_URL"
+
+
+def test_meta_harness_requires_source_workspace_and_objective(tmp_path) -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "meta_harness"},
+        proposer={"model": "gpt-5.6"},
+    )
     with pytest.raises(SpecificationError, match="harness.source"):
         load_spec(config)
     extension = tmp_path / "extension"
     extension.mkdir()
     (extension / "candidate.ts").write_text("export default function (pi) {}\n")
-    config["harness"] = {
-        **config["harness"],
-        "source": {"workspace": str(extension), "entrypoint": "candidate.ts"},
-    }
+    config = mutate(config, harness={"source": {"workspace": str(extension)}})
+    with pytest.raises(SpecificationError, match="entrypoint"):
+        load_spec(config)
+    config = mutate(
+        config,
+        harness={"source": {"workspace": str(extension), "entrypoint": "candidate.ts"}},
+    )
     with pytest.raises(SpecificationError, match="objective"):
         load_spec(config)
-    config["algorithm"] = {"name": "meta_harness", "optimizer": {"objective": "Improve."}}
+    config = mutate(
+        config, algorithm={"name": "meta_harness", "optimizer": {"objective": "Improve."}}
+    )
     assert load_spec(config).harness.source["entrypoint"] == "candidate.ts"
+
+
+@pytest.mark.parametrize(
+    ("method", "optimizer"),
+    [
+        ("gepa", {"objective": "no"}),
+        ("meta_harness", {"steps": 2}),
+    ],
+)
+def test_optimizer_keys_must_match_the_method(tmp_path, method: str, optimizer: dict) -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": method, "optimizer": optimizer},
+        proposer={"model": "gpt-5.6"},
+    )
+    if method == "meta_harness":
+        (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
+        config = mutate(
+            config,
+            harness={"source": {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}},
+        )
+    with pytest.raises(SpecificationError, match="optimizer keys"):
+        load_spec(config)
+
+
+def test_optimization_arms_require_a_proposer_model() -> None:
+    config = mutate(ALE_NONE, algorithm={"name": "gepa", "optimizer": {"steps": 1}})
+    with pytest.raises(SpecificationError, match="proposer model"):
+        load_spec(config)
+    config = mutate(config, proposer={"api_base": "http://x/v1"})
+    with pytest.raises(SpecificationError, match="proposer.model"):
+        load_spec(config)
 
 
 def test_rejects_model_arms_without_checkpoint(checkpoint: Path) -> None:
@@ -144,6 +239,16 @@ def test_rejects_model_arms_without_checkpoint(checkpoint: Path) -> None:
     missing = checkpoint.parent / "absent"
     config = ale_model_arm("sft", checkpoint=missing)
     with pytest.raises(SpecificationError, match="is not a directory"):
+        load_spec(config)
+
+
+def test_rejects_model_arms_without_trainer_python(checkpoint: Path) -> None:
+    config = ale_model_arm("sft", checkpoint=checkpoint, python="/nonexistent/python")
+    with pytest.raises(SpecificationError, match="training.python"):
+        load_spec(config)
+    config = ale_model_arm("sft", checkpoint=checkpoint)
+    del config["training"]["python"]
+    with pytest.raises(SpecificationError, match="training.python"):
         load_spec(config)
 
 
@@ -189,9 +294,23 @@ def test_rejects_invalid_grpo_training_shapes(checkpoint: Path) -> None:
         load_spec(ale_model_arm("grpo", checkpoint=checkpoint, harness="hebe_opencode"))
 
 
-def test_rejects_sft_without_valid_selection_policy(checkpoint: Path) -> None:
-    with pytest.raises(SpecificationError, match="policy"):
-        load_spec(ale_model_arm("sft", checkpoint=checkpoint, selection={"policy": "nearest"}))
+def test_rejects_sft_selection_errors_at_load_time(checkpoint: Path) -> None:
+    config = ale_model_arm("sft", checkpoint=checkpoint)
+    del config["training"]["selection"]
+    with pytest.raises(SpecificationError, match="requires training.selection"):
+        load_spec(config)
+    with pytest.raises(SpecificationError, match="Unknown training.selection keys"):
+        load_spec(
+            ale_model_arm("sft", checkpoint=checkpoint, selection={"policy": "all_valid", "x": 1})
+        )
+    with pytest.raises(SpecificationError, match="training.selection is invalid"):
+        load_spec(
+            ale_model_arm(
+                "sft",
+                checkpoint=checkpoint,
+                selection={"policy": "all_valid", "on_insufficient": "skip"},
+            )
+        )
 
 
 def test_rejects_unknown_training_harness(checkpoint: Path) -> None:
@@ -199,19 +318,71 @@ def test_rejects_unknown_training_harness(checkpoint: Path) -> None:
         load_spec(ale_model_arm("sft", checkpoint=checkpoint, harness="pi"))
 
 
+def test_evox_configuration_is_validated_at_load_time(tmp_path) -> None:
+    repository = tmp_path / "skydiscover"
+    repository.mkdir()
+    problems = [{"id": "third_autocorr_ineq", "path": "benchmarks/math/third_autocorr_ineq"}]
+    config = mutate(
+        ALE_NONE,
+        benchmark={
+            "name": "evox_problems",
+            "config": {"repository_path": str(repository), "revision": "0" * 40},
+        },
+    )
+    with pytest.raises(SpecificationError, match="non-empty problems list"):
+        load_spec(config)
+    config["benchmark"]["config"]["problems"] = problems
+    assert load_spec(config).benchmark.name == "evox_problems"
+    config["benchmark"]["config"]["revision"] = "short"
+    with pytest.raises(SpecificationError, match="40-hex revision"):
+        load_spec(config)
+    config["benchmark"]["config"]["revision"] = "0bc83643672d4f68a5f89998617a639d85e7318b"
+    assert load_spec(config).benchmark.name == "evox_problems"
+    config["benchmark"]["config"]["problems"] = [{"id": "p", "path": "x", "mode": "other"}]
+    with pytest.raises(SpecificationError, match="unknown mode"):
+        load_spec(config)
+    config["benchmark"]["config"]["problems"] = [
+        {"id": "p", "path": "x"},
+        {"id": "p", "path": "x"},
+    ]
+    with pytest.raises(SpecificationError, match="duplicate"):
+        load_spec(config)
+
+
+def test_evox_repository_path_must_exist() -> None:
+    config = mutate(
+        ALE_NONE,
+        benchmark={
+            "name": "evox_problems",
+            "config": {
+                "repository_path": str(Path("/nonexistent/skydiscover")),
+                "revision": "0" * 40,
+                "problems": [{"id": "p", "path": "x"}],
+            },
+        },
+    )
+    with pytest.raises(SpecificationError, match="repository_path"):
+        load_spec(config)
+
+
+def test_ale_bench_requires_a_frozen_problem_inventory() -> None:
+    config = mutate(ALE_NONE, benchmark={"config": {"lite_version": True}})
+    with pytest.raises(SpecificationError, match="problem_ids"):
+        load_spec(config)
+
+
 def test_resolves_paths_relative_to_the_configuration_directory(tmp_path) -> None:
     extension = tmp_path / "extension"
     extension.mkdir()
     (extension / "candidate.ts").write_text("export default 1;\n")
-    config = {
-        **ALE_NONE,
-        "harness": {
-            **ALE_NONE["harness"],
+    config = mutate(
+        ALE_NONE,
+        harness={
             "source": {"workspace": "extension", "entrypoint": "candidate.ts"},
         },
-        "algorithm": {"name": "meta_harness", "optimizer": {"objective": "Improve."}},
-        "proposer": {"model": "gpt-5.6"},
-    }
+        algorithm={"name": "meta_harness", "optimizer": {"objective": "Improve."}},
+        proposer={"model": "gpt-5.6"},
+    )
     spec = load_spec(config, base_dir=tmp_path)
     assert spec.harness.source["workspace"] == str(extension)
 
@@ -233,11 +404,15 @@ def test_task_ids_follow_authority_and_algorithm(checkpoint: Path) -> None:
 
 def test_shipped_configurations_load_or_name_their_prerequisites() -> None:
     repository = Path(__file__).parents[3] / "configs" / "baselines"
+    assert repository.is_dir(), "shipped baseline configurations are missing"
+    paths = sorted(repository.glob("*.yaml"))
+    assert paths, "shipped baseline configuration set is empty"
     expected_failures = {
         "pi_qwen_sft_ale.yaml": re.compile(r"checkpoint_path"),
         "pi_qwen_grpo_ale.yaml": re.compile(r"checkpoint_path"),
+        "pi_qwen_gepa_evox.yaml": re.compile(r"repository_path"),
     }
-    for path in sorted(repository.glob("*.yaml")):
+    for path in paths:
         config = read_yaml(path)
         if path.name in expected_failures:
             with pytest.raises(SpecificationError, match=expected_failures[path.name]):

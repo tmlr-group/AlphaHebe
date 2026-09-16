@@ -11,6 +11,7 @@ import fcntl
 import hashlib
 import json
 import secrets
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
@@ -92,10 +93,14 @@ def _evox_problems_split(search, promotion):
         raise ValueError("EvoX search and promotion must use the same pinned checkout")
 
     def problems(envelope):
-        return {
-            item["id"]: {key: value for key, value in item.items() if key != "mode"}
-            for item in envelope.configuration["benchmark_config"]["problems"]
-        }
+        result = {}
+        for item in envelope.configuration["benchmark_config"]["problems"]:
+            if not isinstance(item, Mapping) or not item.get("id"):
+                raise ValueError("EvoX problem entries require a non-empty id")
+            if item.get("mode") not in {"train", "test"}:
+                raise ValueError(f"EvoX problem {item.get('id')!r} needs mode train or test")
+            result[item["id"]] = {key: value for key, value in item.items() if key != "mode"}
+        return result
 
     if not problems(search) or problems(search) != problems(promotion):
         raise ValueError("EvoX search and promotion must cover the same problem definitions")
