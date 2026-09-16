@@ -545,3 +545,69 @@ def test_optimizer_connection_overrides_reject_unknown_keys() -> None:
     )
     with pytest.raises(SpecificationError, match="reflection.*request_timeout|not supported"):
         load_spec(config)
+
+
+def test_string_problem_inventory_rejects_duplicates() -> None:
+    config = mutate(
+        ALE_NONE, benchmark={"config": {"lite_version": True, "problem_ids": "ahc027, ahc027"}}
+    )
+    with pytest.raises(SpecificationError, match="duplicate"):
+        load_spec(config)
+
+
+def test_optimizer_overrides_reject_null_values() -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": 1, "reflection": {"temperature": None}}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="must not be null"):
+        load_spec(config)
+
+
+def test_optimizer_budget_keys_are_validated_at_load() -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": 1, "budget": {"task_call": 3}}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="budget keys"):
+        load_spec(config)
+
+
+def test_proposer_auth_file_is_not_a_baseline_override(tmp_path) -> None:
+    import subprocess
+
+    workspace = tmp_path / "extension"
+    workspace.mkdir()
+    (workspace / "candidate.ts").write_text("export default function (pi) {}\n")
+    for command in (
+        ("init", "--quiet"),
+        ("add", "candidate.ts"),
+        (
+            "-c",
+            "user.name=Hebe",
+            "-c",
+            "user.email=hebe@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "baseline",
+        ),
+    ):
+        subprocess.run(["git", "-C", str(workspace), *command], check=True)
+    config = {
+        **ALE_NONE,
+        "harness": {
+            "name": "pi",
+            "image": "sha256:" + "0" * 64,
+            "source": {"workspace": str(workspace), "entrypoint": "candidate.ts"},
+        },
+        "algorithm": {
+            "name": "meta_harness",
+            "optimizer": {"objective": "Improve.", "proposer": {"auth_file": "/tmp/auth.json"}},
+        },
+        "proposer": {"model": "gpt-5.6", "api_base": "http://127.0.0.1:8000/v1"},
+    }
+    with pytest.raises(SpecificationError, match="auth_file"):
+        load_spec(config)

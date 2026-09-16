@@ -52,8 +52,9 @@ identity fields listed below in its compact result.
 3. **Training-capable Pi sampling** (SFT): actual per-call input/output token
    IDs, assistant masks, termination/completeness, model/tokenizer/chat
    template identities through the Pi serving path — captured from real
-   generation, not re-tokenized answers. Until delivery, Hebe's SFT/GRPO arms
-   sample through the checkpoint-v1 harnesses and the entrypoint says so.
+   generation, not re-tokenized answers. Until delivery, Hebe's SFT arm
+   samples through the checkpoint-v1 harnesses, GRPO through the trainer's
+   native single-turn token client, and the entrypoint says so.
 4. **GRPO group collection**: complete groups with behavior logprobs, policy
    attestation, sample isolation, and execution against newly published
    policies (serve-updated-checkpoint lifecycle). Hebe defines the sampling
@@ -82,5 +83,5 @@ identity fields listed below in its compact result.
 | Evaluation | `--algorithm none` | one scored rollout set per frozen envelope |
 | GEPA / Meta-Harness | `--algorithm gepa/meta_harness` | candidate execution + scores per search/promotion authority |
 | SFT | `--algorithm sft` (checkpoint-v1 sampling today) | trajectories with native token capture; exported checkpoint reevaluated |
-| GRPO | `--algorithm grpo` | complete groups with behavior logprobs; V1 sampled after V0 update |
+| GRPO | `--algorithm grpo` (native token-client sampling today) | complete groups with behavior logprobs; V1 sampled after V0 update |
 | Recovery | `--resume` (optimization arms) | durable records reconcile; no double execution |
