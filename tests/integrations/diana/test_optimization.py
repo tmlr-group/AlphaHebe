@@ -406,3 +406,23 @@ def test_optimizer_option_fields_match_experiments_specification_validation():
     from alphahebe.integrations.diana.optimize import OPTIMIZER_OPTION_FIELDS
 
     assert _OPTIMIZER_KEYS == {key: set(value) for key, value in OPTIMIZER_OPTION_FIELDS.items()}
+
+
+def test_split_validators_reject_missing_configuration_sections_with_value_errors():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"].pop("benchmark_config", None)
+    with pytest.raises(ValueError, match="benchmark_config"):
+        _envelopes(config)
+    config = ale_configuration("public", "private")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"]["benchmark_name"] = "evox_problems"
+        config[authority]["configuration"]["scorer_name"] = "evox_problems"
+        config[authority]["configuration"]["benchmark_config"] = {
+            "repository_path": "/opt/skydiscover",
+            "revision": "0" * 40,
+        }
+    with pytest.raises(ValueError, match="problems list"):
+        _envelopes(config)

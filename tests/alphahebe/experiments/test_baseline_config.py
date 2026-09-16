@@ -378,6 +378,82 @@ def test_ale_bench_problem_inventory_shape_is_validated(ids) -> None:
         load_spec(config)
 
 
+def test_ale_bench_rejects_duplicate_problem_ids() -> None:
+    config = mutate(
+        ALE_NONE,
+        benchmark={"config": {"lite_version": True, "problem_ids": ["ahc027", "ahc027"]}},
+    )
+    with pytest.raises(SpecificationError, match="duplicate"):
+        load_spec(config)
+
+
+def test_non_finite_numbers_are_rejected_at_load_time() -> None:
+    config = mutate(ALE_NONE, algorithm={"name": "gepa", "optimizer": {"steps": 1}})
+    config["proposer"] = {"model": "gpt-5.6", "request_timeout_s": float("inf")}
+    with pytest.raises(SpecificationError, match="finite"):
+        load_spec(config)
+    grpo = ale_model_arm("grpo", checkpoint=Path(TRAINER_PYTHON).parent)
+    grpo["training"]["learning_rate"] = float("inf")
+    with pytest.raises(SpecificationError, match="finite"):
+        load_spec(grpo)
+
+
+def test_non_canonicalizable_free_form_values_are_rejected_at_load_time() -> None:
+    config = mutate(ALE_NONE, harness={"config": {1: "x"}})
+    with pytest.raises(SpecificationError, match="non-empty strings"):
+        load_spec(config)
+    config = mutate(ALE_NONE, harness={"config": {"timeout": float("nan")}})
+    with pytest.raises(SpecificationError, match="serializable"):
+        load_spec(config)
+
+
+def test_literal_and_env_pairs_are_rejected(tmp_path) -> None:
+    with pytest.raises(SpecificationError, match="image and image_env"):
+        load_spec(mutate(ALE_NONE, harness={"image": "sha256:" + "0" * 64}))
+    config = mutate(ALE_NONE, model={"api_base": "http://x/v1"})
+    with pytest.raises(SpecificationError, match="api_base and api_base_env"):
+        load_spec(config)
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": 1}},
+        proposer={
+            "model": "gpt-5.6",
+            "api_base": "http://x/v1",
+            "api_base_env": "OPENAI_BASE_URL",
+        },
+    )
+    with pytest.raises(SpecificationError, match="api_base and api_base_env"):
+        load_spec(config)
+
+
+def test_grpo_rejects_sft_selection(checkpoint: Path) -> None:
+    config = ale_model_arm("grpo", checkpoint=checkpoint, selection={"policy": "all_valid"})
+    with pytest.raises(SpecificationError, match="sft only"):
+        load_spec(config)
+
+
+def test_duplicate_split_ids_are_rejected(checkpoint: Path) -> None:
+    config = ale_model_arm("sft", checkpoint=checkpoint)
+    config["benchmark"]["train_problem_ids"] = ["ahc027", "ahc027"]
+    with pytest.raises(SpecificationError, match="repeat"):
+        load_spec(config)
+
+
+def test_optimizer_connection_overrides_must_be_mappings() -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"reflection": None}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="reflection"):
+        load_spec(config)
+
+
+def test_seed_zero_is_accepted(checkpoint: Path) -> None:
+    config = ale_model_arm("grpo", checkpoint=checkpoint, seed=0)
+    assert load_spec(config).training.seed == 0
+
+
 def test_resolves_paths_relative_to_the_configuration_directory(tmp_path) -> None:
     extension = tmp_path / "extension"
     extension.mkdir()
