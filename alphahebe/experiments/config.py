@@ -8,7 +8,7 @@ the evaluation envelope at execution time.
 
 from __future__ import annotations
 
-import os
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,7 @@ from typing import Any
 import yaml
 
 from alphahebe._internal.json_file import digest
+from alphahebe.search.model.selection import SFTSelection
 
 SCHEMA = "alphahebe.baseline-experiment.v1"
 
@@ -24,6 +25,7 @@ ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo")
 HARNESS_ALGORITHMS = ("none", "gepa", "meta_harness")
+TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode")
 
 BENCHMARK_PLUGINS = {
     benchmark: f"alphahebe.integrations.diana.benchmarks.{benchmark}" for benchmark in BENCHMARKS
@@ -33,6 +35,66 @@ IMAGE_ENV = {
     "pi": "PI_HARNESS_IMAGE",
     "deepseek_harness": "DEEPSEEK_HARNESS_IMAGE",
 }
+
+_TOP_LEVEL_KEYS = {
+    "schema",
+    "run_id",
+    "harness",
+    "model",
+    "benchmark",
+    "algorithm",
+    "proposer",
+    "training",
+    "max_trials",
+}
+_HARNESS_KEYS = {"name", "version", "image", "image_env", "config", "source"}
+_MODEL_KEYS = {"name", "api_base", "api_base_env", "api_key_env", "checkpoint_path"}
+_BENCHMARK_KEYS = {
+    "name",
+    "config",
+    "scorer_config",
+    "timeout_seconds",
+    "num_samples",
+    "train_problem_ids",
+    "heldout_problem_ids",
+}
+_ALGORITHM_KEYS = {"name", "optimizer"}
+_PROPOSER_KEYS = {
+    "model",
+    "api_base",
+    "api_base_env",
+    "api_key_env",
+    "max_tokens",
+    "request_timeout_s",
+    "timeout_seconds",
+}
+_TRAINING_KEYS = {
+    "python",
+    "gpu",
+    "harness",
+    "harness_config",
+    "timeout_seconds",
+    "library_path",
+    "total_steps",
+    "learning_rate",
+    "micro_batch_size",
+    "max_prompt_tokens",
+    "max_new_tokens",
+    "temperature",
+    "seed",
+    "group_size",
+    "device",
+    "selection",
+}
+_SELECTION_KEYS = {
+    "policy",
+    "score_threshold",
+    "top_k_per_task",
+    "min_selected_trajectories",
+    "on_insufficient",
+}
+# Frozen per-arm inputs owned by the specification, not by harness.config.
+_HARNESS_RESERVED_CONFIG_KEYS = frozenset({"image", "model", "api_base", "api_key"})
 
 
 class SpecificationError(ValueError):
@@ -123,8 +185,8 @@ class BaselineSpec:
             part
             for part in (
                 self.harness.name,
-                "qwen",
-                self.algorithm.name,
+                _model_tag(self.model.name),
+                self.algorithm.name.replace("meta_harness", "meta"),
                 _benchmark_tag(self.benchmark.name),
             )
             if part
@@ -138,43 +200,51 @@ def _benchmark_tag(name: str) -> str:
     return {"hle_verified": "hle", "ale_bench": "ale", "evox_problems": "evox"}[name]
 
 
-def _resolve_path(value: object, base_dir: Path | None) -> object:
-    if not isinstance(value, str) or not value or base_dir is None:
-        return value
-    path = Path(value)
-    return str(path.resolve()) if path.is_absolute() else str((base_dir / path).resolve())
+def _model_tag(name: str | None) -> str:
+    if not name:
+        return "model"
+    tag = re.sub(r"[^a-z0-9]+", "-", name.rsplit("/", 1)[-1].lower()).strip("-")
+    return tag or "model"
 
 
-def _resolve_paths(config: dict, base_dir: str | Path | None) -> dict:
-    root = Path(base_dir).resolve() if base_dir is not None else None
-    config = dict(config)
-    harness = dict(_section(config, "harness"))
-    if isinstance(harness.get("source"), dict):
-        source = dict(harness["source"])
-        source["workspace"] = _resolve_path(source.get("workspace"), root)
-        harness["source"] = source
-    config["harness"] = harness
-    model = dict(_section(config, "model"))
-    model["checkpoint_path"] = _resolve_path(model.get("checkpoint_path"), root)
-    config["model"] = model
-    if config.get("training") is not None:
-        training = dict(_section(config, "training"))
-        training["python"] = _resolve_path(training.get("python"), root)
-        config["training"] = training
-    return config
-
-
-def _section(raw: dict, name: str) -> dict:
+def _section(raw: dict, name: str, allowed: set[str]) -> dict:
     value = raw.get(name, {})
     if not isinstance(value, dict):
         raise SpecificationError(f"{name} must be a mapping")
+    unknown = set(value) - allowed
+    if unknown:
+        raise SpecificationError(
+            f"Unknown {name} keys {sorted(unknown)}; allowed keys: {sorted(allowed)}"
+        )
     return dict(value)
+
+
+def _mapping(value: object, label: str) -> dict:
+    """Free-form passthrough payload validated by the owning integration."""
+    if not isinstance(value, dict):
+        raise SpecificationError(f"{label} must be a mapping")
+    return dict(value)
+
+
+def _optional_str(value: object, label: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise SpecificationError(f"{label} must be a non-empty string or null")
+    return value.strip()
 
 
 def _identifier(value: object, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SpecificationError(f"{label} must be a non-empty string")
     return value.strip()
+
+
+def _env_name(value: object, label: str) -> str:
+    name = _identifier(value, label)
+    if not name.isidentifier():
+        raise SpecificationError(f"{label} must name an environment variable")
+    return name
 
 
 def _positive_int(value: object, label: str) -> int:
@@ -189,72 +259,109 @@ def _positive_float(value: object, label: str) -> float:
     return float(value)
 
 
-def _env_name(value: object, label: str) -> str:
-    name = _identifier(value, label)
-    if not name.isidentifier():
-        raise SpecificationError(f"{label} must name an environment variable")
-    return name
+def _resolve_path(value: object, base_dir: Path | None) -> object:
+    if not isinstance(value, str) or not value or base_dir is None:
+        return value
+    path = Path(value)
+    return str(path.resolve()) if path.is_absolute() else str((base_dir / path).resolve())
 
 
-def _resolve_env_value(value: object, env_name: object, label: str) -> str:
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    if isinstance(env_name, str) and env_name.strip():
-        resolved = os.environ.get(env_name.strip())
-        if resolved and resolved.strip():
-            return resolved.strip()
-        raise SpecificationError(
-            f"{label}: environment variable {env_name.strip()!r} is not set; "
-            "export it or set the value directly in the configuration"
-        )
-    raise SpecificationError(f"{label} is required; set the value or an environment variable name")
+def _resolve_paths(config: dict, base_dir: str | Path | None) -> dict:
+    root = Path(base_dir).resolve() if base_dir is not None else None
+    config = dict(config)
+    harness = dict(_section(config, "harness", _HARNESS_KEYS))
+    if isinstance(harness.get("source"), dict):
+        source = dict(harness["source"])
+        source["workspace"] = _resolve_path(source.get("workspace"), root)
+        harness["source"] = source
+    config["harness"] = harness
+    model = dict(_section(config, "model", _MODEL_KEYS))
+    model["checkpoint_path"] = _resolve_path(model.get("checkpoint_path"), root)
+    config["model"] = model
+    if config.get("training") is not None:
+        training = dict(_section(config, "training", _TRAINING_KEYS))
+        training["python"] = _resolve_path(training.get("python"), root)
+        training["library_path"] = _resolve_path(training.get("library_path"), root)
+        config["training"] = training
+    benchmark = dict(_section(config, "benchmark", _BENCHMARK_KEYS))
+    if (
+        isinstance(benchmark.get("config"), dict)
+        and benchmark["config"].get("repository_path") is not None
+    ):
+        payload = dict(benchmark["config"])
+        payload["repository_path"] = _resolve_path(payload.get("repository_path"), root)
+        benchmark["config"] = payload
+    config["benchmark"] = benchmark
+    return config
 
 
 def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSpec:
     """Parse and validate one experiment specification; fail before any execution.
 
-    Relative harness.source.workspace, model.checkpoint_path and training.python
-    paths resolve against ``base_dir`` (the configuration file's directory).
+    Relative harness.source.workspace, model.checkpoint_path, training.python and
+    evox repository_path values resolve against ``base_dir`` (the configuration
+    file's directory). Unknown structural keys are rejected so a frozen
+    specification can never run with silently substituted defaults.
     """
     if not isinstance(config, dict):
         raise SpecificationError("Specification must be a mapping")
     schema = config.get("schema", SCHEMA)
     if schema != SCHEMA:
         raise SpecificationError(f"Unsupported specification schema {schema!r}")
+    unknown = set(config) - _TOP_LEVEL_KEYS
+    if unknown:
+        raise SpecificationError(
+            f"Unknown top-level keys {sorted(unknown)}; allowed: {sorted(_TOP_LEVEL_KEYS)}"
+        )
     config = _resolve_paths(config, base_dir)
 
-    harness_raw = _section(config, "harness")
+    harness_raw = _section(config, "harness", _HARNESS_KEYS)
     harness = HarnessSpec(
         name=_identifier(harness_raw.get("name"), "harness.name"),
         version=_identifier(harness_raw.get("version", "model-deployment-v1"), "harness.version"),
-        image=harness_raw.get("image"),
-        image_env=harness_raw.get("image_env"),
-        config=_section(harness_raw, "config"),
+        image=_optional_str(harness_raw.get("image"), "harness.image"),
+        image_env=_optional_str(harness_raw.get("image_env"), "harness.image_env"),
+        config=_mapping(harness_raw.get("config", {}), "harness.config"),
         source=harness_raw.get("source"),
     )
     if harness.name not in HARNESSES:
         raise SpecificationError(
             f"harness.name {harness.name!r} is unsupported; choose one of {list(HARNESSES)}"
         )
+    if harness.image_env is not None and not harness.image_env.isidentifier():
+        raise SpecificationError("harness.image_env must name an environment variable")
+    if harness.image_env in IMAGE_ENV.values() and harness.image_env != IMAGE_ENV[harness.name]:
+        raise SpecificationError(
+            f"harness.image_env {harness.image_env!r} belongs to the other harness; "
+            f"use {IMAGE_ENV[harness.name]!r} or a custom variable name"
+        )
+    reserved = _HARNESS_RESERVED_CONFIG_KEYS & set(harness.config)
+    if reserved:
+        raise SpecificationError(
+            f"harness.config must not override frozen inputs {sorted(reserved)}; "
+            "set them through harness.image, model.name and model.api_base"
+        )
     if harness.source is not None and not isinstance(harness.source, dict):
         raise SpecificationError("harness.source must be a mapping")
 
-    model_raw = _section(config, "model")
+    model_raw = _section(config, "model", _MODEL_KEYS)
     model = ModelSpec(
-        name=model_raw.get("name"),
-        api_base=model_raw.get("api_base"),
-        api_base_env=model_raw.get("api_base_env"),
+        name=_optional_str(model_raw.get("name"), "model.name"),
+        api_base=_optional_str(model_raw.get("api_base"), "model.api_base"),
+        api_base_env=_optional_str(
+            model_raw.get("api_base_env", "OPENAI_BASE_URL"), "model.api_base_env"
+        ),
         api_key_env=_env_name(model_raw.get("api_key_env", "OPENAI_API_KEY"), "model.api_key_env"),
-        checkpoint_path=model_raw.get("checkpoint_path"),
+        checkpoint_path=_optional_str(model_raw.get("checkpoint_path"), "model.checkpoint_path"),
     )
 
-    benchmark_raw = _section(config, "benchmark")
+    benchmark_raw = _section(config, "benchmark", _BENCHMARK_KEYS)
     train_ids = benchmark_raw.get("train_problem_ids", ()) or ()
     heldout_ids = benchmark_raw.get("heldout_problem_ids", ()) or ()
     benchmark = BenchmarkSpec(
         name=_identifier(benchmark_raw.get("name"), "benchmark.name"),
-        config=_section(benchmark_raw, "config"),
-        scorer_config=_section(benchmark_raw, "scorer_config"),
+        config=_mapping(benchmark_raw.get("config", {}), "benchmark.config"),
+        scorer_config=_mapping(benchmark_raw.get("scorer_config", {}), "benchmark.scorer_config"),
         timeout_seconds=_positive_float(
             benchmark_raw.get("timeout_seconds", 7200), "benchmark.timeout_seconds"
         ),
@@ -270,26 +377,30 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         raise SpecificationError(
             f"benchmark.name {benchmark.name!r} is unsupported; choose one of {list(BENCHMARKS)}"
         )
+    _validate_benchmark_config(benchmark)
 
-    algorithm_raw = _section(config, "algorithm")
+    algorithm_raw = _section(config, "algorithm", _ALGORITHM_KEYS)
     algorithm = AlgorithmSpec(
         name=_identifier(algorithm_raw.get("name"), "algorithm.name"),
-        optimizer=_section(algorithm_raw, "optimizer"),
+        optimizer=_mapping(algorithm_raw.get("optimizer", {}), "algorithm.optimizer"),
     )
     if algorithm.name not in ALGORITHMS:
         raise SpecificationError(
             f"algorithm.name {algorithm.name!r} is unsupported; choose one of {list(ALGORITHMS)}"
         )
 
-    proposer_raw = config.get("proposer")
     proposer = None
-    if proposer_raw is not None:
-        proposer_raw = _section(config, "proposer")
+    if config.get("proposer") is not None:
+        proposer_raw = _section(config, "proposer", _PROPOSER_KEYS)
         proposer = ProposerSpec(
-            model=proposer_raw.get("model"),
-            api_base=proposer_raw.get("api_base"),
-            api_base_env=proposer_raw.get("api_base_env"),
-            api_key_env=proposer_raw.get("api_key_env"),
+            model=_optional_str(proposer_raw.get("model"), "proposer.model"),
+            api_base=_optional_str(proposer_raw.get("api_base"), "proposer.api_base"),
+            api_base_env=_optional_str(
+                proposer_raw.get("api_base_env", "OPENAI_BASE_URL"), "proposer.api_base_env"
+            ),
+            api_key_env=_optional_str(
+                proposer_raw.get("api_key_env", "OPENAI_API_KEY"), "proposer.api_key_env"
+            ),
             max_tokens=_positive_int(proposer_raw.get("max_tokens", 4096), "proposer.max_tokens"),
             request_timeout_s=_positive_float(
                 proposer_raw.get("request_timeout_s", 300), "proposer.request_timeout_s"
@@ -298,27 +409,37 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 proposer_raw.get("timeout_seconds", 600), "proposer.timeout_seconds"
             ),
         )
-        if proposer.api_key_env is not None:
-            proposer = replace(
-                proposer, api_key_env=_env_name(proposer.api_key_env, "proposer.api_key_env")
-            )
+        if proposer.api_base_env is not None and not proposer.api_base_env.isidentifier():
+            raise SpecificationError("proposer.api_base_env must name an environment variable")
+        if proposer.api_key_env is not None and not proposer.api_key_env.isidentifier():
+            raise SpecificationError("proposer.api_key_env must name an environment variable")
 
-    training_raw = config.get("training")
     training = None
-    if training_raw is not None:
-        training_raw = _section(config, "training")
+    if config.get("training") is not None:
+        training_raw = _section(config, "training", _TRAINING_KEYS)
         selection = training_raw.get("selection")
+        if selection is not None and not isinstance(selection, dict):
+            raise SpecificationError("training.selection must be a mapping")
+        if selection is not None:
+            unknown = set(selection) - _SELECTION_KEYS
+            if unknown:
+                raise SpecificationError(
+                    f"Unknown training.selection keys {sorted(unknown)}; "
+                    f"allowed: {sorted(_SELECTION_KEYS)}"
+                )
         training = TrainingSpec(
-            python=training_raw.get("python"),
+            python=_optional_str(training_raw.get("python"), "training.python"),
             gpu=_identifier(training_raw.get("gpu", "0"), "training.gpu"),
             harness=_identifier(
                 training_raw.get("harness", "hebe_local_model"), "training.harness"
             ),
-            harness_config=_section(training_raw, "harness_config"),
+            harness_config=_mapping(
+                training_raw.get("harness_config", {}), "training.harness_config"
+            ),
             timeout_seconds=_positive_float(
                 training_raw.get("timeout_seconds", 86400), "training.timeout_seconds"
             ),
-            library_path=training_raw.get("library_path"),
+            library_path=_optional_str(training_raw.get("library_path"), "training.library_path"),
             total_steps=_positive_int(training_raw.get("total_steps", 2), "training.total_steps"),
             learning_rate=_positive_float(
                 training_raw.get("learning_rate", 1e-6), "training.learning_rate"
@@ -342,6 +463,8 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         )
         if training.device not in {"cpu", "cuda"}:
             raise SpecificationError("training.device must be cpu or cuda")
+        if not re.fullmatch(r"[0-9]+", training.gpu):
+            raise SpecificationError("training.gpu must be one physical GPU index")
 
     spec = BaselineSpec(
         harness=harness,
@@ -354,16 +477,48 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         run_id=config.get("run_id"),
     )
     if spec.run_id is not None:
-        spec_run_id = _identifier(spec.run_id, "run_id")
-        spec = replace(spec, run_id=spec_run_id)
+        spec = replace(spec, run_id=_identifier(spec.run_id, "run_id"))
     return _validate_capabilities(spec)
+
+
+def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
+    config = benchmark.config
+    if benchmark.name == "evox_problems":
+        repository = _optional_str(config.get("repository_path"), "repository_path")
+        if repository is None or not Path(repository).is_dir():
+            raise SpecificationError(
+                "evox_problems requires repository_path pointing at the pinned "
+                "SkyDiscover checkout directory"
+            )
+        revision = config.get("revision")
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise SpecificationError("evox_problems requires a 40-hex revision")
+        problems = config.get("problems", [])
+        if not isinstance(problems, list) or not problems:
+            raise SpecificationError("evox_problems requires a non-empty problems list")
+        seen: set[str] = set()
+        for item in problems:
+            if not isinstance(item, dict):
+                raise SpecificationError("each evox problem must be a mapping")
+            problem_id = _identifier(item.get("id"), "evox problem id")
+            _identifier(item.get("path"), f"evox problem {problem_id} path")
+            if item.get("mode") is not None and item.get("mode") not in {"train", "test"}:
+                raise SpecificationError(f"evox problem {problem_id} has an unknown mode")
+            if problem_id in seen:
+                raise SpecificationError(f"duplicate evox problem id {problem_id!r}")
+            seen.add(problem_id)
+    elif benchmark.name == "ale_bench":
+        ids = config.get("problem_ids")
+        if ids is None or (isinstance(ids, (list, tuple)) and not len(ids)):
+            raise SpecificationError(
+                "ale_bench requires an explicit frozen problem_ids inventory; "
+                "the full benchmark catalog is not a valid frozen split"
+            )
 
 
 def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     algorithm = spec.algorithm.name
     benchmark = spec.benchmark.name
-    if algorithm not in MODEL_ALGORITHMS + HARNESS_ALGORITHMS:  # pragma: no cover - guarded above
-        raise SpecificationError(f"algorithm.name {algorithm!r} is unsupported")
     if benchmark == "hle_verified" and algorithm != "none":
         raise SpecificationError(
             "HLE-Verified keeps its protected final-audit role: only algorithm 'none' "
@@ -377,6 +532,12 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     return spec
 
 
+_OPTIMIZER_KEYS = {
+    "gepa": {"steps", "budget", "engine", "reflection"},
+    "meta_harness": {"iterations", "objective", "proposer"},
+}
+
+
 def _validate_harness_arm(spec: BaselineSpec) -> None:
     model = spec.model
     if not model.name:
@@ -385,36 +546,43 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         )
     if not model.api_base and not model.api_base_env:
         raise SpecificationError("harness arms require model.api_base or model.api_base_env")
-    if (
-        not spec.harness.image
-        and not spec.harness.image_env
-        and not IMAGE_ENV.get(spec.harness.name)
-    ):
-        raise SpecificationError(
-            "harness arms require the immutable Podman image: set harness.image "
-            "or harness.image_env"
-        )
     if spec.algorithm.name == "meta_harness":
         source = spec.harness.source
         if not source:
             raise SpecificationError(
                 "meta_harness requires harness.source with workspace and entrypoint"
             )
-        workspace = source.get("workspace")
-        entrypoint = source.get("entrypoint")
-        if not isinstance(workspace, str) or not isinstance(entrypoint, str) or not entrypoint:
-            raise SpecificationError("harness.source requires workspace and entrypoint paths")
-        if not Path(workspace).is_dir():
+        workspace = _optional_str(source.get("workspace"), "harness.source.workspace")
+        entrypoint = _identifier(source.get("entrypoint"), "harness.source.entrypoint")
+        if workspace is None or not Path(workspace).is_dir():
             raise SpecificationError(f"harness.source.workspace {workspace!r} is not a directory")
         if not (Path(workspace) / entrypoint).is_file():
             raise SpecificationError(f"harness.source entrypoint {entrypoint!r} is missing")
-    if spec.algorithm.name in ("gepa", "meta_harness") and spec.proposer is None:
-        raise SpecificationError(
-            f"{spec.algorithm.name} requires a proposer model configured separately "
-            "from the target model"
-        )
-    if spec.algorithm.name == "meta_harness" and not spec.algorithm.optimizer.get("objective"):
-        raise SpecificationError("meta_harness requires algorithm.optimizer.objective")
+        unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["meta_harness"]
+        if unknown:
+            raise SpecificationError(
+                f"meta_harness optimizer keys {sorted(unknown)} are not "
+                f"supported; allowed: {sorted(_OPTIMIZER_KEYS['meta_harness'])}"
+            )
+        if not spec.algorithm.optimizer.get("objective"):
+            raise SpecificationError("meta_harness requires algorithm.optimizer.objective")
+    if spec.algorithm.name == "gepa":
+        unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["gepa"]
+        if unknown:
+            raise SpecificationError(
+                f"gepa optimizer keys {sorted(unknown)} are not "
+                f"supported; allowed: {sorted(_OPTIMIZER_KEYS['gepa'])}"
+            )
+    if spec.algorithm.name in ("gepa", "meta_harness"):
+        if spec.proposer is None:
+            raise SpecificationError(
+                f"{spec.algorithm.name} requires a proposer model configured separately "
+                "from the target model"
+            )
+        if not spec.proposer.model:
+            raise SpecificationError(
+                f"{spec.algorithm.name} requires proposer.model (the optimizer/proposer model name)"
+            )
 
 
 def _validate_model_arm(spec: BaselineSpec) -> None:
@@ -431,11 +599,16 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     training = spec.training
     if training is None:
         raise SpecificationError(f"{spec.algorithm.name} requires a training section")
-    if training.harness not in {"hebe_local_model", "hebe_opencode"}:
+    if training.harness not in TRAINING_HARNESS_OPTIONS:
         raise SpecificationError(
-            "training.harness must be a checkpoint-v1 capable sampling harness "
-            "(hebe_local_model or hebe_opencode); training-capable Pi sampling is "
+            "training.harness must be a checkpoint-v1 capable evaluation harness "
+            f"({list(TRAINING_HARNESS_OPTIONS)}); training-capable Pi sampling is "
             "pending the agreed AlphaDiana delivery"
+        )
+    if training.python is None or not Path(training.python).is_file():
+        raise SpecificationError(
+            "training.python must point at the installed trainer-environment python "
+            "executable; the API-only Hebe environment cannot train"
         )
     train_ids = spec.benchmark.train_problem_ids
     heldout_ids = spec.benchmark.heldout_problem_ids
@@ -453,8 +626,8 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
         raise SpecificationError("grpo requires training.group_size >= 2")
     if spec.algorithm.name == "grpo" and training.harness == "hebe_opencode":
         raise SpecificationError(
-            "hebe_opencode checkpoint capture is SFT-only; GRPO needs hebe_local_model "
-            "or the pending training-capable Pi sampling delivery"
+            "hebe_opencode checkpoint capture is SFT-only; GRPO samples through the "
+            "native single-turn token client until training-capable Pi sampling lands"
         )
     if spec.algorithm.name == "grpo" and (
         len(train_ids) * training.group_size % training.micro_batch_size
@@ -466,9 +639,10 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     if spec.algorithm.name == "sft" and training.selection is None:
         raise SpecificationError("sft requires training.selection with an explicit policy")
     if spec.algorithm.name == "sft":
-        policy = training.selection.get("policy")
-        if policy not in {"all_valid", "success_only", "score_threshold"}:
-            raise SpecificationError("training.selection.policy is unsupported")
+        try:
+            SFTSelection(**training.selection)
+        except (TypeError, ValueError) as exc:
+            raise SpecificationError(f"training.selection is invalid: {exc}") from exc
     inventory = _problem_inventory(spec)
     unknown = (set(train_ids) | set(heldout_ids)) - inventory
     if unknown:
@@ -487,33 +661,33 @@ def _problem_inventory(spec: BaselineSpec) -> set[str]:
     return {str(item) for item in ids or ()}
 
 
-def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
-    """Diana task IDs for one authority of the current benchmark family."""
-    prefix = {"ale_bench": "ale_bench_", "evox_problems": "evox_"}[spec.benchmark.name]
-    problems = _authority_problems(spec, authority)
-    return tuple(f"{prefix}{problem}" for problem in problems)
-
-
 def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
     benchmark = spec.benchmark
     if spec.algorithm.name in MODEL_ALGORITHMS and authority == "training":
         return benchmark.train_problem_ids
     if spec.algorithm.name in MODEL_ALGORITHMS and authority == "promotion":
         return benchmark.heldout_problem_ids
-    if isinstance(benchmark.config.get("problem_ids"), str):
-        return tuple(
-            part.strip() for part in benchmark.config["problem_ids"].split(",") if part.strip()
-        )
-    return tuple(str(item) for item in benchmark.config.get("problem_ids", ()))
+    if benchmark.name == "evox_problems":
+        return tuple(problem["id"] for problem in benchmark.config.get("problems", []))
+    ids = benchmark.config.get("problem_ids")
+    if isinstance(ids, str):
+        return tuple(part.strip() for part in ids.split(",") if part.strip())
+    return tuple(str(item) for item in ids or ())
+
+
+def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
+    """Diana task IDs for one authority of the current benchmark family."""
+    prefix = {"ale_bench": "ale_bench_", "evox_problems": "evox_"}[spec.benchmark.name]
+    return tuple(f"{prefix}{problem}" for problem in _authority_problems(spec, authority))
 
 
 def merge_cli(config: dict, overrides: dict) -> dict:
     """Apply CLI selections on top of the YAML configuration; CLI wins."""
     merged = dict(config)
-    harness = dict(_section(merged, "harness"))
-    model = dict(_section(merged, "model"))
-    benchmark = dict(_section(merged, "benchmark"))
-    algorithm = dict(_section(merged, "algorithm"))
+    harness = dict(_section(merged, "harness", _HARNESS_KEYS))
+    model = dict(_section(merged, "model", _MODEL_KEYS))
+    benchmark = dict(_section(merged, "benchmark", _BENCHMARK_KEYS))
+    algorithm = dict(_section(merged, "algorithm", _ALGORITHM_KEYS))
     if "harness" in overrides and overrides["harness"] is not None:
         harness["name"] = overrides["harness"]
     if "model" in overrides and overrides["model"] is not None:

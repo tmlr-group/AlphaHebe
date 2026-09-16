@@ -1,9 +1,10 @@
 # GRPO arm: on-policy group sampling around the frozen baseline, followed by
 # policy updates and fresh sampling each round. Sampling runs through the
-# checkpoint-v1 model harness (training-capable Pi sampling is pending the
-# agreed AlphaDiana delivery); training feedback uses ALE-Bench public seeds on
-# the training problems, promotion uses private seeds on the disjoint held-out
-# problems.
+# trainer's native single-turn token client; the configured checkpoint-v1
+# harness (training.harness) serves promotion evaluation (training-capable Pi
+# sampling is pending the agreed AlphaDiana delivery). Training feedback uses
+# ALE-Bench public seeds on the training problems, promotion uses private seeds
+# on the disjoint held-out problems.
 #
 # Required before running:
 #   - model.checkpoint_path, training.python, one idle GPU: see pi_qwen_sft_ale.

@@ -1,6 +1,6 @@
 # SFT arm: updated weights from selected trajectories, fixed baseline Pi.
-# Sampling runs through the checkpoint-v1 model harness (training-capable Pi
-# sampling is pending the agreed AlphaDiana delivery); training feedback uses
+# Sampling runs through the configured checkpoint-v1 harness (training-capable
+# Pi sampling is pending the agreed AlphaDiana delivery); training feedback uses
 # ALE-Bench public seeds on the training problems, promotion uses private seeds
 # on the disjoint held-out problems.
 #
