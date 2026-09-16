@@ -293,10 +293,6 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
     for algorithm, trainer_harness_name in (("grpo", None), ("sft", "hebe_local_model")):
         wiring.clear()
         config = ale_model_arm(algorithm, checkpoint=checkpoint_directory)
-        config["harness"]["image"] = IMAGE
-        config["harness"].pop("image_env", None)
-        config["model"]["api_base"] = BASE
-        config["model"].pop("api_base_env", None)
         spec = load_spec(config)
         output = tmp_path / f"run-{algorithm}"
         experiment = run_baseline(spec, output)

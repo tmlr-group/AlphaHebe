@@ -24,19 +24,12 @@ schema: alphahebe.baseline-experiment.v1
 run_id: pi-qwen-grpo-ale
 
 harness:
+  # Kept for identity only: sft/grpo arms never execute the Pi container;
+  # sampling and evaluation run from the local checkpoint.
   name: pi
-  image_env: PI_HARNESS_IMAGE
-  config:
-    timeout: 3600
-    max_tokens: 32768
-    system_prompt: >-
-      Solve the competitive programming task. Return a complete contest
-      submission as a single fenced code block.
 
 model:
   name: Qwen/Qwen3.6-35B-A3B
-  api_base_env: OPENAI_BASE_URL
-  api_key_env: OPENAI_API_KEY
   checkpoint_path: /models/Qwen3.6-35B-A3B
 
 benchmark:
@@ -58,6 +51,10 @@ training:
   python: /opt/apollo-venv/bin/python
   gpu: "0"
   harness: hebe_local_model
+  harness_config:
+    system_prompt: >-
+      Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
   timeout_seconds: 604800
   total_steps: 4
   learning_rate: 1.0e-6
