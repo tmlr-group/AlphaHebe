@@ -535,6 +535,31 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     with pytest.raises(FileNotFoundError, match="original output tree"):
         run(configuration("http://unused"), aliased, resume=True, reflection=Reflection())
     assert [path.name for path in aliased.iterdir()] == ["history"]
+    subcontainer = tmp_path / "subcontainer"
+    (subcontainer / "history").mkdir(parents=True)
+    (subcontainer / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (subcontainer / "private").mkdir()
+    (subcontainer / "private" / "history-access").write_text("test-token")
+    (subcontainer / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (subcontainer / "private" / f"{journal}-calls.json").write_text("{}")
+    victim = tmp_path / "victim-evidence"
+    victim.mkdir()
+    (subcontainer / "private" / "promotion").symlink_to(victim)
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), subcontainer, resume=True, reflection=Reflection())
+    assert list(victim.iterdir()) == []
+    deviant = tmp_path / "deviant"
+    (deviant / "history").mkdir(parents=True)
+    (deviant / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (deviant / "private").mkdir()
+    (deviant / "private" / "history-access").write_text("test-token")
+    (deviant / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (deviant / "private" / f"{journal}-calls.json").write_text("{}")
+    (deviant / "summary.json").mkdir()
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), deviant, resume=True, reflection=Reflection())
     locked = tmp_path / "fifo-locked"
     (locked / "history").mkdir(parents=True)
     (locked / "history" / "run.sqlite3").write_bytes(b"placeholder")

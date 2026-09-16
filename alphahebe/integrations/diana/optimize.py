@@ -178,8 +178,39 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
         for relative, description in required_records:
             record = output / relative
-            if record.is_symlink() or not record.is_file():
+            if not record.is_file():
                 raise FileNotFoundError(f"Resume requires {description}; rerun into a fresh output")
+        # Everything this run may write must be absent or of the right kind,
+        # and nothing anywhere in the tree may be a symlink: both would
+        # redirect new durable state past this output's lock.
+        for relative in (
+            "private/search.json",
+            "private/promotion.json",
+            "private/search-result.json",
+            "summary.json",
+            "experiment.json",
+        ):
+            path = output / relative
+            if path.exists() and not path.is_file():
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
+        for relative in (
+            "selected",
+            "history/blobs",
+            "private/search",
+            "private/promotion",
+            "private/proposer",
+        ):
+            path = output / relative
+            if path.exists() and not path.is_dir():
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
+        if any(path.is_symlink() for path in output.rglob("*")):
+            raise FileNotFoundError(
+                "Resume requires the original output tree; rerun into a fresh output"
+            )
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     lock_path = output / ".lock"
     if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
