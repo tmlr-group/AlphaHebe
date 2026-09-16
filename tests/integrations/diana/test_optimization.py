@@ -482,6 +482,8 @@ def test_rejected_resume_writes_no_ghost_run(tmp_path):
     repository = RunRepository(output / "history", protected_access_token="test-token")
     repository.create_run("gepa", {"seed": True})
     (output / "private" / "baseline.json").write_text('{"version": "seed"}')
+    for journal in ("search", "promotion", "method"):
+        (output / "private" / f"{journal}-calls.json").write_text("{}")
     config = configuration("http://unused")
     config["run_id"] = "flipped-identity-label"
     with pytest.raises(ValueError, match="not found"):
@@ -518,12 +520,29 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     with pytest.raises(FileNotFoundError, match="baseline record"):
         run(configuration("http://unused"), baselineless, resume=True, reflection=Reflection())
     assert sorted(path.name for path in baselineless.iterdir()) == ["history", "private"]
+    journalless = tmp_path / "journalless"
+    (journalless / "history").mkdir(parents=True)
+    (journalless / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (journalless / "private").mkdir()
+    (journalless / "private" / "history-access").write_text("test-token")
+    (journalless / "private" / "baseline.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="call journals"):
+        run(configuration("http://unused"), journalless, resume=True, reflection=Reflection())
+    assert sorted(path.name for path in journalless.iterdir()) == ["history", "private"]
+    aliased = tmp_path / "aliased"
+    aliased.mkdir()
+    (aliased / "history").symlink_to(journalless / "history")
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), aliased, resume=True, reflection=Reflection())
+    assert [path.name for path in aliased.iterdir()] == ["history"]
     locked = tmp_path / "fifo-locked"
     (locked / "history").mkdir(parents=True)
     (locked / "history" / "run.sqlite3").write_bytes(b"placeholder")
     (locked / "private").mkdir()
     (locked / "private" / "history-access").write_text("test-token")
     (locked / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (locked / "private" / f"{journal}-calls.json").write_text("{}")
     os.mkfifo(locked / ".lock")
     with pytest.raises(RuntimeError, match="not a regular file"):
         run(configuration("http://unused"), locked, resume=True, reflection=Reflection())

@@ -160,18 +160,26 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     output = Path(output).resolve()
     if resume and not output.is_dir():
         raise FileNotFoundError("Resume output is missing")
-    if resume and not (output / "history" / "run.sqlite3").is_file():
-        raise FileNotFoundError(
-            "Resume requires an existing run history; rerun into a fresh output"
+    if resume:
+        # Reject before touching anything: symlinked containers or gated files
+        # would redirect the entire durable state of another output, and each
+        # missing record makes the resume impossible anyway.
+        if (output / "history").is_symlink() or (output / "private").is_symlink():
+            raise FileNotFoundError(
+                "Resume requires the original output tree; rerun into a fresh output"
+            )
+        required_records = (
+            ("history/run.sqlite3", "an existing run history"),
+            ("private/history-access", "the original output's access token"),
+            ("private/baseline.json", "the original output's baseline record"),
+            ("private/search-calls.json", "the original output's call journals"),
+            ("private/promotion-calls.json", "the original output's call journals"),
+            ("private/method-calls.json", "the original output's call journals"),
         )
-    if resume and not (output / "private" / "history-access").is_file():
-        raise FileNotFoundError(
-            "Resume requires the original output's access token; rerun into a fresh output"
-        )
-    if resume and not (output / "private" / "baseline.json").is_file():
-        raise FileNotFoundError(
-            "Resume requires the original output's baseline record; rerun into a fresh output"
-        )
+        for relative, description in required_records:
+            record = output / relative
+            if record.is_symlink() or not record.is_file():
+                raise FileNotFoundError(f"Resume requires {description}; rerun into a fresh output")
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     lock_path = output / ".lock"
     if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
