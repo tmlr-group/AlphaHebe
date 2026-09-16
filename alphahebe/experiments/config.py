@@ -213,7 +213,7 @@ def _section(raw: dict, name: str, allowed: set[str]) -> dict:
     unknown = set(value) - allowed
     if unknown:
         raise SpecificationError(
-            f"Unknown {name} keys {sorted(unknown)}; allowed keys: {sorted(allowed)}"
+            f"Unknown {name} keys {sorted(map(repr, unknown))}; allowed keys: {sorted(allowed)}"
         )
     return dict(value)
 
@@ -270,7 +270,13 @@ def _resolve_path(value: object, base_dir: Path | None) -> object:
     if not isinstance(value, str) or not value or base_dir is None:
         return value
     path = Path(value)
-    return str(path.resolve()) if path.is_absolute() else str((base_dir / path).resolve())
+    resolved = path if path.is_absolute() else base_dir / path
+    try:
+        return str(resolved.resolve())
+    except (OSError, ValueError) as exc:
+        raise SpecificationError(
+            f"Path {value!r} cannot be resolved: {type(exc).__name__}"
+        ) from exc
 
 
 def _resolve_paths(config: dict, base_dir: str | Path | None) -> dict:
@@ -318,7 +324,8 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     unknown = set(config) - _TOP_LEVEL_KEYS
     if unknown:
         raise SpecificationError(
-            f"Unknown top-level keys {sorted(unknown)}; allowed: {sorted(_TOP_LEVEL_KEYS)}"
+            f"Unknown top-level keys {sorted(map(repr, unknown))}; "
+            f"allowed: {sorted(_TOP_LEVEL_KEYS)}"
         )
     config = _resolve_paths(config, base_dir)
 
@@ -356,7 +363,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         unknown = set(harness.source) - _SOURCE_KEYS
         if unknown:
             raise SpecificationError(
-                f"Unknown harness.source keys {sorted(unknown)}; allowed: "
+                f"Unknown harness.source keys {sorted(map(repr, unknown))}; allowed: "
                 f"{sorted(_SOURCE_KEYS)} (the revision is pinned from the workspace's "
                 "own git history)"
             )
@@ -375,8 +382,16 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     )
 
     benchmark_raw = _section(config, "benchmark", _BENCHMARK_KEYS)
-    train_ids = benchmark_raw.get("train_problem_ids", ()) or ()
-    heldout_ids = benchmark_raw.get("heldout_problem_ids", ()) or ()
+    split_fields = {}
+    for name in ("train_problem_ids", "heldout_problem_ids"):
+        value = benchmark_raw.get(name, ()) or ()
+        if not isinstance(value, (list, tuple)):
+            raise SpecificationError(
+                f"benchmark.{name} must be a list of problem ids, not {type(value).__name__}"
+            )
+        split_fields[name] = tuple(_identifier(item, f"benchmark.{name} entry") for item in value)
+    train_ids = split_fields["train_problem_ids"]
+    heldout_ids = split_fields["heldout_problem_ids"]
     benchmark = BenchmarkSpec(
         name=_identifier(benchmark_raw.get("name"), "benchmark.name"),
         config=_mapping(benchmark_raw.get("config", {}), "benchmark.config"),
@@ -445,7 +460,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             unknown = set(selection) - _SELECTION_KEYS
             if unknown:
                 raise SpecificationError(
-                    f"Unknown training.selection keys {sorted(unknown)}; "
+                    f"Unknown training.selection keys {sorted(map(repr, unknown))}; "
                     f"allowed: {sorted(_SELECTION_KEYS)}"
                 )
         training = TrainingSpec(
@@ -569,6 +584,10 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
         raise SpecificationError(
             "training.selection applies to sft only; no other arm filters its data"
         )
+    if spec.harness.source is not None and algorithm != "meta_harness":
+        raise SpecificationError(
+            "harness.source applies to meta_harness only; remove it from this arm"
+        )
     if benchmark == "hle_verified" and algorithm != "none":
         raise SpecificationError(
             "HLE-Verified keeps its protected final-audit role: only algorithm 'none' "
@@ -592,10 +611,6 @@ _OPTIMIZER_KEYS = {
 
 def _validate_harness_arm(spec: BaselineSpec) -> None:
     model = spec.model
-    if spec.harness.source is not None and spec.algorithm.name != "meta_harness":
-        raise SpecificationError(
-            "harness.source applies to meta_harness only; remove it from this arm"
-        )
     if not model.name:
         raise SpecificationError(
             "harness arms require model.name (the target model name at the endpoint)"
@@ -617,7 +632,7 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["meta_harness"]
         if unknown:
             raise SpecificationError(
-                f"meta_harness optimizer keys {sorted(unknown)} are not "
+                f"meta_harness optimizer keys {sorted(map(repr, unknown))} are not "
                 f"supported; allowed: {sorted(_OPTIMIZER_KEYS['meta_harness'])}"
             )
         if not spec.algorithm.optimizer.get("objective"):
@@ -650,8 +665,8 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         unknown = set(override) - allowed_fields
         if unknown:
             raise SpecificationError(
-                f"algorithm.optimizer.{option} keys {sorted(unknown)} are not supported; "
-                f"allowed: {sorted(allowed_fields)}"
+                f"algorithm.optimizer.{option} keys {sorted(map(repr, unknown))} "
+                f"are not supported; allowed: {sorted(allowed_fields)}"
             )
         unset = sorted(key for key, value in override.items() if value is None)
         if unset:
@@ -669,14 +684,14 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         unknown = set(budget) - allowed_budget
         if unknown:
             raise SpecificationError(
-                f"algorithm.optimizer.budget keys {sorted(unknown)} are not supported; "
+                f"algorithm.optimizer.budget keys {sorted(map(repr, unknown))} are not supported; "
                 f"allowed: {sorted(allowed_budget)}"
             )
     if spec.algorithm.name == "gepa":
         unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["gepa"]
         if unknown:
             raise SpecificationError(
-                f"gepa optimizer keys {sorted(unknown)} are not "
+                f"gepa optimizer keys {sorted(map(repr, unknown))} are not "
                 f"supported; allowed: {sorted(_OPTIMIZER_KEYS['gepa'])}"
             )
     if spec.algorithm.name in ("gepa", "meta_harness"):
@@ -756,7 +771,8 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     unknown = (set(train_ids) | set(heldout_ids)) - inventory
     if unknown:
         raise SpecificationError(
-            f"train/held-out problems are outside the frozen benchmark inventory: {sorted(unknown)}"
+            "train/held-out problems are outside the frozen benchmark inventory: "
+            f"{sorted(map(repr, unknown))}"
         )
 
 

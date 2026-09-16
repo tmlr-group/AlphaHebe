@@ -61,8 +61,9 @@ def ale_model_arm(algorithm: str, checkpoint: Path | None = None, **training_ove
     training.update(training_overrides)
     return {
         **ALE_NONE,
-        # Copy nested sections: tests mutate the returned config in place and
+        # Deep-copy the base: tests mutate the returned config in place and
         # must never pollute the shared ALE_NONE constant.
+        **json.loads(json.dumps(ALE_NONE)),
         "harness": json.loads(json.dumps(ALE_NONE["harness"])),
         "algorithm": {"name": algorithm},
         "model": {**ALE_NONE["model"], "checkpoint_path": str(checkpoint) if checkpoint else None},
@@ -709,3 +710,28 @@ def test_harness_source_keys_and_scope_are_validated(tmp_path) -> None:
     }
     with pytest.raises(SpecificationError, match="meta_harness only"):
         load_spec(none_with_source)
+
+
+def test_source_scope_and_split_shapes_and_paths_fail_cleanly(tmp_path) -> None:
+    extension = tmp_path / "extension"
+    extension.mkdir()
+    (extension / "candidate.ts").write_text("export default function (pi) {}\n")
+    source = {"workspace": str(extension), "entrypoint": "candidate.ts"}
+    for algorithm in ("sft", "grpo"):
+        config = ale_model_arm(algorithm, checkpoint=tmp_path)
+        config["harness"]["source"] = source
+        with pytest.raises(SpecificationError, match="meta_harness only"):
+            load_spec(config)
+    config = mutate(
+        ALE_NONE, benchmark={"train_problem_ids": "ahc027,ahc026", "heldout_problem_ids": []}
+    )
+    with pytest.raises(SpecificationError, match="must be a list"):
+        load_spec(config)
+    config = dict(ALE_NONE)
+    config[1] = "x"
+    config["zzz"] = "y"
+    with pytest.raises(SpecificationError, match="Unknown top-level keys"):
+        load_spec(config)
+    config = mutate(ALE_NONE, model={"checkpoint_path": "check\0pt"})
+    with pytest.raises(SpecificationError, match="cannot be resolved"):
+        load_spec(config, base_dir=tmp_path)
