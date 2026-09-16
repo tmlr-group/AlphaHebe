@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import subprocess
 import sys
 
@@ -480,6 +481,7 @@ def test_rejected_resume_writes_no_ghost_run(tmp_path):
     (output / "private" / "history-access").write_text("test-token")
     repository = RunRepository(output / "history", protected_access_token="test-token")
     repository.create_run("gepa", {"seed": True})
+    (output / "private" / "baseline.json").write_text('{"version": "seed"}')
     config = configuration("http://unused")
     config["run_id"] = "flipped-identity-label"
     with pytest.raises(ValueError, match="not found"):
@@ -508,3 +510,20 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     with pytest.raises(FileNotFoundError, match="access token"):
         run(configuration("http://unused"), tokenless, resume=True, reflection=Reflection())
     assert [path.name for path in tokenless.iterdir()] == ["history"]
+    baselineless = tmp_path / "baselineless"
+    (baselineless / "history").mkdir(parents=True)
+    (baselineless / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (baselineless / "private").mkdir()
+    (baselineless / "private" / "history-access").write_text("test-token")
+    with pytest.raises(FileNotFoundError, match="baseline record"):
+        run(configuration("http://unused"), baselineless, resume=True, reflection=Reflection())
+    assert sorted(path.name for path in baselineless.iterdir()) == ["history", "private"]
+    locked = tmp_path / "fifo-locked"
+    (locked / "history").mkdir(parents=True)
+    (locked / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (locked / "private").mkdir()
+    (locked / "private" / "history-access").write_text("test-token")
+    (locked / "private" / "baseline.json").write_text("{}")
+    os.mkfifo(locked / ".lock")
+    with pytest.raises(RuntimeError, match="not a regular file"):
+        run(configuration("http://unused"), locked, resume=True, reflection=Reflection())
