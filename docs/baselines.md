@@ -22,8 +22,9 @@ validated strictly: unknown or misspelled keys in any section, `harness.config`
 overrides of the frozen `image`/`model`/`api_base`/`api_key` inputs, and
 declarations of both the literal and the environment-variable form of one input
 (for example `image` together with `image_env`) are rejected at load time
-before anything executes. The resolved specification and its digest are
-computed at load time and persisted with the arm result when it completes. Both are frozen before
+before anything executes. The fully resolved specification and its digest are
+frozen at load time and persisted with the arm result to `experiment.json`
+when the arm completes. Both are frozen before
 execution: the fully resolved specification, its digest and the arm result are
 persisted to `experiment.json` in the output directory.
 
