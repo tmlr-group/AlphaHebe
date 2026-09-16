@@ -247,10 +247,12 @@ The programmatic file adapter projects only allowlisted source from a larger
 snapshot and leaves other bytes unchanged. Candidate execution remains in the native Pi
 container; the proposer does not run evaluations.
 
-This initial CLI accepts explicit `custom` task lists, with disjoint training
-and promotion IDs **and problem strings**. Other Diana benchmarks remain
-available through its programmatic APIs; complete TB2 and Circle Packing
-experiment adapters are not part of this initial CLI. The demo saves its exact
+The optimization CLI accepts three frozen split protocols: explicit `custom`
+task lists with disjoint training and promotion IDs **and problem strings**,
+ALE-Bench with public-seed search and private-seed promotion on one problem
+set, and EvoX problems with train/test evaluator modes on one pinned checkout.
+Other Diana benchmarks remain available through its programmatic APIs; complete
+TB2 and Circle Packing experiment adapters are not part of this initial CLI. The demo saves its exact
 configuration under `private/config.json` as a concrete reference. Fixture
 configuration contains an ephemeral server URL, so it is not a persistent
 service configuration for a later process.

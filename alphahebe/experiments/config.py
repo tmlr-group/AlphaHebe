@@ -534,8 +534,10 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
                 "comma-separated string); the full benchmark catalog is not a valid split"
             )
         if isinstance(ids, str):
-            if not ids.strip():
+            parts = [part.strip() for part in ids.split(",") if part.strip()]
+            if not parts:
                 raise SpecificationError("ale_bench problem_ids must name at least one problem")
+            config["problem_ids"] = parts
         else:
             seen: set[str] = set()
             for item in ids:
@@ -604,12 +606,32 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             )
         if not spec.algorithm.optimizer.get("objective"):
             raise SpecificationError("meta_harness requires algorithm.optimizer.objective")
-    for option in ("reflection", "proposer"):
-        if option in spec.algorithm.optimizer and not isinstance(
-            spec.algorithm.optimizer[option], dict
-        ):
+    import inspect
+
+    from alphahebe.integrations.codex import CodexProposer
+    from alphahebe.integrations.openai import OpenAIMessageLLM
+
+    override_fields = {
+        "reflection": {
+            name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
+        },
+        "proposer": {
+            name for name in inspect.signature(CodexProposer).parameters if name != "workspace"
+        },
+    }
+    for option, allowed_fields in override_fields.items():
+        if option not in spec.algorithm.optimizer:
+            continue
+        override = spec.algorithm.optimizer[option]
+        if not isinstance(override, dict):
             raise SpecificationError(
                 f"algorithm.optimizer.{option} must be a mapping of connection overrides"
+            )
+        unknown = set(override) - allowed_fields
+        if unknown:
+            raise SpecificationError(
+                f"algorithm.optimizer.{option} keys {sorted(unknown)} are not supported; "
+                f"allowed: {sorted(allowed_fields)}"
             )
     if spec.algorithm.name == "gepa":
         unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["gepa"]

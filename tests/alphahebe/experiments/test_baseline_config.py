@@ -441,7 +441,7 @@ def test_non_sft_arms_reject_selection(algorithm, tmp_path, checkpoint: Path) ->
         load_spec(config)
 
 
-def test_ale_list_problem_ids_are_normalized(tmp_path) -> None:
+def test_ale_list_problem_ids_are_normalized() -> None:
     config = mutate(
         ALE_NONE,
         benchmark={"config": {"lite_version": True, "problem_ids": [" ahc027 ", "ahc026"]}},
@@ -521,3 +521,27 @@ def test_shipped_configurations_load_or_name_their_prerequisites() -> None:
                 load_spec(config, base_dir=repository)
             continue
         assert isinstance(load_spec(config, base_dir=repository), BaselineSpec)
+
+
+def test_comma_only_problem_inventory_is_rejected() -> None:
+    config = mutate(ALE_NONE, benchmark={"config": {"lite_version": True, "problem_ids": " , "}})
+    with pytest.raises(SpecificationError, match="at least one problem"):
+        load_spec(config)
+
+
+def test_string_problem_inventory_is_normalized() -> None:
+    config = mutate(
+        ALE_NONE, benchmark={"config": {"lite_version": True, "problem_ids": " ahc027 , ahc026 "}}
+    )
+    spec = load_spec(config)
+    assert spec.benchmark.config["problem_ids"] == ["ahc027", "ahc026"]
+
+
+def test_optimizer_connection_overrides_reject_unknown_keys() -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": 1, "reflection": {"request_timeout": 1}}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="reflection.*request_timeout|not supported"):
+        load_spec(config)
