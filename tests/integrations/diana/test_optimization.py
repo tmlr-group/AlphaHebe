@@ -446,3 +446,12 @@ def test_evox_split_rejects_config_drift_and_duplicate_ids():
         )
     with pytest.raises(ValueError, match="repeats within one envelope"):
         _envelopes(config)
+
+
+def test_ale_split_rejects_null_scorer_config_with_value_error():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    config["search"]["configuration"]["scorer_config"] = None
+    with pytest.raises(ValueError, match="public-seed search"):
+        _envelopes(config)

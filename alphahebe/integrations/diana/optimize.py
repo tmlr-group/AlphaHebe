@@ -69,14 +69,14 @@ def _envelopes(config):
 
 def _ale_bench_split(search, promotion):
     for envelope in (search, promotion):
-        if "benchmark_config" not in envelope.configuration:
+        if not isinstance(envelope.configuration.get("benchmark_config"), Mapping):
             raise ValueError("ALE-Bench envelopes require benchmark_config")
     if dict(search.configuration["benchmark_config"]) != dict(
         promotion.configuration["benchmark_config"]
     ):
         raise ValueError("ALE-Bench search and promotion must load the same problem set")
     modes = {
-        authority: envelope.configuration.get("scorer_config", {}).get("evaluation_mode")
+        authority: (envelope.configuration.get("scorer_config") or {}).get("evaluation_mode")
         for authority, envelope in (("search", search), ("promotion", promotion))
     }
     if modes != {"search": "public", "promotion": "private"}:
@@ -87,7 +87,7 @@ def _ale_bench_split(search, promotion):
 
 def _evox_problems_split(search, promotion):
     def normalized(envelope):
-        if "benchmark_config" not in envelope.configuration:
+        if not isinstance(envelope.configuration.get("benchmark_config"), Mapping):
             raise ValueError("EvoX envelopes require benchmark_config")
         config = dict(envelope.configuration["benchmark_config"])
         if "repository_path" not in config or "revision" not in config:

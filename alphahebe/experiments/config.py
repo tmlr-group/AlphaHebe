@@ -498,6 +498,24 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         if not re.fullmatch(r"[0-9]+", training.gpu):
             raise SpecificationError("training.gpu must be one physical GPU index")
 
+    if proposer is not None:
+        proposer_only_keys = set(proposer_raw)
+        if algorithm.name in ("gepa", "meta_harness"):
+            pass
+        elif benchmark.name == "hle_verified":
+            unknown = proposer_only_keys - {"api_key_env"}
+            if unknown:
+                raise SpecificationError(
+                    f"proposer keys {sorted(map(repr, unknown))} are not read by an "
+                    "HLE-Verified audit; the judge model and endpoint come from "
+                    "benchmark.scorer_config (judge_model/api_base) and only the "
+                    "credential reference is taken from proposer"
+                )
+        else:
+            raise SpecificationError(
+                "proposer applies to gepa/meta_harness optimization and the HLE "
+                "judge credential; this arm would silently ignore it"
+            )
     spec = BaselineSpec(
         harness=harness,
         model=model,
