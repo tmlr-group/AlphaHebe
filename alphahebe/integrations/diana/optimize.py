@@ -183,11 +183,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
     artifact = config["artifact"]
     options = config["optimizer"]
     executors = []
-    if run_id == "gepa":
+    if config["method"] == "gepa":
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("GEPA CLI requires a configuration artifact with one prompt slot")
         policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
-        adapter = ConfigurationArtifactAdapter(repository, run_id, policy=policy, method_id=run_id)
+        adapter = ConfigurationArtifactAdapter(
+            repository, run_id, policy=policy, method_id=config["method"]
+        )
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executors.append(DianaExecutor(private / authority, envelope))
         if reflection is None:
@@ -210,7 +212,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
         adapter = SourceArtifactAdapter(
-            repository, run_id, revision=artifact["revision"], policy=policy, method_id=run_id
+            repository,
+            run_id,
+            revision=artifact["revision"],
+            policy=policy,
+            method_id=config["method"],
         )
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executors.append(
@@ -229,7 +235,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         proposer_identity = proposer.identity
     identity = {
         "config_digest": digest(config),
-        "method": run_id,
+        "method": config["method"],
         "search": executors[0].identity,
         "promotion": executors[1].identity,
         "proposer": proposer_identity,
@@ -240,11 +246,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         baseline_id = json.loads((private / "baseline.json").read_text())["version"]
         baseline = repository.get_version(baseline_id)
     else:
-        if run_id == "meta_harness":
+        if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
             if set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Pi optimization requires a single self-contained extension tree")
-        baseline = adapter.seed(artifact["agent"] if run_id == "gepa" else artifact["workspace"])
+        baseline = adapter.seed(
+            artifact["agent"] if config["method"] == "gepa" else artifact["workspace"]
+        )
         write_json(private / "baseline.json", {"version": baseline.version_id})
     journals, collectors = [], []
     for authority, executor, envelope in zip(
@@ -276,7 +284,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
     feedback = TrainingFeedback(collectors[0], executors[0])
-    if run_id == "gepa":
+    if config["method"] == "gepa":
         from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
 
         def replace_prompt(parent, prompt):
@@ -356,7 +364,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
     write_json(private / "search-result.json", snapshot)
     repository.link_method_checkpoint(
         run_id=run_id,
-        method_id=run_id,
+        method_id=config["method"],
         checkpoint_ref="private/search-result.json",
         checkpoint_digest=digest(snapshot),
         repository_high_water_mark=repository.high_water_mark(run_id),

@@ -456,3 +456,17 @@ def test_ale_split_rejects_non_mapping_scorer_config_with_value_error(scorer_con
     config["search"]["configuration"]["scorer_config"] = scorer_config
     with pytest.raises(ValueError, match="mapping scorer_config"):
         _envelopes(config)
+
+
+def test_labeled_run_dispatches_on_method_and_labels_the_repository(tmp_path, model_endpoint):
+    pytest.importorskip("gepa")
+    endpoint, _requests = model_endpoint
+    config = configuration(endpoint)
+    config["run_id"] = "pi-qwen-gepa-ale"
+    output = tmp_path / "labeled-run"
+    result = run(config, output, reflection=Reflection())
+    assert result["run_id"] == "pi-qwen-gepa-ale"
+    repository = RunRepository(output / "history")
+    assert repository.list_executions("pi-qwen-gepa-ale")
+    assert not repository.list_executions("gepa")
+    assert run(config, output, resume=True, reflection=Reflection()) == result
