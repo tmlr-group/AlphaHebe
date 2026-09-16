@@ -1,0 +1,111 @@
+# Unified baseline experiments
+
+`scripts/run_baseline.py` runs one frozen improvement experiment arm end to end
+through the pinned AlphaDiana runtime: baseline evaluation, harness/prompt
+optimization, or model training, followed by an independent final evaluation
+and a persisted report.
+
+```bash
+python scripts/run_baseline.py \
+  --harness pi \
+  --model Qwen/Qwen3.6-35B-A3B \
+  --algorithm grpo \
+  --benchmark ale_bench \
+  --config configs/baselines/pi_qwen_grpo_ale.yaml \
+  --output runs/pi_qwen_grpo_ale
+```
+
+The four CLI identity selections (`--harness`, `--model`, `--algorithm`,
+`--benchmark`) override the same fields in the YAML configuration; every other
+experimental decision lives in the configuration file. Both are frozen before
+execution: the fully resolved specification, its digest and the arm result are
+persisted to `experiment.json` in the output directory.
+
+## Supported matrix
+
+| Choice | Values |
+|---|---|
+| Harness | `pi`, `deepseek_harness` (rootless Podman, immutable image) |
+| Model | any OpenAI-compatible endpoint model (harness arms); local full safetensors checkpoint (SFT/GRPO arms) |
+| Algorithm | `none`, `sft`, `grpo`, `gepa`, `meta_harness` |
+| Benchmark | `ale_bench`, `hle_verified`, `evox_problems` |
+
+All five arms start independently from the same frozen baseline model and
+harness:
+
+| Arm | Model | Harness | What changes |
+|---|---|---|---|
+| `none` | original checkpoint | original | nothing; final evaluation only |
+| `sft` | updated weights | fixed baseline | weights from selected trajectories |
+| `grpo` | updated weights | fixed baseline | weights from on-policy group updates |
+| `gepa` | original weights | optimized | system prompt |
+| `meta_harness` | original weights | optimized | allowlisted extension source file |
+
+## Split protocol per benchmark
+
+Search feedback and final evaluation are separated by the benchmark's own
+protocol, enforced before any execution:
+
+- **ALE-Bench**: search/promotion load the same frozen problem set; search uses
+  public-seed evaluation, promotion uses private-seed evaluation (the official
+  evaluator judges both; only seed visibility differs). SFT/GRPO additionally
+  require disjoint train and held-out problem inventories.
+- **EvoX problems**: search uses `train`-mode evaluators, promotion uses
+  `test`-mode evaluators from the same pinned SkyDiscover checkout.
+- **HLE-Verified**: protected final audit; only `--algorithm none` may evaluate
+  it. Optimization and training arms are rejected explicitly.
+
+## Environment and credentials
+
+Credentials are referenced by environment variable name only; values never
+appear in commands, configuration files or persisted reports.
+
+| Variable | Used for |
+|---|---|
+| `PI_HARNESS_IMAGE`, `DEEPSEEK_HARNESS_IMAGE` | immutable `sha256:<64 hex>` harness image IDs |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY` | target model endpoint |
+| `HF_TOKEN` | gated HLE-Verified dataset access |
+
+Prerequisites per benchmark and harness follow `docs/benchmarks.md` and
+`docs/native-harness.md`: rootless Podman with the built native image, Docker
+plus the `ale-bench` extra for ALE judging, a pinned SkyDiscover checkout for
+EvoX, and a vLLM endpoint started with `--enable-auto-tool-choice` and a
+matching `--tool-call-parser` (Pi and the DeepSeek harness send tool calls; a
+plain chat endpoint fails every request with HTTP 400).
+
+SFT/GRPO additionally need the isolated trainer environment (Python with
+torch, verl and the pinned AlphaApollo checkout), one idle GPU selected with
+`CUDA_VISIBLE_DEVICES`, and `training.python` pointing at that environment's
+interpreter. See `docs/model_learning.md`.
+
+## Outputs
+
+Every arm writes into its output directory:
+
+- `experiment.json` — resolved specification, digest and arm result.
+- `summary.json` — arm-level scores, decisions and artifact locations.
+- `history/` — the durable run repository (versions, executions, promotions).
+- `private/` — execution-private evidence (mode 0o700, access token guarded).
+- Arm-specific exports: `selected/` (harness/config artifacts) or
+  `exported-model/` (trained checkpoint manifest).
+
+GEPA/Meta-Harness arms accept `--resume` to recover interrupted optimization
+from the durable call journals. Evaluation and training arms reject `--resume`:
+their reruns must be explicit linked replays (`python -m
+alphahebe.integrations.diana.replay` / `DianaModelEvaluator.replay`), never
+silent re-execution.
+
+## Current limitations
+
+- SFT/GRPO sampling runs through the checkpoint-v1 model harnesses
+  (`hebe_local_model`, SFT-only `hebe_opencode`), not through Pi containers.
+  Training-capable Pi sampling — native token IDs, assistant masks and behavior
+  logprobs captured through the Pi serving path, plus GRPO group collection and
+  weight publication — is pending the agreed AlphaDiana delivery; when it
+  lands, the arm binds it by changing `training.harness` without CLI changes.
+- `hebe_local_model` is text-only and single-turn: ALE problems with statement
+  images cannot be sampled for training; prefer text-only problems.
+- The DeepSeek harness sends `reasoning_effort: high`; endpoints that reject
+  that field fail every request.
+- Qwen training runs full-weight (safetensors) checkpoints; adapter training
+  is not wired into the entrypoint.

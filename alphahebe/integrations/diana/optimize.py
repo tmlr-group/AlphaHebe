@@ -36,17 +36,75 @@ from alphahebe.search.compute import ComputeBudget
 
 def _envelopes(config):
     envelopes = [EvaluationEnvelope(**config[name]) for name in ("search", "promotion")]
-    # v1 CLI uses explicit custom task lists so split isolation is provable before
-    # any candidate/model runs. Programmatic executor APIs retain other benchmarks.
-    task_sets = []
-    for envelope in envelopes:
-        if envelope.configuration["benchmark_name"] != "custom":
-            raise ValueError("Optimization CLI requires explicit custom training/held-out tasks")
-        tasks = envelope.configuration["benchmark_config"]["problems"]
-        task_sets.append(({row["id"] for row in tasks}, {row["problem"] for row in tasks}))
-    if any(a & b for a, b in zip(task_sets[0], task_sets[1], strict=True)):
-        raise ValueError("Search and promotion tasks must have disjoint IDs and problems")
+    search, promotion = envelopes
+    if search.configuration["benchmark_name"] != promotion.configuration["benchmark_name"]:
+        raise ValueError("Search and promotion must evaluate the same benchmark family")
+    name = search.configuration["benchmark_name"]
+    if name == "custom":
+        # Explicit custom task lists keep split isolation provable before any
+        # candidate/model runs. Programmatic executor APIs retain other benchmarks.
+        task_sets = []
+        for envelope in envelopes:
+            tasks = envelope.configuration["benchmark_config"]["problems"]
+            task_sets.append(({row["id"] for row in tasks}, {row["problem"] for row in tasks}))
+        if any(a & b for a, b in zip(task_sets[0], task_sets[1], strict=True)):
+            raise ValueError("Search and promotion tasks must have disjoint IDs and problems")
+    elif name == "ale_bench":
+        _ale_bench_split(search, promotion)
+    elif name == "evox_problems":
+        _evox_problems_split(search, promotion)
+    elif name == "hle_verified":
+        raise ValueError(
+            "HLE-Verified keeps its protected final-audit role; it cannot drive "
+            "optimization search or promotion selection"
+        )
+    else:
+        raise ValueError(
+            f"Benchmark {name!r} has no frozen optimization split; ALE-Bench uses "
+            "public/private seed modes and EvoX problems use train/test modes"
+        )
     return envelopes
+
+
+def _ale_bench_split(search, promotion):
+    if dict(search.configuration["benchmark_config"]) != dict(
+        promotion.configuration["benchmark_config"]
+    ):
+        raise ValueError("ALE-Bench search and promotion must load the same problem set")
+    modes = {
+        authority: envelope.configuration.get("scorer_config", {}).get("evaluation_mode")
+        for authority, envelope in (("search", search), ("promotion", promotion))
+    }
+    if modes != {"search": "public", "promotion": "private"}:
+        raise ValueError(
+            "ALE-Bench optimization requires public-seed search and private-seed promotion"
+        )
+
+
+def _evox_problems_split(search, promotion):
+    roots = {}
+    for authority, envelope in (("search", search), ("promotion", promotion)):
+        config = dict(envelope.configuration["benchmark_config"])
+        if "repository_path" not in config or "revision" not in config:
+            raise ValueError("EvoX envelopes require a pinned repository_path and revision")
+        roots[authority] = (config["repository_path"], config["revision"])
+    if roots["search"] != roots["promotion"]:
+        raise ValueError("EvoX search and promotion must use the same pinned checkout")
+
+    def problems(envelope):
+        return {
+            item["id"]: {key: value for key, value in item.items() if key != "mode"}
+            for item in envelope.configuration["benchmark_config"]["problems"]
+        }
+
+    if not problems(search) or problems(search) != problems(promotion):
+        raise ValueError("EvoX search and promotion must cover the same problem definitions")
+    modes = {
+        authority: {item["mode"] for item in envelope.configuration["benchmark_config"]["problems"]}
+        for authority, envelope in (("search", search), ("promotion", promotion))
+    }
+    if modes != {"search": {"train"}, "promotion": {"test"}}:
+        raise ValueError("EvoX optimization requires train-mode search and test-mode promotion")
 
 
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):

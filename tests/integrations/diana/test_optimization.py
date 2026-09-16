@@ -297,3 +297,105 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     assert repository.list_executions("gepa") == executions
     assert all(p.read_bytes() == saved for p, saved in journals.items())
     assert json.loads((output / "private/search-result.json").read_text()) == checkpoint
+
+
+def ale_configuration(
+    search_mode, promotion_mode, *, search_problems=None, promotion_problems=None
+):
+    def evaluation(mode, problems):
+        return {
+            "configuration": {
+                "benchmark_name": "ale_bench",
+                "scorer_name": "ale_bench",
+                "benchmark_config": {
+                    "lite_version": True,
+                    "problem_ids": problems or ["ahc027"],
+                    "code_language": "cpp20",
+                },
+                "scorer_config": {"evaluation_mode": mode},
+            },
+            "imports": ("alphahebe.integrations.diana.benchmarks.ale_bench",),
+        }
+
+    return {
+        "search": evaluation(search_mode, search_problems),
+        "promotion": evaluation(promotion_mode, promotion_problems),
+    }
+
+
+def evox_configuration(search_mode, promotion_mode):
+    def evaluation(mode):
+        return {
+            "configuration": {
+                "benchmark_name": "evox_problems",
+                "scorer_name": "evox_problems",
+                "benchmark_config": {
+                    "repository_path": "/opt/skydiscover",
+                    "revision": "700711ec4c37d0be677456f66d38461310c0bcf8",
+                    "problems": [
+                        {
+                            "id": "third_autocorr_ineq",
+                            "path": "benchmarks/math/third_autocorr_ineq",
+                            "mode": mode,
+                        }
+                    ],
+                },
+            },
+            "imports": ("alphahebe.integrations.diana.benchmarks.evox_problems",),
+        }
+
+    return {"search": evaluation(search_mode), "promotion": evaluation(promotion_mode)}
+
+
+def test_ale_bench_split_accepts_public_search_and_private_promotion():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    search, promotion = _envelopes(ale_configuration("public", "private"))
+    assert search.configuration["scorer_config"]["evaluation_mode"] == "public"
+    assert promotion.configuration["scorer_config"]["evaluation_mode"] == "private"
+
+
+def test_ale_bench_split_rejects_matching_modes_and_problem_drift():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    with pytest.raises(ValueError, match="public-seed search"):
+        _envelopes(ale_configuration("public", "public"))
+    with pytest.raises(ValueError, match="same problem set"):
+        _envelopes(
+            ale_configuration(
+                "public", "private", promotion_problems=["ahc026"], search_problems=["ahc027"]
+            )
+        )
+
+
+def test_evox_split_requires_train_test_modes_on_one_pinned_checkout():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    search, promotion = _envelopes(evox_configuration("train", "test"))
+    assert search.configuration["benchmark_config"]["problems"][0]["mode"] == "train"
+    with pytest.raises(ValueError, match="train-mode search"):
+        _envelopes(evox_configuration("test", "test"))
+    drifted = evox_configuration("train", "test")
+    drifted["promotion"]["configuration"]["benchmark_config"]["revision"] = "0" * 40
+    with pytest.raises(ValueError, match="pinned checkout"):
+        _envelopes(drifted)
+
+
+def test_hle_verified_cannot_drive_optimization():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"]["benchmark_name"] = "hle_verified"
+        config[authority]["configuration"]["scorer_name"] = "hle_verified"
+    with pytest.raises(ValueError, match="final-audit"):
+        _envelopes(config)
+
+
+def test_search_and_promotion_must_share_one_benchmark_family():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    config["promotion"]["configuration"]["benchmark_name"] = "evox_problems"
+    with pytest.raises(ValueError, match="same benchmark family"):
+        _envelopes(config)

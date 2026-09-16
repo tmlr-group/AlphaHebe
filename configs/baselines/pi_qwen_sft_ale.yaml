@@ -1,0 +1,72 @@
+# SFT arm: updated weights from selected trajectories, fixed baseline Pi.
+# Sampling runs through the checkpoint-v1 model harness (training-capable Pi
+# sampling is pending the agreed AlphaDiana delivery); training feedback uses
+# ALE-Bench public seeds on the training problems, promotion uses private seeds
+# on the disjoint held-out problems.
+#
+# Required before running:
+#   - model.checkpoint_path: local full safetensors checkpoint of the frozen
+#     Qwen3.6-35B-A3B baseline (adapter training is not wired by this config).
+#   - training.python: the isolated trainer-environment python (torch + verl +
+#     the pinned AlphaApollo checkout) and one idle GPU via CUDA_VISIBLE_DEVICES.
+#   - Freeze train/heldout problem ids during preflight; they must be disjoint.
+#   - Training sampling is text-only: prefer ALE problems without statement
+#     images, or switch training.harness to hebe_opencode (SFT-only).
+#
+# python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
+#   --algorithm sft --benchmark ale_bench \
+#   --config configs/baselines/pi_qwen_sft_ale.yaml --output runs/pi_qwen_sft_ale
+
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-sft-ale
+
+harness:
+  name: pi
+  image_env: PI_HARNESS_IMAGE
+  config:
+    timeout: 3600
+    max_tokens: 32768
+    system_prompt: >-
+      Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+  checkpoint_path: /models/Qwen3.6-35B-A3B
+
+benchmark:
+  name: ale_bench
+  config:
+    lite_version: true
+    # Placeholder split; freeze real ids from list_problem_ids(lite_version=true).
+    problem_ids: [ahc027, ahc026]
+    code_language: cpp20
+    judge_version: "202301"
+  timeout_seconds: 7200
+  train_problem_ids: [ahc027]
+  heldout_problem_ids: [ahc026]
+
+algorithm:
+  name: sft
+
+training:
+  # Trainer-environment python; must not be the API-only Hebe virtualenv.
+  python: /opt/apollo-venv/bin/python
+  gpu: "0"
+  harness: hebe_local_model
+  timeout_seconds: 172800
+  total_steps: 8
+  learning_rate: 1.0e-5
+  micro_batch_size: 2
+  max_prompt_tokens: 32768
+  max_new_tokens: 16384
+  temperature: 1.0
+  seed: 23
+  group_size: 2
+  device: cuda
+  selection:
+    policy: success_only
+    top_k_per_task: 2
+    min_selected_trajectories: 2
