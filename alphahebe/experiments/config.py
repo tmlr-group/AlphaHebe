@@ -498,6 +498,44 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         if not re.fullmatch(r"[0-9]+", training.gpu):
             raise SpecificationError("training.gpu must be one physical GPU index")
 
+    model_arm = algorithm.name in MODEL_ALGORITHMS
+    optimization_arm = algorithm.name in ("gepa", "meta_harness")
+    if not model_arm and training is not None:
+        raise SpecificationError(
+            "training applies to sft and grpo only; this arm would silently ignore it"
+        )
+    if not model_arm and (benchmark.train_problem_ids or benchmark.heldout_problem_ids):
+        raise SpecificationError(
+            "benchmark train/held-out problem ids apply to sft and grpo only; "
+            "harness arms evaluate the full frozen inventory"
+        )
+    if not model_arm and model_raw.get("checkpoint_path") is not None:
+        raise SpecificationError(
+            "model.checkpoint_path applies to sft and grpo; harness arms sample the "
+            "deployed endpoint model"
+        )
+    if model_arm:
+        dead_harness = [key for key in ("image", "image_env") if harness_raw.get(key) is not None]
+        if harness_raw.get("config"):
+            dead_harness.append("config")
+        if dead_harness:
+            raise SpecificationError(
+                f"harness {sorted(dead_harness)} are not read by sft/grpo arms; "
+                "sampling and evaluation run from the local checkpoint (its "
+                "settings belong in training.harness_config)"
+            )
+        dead_model = [
+            key for key in ("api_base", "api_base_env", "api_key_env") if key in model_raw
+        ]
+        if dead_model:
+            raise SpecificationError(
+                f"model {sorted(dead_model)} are not read by sft/grpo arms; the "
+                "checkpoint and trainer environment own the model endpoint"
+            )
+    if not optimization_arm and "max_trials" in config:
+        raise SpecificationError(
+            "max_trials applies to gepa and meta_harness only; this arm would silently ignore it"
+        )
     if proposer is not None:
         proposer_only_keys = set(proposer_raw)
         if algorithm.name in ("gepa", "meta_harness"):
@@ -677,8 +715,10 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             )
         if not spec.algorithm.optimizer.get("objective"):
             raise SpecificationError("meta_harness requires algorithm.optimizer.objective")
-        iterations = spec.algorithm.optimizer.get("iterations")
-        if iterations is not None and (type(iterations) is not int or iterations < 1):
+        if "iterations" in spec.algorithm.optimizer and (
+            type(spec.algorithm.optimizer["iterations"]) is not int
+            or spec.algorithm.optimizer["iterations"] < 1
+        ):
             raise SpecificationError("meta_harness optimizer iterations must be a positive integer")
     import inspect
 
@@ -737,8 +777,10 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
                 f"gepa optimizer keys {sorted(map(repr, unknown))} are not "
                 f"supported; allowed: {sorted(_OPTIMIZER_KEYS['gepa'])}"
             )
-        steps = spec.algorithm.optimizer.get("steps")
-        if steps is not None and (type(steps) is not int or steps < 0):
+        if "steps" in spec.algorithm.optimizer and (
+            type(spec.algorithm.optimizer["steps"]) is not int
+            or spec.algorithm.optimizer["steps"] < 0
+        ):
             raise SpecificationError("gepa optimizer steps must be a non-negative integer")
         if "engine" in spec.algorithm.optimizer and not isinstance(
             spec.algorithm.optimizer["engine"], dict

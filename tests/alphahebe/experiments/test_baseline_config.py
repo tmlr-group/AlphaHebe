@@ -60,12 +60,17 @@ def ale_model_arm(algorithm: str, checkpoint: Path | None = None, **training_ove
         )
     training.update(training_overrides)
     # Deep-copy the base: tests mutate the returned config in place and must
-    # never pollute the shared ALE_NONE constant.
+    # never pollute the shared ALE_NONE constant. Model arms read neither the
+    # harness endpoint block nor the model endpoint fields.
     base = json.loads(json.dumps(ALE_NONE))
     return {
         **base,
+        "harness": {"name": base["harness"]["name"]},
         "algorithm": {"name": algorithm},
-        "model": {**base["model"], "checkpoint_path": str(checkpoint) if checkpoint else None},
+        "model": {
+            "name": base["model"]["name"],
+            "checkpoint_path": str(checkpoint) if checkpoint else None,
+        },
         "benchmark": {
             **base["benchmark"],
             "train_problem_ids": ["ahc027"],
@@ -430,19 +435,24 @@ def test_literal_and_env_pairs_are_rejected(tmp_path) -> None:
         load_spec(config)
 
 
-@pytest.mark.parametrize("algorithm", ["grpo", "gepa", "meta_harness", "none"])
-def test_non_sft_arms_reject_selection(algorithm, tmp_path, checkpoint: Path) -> None:
+def test_non_sft_arms_reject_selection(checkpoint: Path) -> None:
     config = ale_model_arm("grpo", checkpoint=checkpoint, selection={"policy": "all_valid"})
+    with pytest.raises(SpecificationError, match="sft only"):
+        load_spec(config)
+
+
+@pytest.mark.parametrize("algorithm", ["gepa", "meta_harness", "none"])
+def test_non_model_arms_reject_training_sections(algorithm, tmp_path) -> None:
+    config = ale_model_arm("grpo", checkpoint=Path(TRAINER_PYTHON))
     config["algorithm"]["name"] = algorithm
-    if algorithm in ("gepa", "meta_harness"):
+    if algorithm == "gepa":
+        config["algorithm"]["optimizer"] = {"steps": 1}
         config["proposer"] = {"model": "gpt-5.6"}
     if algorithm == "meta_harness":
         (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
         config["harness"]["source"] = {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}
         config["algorithm"]["optimizer"] = {"objective": "Improve."}
-    if algorithm == "gepa":
-        config["algorithm"]["optimizer"] = {"steps": 1}
-    with pytest.raises(SpecificationError, match="sft only"):
+    with pytest.raises(SpecificationError, match="training applies to sft and grpo only"):
         load_spec(config)
 
 
@@ -854,4 +864,46 @@ def test_unread_proposer_keys_and_optimizer_value_types_are_rejected() -> None:
         proposer={"model": "gpt-5.6"},
     )
     with pytest.raises(SpecificationError, match="engine must be"):
+        load_spec(config)
+
+
+def test_per_arm_consumption_matrix_is_enforced(tmp_path) -> None:
+    config = mutate(ALE_NONE, benchmark={"train_problem_ids": ["ahc027"]})
+    with pytest.raises(SpecificationError, match="full frozen inventory"):
+        load_spec(config)
+    config = mutate(ALE_NONE, model={"checkpoint_path": str(tmp_path)})
+    with pytest.raises(SpecificationError, match="deployed endpoint model"):
+        load_spec(config)
+    config = mutate(ALE_NONE, max_trials=5)
+    with pytest.raises(SpecificationError, match="max_trials applies"):
+        load_spec(config)
+    config = ale_model_arm("sft", checkpoint=tmp_path)
+    config["harness"]["image"] = "sha256:" + "0" * 64
+    with pytest.raises(SpecificationError, match="training.harness_config"):
+        load_spec(config)
+    config = ale_model_arm("sft", checkpoint=tmp_path)
+    config["model"]["api_base_env"] = "OPENAI_BASE_URL"
+    with pytest.raises(SpecificationError, match="own the model endpoint"):
+        load_spec(config)
+
+
+def test_present_but_null_steps_and_iterations_are_rejected(tmp_path) -> None:
+    config = mutate(
+        ALE_NONE,
+        algorithm={"name": "gepa", "optimizer": {"steps": None}},
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="steps must be"):
+        load_spec(config)
+    (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
+    config = mutate(
+        ALE_NONE,
+        harness={"source": {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}},
+        algorithm={
+            "name": "meta_harness",
+            "optimizer": {"objective": "Improve.", "iterations": None},
+        },
+        proposer={"model": "gpt-5.6"},
+    )
+    with pytest.raises(SpecificationError, match="iterations must be"):
         load_spec(config)
