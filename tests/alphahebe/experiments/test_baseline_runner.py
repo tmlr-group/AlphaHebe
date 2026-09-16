@@ -35,7 +35,8 @@ def resolved_none_config() -> dict:
     return config
 
 
-def test_agent_material_requires_resolved_inputs() -> None:
+def test_agent_material_requires_resolved_inputs(monkeypatch) -> None:
+    monkeypatch.delenv("PI_HARNESS_IMAGE", raising=False)
     spec = load_spec(resolved_none_config())
     material = _agent_material(spec)
     assert material == {
