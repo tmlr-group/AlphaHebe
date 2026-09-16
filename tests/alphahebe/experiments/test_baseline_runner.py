@@ -85,6 +85,20 @@ def test_envelope_kwargs_route_hle_target_and_judge_credentials_separately() -> 
     assert kwargs["scorer_credential_env"] == {"api_key": "JUDGE_API_KEY"}
 
 
+def test_hle_judge_credential_falls_back_to_the_target_model() -> None:
+    config = resolved_none_config()
+    config["model"]["api_key_env"] = "MODEL_KEY"
+    config["benchmark"] = {
+        "name": "hle_verified",
+        "config": {"max_tasks": 4},
+        "scorer_config": {"judge_model": "gpt-5-mini"},
+    }
+    config["proposer"] = {"model": "gpt-5-mini"}
+    kwargs = _envelope_kwargs(load_spec(config), "promotion", credentials=True)
+    assert kwargs["credential_env"] == {"api_key": "MODEL_KEY"}
+    assert kwargs["scorer_credential_env"] == {"api_key": "MODEL_KEY"}
+
+
 def test_evox_authorities_share_one_inventory_with_forced_modes(tmp_path) -> None:
     repository = tmp_path / "skydiscover"
     repository.mkdir()
@@ -242,6 +256,9 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
         def __init__(self, repository, output_root, envelope, **kwargs):
             wiring["evaluator_harness"] = kwargs["harness"]
             wiring["evaluator_task_ids"] = kwargs["task_ids"]
+            wiring["evaluator_sampling"] = {
+                name: kwargs[name] for name in ("max_new_tokens", "temperature", "seed", "device")
+            }
 
     class StubTrainer:
         def __init__(self, python, output_root, envelope, **kwargs):
@@ -288,6 +305,12 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
         assert isinstance(wiring["evaluator_harness"], ModelHarnessConfig)
         assert wiring["evaluator_harness"].name == "hebe_local_model"
         assert wiring["trainer_gpu"] == "0"
+        assert wiring["evaluator_sampling"] == {
+            "max_new_tokens": spec.training.max_new_tokens,
+            "temperature": spec.training.temperature,
+            "seed": spec.training.seed,
+            "device": spec.training.device,
+        }
         assert wiring["request"].algorithm == algorithm
         assert wiring["request"].checkpoint.policy == checkpoint.policy
         assert experiment["result"]["algorithm"] == algorithm

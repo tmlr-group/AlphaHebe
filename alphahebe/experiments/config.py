@@ -125,7 +125,9 @@ class ProposerSpec:
     model: str | None = None
     api_base: str | None = None
     api_base_env: str | None = "OPENAI_BASE_URL"
-    api_key_env: str | None = "OPENAI_API_KEY"
+    # None means "unset"; the HLE judge channel falls back to the target model's
+    # credential name, optimization proposers default to OPENAI_API_KEY.
+    api_key_env: str | None = None
     max_tokens: int = 4096
     request_timeout_s: float = 300.0
     timeout_seconds: float = 600.0
@@ -398,9 +400,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             api_base_env=_optional_str(
                 proposer_raw.get("api_base_env", "OPENAI_BASE_URL"), "proposer.api_base_env"
             ),
-            api_key_env=_optional_str(
-                proposer_raw.get("api_key_env", "OPENAI_API_KEY"), "proposer.api_key_env"
-            ),
+            api_key_env=_optional_str(proposer_raw.get("api_key_env"), "proposer.api_key_env"),
             max_tokens=_positive_int(proposer_raw.get("max_tokens", 4096), "proposer.max_tokens"),
             request_timeout_s=_positive_float(
                 proposer_raw.get("request_timeout_s", 300), "proposer.request_timeout_s"
@@ -509,11 +509,16 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
             seen.add(problem_id)
     elif benchmark.name == "ale_bench":
         ids = config.get("problem_ids")
-        if ids is None or (isinstance(ids, (list, tuple)) and not len(ids)):
+        if not isinstance(ids, (str, list, tuple)) or not len(ids):
             raise SpecificationError(
-                "ale_bench requires an explicit frozen problem_ids inventory; "
-                "the full benchmark catalog is not a valid frozen split"
+                "ale_bench requires a frozen problem_ids inventory (a list of ids or a "
+                "comma-separated string); the full benchmark catalog is not a valid split"
             )
+        if not isinstance(ids, str):
+            for item in ids:
+                _identifier(item, "ale_bench problem_ids entry")
+        if isinstance(ids, str) and not ids.strip():
+            raise SpecificationError("ale_bench problem_ids must name at least one problem")
 
 
 def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
@@ -532,6 +537,8 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     return spec
 
 
+# Must stay identical to alphahebe.integrations.diana.optimize's
+# OPTIMIZER_OPTION_FIELDS; tests/integrations/diana/test_optimization.py pins it.
 _OPTIMIZER_KEYS = {
     "gepa": {"steps", "budget", "engine", "reflection"},
     "meta_harness": {"iterations", "objective", "proposer"},

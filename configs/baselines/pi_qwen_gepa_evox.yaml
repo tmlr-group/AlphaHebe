@@ -2,6 +2,8 @@
 # Qwen3.6-35B-A3B weights. Search uses train-mode evaluators, promotion uses
 # test-mode evaluators from the pinned SkyDiscover checkout's own verifiers.
 #
+# Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY.
+#
 # Required before running:
 #   - benchmark.config.repository_path: clean SkyDiscover checkout at the pinned
 #     revision (an absolute path on this machine; it is validated at load time).

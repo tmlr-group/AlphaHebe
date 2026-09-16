@@ -24,8 +24,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e '.[dev]'
-      - run: ruff check alphahebe tests examples
-      - run: ruff format --check alphahebe tests examples
+      - run: ruff check alphahebe tests examples scripts
+      - run: ruff format --check alphahebe tests examples scripts
       - run: python -m pytest tests/alphahebe tests/integrations/test_openai.py -q -rs
       - run: python -m build
 

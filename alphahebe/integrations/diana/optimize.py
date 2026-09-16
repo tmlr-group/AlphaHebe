@@ -112,16 +112,20 @@ def _evox_problems_split(search, promotion):
         raise ValueError("EvoX optimization requires train-mode search and test-mode promotion")
 
 
+OPTIMIZER_OPTION_FIELDS = {
+    "gepa": frozenset({"steps", "budget", "engine", "reflection"}),
+    "meta_harness": frozenset({"iterations", "objective", "proposer"}),
+}
+"""The single authority for per-method optimizer option keys; experiments
+specification validation pins itself against this mapping."""
+
+
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
     if set(config) != allowed or config["method"] not in {"gepa", "meta_harness"}:
         raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
-    option_fields = (
-        {"steps", "budget", "engine", "reflection"}
-        if config["method"] == "gepa"
-        else {"iterations", "objective", "proposer"}
-    )
+    option_fields = OPTIMIZER_OPTION_FIELDS[config["method"]]
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
     envelopes = _envelopes(config)

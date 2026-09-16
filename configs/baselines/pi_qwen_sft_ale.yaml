@@ -4,6 +4,9 @@
 # ALE-Bench public seeds on the training problems, promotion uses private seeds
 # on the disjoint held-out problems.
 #
+# No model-endpoint environment variables are read by this arm: sampling and
+# evaluation run from the local checkpoint inside the trainer environment.
+#
 # Required before running:
 #   - model.checkpoint_path: local full safetensors checkpoint of the frozen
 #     Qwen3.6-35B-A3B baseline (adapter training is not wired by this config).

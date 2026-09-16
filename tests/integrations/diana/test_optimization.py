@@ -399,3 +399,10 @@ def test_search_and_promotion_must_share_one_benchmark_family():
     config["promotion"]["configuration"]["benchmark_name"] = "evox_problems"
     with pytest.raises(ValueError, match="same benchmark family"):
         _envelopes(config)
+
+
+def test_optimizer_option_fields_match_experiments_specification_validation():
+    from alphahebe.experiments.config import _OPTIMIZER_KEYS
+    from alphahebe.integrations.diana.optimize import OPTIMIZER_OPTION_FIELDS
+
+    assert _OPTIMIZER_KEYS == {key: set(value) for key, value in OPTIMIZER_OPTION_FIELDS.items()}

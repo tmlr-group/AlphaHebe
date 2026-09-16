@@ -224,7 +224,7 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         reflection = {
             "base_url": base_url,
             "model": proposer.model,
-            "api_key_env": proposer.api_key_env,
+            "api_key_env": proposer.api_key_env or "OPENAI_API_KEY",
             "max_tokens": proposer.max_tokens,
             "request_timeout_s": proposer.request_timeout_s,
         }
@@ -235,7 +235,7 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         proposer_config = {
             "base_url": base_url,
             "model": proposer.model,
-            "api_key_env": proposer.api_key_env,
+            "api_key_env": proposer.api_key_env or "OPENAI_API_KEY",
             "timeout_seconds": proposer.timeout_seconds,
         }
         proposer_config.update(options.pop("proposer", {}))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -40,7 +41,7 @@ ALE_NONE = {
     "algorithm": {"name": "none"},
 }
 
-TRAINER_PYTHON = "/usr/bin/python3"
+TRAINER_PYTHON = sys.executable
 
 
 def ale_model_arm(algorithm: str, checkpoint: Path | None = None, **training_overrides) -> dict:
@@ -161,7 +162,6 @@ def test_image_env_must_belong_to_the_selected_harness() -> None:
 def test_endpoint_and_credential_env_defaults_are_restored() -> None:
     config = mutate(
         ALE_NONE,
-        model={"api_base_env": None},
         algorithm={"name": "gepa", "optimizer": {"steps": 1}},
         proposer={"model": "gpt-5.6"},
     )
@@ -171,7 +171,7 @@ def test_endpoint_and_credential_env_defaults_are_restored() -> None:
     }
     spec = load_spec(config)
     assert spec.model.api_base_env == "OPENAI_BASE_URL"
-    assert spec.proposer.api_key_env == "OPENAI_API_KEY"
+    assert spec.proposer.api_key_env is None
     assert spec.proposer.api_base_env == "OPENAI_BASE_URL"
 
 
@@ -368,6 +368,13 @@ def test_evox_repository_path_must_exist() -> None:
 def test_ale_bench_requires_a_frozen_problem_inventory() -> None:
     config = mutate(ALE_NONE, benchmark={"config": {"lite_version": True}})
     with pytest.raises(SpecificationError, match="problem_ids"):
+        load_spec(config)
+
+
+@pytest.mark.parametrize("ids", [5, True, {"ahc027": None}, [1, 2], [None], []])
+def test_ale_bench_problem_inventory_shape_is_validated(ids) -> None:
+    config = mutate(ALE_NONE, benchmark={"config": {"lite_version": True, "problem_ids": ids}})
+    with pytest.raises(SpecificationError):
         load_spec(config)
 
 
