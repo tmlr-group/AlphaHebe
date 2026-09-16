@@ -102,8 +102,8 @@ Every arm writes into its output directory:
 
 GEPA/Meta-Harness arms accept `--resume` to recover interrupted optimization
 from the durable call journals; resuming requires the original output's run
-history, the same `run_id` and an unchanged configuration — otherwise rerun
-into a fresh output directory. Evaluation and training arms reject `--resume`:
+history, private access token and baseline record, the same `run_id` and an
+unchanged configuration — otherwise rerun into a fresh output directory. Evaluation and training arms reject `--resume`:
 their reruns must be explicit linked replays (`python -m
 alphahebe.integrations.diana.replay` / `DianaModelEvaluator.replay`), never
 silent re-execution.

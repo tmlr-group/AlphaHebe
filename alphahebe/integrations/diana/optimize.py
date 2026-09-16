@@ -168,7 +168,14 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         raise FileNotFoundError(
             "Resume requires the original output's access token; rerun into a fresh output"
         )
+    if resume and not (output / "private" / "baseline.json").is_file():
+        raise FileNotFoundError(
+            "Resume requires the original output's baseline record; rerun into a fresh output"
+        )
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
+    lock_path = output / ".lock"
+    if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
+        raise RuntimeError("Optimization lock path is not a regular file")
     with (output / ".lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
