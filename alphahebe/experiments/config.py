@@ -400,12 +400,8 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             benchmark_raw.get("timeout_seconds", 7200), "benchmark.timeout_seconds"
         ),
         num_samples=_positive_int(benchmark_raw.get("num_samples", 1), "benchmark.num_samples"),
-        train_problem_ids=tuple(
-            _identifier(item, "benchmark.train_problem_ids item") for item in train_ids
-        ),
-        heldout_problem_ids=tuple(
-            _identifier(item, "benchmark.heldout_problem_ids item") for item in heldout_ids
-        ),
+        train_problem_ids=train_ids,
+        heldout_problem_ids=heldout_ids,
     )
     if benchmark.name not in BENCHMARKS:
         raise SpecificationError(
@@ -595,6 +591,11 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     if spec.harness.source is not None and algorithm != "meta_harness":
         raise SpecificationError(
             "harness.source applies to meta_harness only; remove it from this arm"
+        )
+    if spec.algorithm.optimizer and algorithm not in ("gepa", "meta_harness"):
+        raise SpecificationError(
+            f"algorithm.optimizer applies to gepa and meta_harness only; this "
+            f"{algorithm!r} arm would silently ignore it"
         )
     if benchmark == "hle_verified" and algorithm != "none":
         raise SpecificationError(
@@ -880,12 +881,18 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 def read_yaml(path: str | Path) -> dict:
     try:
-        document = yaml.load(Path(path).read_text(), Loader=_UniqueKeyLoader)
+        text = Path(path).read_text()
+    except OSError as exc:
+        raise SpecificationError(
+            f"Configuration {str(path)!r} cannot be read: {type(exc).__name__}"
+        ) from exc
+    try:
+        document = yaml.load(text, Loader=_UniqueKeyLoader)
     except SpecificationError:
         raise
-    except yaml.YAMLError:
-        raise
-    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+    except yaml.YAMLError as exc:
+        raise SpecificationError(f"Configuration {str(path)!r} is not valid YAML: {exc}") from exc
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError) as exc:
         raise SpecificationError(
             f"Configuration {str(path)!r} has an invalid explicit tag or value: {exc}"
         ) from exc

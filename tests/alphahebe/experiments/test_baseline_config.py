@@ -59,16 +59,15 @@ def ale_model_arm(algorithm: str, checkpoint: Path | None = None, **training_ove
             "selection", {"policy": "success_only", "top_k_per_task": 2}
         )
     training.update(training_overrides)
+    # Deep-copy the base: tests mutate the returned config in place and must
+    # never pollute the shared ALE_NONE constant.
+    base = json.loads(json.dumps(ALE_NONE))
     return {
-        **ALE_NONE,
-        # Deep-copy the base: tests mutate the returned config in place and
-        # must never pollute the shared ALE_NONE constant.
-        **json.loads(json.dumps(ALE_NONE)),
-        "harness": json.loads(json.dumps(ALE_NONE["harness"])),
+        **base,
         "algorithm": {"name": algorithm},
-        "model": {**ALE_NONE["model"], "checkpoint_path": str(checkpoint) if checkpoint else None},
+        "model": {**base["model"], "checkpoint_path": str(checkpoint) if checkpoint else None},
         "benchmark": {
-            **ALE_NONE["benchmark"],
+            **base["benchmark"],
             "train_problem_ids": ["ahc027"],
             "heldout_problem_ids": ["ahc026"],
         },
@@ -767,3 +766,30 @@ def test_task_ids_names_the_unsupported_hle_family() -> None:
     )
     with pytest.raises(SpecificationError, match="HLE-Verified"):
         task_ids(load_spec(config), "promotion")
+
+
+def test_optimizer_block_rejected_on_non_optimization_arms() -> None:
+    config = mutate(ALE_NONE, algorithm={"name": "none", "optimizer": {"steps": 5}})
+    with pytest.raises(SpecificationError, match="silently ignore"):
+        load_spec(config)
+    sft = ale_model_arm("sft", checkpoint=Path(TRAINER_PYTHON))
+    sft["algorithm"]["optimizer"] = {"iterations": 9}
+    with pytest.raises(SpecificationError, match="silently ignore"):
+        load_spec(sft)
+
+
+def test_read_yaml_wraps_file_and_yaml_failures(tmp_path) -> None:
+    from alphahebe.experiments.config import read_yaml
+
+    with pytest.raises(SpecificationError, match="cannot be read"):
+        read_yaml(tmp_path / "absent.yaml")
+    with pytest.raises(SpecificationError, match="cannot be read"):
+        read_yaml(tmp_path)
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("max_trials: !!int\n")
+    with pytest.raises(SpecificationError, match="invalid explicit tag or value"):
+        read_yaml(broken)
+    syntax = tmp_path / "syntax.yaml"
+    syntax.write_text("algorithm: [unclosed\n")
+    with pytest.raises(SpecificationError, match="not valid YAML"):
+        read_yaml(syntax)
