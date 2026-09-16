@@ -448,10 +448,11 @@ def test_evox_split_rejects_config_drift_and_duplicate_ids():
         _envelopes(config)
 
 
-def test_ale_split_rejects_null_scorer_config_with_value_error():
+@pytest.mark.parametrize("scorer_config", [None, "public", ["public"], 5])
+def test_ale_split_rejects_non_mapping_scorer_config_with_value_error(scorer_config):
     from alphahebe.integrations.diana.optimize import _envelopes
 
     config = ale_configuration("public", "private")
-    config["search"]["configuration"]["scorer_config"] = None
-    with pytest.raises(ValueError, match="public-seed search"):
+    config["search"]["configuration"]["scorer_config"] = scorer_config
+    with pytest.raises(ValueError, match="mapping scorer_config"):
         _envelopes(config)

@@ -501,7 +501,18 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     if proposer is not None:
         proposer_only_keys = set(proposer_raw)
         if algorithm.name in ("gepa", "meta_harness"):
-            pass
+            unread = (
+                {"timeout_seconds"}
+                if algorithm.name == "gepa"
+                else {"max_tokens", "request_timeout_s"}
+            )
+            ignored = proposer_only_keys & unread
+            if ignored:
+                raise SpecificationError(
+                    f"proposer keys {sorted(map(repr, ignored))} are not read by "
+                    f"{algorithm.name!r}; remove them (each method composes only the "
+                    "connection fields its optimizer model consumes)"
+                )
         elif benchmark.name == "hle_verified":
             unknown = proposer_only_keys - {"api_key_env"}
             if unknown:
@@ -666,6 +677,9 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             )
         if not spec.algorithm.optimizer.get("objective"):
             raise SpecificationError("meta_harness requires algorithm.optimizer.objective")
+        iterations = spec.algorithm.optimizer.get("iterations")
+        if iterations is not None and (type(iterations) is not int or iterations < 1):
+            raise SpecificationError("meta_harness optimizer iterations must be a positive integer")
     import inspect
 
     from alphahebe.integrations.codex import CodexProposer
@@ -723,6 +737,13 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
                 f"gepa optimizer keys {sorted(map(repr, unknown))} are not "
                 f"supported; allowed: {sorted(_OPTIMIZER_KEYS['gepa'])}"
             )
+        steps = spec.algorithm.optimizer.get("steps")
+        if steps is not None and (type(steps) is not int or steps < 0):
+            raise SpecificationError("gepa optimizer steps must be a non-negative integer")
+        if "engine" in spec.algorithm.optimizer and not isinstance(
+            spec.algorithm.optimizer["engine"], dict
+        ):
+            raise SpecificationError("gepa optimizer engine must be a mapping of engine options")
     if spec.algorithm.name in ("gepa", "meta_harness"):
         if spec.proposer is None:
             raise SpecificationError(
