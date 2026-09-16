@@ -178,11 +178,16 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             access_path.chmod(0o600)
             stream.write(secrets.token_hex(32))
     access_token = access_path.read_text()
+    if resume and not (output / "history" / "run.sqlite3").is_file():
+        raise FileNotFoundError(
+            "Resume requires an existing run history; rerun into a fresh output"
+        )
     repository = RunRepository(output / "history", protected_access_token=access_token)
     run_id = config.get("run_id") or config["method"]
     if resume:
-        # A rejected resume must not leave state behind: validate the target
-        # run and the persisted call identity before any further construction.
+        # A rejected resume must leave no repository rows or journal writes
+        # behind: validate the target run and the persisted call identity
+        # before any further construction.
         from alphahebe.runs import UnknownRecordError
 
         try:
@@ -196,7 +201,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             if journal_path.exists():
                 persisted = json.loads(journal_path.read_text())["state"]["identity"]
                 if persisted.get("config_digest") != digest(config):
-                    raise ValueError("Search resume identity changed")
+                    raise ValueError(f"{authority.capitalize()} resume identity changed")
     artifact = config["artifact"]
     options = config["optimizer"]
     executors = []
