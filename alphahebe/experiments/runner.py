@@ -257,6 +257,7 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         "promotion": _envelope_kwargs(spec, "promotion", credentials=True),
         "optimizer": options,
         "max_trials": spec.max_trials,
+        "run_id": spec.run_id or spec.default_run_id,
     }
 
 

@@ -52,6 +52,8 @@ training:
   gpu: "0"
   harness: hebe_local_model
   harness_config:
+    # Shapes promotion evaluation only; GRPO training sampling via the native
+    # token client has no system prompt.
     system_prompt: >-
       Solve the competitive programming task. Return a complete contest
       submission as a single fenced code block.
