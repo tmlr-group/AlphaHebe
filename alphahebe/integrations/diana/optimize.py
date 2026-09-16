@@ -354,7 +354,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
     for journal in journals:
         journal.finish()
     snapshot = {
-        "method": run_id,
+        "method": config["method"],
+        "run_id": run_id,
         "search_record": dict(result.proposal.search_record) if result.proposal else {},
         "mutation_record": dict(result.proposal.mutation_record) if result.proposal else {},
         "call_journals": {

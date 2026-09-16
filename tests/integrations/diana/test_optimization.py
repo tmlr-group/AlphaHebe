@@ -466,6 +466,8 @@ def test_labeled_run_dispatches_on_method_and_labels_the_repository(tmp_path, mo
     output = tmp_path / "labeled-run"
     result = run(config, output, reflection=Reflection())
     assert result["run_id"] == "pi-qwen-gepa-ale"
+    snapshot = json.loads((output / "private/search-result.json").read_text())
+    assert snapshot["method"] == "gepa" and snapshot["run_id"] == "pi-qwen-gepa-ale"
     repository = RunRepository(output / "history")
     assert repository.list_executions("pi-qwen-gepa-ale")
     assert not repository.list_executions("gepa")
