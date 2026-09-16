@@ -19,14 +19,14 @@ The four CLI identity selections (`--harness`, `--model`, `--algorithm`,
 `--benchmark`) override the same fields in the YAML configuration; every other
 experimental decision lives in the configuration file. Structural keys are
 validated strictly: unknown or misspelled keys in any section, `harness.config`
-overrides of the frozen `image`/`model`/`api_base`/`api_key` inputs, and
+overrides of the frozen `image`/`model`/`api_base`/`api_key` inputs,
 declarations of both the literal and the environment-variable form of one input
-(for example `image` together with `image_env`) are rejected at load time
-before anything executes. The fully resolved specification and its digest are
-frozen at load time and persisted with the arm result to `experiment.json`
-when the arm completes. Both are frozen before
-execution: the fully resolved specification, its digest and the arm result are
-persisted to `experiment.json` in the output directory.
+(for example `image` together with `image_env`), unknown optimizer
+connection-override and budget keys, and null override values are rejected at
+load time before anything executes. The GEPA engine options are validated by
+the optimizer itself at run start. The fully resolved specification and its digest are
+frozen at load time; together with the arm result they are persisted to
+`experiment.json` in the output directory when the arm completes.
 
 ## Supported matrix
 
@@ -82,8 +82,9 @@ plain chat endpoint fails every request with HTTP 400).
 
 SFT/GRPO additionally need the isolated trainer environment (Python with
 torch, verl and the pinned AlphaApollo checkout), one idle GPU selected with
-`CUDA_VISIBLE_DEVICES`, and `training.python` pointing at that environment's
-interpreter. See `docs/model_learning.md`.
+`training.gpu` (exported to the trainer job as `CUDA_VISIBLE_DEVICES`), and
+`training.python` pointing at that environment's interpreter. See
+`docs/model_learning.md`.
 
 ## Outputs
 

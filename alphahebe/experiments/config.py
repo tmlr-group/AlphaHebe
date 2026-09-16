@@ -533,21 +533,24 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
                 "ale_bench requires a frozen problem_ids inventory (a list of ids or a "
                 "comma-separated string); the full benchmark catalog is not a valid split"
             )
-        if isinstance(ids, str):
-            parts = [part.strip() for part in ids.split(",") if part.strip()]
-            if not parts:
-                raise SpecificationError("ale_bench problem_ids must name at least one problem")
-            config["problem_ids"] = parts
-        else:
-            seen: set[str] = set()
-            for item in ids:
-                problem_id = _identifier(item, "ale_bench problem_ids entry")
-                if problem_id in seen:
-                    raise SpecificationError(f"duplicate ale_bench problem id {problem_id!r}")
-                seen.add(problem_id)
-            # Normalize once so the stored inventory, deduplication and the
-            # task-id mapping all see identical values.
-            config["problem_ids"] = [item.strip() for item in ids]
+        parts = (
+            [part.strip() for part in ids.split(",") if part.strip()]
+            if isinstance(ids, str)
+            else list(ids)
+        )
+        seen: set[str] = set()
+        normalized: list[str] = []
+        for item in parts:
+            problem_id = _identifier(item, "ale_bench problem_ids entry")
+            if problem_id in seen:
+                raise SpecificationError(f"duplicate ale_bench problem id {problem_id!r}")
+            seen.add(problem_id)
+            normalized.append(problem_id)
+        if not normalized:
+            raise SpecificationError("ale_bench problem_ids must name at least one problem")
+        # Normalize once so the stored inventory, deduplication and the
+        # task-id mapping all see identical values.
+        config["problem_ids"] = normalized
 
 
 def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
@@ -615,8 +618,12 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
         },
+        # auth_file auth stays a direct optimize-CLI concern: the baseline
+        # entrypoint always composes an explicit endpoint for the proposer.
         "proposer": {
-            name for name in inspect.signature(CodexProposer).parameters if name != "workspace"
+            name
+            for name in inspect.signature(CodexProposer).parameters
+            if name not in {"workspace", "auth_file"}
         },
     }
     for option, allowed_fields in override_fields.items():
@@ -632,6 +639,25 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             raise SpecificationError(
                 f"algorithm.optimizer.{option} keys {sorted(unknown)} are not supported; "
                 f"allowed: {sorted(allowed_fields)}"
+            )
+        unset = sorted(key for key, value in override.items() if value is None)
+        if unset:
+            raise SpecificationError(
+                f"algorithm.optimizer.{option} keys {unset} must not be null; "
+                "remove keys you do not want to override"
+            )
+    if "budget" in spec.algorithm.optimizer:
+        from alphahebe.search.compute import ComputeBudget
+
+        budget = spec.algorithm.optimizer["budget"]
+        if not isinstance(budget, dict):
+            raise SpecificationError("algorithm.optimizer.budget must be a mapping")
+        allowed_budget = set(ComputeBudget.__dataclass_fields__)
+        unknown = set(budget) - allowed_budget
+        if unknown:
+            raise SpecificationError(
+                f"algorithm.optimizer.budget keys {sorted(unknown)} are not supported; "
+                f"allowed: {sorted(allowed_budget)}"
             )
     if spec.algorithm.name == "gepa":
         unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["gepa"]

@@ -11,7 +11,8 @@
 #   - model.checkpoint_path: local full safetensors checkpoint of the frozen
 #     Qwen3.6-35B-A3B baseline (adapter training is not wired by this config).
 #   - training.python: the isolated trainer-environment python (torch + verl +
-#     the pinned AlphaApollo checkout) and one idle GPU via CUDA_VISIBLE_DEVICES.
+#     the pinned AlphaApollo checkout); select the idle GPU with training.gpu
+#     (the trainer job receives it as CUDA_VISIBLE_DEVICES).
 #   - Freeze train/heldout problem ids during preflight; they must be disjoint.
 #   - Training sampling is text-only: prefer ALE problems without statement
 #     images, or switch training.harness to hebe_opencode (SFT-only).

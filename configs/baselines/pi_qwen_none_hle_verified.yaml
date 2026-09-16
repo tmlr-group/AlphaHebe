@@ -2,7 +2,8 @@
 # HLE-Verified keeps its protected final-audit role; optimization and training
 # arms are rejected for this benchmark by the entrypoint itself.
 #
-# Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY (target);
+# Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY (target),
+# HF_TOKEN if the gated dataset requires it;
 # the semantic judge reads its key from the same proposer credential reference.
 #
 # python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
