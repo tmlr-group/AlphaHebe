@@ -614,8 +614,6 @@ def test_proposer_auth_file_is_not_a_baseline_override(tmp_path) -> None:
 
 
 def test_yaml_repeated_mapping_keys_are_rejected(tmp_path) -> None:
-    from alphahebe.experiments.config import read_yaml
-
     document = tmp_path / "duplicated.yaml"
     document.write_text(
         "schema: alphahebe.baseline-experiment.v1\n"
@@ -629,8 +627,6 @@ def test_yaml_repeated_mapping_keys_are_rejected(tmp_path) -> None:
 
 
 def test_yaml_merge_keys_and_aliases_load_and_duplicates_still_rejected(tmp_path) -> None:
-    from alphahebe.experiments.config import read_yaml
-
     merged = tmp_path / "merged.yaml"
     merged.write_text(
         "defaults: &defaults\n"
@@ -661,6 +657,29 @@ def test_yaml_merge_keys_and_aliases_load_and_duplicates_still_rejected(tmp_path
 
 def test_specification_error_is_exported_from_the_package() -> None:
     from alphahebe.experiments import SpecificationError as exported
-    from alphahebe.experiments.config import SpecificationError
 
     assert exported is SpecificationError
+
+
+def test_duplicate_keys_inside_merge_value_blocks_are_rejected(tmp_path) -> None:
+    for name, body in (
+        ("inline", "model:\n  <<:\n    api_base_env: A\n    api_base_env: B\n"),
+        ("anchored", "model: &m\n  <<: &d\n    api_base_env: A\n    api_base_env: B\n"),
+        ("sequence", "model:\n  <<:\n    - name: A\n      name: B\n"),
+    ):
+        document = tmp_path / f"{name}.yaml"
+        document.write_text(body)
+        with pytest.raises(SpecificationError, match="repeats mapping key"):
+            read_yaml(document)
+
+
+def test_explicit_keys_still_override_merged_anchors(tmp_path) -> None:
+    document = tmp_path / "override.yaml"
+    document.write_text(
+        "defaults: &d\n"
+        "  api_base_env: OPENAI_BASE_URL\n"
+        "model:\n"
+        "  <<: *d\n"
+        "  api_base_env: OTHER_BASE\n"
+    )
+    assert read_yaml(document)["model"]["api_base_env"] == "OTHER_BASE"
