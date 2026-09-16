@@ -524,11 +524,19 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     return spec
 
 
+def _inspected(predicate, path: str, label: str) -> bool:
+    """Existence probes fail as SpecificationError, not raw OSError."""
+    try:
+        return predicate(Path(path))
+    except OSError as exc:
+        raise SpecificationError(f"{label} cannot be inspected: {type(exc).__name__}") from exc
+
+
 def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
     config = benchmark.config
     if benchmark.name == "evox_problems":
         repository = _optional_str(config.get("repository_path"), "repository_path")
-        if repository is None or not Path(repository).is_dir():
+        if repository is None or not _inspected(Path.is_dir, repository, "repository_path"):
             raise SpecificationError(
                 "evox_problems requires repository_path pointing at the pinned "
                 "SkyDiscover checkout directory"
@@ -625,9 +633,11 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             )
         workspace = _optional_str(source.get("workspace"), "harness.source.workspace")
         entrypoint = _identifier(source.get("entrypoint"), "harness.source.entrypoint")
-        if workspace is None or not Path(workspace).is_dir():
+        if workspace is None or not _inspected(Path.is_dir, workspace, "harness.source.workspace"):
             raise SpecificationError(f"harness.source.workspace {workspace!r} is not a directory")
-        if not (Path(workspace) / entrypoint).is_file():
+        if not _inspected(
+            Path.is_file, str(Path(workspace) / entrypoint), "harness.source entrypoint"
+        ):
             raise SpecificationError(f"harness.source entrypoint {entrypoint!r} is missing")
         unknown = set(spec.algorithm.optimizer) - _OPTIMIZER_KEYS["meta_harness"]
         if unknown:
@@ -713,7 +723,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
             f"{spec.algorithm.name} requires model.checkpoint_path pointing at the local "
             "full Hugging Face safetensors checkpoint of the frozen baseline model"
         )
-    if not Path(model.checkpoint_path).is_dir():
+    if not _inspected(Path.is_dir, model.checkpoint_path, "model.checkpoint_path"):
         raise SpecificationError(
             f"model.checkpoint_path {model.checkpoint_path!r} is not a directory"
         )
@@ -726,7 +736,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
             f"({list(TRAINING_HARNESS_OPTIONS)}); training-capable Pi sampling is "
             "pending the agreed AlphaDiana delivery"
         )
-    if training.python is None or not Path(training.python).is_file():
+    if training.python is None or not _inspected(Path.is_file, training.python, "training.python"):
         raise SpecificationError(
             "training.python must point at the installed trainer-environment python "
             "executable; the API-only Hebe environment cannot train"
@@ -798,6 +808,11 @@ def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
 
 def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
     """Diana task IDs for one authority of the current benchmark family."""
+    if spec.benchmark.name == "hle_verified":
+        raise SpecificationError(
+            "task_ids has no Diana task-id mapping for the protected HLE-Verified "
+            "audit; its items are addressed by dataset identity, not problem ids"
+        )
     prefix = {"ale_bench": "ale_bench_", "evox_problems": "evox_"}[spec.benchmark.name]
     return tuple(f"{prefix}{problem}" for problem in _authority_problems(spec, authority))
 
@@ -864,7 +879,16 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 
 def read_yaml(path: str | Path) -> dict:
-    document = yaml.load(Path(path).read_text(), Loader=_UniqueKeyLoader)
+    try:
+        document = yaml.load(Path(path).read_text(), Loader=_UniqueKeyLoader)
+    except SpecificationError:
+        raise
+    except yaml.YAMLError:
+        raise
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        raise SpecificationError(
+            f"Configuration {str(path)!r} has an invalid explicit tag or value: {exc}"
+        ) from exc
     if not isinstance(document, dict):
         raise SpecificationError(f"Configuration {str(path)!r} must be a YAML mapping")
     return document
