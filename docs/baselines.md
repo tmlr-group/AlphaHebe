@@ -22,8 +22,8 @@ validated strictly: unknown or misspelled keys in any section, `harness.config`
 overrides of the frozen `image`/`model`/`api_base`/`api_key` inputs,
 declarations of both the literal and the environment-variable form of one input
 (for example `image` together with `image_env`), unknown optimizer
-connection-override and budget keys, and null override values are rejected at
-load time before anything executes. The GEPA engine options are validated by
+connection-override and budget keys, and null optimizer connection-override
+values are rejected at load time before anything executes. The GEPA engine options are validated by
 the optimizer itself at run start. The fully resolved specification and its digest are
 frozen at load time; together with the arm result they are persisted to
 `experiment.json` in the output directory when the arm completes.
@@ -75,10 +75,11 @@ appear in commands, configuration files or persisted reports.
 
 Prerequisites per benchmark and harness follow `docs/benchmarks.md` and
 `docs/native-harness.md`: rootless Podman with the built native image, Docker
-plus the `ale-bench` extra for ALE judging, a pinned SkyDiscover checkout for
-EvoX, and a vLLM endpoint started with `--enable-auto-tool-choice` and a
-matching `--tool-call-parser` (Pi and the DeepSeek harness send tool calls; a
-plain chat endpoint fails every request with HTTP 400).
+plus the `ale-bench` extra for ALE judging, and a pinned SkyDiscover checkout
+for EvoX. The model endpoint itself must accept tool calls: start vLLM with
+`--enable-auto-tool-choice` and a matching `--tool-call-parser` (Pi and the
+DeepSeek harness send tools with `tool_choice: auto`; a plain chat endpoint
+fails every request with HTTP 400).
 
 SFT/GRPO additionally need the isolated trainer environment (Python with
 torch, verl and the pinned AlphaApollo checkout), one idle GPU selected with
