@@ -160,6 +160,10 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     output = Path(output).resolve()
     if resume and not output.is_dir():
         raise FileNotFoundError("Resume output is missing")
+    if resume and not (output / "history" / "run.sqlite3").is_file():
+        raise FileNotFoundError(
+            "Resume requires an existing run history; rerun into a fresh output"
+        )
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     with (output / ".lock").open("a") as lock:
         try:
@@ -178,10 +182,6 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             access_path.chmod(0o600)
             stream.write(secrets.token_hex(32))
     access_token = access_path.read_text()
-    if resume and not (output / "history" / "run.sqlite3").is_file():
-        raise FileNotFoundError(
-            "Resume requires an existing run history; rerun into a fresh output"
-        )
     repository = RunRepository(output / "history", protected_access_token=access_token)
     run_id = config.get("run_id") or config["method"]
     if resume:
