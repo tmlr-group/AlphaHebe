@@ -502,3 +502,9 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     with pytest.raises(FileNotFoundError, match="existing run history"):
         run(configuration("http://unused"), tokened, resume=True, reflection=Reflection())
     assert [path.name for path in tokened.iterdir()] == ["private"]
+    tokenless = tmp_path / "tokenless"
+    (tokenless / "history").mkdir(parents=True)
+    (tokenless / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    with pytest.raises(FileNotFoundError, match="access token"):
+        run(configuration("http://unused"), tokenless, resume=True, reflection=Reflection())
+    assert [path.name for path in tokenless.iterdir()] == ["history"]
