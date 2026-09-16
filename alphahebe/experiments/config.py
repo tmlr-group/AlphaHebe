@@ -800,12 +800,30 @@ def merge_cli(config: dict, overrides: dict) -> dict:
 class _UniqueKeyLoader(yaml.SafeLoader):
     """Reject repeated mapping keys instead of letting the last one win."""
 
+    _RESOLVED_BY_FLATTEN = {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}
+
     def construct_mapping(self, node, deep=False):
+        self._reject_duplicate_keys(node, deep=deep)
+        return super().construct_mapping(node, deep)
+
+    def _reject_duplicate_keys(self, node, deep=False):
         seen = set()
-        for key_node, _ in node.value:
-            if key_node.tag in {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}:
+        for key_node, value_node in node.value:
+            if key_node.tag in self._RESOLVED_BY_FLATTEN:
                 # Merge (<<:) and value (=) keys are resolved by
-                # SafeConstructor.flatten_mapping during the real construction.
+                # SafeConstructor.flatten_mapping during the real construction;
+                # flatten never calls construct_mapping on the merged block, so
+                # scan its own keys here, with a per-block seen set (explicit
+                # keys legally override merged ones and are not duplicates).
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    blocks = (
+                        value_node.value
+                        if isinstance(value_node, yaml.SequenceNode)
+                        else (value_node,)
+                    )
+                    for block in blocks:
+                        if isinstance(block, yaml.MappingNode):
+                            self._reject_duplicate_keys(block, deep=deep)
                 continue
             key = self.construct_object(key_node, deep=deep)
             try:
@@ -818,7 +836,6 @@ class _UniqueKeyLoader(yaml.SafeLoader):
                     "explicitly instead of relying on last-wins"
                 )
             seen.add(key)
-        return super().construct_mapping(node, deep)
 
 
 def read_yaml(path: str | Path) -> dict:
