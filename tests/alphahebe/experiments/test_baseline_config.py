@@ -793,3 +793,16 @@ def test_read_yaml_wraps_file_and_yaml_failures(tmp_path) -> None:
     syntax.write_text("algorithm: [unclosed\n")
     with pytest.raises(SpecificationError, match="not valid YAML"):
         read_yaml(syntax)
+
+
+def test_read_yaml_wraps_decode_and_recursion_failures(tmp_path) -> None:
+    from alphahebe.experiments.config import read_yaml
+
+    binary = tmp_path / "binary.yaml"
+    binary.write_bytes(b"run_id: ok\n\xff\xfe")
+    with pytest.raises(SpecificationError, match="cannot be read"):
+        read_yaml(binary)
+    deep = tmp_path / "deep.yaml"
+    deep.write_text("[" * 1000 + "]" * 1000 + "\n")
+    with pytest.raises(SpecificationError, match="too deeply nested"):
+        read_yaml(deep)

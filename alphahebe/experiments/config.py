@@ -882,7 +882,9 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 def read_yaml(path: str | Path) -> dict:
     try:
         text = Path(path).read_text()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        # UnicodeDecodeError and embedded-NUL ValueErrors are not OSError
+        # subclasses; they belong to the same unreadable-file failure class.
         raise SpecificationError(
             f"Configuration {str(path)!r} cannot be read: {type(exc).__name__}"
         ) from exc
@@ -892,6 +894,10 @@ def read_yaml(path: str | Path) -> dict:
         raise
     except yaml.YAMLError as exc:
         raise SpecificationError(f"Configuration {str(path)!r} is not valid YAML: {exc}") from exc
+    except RecursionError as exc:
+        raise SpecificationError(
+            f"Configuration {str(path)!r} is too deeply nested to parse"
+        ) from exc
     except (TypeError, ValueError, KeyError, AttributeError, IndexError) as exc:
         raise SpecificationError(
             f"Configuration {str(path)!r} has an invalid explicit tag or value: {exc}"
