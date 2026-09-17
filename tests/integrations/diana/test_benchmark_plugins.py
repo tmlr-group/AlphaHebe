@@ -563,3 +563,85 @@ def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
         evox_problems.EvoXProblemsBenchmark().load_tasks(
             {"repository_path": str(root), "revision": revision, "problems": ["tracked"]}
         )
+
+
+def test_ale_public_scoring_never_rewards_compilation_errors(monkeypatch):
+    """A submission that never ran must not outrank valid solutions.
+
+    For minimize problems the bounded transform maps an absolute score of 0
+    to the maximum reward; compilation and internal errors carry a score of
+    0 that is explicitly not a measurement upstream, so they fall back to
+    the configured failure score (issue #14 review finding).
+    """
+    result_module = pytest.importorskip("ale_bench.result")
+    compilation_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.COMPILATION_ERROR,
+        message="",
+        absolute_score=0,
+        execution_time=0.0,
+        memory_usage=0,
+    )
+    accepted_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.ACCEPTED,
+        message="",
+        absolute_score=500,
+        execution_time=0.01,
+        memory_usage=1024,
+    )
+    results = iter(
+        [
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[compilation_case, compilation_case],
+            ),
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[accepted_case, accepted_case],
+            ),
+        ]
+    )
+
+    class Session:
+        public_seeds = [1, 2]
+        _private_seeds = [3]
+
+        def public_eval(self, _code, **_kwargs):
+            return next(results)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=lambda **_: Session()), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_compilation_error",
+        "0",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "minimize",
+            "public_seed_count": 2,
+            "public_seeds_digest": ale_bench._digest_values([1, 2]),
+            "private_seeds_digest": ale_bench._digest_values([3]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+
+    broken = scorer.score(task, response("int main() { syntax error }"))
+    valid = scorer.score(task, response("int main() { return 0; }"))
+
+    assert not broken.correct
+    assert broken.score == scorer._failure_score
+    assert broken.score < valid.score
+    assert valid.score > 0

@@ -207,6 +207,12 @@ def _public_search_reward(
     """
 
     judge_result = result.overall_judge_result.value
+    # Upstream ALE-Bench notes compilation and internal errors "should not be
+    # counted": their absolute score of 0 is not a measurement, so for
+    # minimize problems the transform would otherwise rank a submission that
+    # never ran above every valid solution.
+    if judge_result in {"COMPILATION_ERROR", "INTERNAL_ERROR"}:
+        return failure_score, float(result.overall_absolute_score)
     score_allowed = judge_result == "ACCEPTED" or bool(result.allow_score_non_ac)
     if not score_allowed:
         return failure_score, float(result.overall_absolute_score)
