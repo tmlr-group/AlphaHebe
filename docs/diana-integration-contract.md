@@ -1,10 +1,12 @@
 # AlphaDiana integration contract (issue #14 coordination)
 
-Status: proposed by the AlphaHebe side, 2026-09-16. Diana-side owners:
-@zongze-lee @tsrigo @T1an-Cheng. Hebe integration lead: @CatWongCoi.
-Hebe does not modify AlphaDiana; this document records what Hebe calls, what
-the unified entrypoint expects, and the open decisions for the joint
-end-to-end acceptance.
+Status: proposed by the AlphaHebe side, 2026-09-16; Diana-side work split
+confirmed 2026-09-16 on the issue (integration counterpart @tsrigo;
+evaluation trust and operational examples @T1an-Cheng; entrypoint, contract
+approval and Diana-side acceptance @zongze-lee). Hebe integration lead:
+@CatWongCoi. Hebe does not modify AlphaDiana; this document records what
+Hebe calls, what the unified entrypoint expects, and the open decisions for
+the joint end-to-end acceptance.
 
 ## What Hebe calls today (frozen)
 
@@ -28,7 +30,21 @@ in-process worker boundary:
 Diana `main` (`fb35888`) ships `alphadiana/single_rollout.py` and
 `configs/examples/single_rollout/` (Pi × HLE-Verified/ALE-Bench/EvoX plus
 DeepSeek variants), documented in `docs/getting-started/single-rollout.md`.
-It is not in the pinned revision and Hebe does not depend on it yet.
+The Diana side has run real single-task smokes for all six combinations on
+an A100 host (one judge run reached the official ALE judge end to end) and
+confirmed the failure-classification and endpoint prerequisites below.
+
+Workstream A (native Pi training capture) is delivered for review in
+AlphaDiana PR #91, head `ce77e041` (branch `feat/issue14-training-sampling`,
+not yet merged): native-token Pi SFT/GRPO capture with assistant masks,
+identity checks, behavior logprobs, policy attestation, contract fixtures
+and runnable capture examples, validated against the real rootless-Podman
+image (full suite 55 passed) including a complete two-sample GRPO group,
+plus a passing AlphaHebe `project_training_batch` interoperability smoke
+(`alphahebe.training-batch.v2`). Hebe will integrate it by updating the
+pinned gitlink together with `pin.json` once it is merged and reproduced —
+the SFT/GRPO arms then bind `training.harness` to the Pi capture path
+without CLI changes.
 
 Hebe's plan, pending the joint decision below: keep the in-process envelope
 path as the execution authority (it already provides isolation, replay and
@@ -36,6 +52,14 @@ provenance), and treat `single_rollout` as the Diana-side debugging/manual
 driver. If the Diana counterparts want Hebe to call `single_rollout`
 directly (subprocess mode), Hebe needs the pinned-revision update plus the
 identity fields listed below in its compact result.
+
+Feedback already actioned by Hebe from the 2026-09-16 review: the ALE-Bench
+public reward no longer scores COMPILATION_ERROR/INTERNAL_ERROR results
+(an unmeasured absolute score of 0 previously mapped to the maximum reward
+under the minimize transform); the endpoint prerequisites (vLLM tool-call
+flags, DeepSeek `reasoning_effort: high` versus Qwen chat templates) are
+documented in `docs/baselines.md`; the EvoX single-file-problem scope is
+documented in `docs/benchmarks.md`.
 
 ## Requested contract additions (per issue #14)
 
@@ -66,9 +90,11 @@ identity fields listed below in its compact result.
 ## Open decisions for the Diana counterparts
 
 1. Which revision becomes the agreed integration pin (current `3bdbb662`
-   versus a published commit including `single_rollout`), and when.
-2. Whether SFT/GRPO trajectory capture lands through a new Pi-native training
-   harness or by extending the existing checkpoint-v1 plugin contract.
+   versus PR #91's head once merged and reproduced), and when.
+2. ~~Whether SFT/GRPO trajectory capture lands through a new Pi-native
+   training harness or by extending the existing checkpoint-v1 plugin
+   contract.~~ Answered by PR #91: a Pi-native capture path projecting the
+   `metadata["hebe_training"]` contract Hebe already consumes.
 3. ALE-Bench judge capacity expectations (Docker workers, session duration)
    for grouped sampling sizes used by GRPO.
 4. EvoX train/test mode coverage: which problems support `test`-mode
