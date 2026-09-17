@@ -6,6 +6,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from alphadiana.analysis.io.result_store import ResultStore
+from alphadiana.analysis.report import ReportGenerator
 from alphadiana.benchmarks.base import BenchmarkTask
 from alphadiana.harness.direct_llm import DirectLLMAgent
 
@@ -463,7 +465,25 @@ def _git(root, *args):
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("metrics", "artifacts", "failure_stage", "close_raises"),
+    [
+        ({"combined_score": 1.25}, {"status": "success"}, None, False),
+        ({"combined_score": 0.0}, {}, None, False),
+        ({"combined_score": 0.0, "error": "invalid-source-smoke"}, {}, "result", False),
+        ({"error": "Invalid shapes"}, {}, "result", False),
+        ({"combined_score": 0.0}, {"error": "failed", "status": "error"}, "result", False),
+        ({"combined_score": 0.0}, {"status": "timeout"}, "result", False),
+        ({"combined_score": 0.0}, {"status": "unknown"}, "result", False),
+        ({"combined_score": 0.0}, {"error": ""}, "result", False),
+        ({"combined_score": "nan"}, {}, "execution", False),
+        ({}, {}, "execution", False),
+        ({"combined_score": 1.25}, {}, "cleanup", True),
+    ],
+)
+def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
+    monkeypatch, tmp_path, metrics, artifacts, failure_stage, close_raises
+):
     root = tmp_path / "skydiscover-checkout"
     problem = root / "benchmarks" / "fixture"
     package = root / "skydiscover"
@@ -495,8 +515,9 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
     )
     (evaluation / "__init__.py").write_text(
         "class Result:\n"
-        "    metrics = {'combined_score': 1.25}\n"
-        "    artifacts = {'status': 'success'}\n"
+        f"    metrics = {metrics!r}\n"
+        f"    artifacts = {artifacts!r}\n"
+        "closed = False\n"
         "class Evaluator:\n"
         "    async def evaluate_program(self, source, program_id, mode='train'):\n"
         "        assert source == "
@@ -504,7 +525,9 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
         "        assert mode == 'train'\n"
         "        return Result()\n"
         "    def close(self):\n"
-        "        pass\n"
+        "        global closed\n"
+        "        closed = True\n"
+        f"        if {close_raises!r}: raise RuntimeError('cleanup failed')\n"
         "def create_evaluator(config, max_concurrent=1):\n"
         "    return Evaluator()\n"
     )
@@ -536,13 +559,33 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
             "```python\ndef evaluate():\n    result = 10\n    return result\n```",
         )
         assert agent_response.answer == "10"
-        result = scorer.score(task, agent_response)
+        if failure_stage:
+            with pytest.raises(evox_problems.EvoXEvaluationError) as caught:
+                scorer.score(task, agent_response)
+            assert caught.value.error_type == "verifier_error"
+            assert caught.value.stage == failure_stage
+            assert caught.value.partial_response is agent_response
+            assert agent_response.metadata["evox_evaluation"]["valid_evaluation"] is False
+            store = ResultStore(str(tmp_path / "results"), "failed-evaluation")
+            store.append_error(
+                task,
+                error={"error_type": caught.value.error_type, "message": str(caught.value)},
+                response=caught.value.partial_response,
+            )
+            row = store.load()[0]
+            assert row["score"] is None
+            assert row["score_status"] == "verifier_error"
+            summary = ReportGenerator().generate(store)
+            assert summary.failed == 1 and summary.valid_scored == 0
+        else:
+            result = scorer.score(task, agent_response)
+            assert result.correct and result.score == metrics["combined_score"]
+            assert result.metadata["mode"] == "train"
+        assert sys.modules["skydiscover.evaluation"].closed
     finally:
         for name in list(sys.modules):
             if name == "skydiscover" or name.startswith("skydiscover."):
                 sys.modules.pop(name, None)
-    assert result.correct and result.score == 1.25
-    assert result.metadata["mode"] == "train"
 
 
 def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
@@ -563,3 +606,15 @@ def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
         evox_problems.EvoXProblemsBenchmark().load_tasks(
             {"repository_path": str(root), "revision": revision, "problems": ["tracked"]}
         )
+
+
+def test_evox_checkout_failure_raises_instead_of_returning_reward(monkeypatch):
+    def unavailable(*args):
+        raise RuntimeError("checkout is unavailable")
+
+    monkeypatch.setattr(evox_problems, "_verify_checkout", unavailable)
+    task = BenchmarkTask("fixture", "public", "private", {"repository_path": "x", "revision": "x"})
+    with pytest.raises(evox_problems.EvoXEvaluationError) as caught:
+        evox_problems.EvoXProblemsScorer().score(task, response("print(1)"))
+    assert caught.value.error_type == "verifier_error"
+    assert caught.value.stage == "execution"

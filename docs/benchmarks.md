@@ -160,6 +160,25 @@ normalized answer fragment. The selected complete model output is then parsed
 by the pinned SkyDiscover checkout's own `parse_full_rewrite()` implementation
 before evaluation.
 
+An upstream error is not a measured low score. The scorer raises
+`EvoXEvaluationError` (`error_type: verifier_error`) for exceptions, malformed
+results, non-finite scores, cleanup failures, error metrics/artifacts, and
+non-success container statuses. Runner records these as failed evaluations;
+the executor rejects the run rather than publishing a negative reward. The
+partial response retains `metadata.evox_evaluation` for diagnosis. Valid zero
+scores remain valid, and an empty candidate retains its candidate-failure score.
+SkyDiscover's generic errors do not reliably distinguish faulty candidate code
+from evaluator infrastructure, so these ambiguous results are conservatively
+excluded until a problem-specific attribution contract exists.
+
+Historical records from the old adapter may have lost textual `metrics.error`
+while retaining a numeric fallback. They cannot be repaired from the remaining
+number: rerun them before using them as optimization or training evidence.
+
+The pinned `third_autocorr_ineq/evaluator/evaluate.sh` ignores the supplied mode;
+changing `train` to `test` does **not** establish an independent held-out split
+for this problem. Approve a separate split protocol before final promotion.
+
 The current adapter handles single-file program or prompt tasks. Resolver-based,
 Harbor, GPU, and multi-file tasks need a task-specific adapter and dependencies;
 do not assume they are supported by this generic path.

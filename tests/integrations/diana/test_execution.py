@@ -191,7 +191,7 @@ def _git(root, *args):
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-def _evox_checkout(tmp_path):
+def _evox_checkout(tmp_path, *, failed_evaluation=False):
     root = tmp_path / "skydiscover-checkout"
     problem = root / "benchmarks" / "fixture"
     package = root / "skydiscover"
@@ -222,6 +222,7 @@ def _evox_checkout(tmp_path):
         "class Result:\n"
         "    def __init__(self, score):\n"
         "        self.metrics = {'combined_score': score}\n"
+        f"        if {failed_evaluation!r}: self.metrics['error'] = 'timed out after 60s'\n"
         "        self.artifacts = {'status': 'success'}\n"
         "class Evaluator:\n"
         "    async def evaluate_program(self, source, program_id, mode='train'):\n"
@@ -279,6 +280,19 @@ def test_evox_generated_program_crosses_private_worker(tmp_path, model_endpoint)
     assert improved.status == "complete" and improved.score == 2.0
     assert len(requests) == 2
     assert all("never-send-to-agent" not in json.dumps(request) for request in requests)
+
+
+def test_evox_unsuccessful_evaluation_never_crosses_worker_as_reward(tmp_path, model_endpoint):
+    endpoint, requests = model_endpoint
+    root, revision = _evox_checkout(tmp_path, failed_evaluation=True)
+    executor = DianaExecutor(tmp_path / "private", _evox_envelope(root, revision))
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "program-v1")),
+        candidate_id="invalid-evaluation",
+    )
+    assert len(requests) == 1
+    assert result.status == "failed"
+    assert result.score is None
 
 
 @pytest.mark.skipif(
