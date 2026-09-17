@@ -164,7 +164,13 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     if resume:
         # Reject before touching anything: symlinked containers or gated files
         # would redirect the entire durable state of another output, and each
-        # missing record makes the resume impossible anyway.
+        # missing record makes the resume impossible anyway. The stat calls
+        # below need search permission, so refuse unreadable containers first.
+        for container in (output, output / "history", output / "private"):
+            if container.exists() and not os.access(container, os.R_OK | os.X_OK):
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
         if (output / "history").is_symlink() or (output / "private").is_symlink():
             raise FileNotFoundError(
                 "Resume requires the original output tree; rerun into a fresh output"
@@ -181,6 +187,12 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             record = output / relative
             if not record.is_file():
                 raise FileNotFoundError(f"Resume requires {description}; rerun into a fresh output")
+        # The history database is mutated in place; a hard link shares its
+        # storage with another tree, so resuming would write past this lock.
+        if (output / "history" / "run.sqlite3").stat().st_nlink != 1:
+            raise FileNotFoundError(
+                "Resume requires the original output tree; rerun into a fresh output"
+            )
         # Everything this run may write must be absent or of the right kind,
         # and nothing anywhere in the tree may be a symlink: both would
         # redirect new durable state past this output's lock.
