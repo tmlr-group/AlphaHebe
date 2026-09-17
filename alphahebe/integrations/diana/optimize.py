@@ -10,6 +10,7 @@ import copy
 import fcntl
 import hashlib
 import json
+import os
 import secrets
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -207,10 +208,17 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
                 raise FileNotFoundError(
                     "Resume requires the original output tree; rerun into a fresh output"
                 )
-        if any(path.is_symlink() for path in output.rglob("*")):
+        if not os.access(output, os.R_OK):
             raise FileNotFoundError(
                 "Resume requires the original output tree; rerun into a fresh output"
             )
+        for path in output.rglob("*"):
+            # rglob silently skips unlistable directories, so an unreadable
+            # directory would hide symlinks from this sweep.
+            if path.is_symlink() or (path.is_dir() and not os.access(path, os.R_OK)):
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     lock_path = output / ".lock"
     if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
