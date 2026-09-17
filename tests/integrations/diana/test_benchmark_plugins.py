@@ -249,6 +249,7 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
                 overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
                 allow_score_non_ac=False,
+                case_results=[SimpleNamespace(judge_result=SimpleNamespace(value="ACCEPTED"))],
             )
 
         def public_eval(self, code, **kwargs):
@@ -328,12 +329,14 @@ def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
                 overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
                 allow_score_non_ac=False,
+                case_results=[SimpleNamespace(judge_result=SimpleNamespace(value="ACCEPTED"))],
             ),
             SimpleNamespace(
                 overall_absolute_score=1,
                 overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="WRONG_ANSWER"),
                 allow_score_non_ac=False,
+                case_results=[SimpleNamespace(judge_result=SimpleNamespace(value="WRONG_ANSWER"))],
             ),
         ]
     )
@@ -645,3 +648,85 @@ def test_ale_public_scoring_never_rewards_compilation_errors(monkeypatch):
     assert broken.score == scorer._failure_score
     assert broken.score < valid.score
     assert valid.score > 0
+
+
+def test_ale_public_scoring_never_rewards_all_non_accepted_results(monkeypatch):
+    """An empty accepted-case sum is not a measurement either.
+
+    On minimize problems every non-AC judge result yields an upstream
+    absolute score summed over zero accepted cases; without this guard the
+    transform would rank a submission that timed out on every public seed
+    as a perfect solution (round-36 review finding).
+    """
+    result_module = pytest.importorskip("ale_bench.result")
+    timeout_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.TIME_LIMIT_EXCEEDED,
+        message="",
+        absolute_score=0,
+        execution_time=10.0,
+        memory_usage=1024,
+    )
+    accepted_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.ACCEPTED,
+        message="",
+        absolute_score=40,
+        execution_time=0.01,
+        memory_usage=1024,
+    )
+    results = iter(
+        [
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[timeout_case, timeout_case],
+            ),
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[accepted_case, accepted_case],
+            ),
+        ]
+    )
+
+    class Session:
+        public_seeds = [1, 2]
+        _private_seeds = [3]
+
+        def public_eval(self, _code, **_kwargs):
+            return next(results)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=lambda **_: Session()), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_all_timeout",
+        "0",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "minimize",
+            "public_seed_count": 2,
+            "public_seeds_digest": ale_bench._digest_values([1, 2]),
+            "private_seeds_digest": ale_bench._digest_values([3]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+
+    timed_out = scorer.score(task, response("while(true){}"))
+    working = scorer.score(task, response("int main() { return 0; }"))
+
+    assert not timed_out.correct
+    assert timed_out.score == scorer._failure_score
+    assert timed_out.score < working.score
+    assert working.correct
