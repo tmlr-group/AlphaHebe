@@ -46,6 +46,18 @@ pinned gitlink together with `pin.json` once it is merged and reproduced —
 the SFT/GRPO arms then bind `training.harness` to the Pi capture path
 without CLI changes.
 
+Evaluation-trust counterpart (2026-09-17): AlphaDiana PR #92 classifies
+evaluation records *after* the Hebe scorer returns — `INTERNAL_ERROR` maps to
+`verifier_error` with null score/correct (never a reward), `COMPILATION_ERROR`
+stays a measured candidate failure with the configured failure score, and
+`single_rollout` consumers must require `score_status == "valid_scored"`
+before treating a reward as valid. Hebe's scorer-side guard — no reward
+without an accepted case, `judge_result` preserved in `score_metadata` —
+stays as defense in depth, per the seam agreed on issue #14. Pin-update
+obligation: once the pin moves past PR #92, Hebe's reward consumers must
+check `score_status`; the check is intentionally absent today because pin
+`3bdbb662` predates the field.
+
 Hebe's plan, pending the joint decision below: keep the in-process envelope
 path as the execution authority (it already provides isolation, replay and
 provenance), and treat `single_rollout` as the Diana-side debugging/manual
@@ -100,7 +112,12 @@ documented in `docs/benchmarks.md`.
 3. ALE-Bench judge capacity expectations (Docker workers, session duration)
    for grouped sampling sizes used by GRPO.
 4. EvoX train/test mode coverage: which problems support `test`-mode
-   evaluators, so Hebe can freeze valid promotion splits.
+   evaluators, so Hebe can freeze valid promotion splits. Partially answered
+   2026-09-17: Diana #92's validation record shows `third_autocorr_ineq`'s
+   official `evaluate.sh` ignores the mode argument, so its promotion is not
+   held-out evidence; per-problem mode behavior still needs validating
+   (`circle_packing` unverified) before Hebe ships a mode-respecting
+   example split.
 5. The HLE-Verified development/training protocol (if any) approved for
    optimization arms; until then Hebe rejects those combinations.
 
