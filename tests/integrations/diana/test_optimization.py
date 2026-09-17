@@ -560,6 +560,29 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     (deviant / "summary.json").mkdir()
     with pytest.raises(FileNotFoundError, match="original output tree"):
         run(configuration("http://unused"), deviant, resume=True, reflection=Reflection())
+    unlistable = tmp_path / "unlistable"
+    (unlistable / "history").mkdir(parents=True)
+    (unlistable / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (unlistable / "private").mkdir()
+    (unlistable / "private" / "history-access").write_text("test-token")
+    (unlistable / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (unlistable / "private" / f"{journal}-calls.json").write_text("{}")
+    hidden_victim = tmp_path / "hidden-victim"
+    hidden_victim.mkdir()
+    (unlistable / "history" / "blobs").symlink_to(hidden_victim)
+    os.chmod(unlistable / "history", 0o300)
+    try:
+        with pytest.raises(FileNotFoundError, match="original output tree"):
+            run(
+                configuration("http://unused"),
+                unlistable,
+                resume=True,
+                reflection=Reflection(),
+            )
+        assert list(hidden_victim.iterdir()) == []
+    finally:
+        os.chmod(unlistable / "history", 0o755)
     locked = tmp_path / "fifo-locked"
     (locked / "history").mkdir(parents=True)
     (locked / "history" / "run.sqlite3").write_bytes(b"placeholder")
