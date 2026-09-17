@@ -54,8 +54,10 @@ directly (subprocess mode), Hebe needs the pinned-revision update plus the
 identity fields listed below in its compact result.
 
 Feedback already actioned by Hebe from the 2026-09-16 review: the ALE-Bench
-public reward no longer scores COMPILATION_ERROR/INTERNAL_ERROR results
-(an unmeasured absolute score of 0 previously mapped to the maximum reward
+public reward no longer scores any result without an accepted case —
+COMPILATION_ERROR/INTERNAL_ERROR results, which upstream zeroes wholesale,
+and all-other-non-AC results, whose absolute score is an empty sum (an
+unmeasured absolute score of 0 previously mapped to the maximum reward
 under the minimize transform); the endpoint prerequisites (vLLM tool-call
 flags, DeepSeek `reasoning_effort: high` versus Qwen chat templates) are
 documented in `docs/baselines.md`; the EvoX single-file-problem scope is
