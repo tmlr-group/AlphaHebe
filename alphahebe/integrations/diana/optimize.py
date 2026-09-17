@@ -216,9 +216,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             # rglob silently skips unlistable directories, so an unreadable
             # directory would hide symlinks from this sweep; listing also needs
             # search permission for the lstat calls below to succeed.
-            if path.is_symlink() or (
-                path.is_dir() and not os.access(path, os.R_OK | os.X_OK)
-            ):
+            if path.is_symlink() or (path.is_dir() and not os.access(path, os.R_OK | os.X_OK)):
                 raise FileNotFoundError(
                     "Resume requires the original output tree; rerun into a fresh output"
                 )
