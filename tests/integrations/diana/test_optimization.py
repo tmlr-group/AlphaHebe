@@ -560,6 +560,43 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     (deviant / "summary.json").mkdir()
     with pytest.raises(FileNotFoundError, match="original output tree"):
         run(configuration("http://unused"), deviant, resume=True, reflection=Reflection())
+    unsearchable = tmp_path / "unsearchable"
+    (unsearchable / "history").mkdir(parents=True)
+    (unsearchable / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (unsearchable / "private").mkdir()
+    (unsearchable / "private" / "history-access").write_text("test-token")
+    (unsearchable / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (unsearchable / "private" / f"{journal}-calls.json").write_text("{}")
+    os.chmod(unsearchable / "history", 0o600)
+    try:
+        with pytest.raises(FileNotFoundError, match="original output tree"):
+            run(
+                configuration("http://unused"),
+                unsearchable,
+                resume=True,
+                reflection=Reflection(),
+            )
+    finally:
+        os.chmod(unsearchable / "history", 0o755)
+    shared = tmp_path / "shared-inode"
+    (shared / "history").mkdir(parents=True)
+    (shared / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (shared / "private").mkdir()
+    (shared / "private" / "history-access").write_text("test-token")
+    (shared / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (shared / "private" / f"{journal}-calls.json").write_text("{}")
+    twin = tmp_path / "hardlink-twin"
+    (twin / "history").mkdir(parents=True)
+    os.link(shared / "history" / "run.sqlite3", twin / "history" / "run.sqlite3")
+    (twin / "private").mkdir()
+    (twin / "private" / "history-access").write_text("test-token")
+    (twin / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (twin / "private" / f"{journal}-calls.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), twin, resume=True, reflection=Reflection())
     unlistable = tmp_path / "unlistable"
     (unlistable / "history").mkdir(parents=True)
     (unlistable / "history" / "run.sqlite3").write_bytes(b"placeholder")
