@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -519,21 +518,34 @@ def test_task_ids_follow_authority_and_algorithm(checkpoint: Path) -> None:
     assert task_ids(none, "promotion") == ("ale_bench_ahc027", "ale_bench_ahc026")
 
 
-def test_shipped_configurations_load_or_name_their_prerequisites() -> None:
+def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> None:
     repository = Path(__file__).parents[3] / "configs" / "baselines"
     assert repository.is_dir(), "shipped baseline configurations are missing"
     paths = sorted(repository.glob("*.yaml"))
     assert paths, "shipped baseline configuration set is empty"
     expected_failures = {
-        "pi_qwen_sft_ale.yaml": re.compile(r"checkpoint_path"),
-        "pi_qwen_grpo_ale.yaml": re.compile(r"checkpoint_path"),
-        "pi_qwen_gepa_evox.yaml": re.compile(r"repository_path"),
+        "pi_qwen_sft_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
+        "pi_qwen_grpo_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
+        "pi_qwen_gepa_evox.yaml": (
+            ("benchmark", "config"),
+            "repository_path",
+            r"repository_path",
+        ),
     }
     for path in paths:
         config = read_yaml(path)
         if path.name in expected_failures:
-            with pytest.raises(SpecificationError, match=expected_failures[path.name]):
-                load_spec(config, base_dir=repository)
+            # The placeholder prerequisite paths may genuinely exist on a
+            # provisioned machine; point them at guaranteed-missing paths so
+            # the named-prerequisite rejection holds everywhere.
+            sections, key, message = expected_failures[path.name]
+            local = json.loads(json.dumps(config))
+            section = local
+            for part in sections if isinstance(sections, tuple) else (sections,):
+                section = section[part]
+            section[key] = str(tmp_path / f"absent-{path.stem}")
+            with pytest.raises(SpecificationError, match=message):
+                load_spec(local, base_dir=repository)
             continue
         assert isinstance(load_spec(config, base_dir=repository), BaselineSpec)
 
