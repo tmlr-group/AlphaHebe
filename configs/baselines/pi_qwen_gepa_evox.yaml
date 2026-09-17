@@ -2,6 +2,13 @@
 # Qwen3.6-35B-A3B weights. Search uses train-mode evaluators, promotion uses
 # test-mode evaluators from the pinned SkyDiscover checkout's own verifiers.
 #
+# Held-out caveat: promotion independence depends on the selected evaluator
+# distinguishing train/test modes. third_autocorr_ineq's official evaluate.sh
+# ignores the mode argument (validated on A800; see Diana #92's validation
+# record), so this example's promotion replays the search evaluation. Treat
+# its promotion gate as confirmatory, not held-out evidence, until the
+# problem is switched to a mode-respecting evaluator.
+#
 # Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY.
 #
 # Required before running:
