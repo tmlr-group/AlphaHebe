@@ -32,6 +32,10 @@ class ModelOptimizationResult:
     selected_version: ArtifactVersion
     training_execution_id: str
     decision: PromotionDecision
+    # Aggregate protected-evaluation scores for the report projection; the
+    # item-level evidence itself stays private to the repository.
+    incumbent_score: float | None = None
+    candidate_score: float | None = None
 
 
 class ModelOptimizationController:
@@ -197,7 +201,14 @@ class ModelOptimizationController:
             idempotency_key="model-promotion",
         )
         return ModelOptimizationResult(
-            run_id, baseline, tuple(versions), chosen, execution_id, decision
+            run_id,
+            baseline,
+            tuple(versions),
+            chosen,
+            execution_id,
+            decision,
+            incumbent_score=incumbent.score,
+            candidate_score=candidate.score if candidate.status == "complete" else None,
         )
 
 

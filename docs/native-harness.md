@@ -129,8 +129,8 @@ ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
   python -m pytest tests/integrations/diana/test_native_harness.py -q
 ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
   python -m pytest tests -q -rs
-ruff check alphahebe tests examples
-ruff format --check alphahebe tests examples
+ruff check alphahebe tests examples scripts
+ruff format --check alphahebe tests examples scripts
 ```
 
 Without `ALPHADIANA_NATIVE_IMAGE`, real container tests explicitly skip. Delivery

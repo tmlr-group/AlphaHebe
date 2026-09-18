@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
@@ -32,7 +33,7 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.runs import RunRepository
+from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.models import export_model
 from alphahebe.runs.operations import export_artifact
 
@@ -114,12 +115,42 @@ def _agent_material(spec: BaselineSpec) -> dict:
     return material
 
 
+def _reject_task_cap(config: dict, inventory: int, authority: str) -> None:
+    """A task cap may never silently shrink an explicitly frozen inventory.
+
+    Mirrors the plugins' ``int(max_tasks)`` coercion: quoted or float caps
+    truncate on the worker, so they are coerced and checked here too instead
+    of bypassing the guard.
+    """
+    cap = config.get("max_tasks")
+    if cap is None:
+        return
+    if isinstance(cap, bool):
+        raise SpecificationError(
+            f"benchmark.config.max_tasks={cap!r} must be an integer task cap, not a boolean"
+        )
+    try:
+        cap = int(cap)
+    except (TypeError, ValueError, OverflowError):
+        raise SpecificationError(
+            f"benchmark.config.max_tasks={config['max_tasks']!r} is not an integer task cap"
+        ) from None
+    if cap < inventory:
+        raise SpecificationError(
+            f"benchmark.config.max_tasks={cap} would truncate the frozen "
+            f"{authority} inventory of {inventory} problems; raise the cap or "
+            "shrink the declared split instead of silently changing the "
+            "evaluated task set"
+        )
+
+
 def _benchmark_config(spec: BaselineSpec, authority: str) -> dict:
     config = dict(spec.benchmark.config)
     if spec.benchmark.name == "ale_bench":
         problems = _authority_problems(spec, authority)
         if not problems:
             raise SpecificationError(f"{authority} has an empty ALE-Bench problem set")
+        _reject_task_cap(config, len(problems), authority)
         config["problem_ids"] = list(problems)
     elif spec.benchmark.name == "evox_problems":
         mode = "train" if authority in ("search", "training") else "test"
@@ -127,6 +158,8 @@ def _benchmark_config(spec: BaselineSpec, authority: str) -> dict:
         problems = [item for item in config.get("problems", []) if item["id"] in selected]
         if not problems:
             raise SpecificationError(f"{authority} has an empty EvoX problem set")
+        # No cap check here: load_spec rejects a max_tasks key for evox as
+        # dead configuration the plugin would never honor.
         config["problems"] = [{**item, "mode": mode} for item in problems]
     return config
 
@@ -272,6 +305,16 @@ def _new_repository(output: Path) -> RunRepository:
     return RunRepository(output / "history", protected_access_token=access_path.read_text())
 
 
+def _execution_cost(repository: RunRepository, execution_id: str) -> dict | None:
+    """Report a recorded execution's measured cost, preserving unknown as null."""
+    try:
+        record = repository.get_execution(execution_id)
+    except (RepositoryError, KeyError):
+        return None
+    cost = record.cost
+    return dict(cost) if isinstance(cost, Mapping) and cost else None
+
+
 def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
     material = _agent_material(spec)
     envelope = EvaluationEnvelope(**_envelope_kwargs(spec, "promotion", credentials=True))
@@ -310,14 +353,32 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
             "before rerunning anything"
         )
     export_artifact(repository, baseline.version_id, output / "selected")
+    # Coverage counts distinct tasks, never task x sample records; the
+    # executor validates the reward vector as a clean cross-product. ALE and
+    # EvoX count against their frozen id-mapped inventories. HLE-Verified
+    # deliberately has no Diana task-id mapping (dataset identity governs
+    # it), so its task count is derived from the validated cross-product
+    # itself: records / declared samples-per-task.
+    records = len(evidence.rewards)
+    if spec.benchmark.name == "hle_verified":
+        # The structured field is the only knob that governs sampling (it is
+        # the envelope's validated top-level num_samples); benchmark.config
+        # copies are rejected at load time as dead configuration.
+        samples_per_task = spec.benchmark.num_samples
+        task_count, remainder = divmod(records, samples_per_task)
+    else:
+        covered = task_ids(spec, "promotion")
+        task_count = len(covered)
+        samples_per_task, remainder = divmod(records, task_count) if task_count else (0, records)
     summary = {
         "run_id": run_id,
         "algorithm": "none",
         "selected_version": baseline.version_id,
         "selected_execution": collector.execution_id_for("baseline"),
         "score": evidence.score,
-        "task_count": len(evidence.rewards),
-        "successes": sum(evidence.successes),
+        "task_count": task_count,
+        "samples_per_task": samples_per_task if remainder == 0 else None,
+        "successful_samples": sum(evidence.successes),
         "cost": {
             "prompt_tokens": evidence.cost.prompt_tokens,
             "completion_tokens": evidence.cost.completion_tokens,
@@ -409,9 +470,10 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         repository, result.selected_version.version_id, output / "exported-model"
     )
     final_candidate = result.candidate_versions[-1]
+    selected_is_candidate = result.selected_version.version_id == final_candidate.version_id
     exported_candidate = (
         export_model(repository, final_candidate.version_id, output / "exported-candidate")
-        if final_candidate.version_id != result.selected_version.version_id
+        if not selected_is_candidate
         else None
     )
     summary = {
@@ -425,6 +487,25 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
             "reason": result.decision.reason,
             "incumbent_execution": result.decision.incumbent_execution_id,
             "candidate_execution": result.decision.candidate_execution_id,
+        },
+        # Aggregate numeric outcomes for the unified report; item-level
+        # protected evidence stays in the private repository records, and
+        # unknown values are preserved as null rather than guessed.
+        "metrics": {
+            "incumbent_score": result.incumbent_score,
+            "candidate_score": result.candidate_score,
+            "selected_score": (
+                result.candidate_score if selected_is_candidate else result.incumbent_score
+            ),
+        },
+        "costs": {
+            "training": _execution_cost(repository, result.training_execution_id),
+            "incumbent_evaluation": _execution_cost(
+                repository, result.decision.incumbent_execution_id
+            ),
+            "candidate_evaluation": _execution_cost(
+                repository, result.decision.candidate_execution_id
+            ),
         },
         "artifacts": {
             "exported_model": str(exported),

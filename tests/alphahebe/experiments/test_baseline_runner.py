@@ -289,10 +289,12 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
                 candidate_versions=(version,),
                 decision=SimpleNamespace(
                     outcome="promoted",
-                    reason="candidate",
+                    reason="higher_promotion_score",
                     incumbent_execution_id="incumbent",
                     candidate_execution_id="candidate",
                 ),
+                incumbent_score=0.2,
+                candidate_score=0.8,
             )
 
     monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", StubEvaluator)
@@ -327,6 +329,17 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
         }
         assert exports == [("candidate-version", str(output / "exported-model"))]
         assert "exported_candidate" not in experiment["result"]["artifacts"]
+        assert experiment["result"]["metrics"] == {
+            "incumbent_score": 0.2,
+            "candidate_score": 0.8,
+            "selected_score": 0.8,
+        }
+        # Stub controller writes no executions; unknown costs stay null.
+        assert experiment["result"]["costs"] == {
+            "training": None,
+            "incumbent_evaluation": None,
+            "candidate_evaluation": None,
+        }
         assert wiring["request"].algorithm == algorithm
         assert wiring["request"].checkpoint.policy == checkpoint.policy
         assert experiment["result"]["algorithm"] == algorithm
@@ -353,8 +366,8 @@ def test_evaluation_arm_records_history_and_report(tmp_path, monkeypatch) -> Non
                 "complete",
                 artifact_digest=executed["digest"],
                 score=0.75,
-                rewards=(0.75,),
-                successes=(False,),
+                rewards=(0.75, 0.75),
+                successes=(False, True),
                 cost=ExecutionCost(prompt_tokens=10, completion_tokens=5, wall_seconds=1.0),
             )
 
@@ -363,6 +376,11 @@ def test_evaluation_arm_records_history_and_report(tmp_path, monkeypatch) -> Non
     experiment = run_baseline(spec, tmp_path / "run")
     assert executed["candidate_id"] == "baseline"
     assert experiment["result"]["score"] == 0.75
+    assert experiment["result"]["task_count"] == len(
+        load_spec(resolved_none_config()).benchmark.config["problem_ids"]
+    )
+    assert experiment["result"]["samples_per_task"] == 1
+    assert experiment["result"]["successful_samples"] == 1
     summary = json.loads((tmp_path / "run" / "summary.json").read_text())
     assert summary["selected_version"]
     report = json.loads((tmp_path / "run" / "experiment.json").read_text())
@@ -444,6 +462,8 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
                     incumbent_execution_id="incumbent-execution",
                     candidate_execution_id="candidate-execution",
                 ),
+                incumbent_score=0.2,
+                candidate_score=0.8,
             )
 
     monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", StubEvaluator)
@@ -464,3 +484,173 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
     artifacts = experiment["result"]["artifacts"]
     assert artifacts["exported_model"] == str(output / "exported-model")
     assert artifacts["exported_candidate"] == str(output / "exported-candidate")
+    assert experiment["result"]["metrics"] == {
+        "incumbent_score": 0.2,
+        "candidate_score": 0.8,
+        "selected_score": 0.2,
+    }
+
+
+def test_evaluation_arm_counts_tasks_separately_from_samples(tmp_path, monkeypatch) -> None:
+    """Two tasks sampled three times each is task_count 2, never 6."""
+    import alphahebe.experiments.runner as runner_module
+
+    class MultiSampleExecutor:
+        def __init__(self, root, envelope):
+            self.root = Path(root)
+            self.envelope = envelope
+            self.identity = {"executor": "stub"}
+
+        def execute(self, payload, *, candidate_id):
+            return ExecutionEvidence(
+                candidate_id,
+                "complete",
+                artifact_digest=hashlib.sha256(payload.content).hexdigest(),
+                score=0.5,
+                rewards=(0.5,) * 6,
+                successes=(True,) * 6,
+                cost=ExecutionCost(wall_seconds=1.0),
+            )
+
+    monkeypatch.setattr(runner_module, "DianaExecutor", MultiSampleExecutor)
+    config = resolved_none_config()
+    config["benchmark"]["num_samples"] = 3
+    spec = load_spec(config)
+    assert spec.benchmark.num_samples == 3
+    assert len(spec.benchmark.config["problem_ids"]) == 2
+    experiment = run_baseline(spec, tmp_path / "run")
+    assert experiment["result"]["task_count"] == 2
+    assert experiment["result"]["samples_per_task"] == 3
+    assert experiment["result"]["successful_samples"] == 6
+
+
+def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, monkeypatch) -> None:
+    """A max_tasks cap below the frozen split inventory is rejected loudly."""
+    import alphahebe.integrations.apollo.jobs as jobs
+    import alphahebe.integrations.diana.model_evaluation as model_evaluation
+
+    constructions = {"trainer": 0}
+
+    class NoTrainer:
+        def __init__(self, *args, **kwargs):
+            constructions["trainer"] += 1
+            raise AssertionError("training must never start under a truncated cap")
+
+    monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", NoTrainer)
+    monkeypatch.setattr(jobs, "ApolloTrainingBackend", NoTrainer)
+
+    from alphahebe.artifacts.model import ModelCheckpoint
+
+    checkpoint_directory = tmp_path / "checkpoint"
+    checkpoint_directory.mkdir()
+    (checkpoint_directory / "config.json").write_text("{}\n")
+    (checkpoint_directory / "tokenizer.json").write_text("{}\n")
+    checkpoint = ModelCheckpoint.capture(
+        checkpoint_directory,
+        format="huggingface-safetensors-full",
+        tokenizer_files=("tokenizer.json",),
+        template_files=("tokenizer.json",),
+    )
+    monkeypatch.setattr(
+        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+    )
+    config = ale_model_arm("sft", checkpoint=checkpoint_directory)
+    config["benchmark"]["config"]["problem_ids"] = ["ahc027", "ahc026", "ahc025"]
+    config["benchmark"]["train_problem_ids"] = ["ahc027"]
+    config["benchmark"]["heldout_problem_ids"] = ["ahc026", "ahc025"]
+    config["benchmark"]["config"]["max_tasks"] = 1
+    spec = load_spec(config)
+    # train [ahc027] fits the cap of 1, but the frozen held-out split
+    # [ahc026, ahc025] does not: the envelope build must reject it before
+    # any trainer or evaluator is constructed.
+    with pytest.raises(SpecificationError, match="would truncate the frozen"):
+        run_baseline(spec, tmp_path / "run")
+    assert constructions["trainer"] == 0
+
+    # A cap that covers every frozen authority inventory stays valid.
+    config["benchmark"]["config"]["max_tasks"] = 2
+    from alphahebe.experiments.runner import _benchmark_config
+
+    for authority in ("training", "promotion"):
+        built = _benchmark_config(load_spec(config), authority)
+        assert built["max_tasks"] == 2
+
+
+def test_execution_cost_preserves_missing_records_as_null() -> None:
+    from alphahebe.experiments.runner import _execution_cost
+
+    class FakeRepository:
+        def __init__(self, records):
+            self.records = records
+
+        def get_execution(self, execution_id):
+            record = self.records.get(execution_id)
+            if record is None:
+                from alphahebe.runs import RepositoryError
+
+                raise RepositoryError("no such execution")
+            return record
+
+    from types import SimpleNamespace
+
+    measured = SimpleNamespace(cost={"wall_seconds": 12.5})
+    repository = FakeRepository({"present": measured})
+    assert _execution_cost(repository, "present") == {"wall_seconds": 12.5}
+    assert _execution_cost(repository, "absent") is None
+    repository_empty = FakeRepository({"hollow": SimpleNamespace(cost={})})
+    assert _execution_cost(repository_empty, "hollow") is None
+
+
+def test_evaluation_arm_handles_the_protected_hle_audit(tmp_path, monkeypatch) -> None:
+    """HLE-Verified has no task-id mapping by design; the report still lands
+    after the paid audit instead of crashing at coverage derivation."""
+    import alphahebe.experiments.runner as runner_module
+
+    class HleStubExecutor:
+        def __init__(self, root, envelope):
+            self.root = Path(root)
+            self.envelope = envelope
+            self.identity = {"executor": "stub"}
+
+        def execute(self, payload, *, candidate_id):
+            return ExecutionEvidence(
+                candidate_id,
+                "complete",
+                artifact_digest=hashlib.sha256(payload.content).hexdigest(),
+                score=0.6,
+                rewards=(0.6,) * 4,
+                successes=(True, True, False, False),
+                cost=ExecutionCost(wall_seconds=2.0),
+            )
+
+    monkeypatch.setattr(runner_module, "DianaExecutor", HleStubExecutor)
+    config = resolved_none_config()
+    config["benchmark"] = {"name": "hle_verified", "config": {"max_tasks": 100}}
+    config["benchmark"]["num_samples"] = 2
+    spec = load_spec(config)
+    experiment = run_baseline(spec, tmp_path / "run")
+    assert experiment["result"]["task_count"] == 2
+    assert experiment["result"]["samples_per_task"] == 2
+    assert experiment["result"]["successful_samples"] == 2
+    assert (tmp_path / "run" / "summary.json").is_file()
+
+
+def test_task_cap_guard_covers_plugin_coerced_values(tmp_path) -> None:
+    """Quoted/float caps truncate on the worker; the guard coerces like the
+    plugins instead of letting the cap bypass the inventory check."""
+    from alphahebe.experiments.runner import _benchmark_config
+
+    config = ale_model_arm("sft", checkpoint=tmp_path)
+    config["benchmark"]["config"]["problem_ids"] = ["ahc027", "ahc026", "ahc025"]
+    config["benchmark"]["train_problem_ids"] = ["ahc027"]
+    config["benchmark"]["heldout_problem_ids"] = ["ahc026", "ahc025"]
+    for bad in ("1", 1.0):
+        config["benchmark"]["config"]["max_tasks"] = bad
+        with pytest.raises(SpecificationError, match="would truncate the frozen"):
+            _benchmark_config(load_spec(config), "promotion")
+    config["benchmark"]["config"]["max_tasks"] = True
+    with pytest.raises(SpecificationError, match="not a boolean"):
+        _benchmark_config(load_spec(config), "promotion")
+    config["benchmark"]["config"]["max_tasks"] = "3"
+    built = _benchmark_config(load_spec(config), "promotion")
+    assert built["max_tasks"] == "3"

@@ -1037,3 +1037,28 @@ def test_yaml_accepts_anchor_used_as_value_then_merge(tmp_path) -> None:
     assert loaded["base"] == {"x": 5}
     assert loaded["one"]["wrapped"] == {"x": 5}
     assert loaded["two"] == {"x": 5}
+
+
+def test_dead_num_samples_copy_in_benchmark_config_is_rejected() -> None:
+    """benchmark.config.num_samples is consumed by nothing; the structured
+    benchmark.num_samples governs sampling and coverage derivation."""
+    config = mutate(ALE_NONE, benchmark={"config": {"num_samples": 2}})
+    with pytest.raises(SpecificationError, match="not consumed"):
+        load_spec(config)
+
+
+def test_evox_rejects_a_dead_max_tasks_key(tmp_path) -> None:
+    config = mutate(
+        ALE_NONE,
+        benchmark={
+            "name": "evox_problems",
+            "config": {
+                "repository_path": str(tmp_path),
+                "revision": "r" * 40,
+                "problems": [{"id": "p1", "path": "benchmarks/math/p1", "mode": "train"}],
+            },
+        },
+    )
+    config["benchmark"]["config"]["max_tasks"] = 1
+    with pytest.raises(SpecificationError, match="does not consume"):
+        load_spec(config, base_dir=tmp_path)

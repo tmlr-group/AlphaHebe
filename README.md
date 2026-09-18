@@ -92,8 +92,8 @@ temporary workspaces and process groups are **not an OS security sandbox**.
 
 ```bash
 python -m pytest tests -q -rs
-ruff check alphahebe tests examples
-ruff format --check alphahebe tests examples
+ruff check alphahebe tests examples scripts
+ruff format --check alphahebe tests examples scripts
 python -m build
 ```
 

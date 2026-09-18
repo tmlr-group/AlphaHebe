@@ -616,7 +616,24 @@ def _inspected(predicate, path: str, label: str) -> bool:
 
 def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
     config = benchmark.config
+    if "num_samples" in config:
+        # Nothing consumes benchmark.config.num_samples; sampling breadth is
+        # governed by the structured benchmark.num_samples field that reaches
+        # the envelope. Accepting a dead copy here would let a divergent value
+        # silently misreport or crash coverage derivation after paid runs.
+        raise SpecificationError(
+            "benchmark.config.num_samples is not consumed; set the structured "
+            "benchmark.num_samples field instead"
+        )
     if benchmark.name == "evox_problems":
+        if "max_tasks" in config:
+            # The EvoX plugin never reads a task cap; the frozen problems list
+            # is the complete inventory. Accepting the key would imply a limit
+            # that does not exist.
+            raise SpecificationError(
+                "evox_problems does not consume benchmark.config.max_tasks; "
+                "the frozen problems list is the complete inventory"
+            )
         repository = _optional_str(config.get("repository_path"), "repository_path")
         if repository is None or not _inspected(Path.is_dir, repository, "repository_path"):
             raise SpecificationError(
