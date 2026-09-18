@@ -60,11 +60,13 @@ protocol, enforced before any execution:
 - **EvoX problems**: search uses `train`-mode evaluators, promotion uses
   `test`-mode evaluators from the same pinned SkyDiscover checkout. The
   promotion's independence rests entirely on the selected evaluators actually
-  distinguishing those modes: the validated `third_autocorr_ineq` evaluator
-  ignores the mode argument (Diana #92's validation record), so on that
-  problem promotion replays the search evaluation and is not held-out
-  evidence. Verify a problem's mode handling before relying on its promotion
-  gate, or treat its promotion score as confirmatory only.
+  distinguishing those modes, and at the pinned revision no validated problem
+  does: the SkyDiscover Python backend documents `mode` as ignored (covering
+  `circle_packing`), and `third_autocorr_ineq`'s `evaluate.sh` ignores the
+  argument (Diana #92's validation record) — so promotion currently replays
+  the search evaluation and is not held-out evidence. Treat every EvoX
+  promotion score as confirmatory only until an independent split protocol
+  is approved.
 - **HLE-Verified**: protected final audit; only `--algorithm none` may evaluate
   it. Optimization and training arms are rejected explicitly.
 

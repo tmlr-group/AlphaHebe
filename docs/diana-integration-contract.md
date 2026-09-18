@@ -51,7 +51,11 @@ evaluation records *after* the Hebe scorer returns — `INTERNAL_ERROR` maps to
 `verifier_error` with null score/correct (never a reward), `COMPILATION_ERROR`
 stays a measured candidate failure with the configured failure score, and
 `single_rollout` consumers must require `score_status == "valid_scored"`
-before treating a reward as valid. Hebe's scorer-side guard — no reward
+before treating a reward as valid. The 2026-09-18 review correction keeps
+evaluator-returned textual candidate verdicts as finite low scores
+(`correct=False`, `candidate_error` retained) while machinery sentinels,
+wrapper protocol errors, non-finite results and cleanup failures stay
+unscored. Hebe's scorer-side guard — no reward
 without an accepted case, `judge_result` preserved in `score_metadata` —
 stays as defense in depth, per the seam agreed on issue #14. Pin-update
 obligation: once the pin moves past PR #92, Hebe's reward consumers must
@@ -112,12 +116,16 @@ documented in `docs/benchmarks.md`.
 3. ALE-Bench judge capacity expectations (Docker workers, session duration)
    for grouped sampling sizes used by GRPO.
 4. EvoX train/test mode coverage: which problems support `test`-mode
-   evaluators, so Hebe can freeze valid promotion splits. Partially answered
-   2026-09-17: Diana #92's validation record shows `third_autocorr_ineq`'s
-   official `evaluate.sh` ignores the mode argument, so its promotion is not
-   held-out evidence; per-problem mode behavior still needs validating
-   (`circle_packing` unverified) before Hebe ships a mode-respecting
-   example split.
+   evaluators, so Hebe can freeze valid promotion splits. Answered
+   2026-09-18, negative for the validated problems: the SkyDiscover Python
+   backend documents `mode` as ignored
+   (`skydiscover/evaluation/evaluator.py:101-109`, covering `circle_packing`)
+   and `third_autocorr_ineq`'s `evaluate.sh:5` ignores the argument — neither
+   provides a train/test split, and no other problem is certified. An
+   independent EvoX promotion protocol (problem pair, alternate seeds, or an
+   approved evaluator change) is an integration/experimental-design decision
+   for the counterparts; until one is approved, Hebe marks every EvoX
+   promotion as confirmatory only.
 5. The HLE-Verified development/training protocol (if any) approved for
    optimization arms; until then Hebe rejects those combinations.
 
