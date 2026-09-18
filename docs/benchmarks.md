@@ -160,24 +160,40 @@ normalized answer fragment. The selected complete model output is then parsed
 by the pinned SkyDiscover checkout's own `parse_full_rewrite()` implementation
 before evaluation.
 
-An upstream error is not a measured low score. The scorer raises
-`EvoXEvaluationError` (`error_type: verifier_error`) for exceptions, malformed
-results, non-finite scores, cleanup failures, error metrics/artifacts, and
-non-success container statuses. Runner records these as failed evaluations;
-the executor rejects the run rather than publishing a negative reward. The
-partial response retains `metadata.evox_evaluation` for diagnosis. Valid zero
-scores remain valid, and an empty candidate retains its candidate-failure score.
-SkyDiscover's generic errors do not reliably distinguish faulty candidate code
-from evaluator infrastructure, so these ambiguous results are conservatively
-excluded until a problem-specific attribution contract exists.
+At SkyDiscover `700711ec4c37d0be677456f66d38461310c0bcf8`, distinguish
+evaluator-returned candidate verdicts from evaluator machinery failures:
 
-Historical records from the old adapter may have lost textual `metrics.error`
-while retaining a numeric fallback. They cannot be repaired from the remaining
-number: rerun them before using them as optimization or training evidence.
+- Returned textual errors (invalid shapes, candidate timeout, invalid Python)
+  are measured candidate failures: `correct=False`, the finite `combined_score`
+  when present, otherwise configured `failure_score`. The message is retained
+  as `score_metadata.candidate_error`, not the reserved scorer-exception key
+  `score_metadata.error`. Validity zero also makes `correct=False`.
+- The original container `wrapper.py` moves returned text errors into artifacts
+  and sets `status=error`. This returned-verdict case is still a candidate score.
+  Raised wrapper exceptions include `traceback`; non-dict returns use the
+  explicit `evaluate() returned ...` protocol error. Those are not candidate scores.
+- Numeric `metrics.error` is the machinery sentinel (outer timeout, exhausted
+  retries, disk failures). It, other non-success statuses, malformed/non-finite
+  results, exceptions and propagated cleanup failures raise `EvoXEvaluationError`
+  (`verifier_error`), without a reward. These checks precede candidate verdicts.
+  Partial responses retain `metadata.evox_evaluation` for diagnosis.
 
-The pinned `third_autocorr_ineq/evaluator/evaluate.sh` ignores the supplied mode;
-changing `train` to `test` does **not** establish an independent held-out split
-for this problem. Approve a separate split protocol before final promotion.
+This follows the pinned evaluator/wrapper contract, not error-message keyword
+guessing such as treating any occurrence of "timeout" as infrastructure failure.
+An evaluator that catches an internal fault and reports it exactly as a candidate
+verdict cannot be distinguished by this adapter; upstream attribution would need
+to change. Empty candidates retain their existing low score.
+
+Historical `artifact_keys` alone cannot distinguish wrapper failures from
+returned candidate errors. Do not infer machinery failure from the key name;
+rerun ambiguous rows when their original attribution is required.
+
+Neither validated path supplies independent train/test evidence. The Python
+backend explicitly ignores `mode` (including `circle_packing/evaluator.py`), and
+`third_autocorr_ineq/evaluator/evaluate.sh` ignores it too. Changing `train` to
+`test` merely repeats the same objective, not an independent held-out split.
+No mode-respecting replacement is certified here; approve a separate split
+protocol before final promotion.
 
 The current adapter handles single-file program or prompt tasks. Resolver-based,
 Harbor, GPU, and multi-file tasks need a task-specific adapter and dependencies;

@@ -265,6 +265,8 @@ class EvoXProblemsScorer(Scorer):
 
     def setup(self, config: dict) -> None:
         self._failure_score = float(config.get("failure_score", self._failure_score))
+        if not math.isfinite(self._failure_score):
+            raise ValueError("EvoX Problems failure_score must be finite")
 
     def score(self, task: Any, response: Any) -> ScoreResult:
         expected = str(task.ground_truth)
@@ -317,15 +319,34 @@ class EvoXProblemsScorer(Scorer):
                         mode=str(task.metadata["mode"]),
                     )
                 )
-            # Check before filtering numeric metrics: upstream Python evaluators
-            # return text errors, while the container protocol uses artifacts.
-            # Neither protocol reliably attributes an error to the candidate.
+            # Pinned Python evaluators return textual candidate verdicts, while
+            # evaluator machinery returns a numeric error sentinel. The original
+            # container wrapper moves a returned text error into artifacts and
+            # sets status=error; raised exceptions additionally carry traceback.
             status = result.artifacts.get("status", "success")
-            if "error" in result.metrics or "error" in result.artifacts or status != "success":
+            metric_error = result.metrics.get("error")
+            artifact_error = result.artifacts.get("error")
+            machinery_error = (
+                ("error" in result.metrics and not isinstance(metric_error, str))
+                or ("error" in result.artifacts and not isinstance(artifact_error, str))
+                or any(key in result.artifacts for key in ("traceback", "exit_code", "raw_output"))
+                or (
+                    isinstance(artifact_error, str)
+                    and artifact_error.startswith("evaluate() returned ")
+                )
+            )
+            returned_error = isinstance(metric_error, str) or isinstance(artifact_error, str)
+            if machinery_error or (
+                status != "success" and not (status == "error" and returned_error)
+            ):
                 raise EvoXEvaluationError(
                     response, "result", "SkyDiscover returned an unsuccessful evaluation"
                 )
-            score = float(result.metrics["combined_score"])
+            score = float(
+                result.metrics.get("combined_score", self._failure_score)
+                if returned_error
+                else result.metrics["combined_score"]
+            )
             if not math.isfinite(score):
                 raise ValueError("EvoX Problems evaluator returned a non-finite score")
             metadata = {
@@ -338,8 +359,14 @@ class EvoXProblemsScorer(Scorer):
                 },
                 "artifact_keys": sorted(result.artifacts),
             }
+            if returned_error:
+                # Keep the verdict as diagnostic metadata, not the reserved
+                # top-level error key used for scorer machinery exceptions.
+                metadata["candidate_error"] = (
+                    metric_error if isinstance(metric_error, str) else artifact_error
+                )
             return ScoreResult(
-                True,
+                not returned_error and result.metrics.get("validity", 1.0) != 0.0,
                 score,
                 expected,
                 "<submitted source>",
