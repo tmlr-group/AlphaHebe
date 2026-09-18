@@ -600,3 +600,98 @@ def test_exhausted_hle_judge_failure_invalidates_private_evidence(
     assert record["error"]["error_type"] == "hle_judge_unavailable"
     assert record["metadata"]["hle_judge"]["valid_evaluation"] is False
     assert "502" in record["metadata"]["hle_judge"]["error"]
+
+
+def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
+    """Protected evaluation launches the configured interpreter and GPU scope.
+
+    With the parent confined to GPU 7 and the executor configured for GPU 3,
+    the worker command must use the bound interpreter, GPU 3 and the
+    configured library path — never the parent runtime or inherited device.
+    """
+    import alphahebe.integrations.diana.execution as execution_module
+    from alphahebe.artifacts import ArtifactPayload
+
+    interpreter = tmp_path / "venv-python"
+    interpreter.write_text("#!/bin/sh\n")
+    interpreter.chmod(0o755)
+    executor = DianaExecutor(
+        tmp_path / "bound", envelope(), python=interpreter, gpu="3", library_path="/opt/model-libs"
+    )
+    assert executor.identity["launch"] == {
+        "python": str(interpreter),
+        "gpu": "3",
+        "library_path": "/opt/model-libs",
+    }
+
+    captured = {}
+
+    def fake_popen(argv, **kwargs):
+        captured["argv"] = list(argv)
+        captured["env"] = dict(kwargs["env"])
+        raise RuntimeError("launch-probe")
+
+    monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
+    payload = ArtifactPayload(
+        b"probe",
+        artifact_kind="agent-config",
+        provider="test",
+        media_type="application/json",
+        schema_version="1",
+        codec="diana",
+        codec_version="1",
+    )
+    evidence, result = executor._run_material(
+        payload, {"name": "probe-agent", "config": {}}, candidate_id="probe"
+    )
+    assert evidence.status == "failed"
+    assert result is None
+    assert captured["argv"][:3] == [
+        str(interpreter),
+        "-m",
+        "alphahebe.integrations.diana.worker",
+    ]
+    assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "3"
+    assert captured["env"]["LD_LIBRARY_PATH"] == "/opt/model-libs"
+
+
+def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch):
+    """Without a configured runtime the parent interpreter and GPU stay."""
+    import alphahebe.integrations.diana.execution as execution_module
+    from alphahebe.artifacts import ArtifactPayload
+
+    executor = DianaExecutor(tmp_path / "default", envelope())
+    assert executor.python is None and executor.gpu is None
+    captured = {}
+
+    def fake_popen(argv, **kwargs):
+        captured["argv"] = list(argv)
+        captured["env"] = dict(kwargs["env"])
+        raise RuntimeError("launch-probe")
+
+    monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "5")
+    payload = ArtifactPayload(
+        b"probe",
+        artifact_kind="agent-config",
+        provider="test",
+        media_type="application/json",
+        schema_version="1",
+        codec="diana",
+        codec_version="1",
+    )
+    evidence, _ = executor._run_material(
+        payload, {"name": "probe-agent", "config": {}}, candidate_id="probe"
+    )
+    assert evidence.status == "failed"
+    assert captured["argv"][0] == sys.executable
+    assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "5"
+    assert "LD_LIBRARY_PATH" not in captured["env"]
+
+
+def test_executor_rejects_invalid_runtime_selection(tmp_path):
+    with pytest.raises(ValueError, match="installed executable"):
+        DianaExecutor(tmp_path / "missing-python", envelope(), python=tmp_path / "absent")
+    with pytest.raises(ValueError, match="physical GPU index"):
+        DianaExecutor(tmp_path / "bad-gpu", envelope(), gpu="all")

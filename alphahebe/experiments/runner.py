@@ -383,10 +383,16 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         seed=training.seed,
         device=training.device,
         harness=harness,
+        python=training.python,
+        gpu=training.gpu,
+        library_path=training.library_path,
     )
     # GRPO samples through the trainer's native single-turn token client; the
     # configured checkpoint-v1 harness serves promotion evaluation for both
-    # algorithms (verify_lifecycle.py established this wiring).
+    # algorithms (verify_lifecycle.py established this wiring). Promotion
+    # evaluation is bound to the same configured interpreter, GPU and library
+    # path as training, so a training success can never be followed by an
+    # evaluation that silently runs a different runtime or device.
     trainer = ApolloTrainingBackend(
         training.python,
         output / "jobs",
@@ -397,15 +403,23 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         library_path=training.library_path,
     )
     result = ModelOptimizationController(repository, trainer, evaluator).run(run_id, request)
+    # The selected version is the deliverable; the final trained candidate is
+    # exported under its own name only when the gate did not select it.
     exported = export_model(
-        repository, result.candidate_versions[-1].version_id, output / "exported-model"
+        repository, result.selected_version.version_id, output / "exported-model"
+    )
+    final_candidate = result.candidate_versions[-1]
+    exported_candidate = (
+        export_model(repository, final_candidate.version_id, output / "exported-candidate")
+        if final_candidate.version_id != result.selected_version.version_id
+        else None
     )
     summary = {
         "run_id": run_id,
         "algorithm": algorithm,
         "training_execution": result.training_execution_id,
         "selected_version": result.selected_version.version_id,
-        "candidate_version": result.candidate_versions[-1].version_id,
+        "candidate_version": final_candidate.version_id,
         "decision": {
             "outcome": result.decision.outcome,
             "reason": result.decision.reason,
@@ -414,6 +428,11 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         },
         "artifacts": {
             "exported_model": str(exported),
+            **(
+                {"exported_candidate": str(exported_candidate)}
+                if exported_candidate is not None
+                else {}
+            ),
             "history": str(output / "history"),
             "jobs": str(output / "jobs"),
         },

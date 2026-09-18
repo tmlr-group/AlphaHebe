@@ -123,16 +123,41 @@ class EvaluationEnvelope:
 class DianaExecutor:
     """Run each candidate in a fresh evaluator process with its own private outputs."""
 
-    def __init__(self, output_root: str | Path, envelope: EvaluationEnvelope):
+    def __init__(
+        self,
+        output_root: str | Path,
+        envelope: EvaluationEnvelope,
+        *,
+        python: str | Path | None = None,
+        gpu: str | None = None,
+        library_path: str | None = None,
+    ):
         self.root = Path(output_root).resolve()
         self.envelope = envelope
         self.runtime = verify_runtime()
+        if python is not None:
+            self.python = Path(python).absolute()
+            if not self.python.is_file() or not os.access(self.python, os.X_OK):
+                raise ValueError("evaluation python must be an installed executable")
+        else:
+            self.python = None
+        if gpu is not None and not re.fullmatch(r"[0-9]+", gpu):
+            raise ValueError("explicitly select one physical GPU index")
+        if library_path is not None and not isinstance(library_path, str):
+            raise ValueError("evaluation library path must be a string")
+        self.gpu = gpu
+        self.library_path = library_path
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.identity = {
             **envelope.public_identity(),
             "runtime": self.runtime,
             "implementation": implementation_identity(),
             "plugin_code": plugin_identity(envelope.imports),
+            "launch": {
+                "python": str(self.python) if self.python is not None else None,
+                "gpu": self.gpu,
+                "library_path": self.library_path,
+            },
             "cost_coverage": {
                 "wall_seconds": "measured",
                 "tokens": "provider-reported; absent values use canonical zero defaults",
@@ -240,15 +265,24 @@ class DianaExecutor:
                 "LC_ALL",
                 "XDG_RUNTIME_DIR",
                 "SYSTEMROOT",
-                # Keep the caller's GPU confinement in model-capable harnesses.
+                # Keep the caller's GPU confinement in model-capable harnesses
+                # unless an explicit GPU was selected for this executor.
                 "CUDA_VISIBLE_DEVICES",
             }
         }
+        if self.gpu is not None:
+            # The trainer's GPU selection is authoritative for promotion
+            # evaluation too; never let a different inherited confinement
+            # silently move protected evaluation onto another device.
+            process_env["CUDA_VISIBLE_DEVICES"] = self.gpu
+        if self.library_path is not None:
+            process_env["LD_LIBRARY_PATH"] = self.library_path
+        interpreter = str(self.python) if self.python is not None else sys.executable
         try:
             with (destination / "worker.log").open("xb") as log:
                 process = subprocess.Popen(
                     [
-                        sys.executable,
+                        interpreter,
                         "-m",
                         "alphahebe.integrations.diana.worker",
                         str(request_path),
