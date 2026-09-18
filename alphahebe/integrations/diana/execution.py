@@ -120,6 +120,39 @@ class EvaluationEnvelope:
         }
 
 
+_WORKER_ENV_KEYS = {
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "XDG_RUNTIME_DIR",
+    "SYSTEMROOT",
+    # Keep the caller's GPU confinement in model-capable harnesses unless an
+    # explicit GPU was selected for this executor.
+    "CUDA_VISIBLE_DEVICES",
+}
+
+_IDENTITY_PROBE_TIMEOUT_S = 300.0
+
+# Runs inside the configured interpreter: the worker validates its own
+# runtime/implementation/plugin identities against exactly these values, so
+# they must be collected in the environment that will actually execute.
+_IDENTITY_PROBE = (
+    "import json, sys\n"
+    "from alphahebe.integrations.diana.provenance import (\n"
+    "    implementation_identity,\n"
+    "    plugin_identity,\n"
+    "    verify_runtime,\n"
+    ")\n"
+    "print(json.dumps({\n"
+    '    "runtime": verify_runtime(),\n'
+    '    "implementation": implementation_identity(),\n'
+    '    "plugin_code": plugin_identity(tuple(sys.argv[1:])),\n'
+    "}))\n"
+)
+
+
 class DianaExecutor:
     """Run each candidate in a fresh evaluator process with its own private outputs."""
 
@@ -134,7 +167,6 @@ class DianaExecutor:
     ):
         self.root = Path(output_root).resolve()
         self.envelope = envelope
-        self.runtime = verify_runtime()
         if python is not None:
             self.python = Path(python).absolute()
             if not self.python.is_file() or not os.access(self.python, os.X_OK):
@@ -147,12 +179,20 @@ class DianaExecutor:
             raise ValueError("evaluation library path must be a string")
         self.gpu = gpu
         self.library_path = library_path
+        if self.python is None:
+            # The worker inherits this process's interpreter, so the parent's
+            # own identities are the ones it will validate against.
+            self.runtime = verify_runtime()
+            implementation = implementation_identity()
+            plugin_code = plugin_identity(envelope.imports)
+        else:
+            self.runtime, implementation, plugin_code = self._probe_worker_identity()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.identity = {
             **envelope.public_identity(),
             "runtime": self.runtime,
-            "implementation": implementation_identity(),
-            "plugin_code": plugin_identity(envelope.imports),
+            "implementation": implementation,
+            "plugin_code": plugin_code,
             "launch": {
                 "python": str(self.python) if self.python is not None else None,
                 "gpu": self.gpu,
@@ -166,6 +206,66 @@ class DianaExecutor:
             },
         }
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
+
+    def _launch_environment(self) -> dict[str, str]:
+        env = {key: value for key, value in os.environ.items() if key in _WORKER_ENV_KEYS}
+        if self.gpu is not None:
+            # The trainer's GPU selection is authoritative for promotion
+            # evaluation too; never let a different inherited confinement
+            # silently move protected evaluation onto another device.
+            env["CUDA_VISIBLE_DEVICES"] = self.gpu
+        if self.library_path is not None:
+            env["LD_LIBRARY_PATH"] = self.library_path
+        return env
+
+    def _probe_worker_identity(self) -> tuple[dict, dict, dict]:
+        """Collect the worker identities from the configured environment.
+
+        The probe runs the exact interpreter and launch environment the
+        worker will use, so the frozen identity can never describe a
+        different Python or dependency set than the one that executes.
+        Failing here is a preflight rejection: an environment that cannot
+        report the worker identity could not run the worker either.
+        """
+        try:
+            probe = subprocess.run(
+                [str(self.python), "-c", _IDENTITY_PROBE, *self.envelope.imports],
+                env=self._launch_environment(),
+                capture_output=True,
+                text=True,
+                timeout=_IDENTITY_PROBE_TIMEOUT_S,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} could not be probed "
+                f"({type(exc).__name__}); the configured environment must be "
+                "able to run the Diana worker"
+            ) from exc
+        if probe.returncode != 0:
+            reason = (probe.stderr.strip().splitlines() or [""])[-1][:200]
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} failed to report the "
+                f"worker identity: {reason or 'no diagnostics'}"
+            )
+        try:
+            reported = json.loads(probe.stdout)
+            runtime = reported["runtime"]
+            implementation = reported["implementation"]
+            plugin_code = reported["plugin_code"]
+            if (
+                not isinstance(runtime, dict)
+                or not isinstance(runtime.get("commit"), str)
+                or not isinstance(implementation, dict)
+                or not isinstance(plugin_code, dict)
+                or not all(isinstance(v, str) for v in plugin_code.values())
+            ):
+                raise ValueError("malformed identity report")
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} reported an unusable "
+                f"worker identity: {type(exc).__name__}"
+            ) from exc
+        return runtime, implementation, plugin_code
 
     def execute(
         self, payload: ArtifactPayload, *, candidate_id: str, timeout_s: float | None = None
@@ -253,30 +353,7 @@ class DianaExecutor:
         request["scorer_credentials"] = scorer_credentials
         with request_path.open("x") as output:
             output.write(canonical_bytes(request).decode())
-        process_env = {
-            key: value
-            for key, value in os.environ.items()
-            if key
-            in {
-                "PATH",
-                "HOME",
-                "TMPDIR",
-                "LANG",
-                "LC_ALL",
-                "XDG_RUNTIME_DIR",
-                "SYSTEMROOT",
-                # Keep the caller's GPU confinement in model-capable harnesses
-                # unless an explicit GPU was selected for this executor.
-                "CUDA_VISIBLE_DEVICES",
-            }
-        }
-        if self.gpu is not None:
-            # The trainer's GPU selection is authoritative for promotion
-            # evaluation too; never let a different inherited confinement
-            # silently move protected evaluation onto another device.
-            process_env["CUDA_VISIBLE_DEVICES"] = self.gpu
-        if self.library_path is not None:
-            process_env["LD_LIBRARY_PATH"] = self.library_path
+        process_env = self._launch_environment()
         interpreter = str(self.python) if self.python is not None else sys.executable
         try:
             with (destination / "worker.log").open("xb") as log:

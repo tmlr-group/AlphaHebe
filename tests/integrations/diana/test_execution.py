@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -602,6 +603,28 @@ def test_exhausted_hle_judge_failure_invalidates_private_evidence(
     assert "502" in record["metadata"]["hle_judge"]["error"]
 
 
+def _stub_worker_interpreter(path):
+    """An executable that answers the identity probe like a foreign worker env."""
+    import json as _json
+
+    report = _json.dumps(
+        {
+            "runtime": {"commit": "stub-pin", "package": "alphadiana", "runtime": "stub"},
+            "implementation": {
+                "package": "alphahebe",
+                "version": "0.0.stub",
+                "code_digest": "0" * 64,
+                "python": "9.9.stub",
+                "dependencies": {},
+            },
+            "plugin_code": {},
+        }
+    )
+    path.write_text(f"#!/bin/sh\nprintf '%s' {_json.dumps(report)}\n")
+    path.chmod(0o755)
+    return path
+
+
 def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
     """Protected evaluation launches the configured interpreter and GPU scope.
 
@@ -612,9 +635,7 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
     import alphahebe.integrations.diana.execution as execution_module
     from alphahebe.artifacts import ArtifactPayload
 
-    interpreter = tmp_path / "venv-python"
-    interpreter.write_text("#!/bin/sh\n")
-    interpreter.chmod(0o755)
+    interpreter = _stub_worker_interpreter(tmp_path / "venv-python")
     executor = DianaExecutor(
         tmp_path / "bound", envelope(), python=interpreter, gpu="3", library_path="/opt/model-libs"
     )
@@ -623,12 +644,15 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
         "gpu": "3",
         "library_path": "/opt/model-libs",
     }
+    assert executor.identity["implementation"]["python"] == "9.9.stub"
+    assert executor.identity["runtime"]["commit"] == "stub-pin"
 
     captured = {}
 
     def fake_popen(argv, **kwargs):
         captured["argv"] = list(argv)
         captured["env"] = dict(kwargs["env"])
+        captured["request"] = json.loads(Path(argv[3]).read_text())
         raise RuntimeError("launch-probe")
 
     monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
@@ -654,6 +678,10 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
     ]
     assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "3"
     assert captured["env"]["LD_LIBRARY_PATH"] == "/opt/model-libs"
+    # The request the worker validates itself against carries the identity the
+    # configured (stub) environment reported, not the parent's.
+    assert captured["request"]["implementation"]["python"] == "9.9.stub"
+    assert captured["request"]["plugin_code"] == {}
 
 
 def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch):
@@ -695,3 +723,48 @@ def test_executor_rejects_invalid_runtime_selection(tmp_path):
         DianaExecutor(tmp_path / "missing-python", envelope(), python=tmp_path / "absent")
     with pytest.raises(ValueError, match="physical GPU index"):
         DianaExecutor(tmp_path / "bad-gpu", envelope(), gpu="all")
+
+
+def test_executor_identity_comes_from_the_configured_environment(tmp_path):
+    """A configured interpreter's own report is the frozen identity, so the
+    worker handshake matches across distinct parent/worker environments."""
+    from alphahebe.integrations.diana.provenance import implementation_identity
+
+    interpreter = _stub_worker_interpreter(tmp_path / "venv-python")
+    executor = DianaExecutor(tmp_path / "cross-env", envelope(), python=interpreter)
+    assert executor.identity["implementation"]["python"] == "9.9.stub"
+    assert executor.identity["implementation"]["python"] != implementation_identity()["python"]
+    assert executor.identity["plugin_code"] == {}
+    assert executor.runtime == {
+        "commit": "stub-pin",
+        "package": "alphadiana",
+        "runtime": "stub",
+    }
+
+
+def test_executor_preflight_rejects_a_broken_configured_interpreter(tmp_path):
+    broken = tmp_path / "broken-python"
+    broken.write_text("#!/bin/sh\necho 'traceback of doom' >&2\nexit 3\n")
+    broken.chmod(0o755)
+    with pytest.raises(ValueError, match="traceback of doom"):
+        DianaExecutor(tmp_path / "broken", envelope(), python=broken)
+
+    garbage = tmp_path / "garbage-python"
+    garbage.write_text("#!/bin/sh\nprintf 'not-json'\n")
+    garbage.chmod(0o755)
+    with pytest.raises(ValueError, match="unusable worker identity"):
+        DianaExecutor(tmp_path / "garbage", envelope(), python=garbage)
+
+
+def test_worker_still_rejects_a_stale_recorded_identity():
+    """The provenance check itself must stay strict across environments."""
+    from alphahebe.integrations.diana import worker
+    from alphahebe.integrations.diana.provenance import implementation_identity, plugin_identity
+
+    request = {
+        "implementation": {**implementation_identity(), "python": "0.0.0-foreign"},
+        "plugin_code": plugin_identity(()),
+        "imports": [],
+    }
+    with pytest.raises(RuntimeError, match="identity was recorded"):
+        worker.run_request(request)
