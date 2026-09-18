@@ -25,6 +25,21 @@ _REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
 
 
+class EvoXEvaluationError(RuntimeError):
+    """No attributable candidate measurement; Runner must record an error."""
+
+    error_type = "verifier_error"
+
+    def __init__(self, response: Any, stage: str, message: str) -> None:
+        super().__init__(message)
+        self.stage = stage
+        self.partial_response = response
+        response.metadata = {
+            **response.metadata,
+            "evox_evaluation": {"valid_evaluation": False, "failure_stage": stage},
+        }
+
+
 def _git(root: Path, *arguments: str) -> str:
     return subprocess.check_output(
         ["git", "-C", str(root), *arguments],
@@ -250,6 +265,8 @@ class EvoXProblemsScorer(Scorer):
 
     def setup(self, config: dict) -> None:
         self._failure_score = float(config.get("failure_score", self._failure_score))
+        if not math.isfinite(self._failure_score):
+            raise ValueError("EvoX Problems failure_score must be finite")
 
     def score(self, task: Any, response: Any) -> ScoreResult:
         expected = str(task.ground_truth)
@@ -302,13 +319,36 @@ class EvoXProblemsScorer(Scorer):
                         mode=str(task.metadata["mode"]),
                     )
                 )
-            score = float(result.metrics["combined_score"])
+            # Pinned Python evaluators return textual candidate verdicts, while
+            # evaluator machinery returns a numeric error sentinel. The original
+            # container wrapper moves a returned text error into artifacts and
+            # sets status=error; raised exceptions additionally carry traceback.
+            status = result.artifacts.get("status", "success")
+            metric_error = result.metrics.get("error")
+            artifact_error = result.artifacts.get("error")
+            machinery_error = (
+                ("error" in result.metrics and not isinstance(metric_error, str))
+                or ("error" in result.artifacts and not isinstance(artifact_error, str))
+                or any(key in result.artifacts for key in ("traceback", "exit_code", "raw_output"))
+                or (
+                    isinstance(artifact_error, str)
+                    and artifact_error.startswith("evaluate() returned ")
+                )
+            )
+            returned_error = isinstance(metric_error, str) or isinstance(artifact_error, str)
+            if machinery_error or (
+                status != "success" and not (status == "error" and returned_error)
+            ):
+                raise EvoXEvaluationError(
+                    response, "result", "SkyDiscover returned an unsuccessful evaluation"
+                )
+            score = float(
+                result.metrics.get("combined_score", self._failure_score)
+                if returned_error
+                else result.metrics["combined_score"]
+            )
             if not math.isfinite(score):
                 raise ValueError("EvoX Problems evaluator returned a non-finite score")
-            failed = "error" in result.metrics or result.artifacts.get("status") in {
-                "error",
-                "timeout",
-            }
             metadata = {
                 "revision": revision,
                 "mode": task.metadata["mode"],
@@ -319,26 +359,36 @@ class EvoXProblemsScorer(Scorer):
                 },
                 "artifact_keys": sorted(result.artifacts),
             }
+            if returned_error:
+                # Keep the verdict as diagnostic metadata, not the reserved
+                # top-level error key used for scorer machinery exceptions.
+                metadata["candidate_error"] = (
+                    metric_error if isinstance(metric_error, str) else artifact_error
+                )
             return ScoreResult(
-                not failed,
-                score if not failed else self._failure_score,
+                not returned_error and result.metrics.get("validity", 1.0) != 0.0,
+                score,
                 expected,
                 "<submitted source>",
                 "",
                 metadata,
             )
+        except EvoXEvaluationError:
+            raise
         except Exception as exc:
-            return ScoreResult(
-                False,
-                self._failure_score,
-                expected,
-                "<submitted source>",
-                f"EvoX Problems evaluation failed: {type(exc).__name__}",
-                {"error": str(exc)},
-            )
+            raise EvoXEvaluationError(
+                response, "execution", f"SkyDiscover evaluation failed ({type(exc).__name__})"
+            ) from None
         finally:
             if evaluator is not None:
-                evaluator.close()
+                try:
+                    evaluator.close()
+                except Exception as exc:
+                    raise EvoXEvaluationError(
+                        response,
+                        "cleanup",
+                        f"SkyDiscover evaluator cleanup failed ({type(exc).__name__})",
+                    ) from None
 
 
 BenchmarkRegistry.register("evox_problems", EvoXProblemsBenchmark)
