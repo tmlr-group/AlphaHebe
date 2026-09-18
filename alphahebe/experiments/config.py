@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
@@ -272,7 +273,12 @@ def _resolve_path(value: object, base_dir: Path | None) -> object:
     path = Path(value)
     resolved = path if path.is_absolute() else base_dir / path
     try:
-        return str(resolved.resolve())
+        if "\0" in str(resolved):
+            raise ValueError("embedded NUL byte")
+        # Absolutize without dereferencing symlinks: a configured interpreter
+        # is typically a virtualenv's symlinked bin/python, and resolving it
+        # to the base interpreter would discard the virtualenv's packages.
+        return os.path.abspath(str(resolved))
     except (OSError, ValueError) as exc:
         raise SpecificationError(
             f"Path {value!r} cannot be resolved: {type(exc).__name__}"
@@ -315,8 +321,9 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
 
     Relative harness.source.workspace, model.checkpoint_path, training.python and
     evox repository_path values resolve against ``base_dir`` (the configuration
-    file's directory). Unknown structural keys are rejected so a frozen
-    specification can never run with silently substituted defaults.
+    file's directory) to absolute paths that keep symlinks intact. Unknown
+    structural keys are rejected so a frozen specification can never run with
+    silently substituted defaults.
     """
     if not isinstance(config, dict):
         raise SpecificationError("Specification must be a mapping")
@@ -928,11 +935,24 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
     _RESOLVED_BY_FLATTEN = {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}
 
+    def __init__(self, stream):
+        super().__init__(stream)
+        # SafeConstructor.flatten_mapping mutates mapping nodes in place and
+        # even recurses into merge values, so an anchored block may already be
+        # flattened when it is reached a second time through an alias or
+        # another merge. Scanning each node exactly once, before anything can
+        # have flattened it, keeps legal explicit-over-merge overrides working
+        # while still rejecting real duplicates on first sight.
+        self._duplicate_scanned: set[int] = set()
+
     def construct_mapping(self, node, deep=False):
         self._reject_duplicate_keys(node, deep=deep)
         return super().construct_mapping(node, deep)
 
     def _reject_duplicate_keys(self, node, deep=False):
+        if id(node) in self._duplicate_scanned:
+            return
+        self._duplicate_scanned.add(id(node))
         seen = set()
         for key_node, value_node in node.value:
             if key_node.tag in self._RESOLVED_BY_FLATTEN:

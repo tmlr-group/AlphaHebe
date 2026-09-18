@@ -32,6 +32,9 @@ class DianaModelEvaluator:
         seed: int = 0,
         device: str = "cpu",
         harness: ModelHarnessConfig | dict | None = None,
+        python: str | Path | None = None,
+        gpu: str | None = None,
+        library_path: str | None = None,
     ):
         self.repository = repository
         self.output_root = Path(output_root)
@@ -40,6 +43,9 @@ class DianaModelEvaluator:
         self.temperature = temperature
         self.seed = seed
         self.device = device
+        self.python = python
+        self.gpu = gpu
+        self.library_path = library_path
         self.harness = (
             ModelHarnessConfig(**harness)
             if isinstance(harness, dict)
@@ -69,7 +75,13 @@ class DianaModelEvaluator:
                 sorted(set(envelope.public_metadata_keys) | {"sample_index"})
             ),
         )
-        self.executor = DianaExecutor(self.output_root, self.envelope)
+        self.executor = DianaExecutor(
+            self.output_root,
+            self.envelope,
+            python=python,
+            gpu=gpu,
+            library_path=library_path,
+        )
 
     @property
     def public_identity(self) -> dict:
@@ -82,6 +94,11 @@ class DianaModelEvaluator:
             "temperature": self.temperature,
             "seed": self.seed,
             "device": self.device,
+            "model_runtime": {
+                "python": str(Path(self.python)) if self.python is not None else None,
+                "gpu": self.gpu,
+                "library_path": self.library_path,
+            },
         }
 
     def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:

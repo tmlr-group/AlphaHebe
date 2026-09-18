@@ -105,8 +105,12 @@ Every arm writes into its output directory:
 - `private/` — run-private material (mode 0o700, access token guarded); for
   the `none` arm this also holds execution-private evidence.
 - Arm-specific outputs: `selected/` (harness/config artifacts) or, for SFT/GRPO,
-  `exported-model/` (trained checkpoint manifest) plus `private-evaluation/`
-  (promotion evidence) and `jobs/` (isolated trainer job directories).
+  `exported-model/` (the gate-selected checkpoint manifest) plus
+  `private-evaluation/` (promotion evidence) and `jobs/` (isolated trainer job
+  directories). When the promotion gate retains the incumbent or rejects the
+  final candidate, the unselected candidate is still preserved under
+  `exported-candidate/`, clearly named so it can never be mistaken for the
+  deliverable.
 
 GEPA/Meta-Harness arms accept `--resume` to recover interrupted optimization
 from the durable call journals; resuming requires the original output's run

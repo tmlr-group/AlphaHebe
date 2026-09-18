@@ -247,7 +247,13 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
         tokenizer_files=("tokenizer.json",),
         template_files=("tokenizer.json",),
     )
-    monkeypatch.setattr(runner_module, "export_model", lambda repository, version_id, path: path)
+    exports = []
+
+    def stub_export(repository, version_id, path):
+        exports.append((version_id, str(path)))
+        return path
+
+    monkeypatch.setattr(runner_module, "export_model", stub_export)
     monkeypatch.setattr(
         "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
     )
@@ -260,6 +266,9 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
             wiring["evaluator_task_ids"] = kwargs["task_ids"]
             wiring["evaluator_sampling"] = {
                 name: kwargs[name] for name in ("max_new_tokens", "temperature", "seed", "device")
+            }
+            wiring["evaluator_runtime"] = {
+                name: kwargs[name] for name in ("python", "gpu", "library_path")
             }
 
     class StubTrainer:
@@ -292,6 +301,7 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
 
     for algorithm, trainer_harness_name in (("grpo", None), ("sft", "hebe_local_model")):
         wiring.clear()
+        exports.clear()
         config = ale_model_arm(algorithm, checkpoint=checkpoint_directory)
         spec = load_spec(config)
         output = tmp_path / f"run-{algorithm}"
@@ -310,6 +320,13 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
             "seed": spec.training.seed,
             "device": spec.training.device,
         }
+        assert wiring["evaluator_runtime"] == {
+            "python": spec.training.python,
+            "gpu": spec.training.gpu,
+            "library_path": spec.training.library_path,
+        }
+        assert exports == [("candidate-version", str(output / "exported-model"))]
+        assert "exported_candidate" not in experiment["result"]["artifacts"]
         assert wiring["request"].algorithm == algorithm
         assert wiring["request"].checkpoint.policy == checkpoint.policy
         assert experiment["result"]["algorithm"] == algorithm
@@ -368,3 +385,82 @@ def test_proposer_endpoint_is_required_for_optimization_arms(monkeypatch) -> Non
     config["proposer"] = {"model": "gpt-5.6"}
     with pytest.raises(SpecificationError, match="proposer endpoint"):
         _optimize_config(load_spec(config))
+
+
+def test_model_arm_exports_the_selected_version_not_the_final_candidate(
+    tmp_path, monkeypatch
+) -> None:
+    """Retained/rejected gates must not leave a rejected model as the deliverable."""
+    import alphahebe.control.model as control_model
+    import alphahebe.experiments.runner as runner_module
+    import alphahebe.integrations.apollo.jobs as jobs
+    import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    from alphahebe.artifacts.model import ModelCheckpoint
+
+    checkpoint_directory = tmp_path / "checkpoint"
+    checkpoint_directory.mkdir()
+    (checkpoint_directory / "config.json").write_text("{}\n")
+    (checkpoint_directory / "tokenizer.json").write_text("{}\n")
+    checkpoint = ModelCheckpoint.capture(
+        checkpoint_directory,
+        format="huggingface-safetensors-full",
+        tokenizer_files=("tokenizer.json",),
+        template_files=("tokenizer.json",),
+    )
+    exports = []
+
+    def stub_export(repository, version_id, path):
+        exports.append((version_id, str(path)))
+        return path
+
+    monkeypatch.setattr(runner_module, "export_model", stub_export)
+    monkeypatch.setattr(
+        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+    )
+
+    class StubEvaluator:
+        def __init__(self, repository, output_root, envelope, **kwargs):
+            pass
+
+    class StubTrainer:
+        def __init__(self, python, output_root, envelope, **kwargs):
+            pass
+
+    incumbent = SimpleNamespace(version_id="incumbent-version")
+    candidate = SimpleNamespace(version_id="candidate-version")
+
+    class StubController:
+        def __init__(self, repository, trainer, evaluator):
+            pass
+
+        def run(self, run_id, request):
+            return SimpleNamespace(
+                training_execution_id="execution",
+                selected_version=incumbent,
+                candidate_versions=(incumbent, candidate),
+                decision=SimpleNamespace(
+                    outcome="retained",
+                    reason="candidate failed the promotion gate",
+                    incumbent_execution_id="incumbent-execution",
+                    candidate_execution_id="candidate-execution",
+                ),
+            )
+
+    monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", StubEvaluator)
+    monkeypatch.setattr(jobs, "ApolloTrainingBackend", StubTrainer)
+    monkeypatch.setattr(control_model, "ModelOptimizationController", StubController)
+
+    config = ale_model_arm("sft", checkpoint=checkpoint_directory)
+    spec = load_spec(config)
+    output = tmp_path / "run-retained"
+    experiment = run_baseline(spec, output)
+    assert exports == [
+        ("incumbent-version", str(output / "exported-model")),
+        ("candidate-version", str(output / "exported-candidate")),
+    ]
+    assert experiment["result"]["selected_version"] == "incumbent-version"
+    assert experiment["result"]["candidate_version"] == "candidate-version"
+    assert experiment["result"]["decision"]["outcome"] == "retained"
+    artifacts = experiment["result"]["artifacts"]
+    assert artifacts["exported_model"] == str(output / "exported-model")
+    assert artifacts["exported_candidate"] == str(output / "exported-candidate")

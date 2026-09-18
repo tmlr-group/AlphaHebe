@@ -961,3 +961,79 @@ def test_optimization_arms_label_their_repository_runs() -> None:
     from alphahebe.experiments.runner import _optimize_config
 
     assert _optimize_config(load_spec(config))["run_id"] == "my-gepa-label"
+
+
+def test_path_resolution_preserves_virtualenv_symlinks(tmp_path) -> None:
+    """A configured interpreter keeps its symlinked virtualenv form.
+
+    Resolving ``venv/bin/python`` to the base interpreter would silently
+    discard the virtualenv's installed packages.
+    """
+    from alphahebe.experiments.config import _resolve_path
+
+    target = tmp_path / "base-python"
+    target.write_text("#!/bin/sh\n")
+    target.chmod(0o755)
+    (tmp_path / "venv-bin").mkdir()
+    interpreter = tmp_path / "venv-bin" / "python"
+    interpreter.symlink_to(target)
+    for configured in ("venv-bin/python", str(interpreter)):
+        resolved = _resolve_path(configured, tmp_path)
+        assert Path(resolved) == interpreter
+
+
+def test_spec_keeps_the_symlinked_training_python(tmp_path, checkpoint) -> None:
+    (tmp_path / "venv-bin").mkdir()
+    target = tmp_path / "base-python"
+    target.write_text("#!/bin/sh\n")
+    target.chmod(0o755)
+    interpreter = tmp_path / "venv-bin" / "python"
+    interpreter.symlink_to(target)
+    config = ale_model_arm("sft", checkpoint=checkpoint, python=str(interpreter))
+    spec = load_spec(config, base_dir=tmp_path)
+    assert Path(spec.training.python) == interpreter
+
+
+def test_yaml_accepts_overrides_in_reused_merge_anchors(tmp_path) -> None:
+    """flatten_mapping mutates merge nodes in place; a reused anchor carrying a
+    legal explicit-over-merge override must not be rescanned as a duplicate."""
+    document = (
+        "harness:\n"
+        "  name: pi\n"
+        "  config:\n"
+        "    <<: &overrides\n"
+        "      <<: &defaults\n"
+        "        timeout: 60\n"
+        "      timeout: 120\n"
+        "model:\n"
+        "  name: Qwen\n"
+        "benchmark:\n"
+        "  name: hle_verified\n"
+        "  scorer_config: *overrides\n"
+        "algorithm:\n"
+        "  name: none\n"
+    )
+    path = tmp_path / "reused-merge.yaml"
+    path.write_text(document)
+    loaded = read_yaml(path)
+    assert loaded["harness"]["config"] == {"timeout": 120}
+    assert loaded["benchmark"]["scorer_config"] == {"timeout": 120}
+
+
+def test_yaml_accepts_anchor_used_as_value_then_merge(tmp_path) -> None:
+    document = (
+        "base: &block\n"
+        "  <<: &inner\n"
+        "    x: 1\n"
+        "  x: 5\n"
+        "one:\n"
+        "  wrapped: *block\n"
+        "two:\n"
+        "  <<: *block\n"
+    )
+    path = tmp_path / "value-then-merge.yaml"
+    path.write_text(document)
+    loaded = read_yaml(path)
+    assert loaded["base"] == {"x": 5}
+    assert loaded["one"]["wrapped"] == {"x": 5}
+    assert loaded["two"] == {"x": 5}
