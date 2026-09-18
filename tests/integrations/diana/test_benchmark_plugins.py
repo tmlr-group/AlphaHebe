@@ -462,112 +462,6 @@ def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
     assert partial.metadata["allow_score_non_ac"] is True
 
 
-def _git(root, *args):
-    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
-
-
-def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_path):
-    root = tmp_path / "skydiscover-checkout"
-    problem = root / "benchmarks" / "fixture"
-    package = root / "skydiscover"
-    evaluation = package / "evaluation"
-    utils = package / "utils"
-    problem.mkdir(parents=True)
-    evaluation.mkdir(parents=True)
-    utils.mkdir(parents=True)
-    (problem / "initial_program.py").write_text("seed = 1\n")
-    (problem / "evaluator.py").write_text("PROTECTED = 'evaluator-only'\n")
-    (problem / "config.yaml").write_text(
-        "prompt:\n  system_message: Improve the score.\nevaluator:\n  cascade_evaluation: false\n"
-    )
-    (package / "__init__.py").write_text("")
-    (utils / "__init__.py").write_text("")
-    (utils / "code_utils.py").write_text(
-        "import re\n"
-        "def parse_full_rewrite(llm_response, language='python'):\n"
-        "    matches = re.findall(r'```' + language + r'\\n(.*?)```', llm_response, re.DOTALL)\n"
-        "    if matches:\n"
-        "        return matches[0].strip()\n"
-        "    matches = re.findall(r'```(.*?)```', llm_response, re.DOTALL)\n"
-        "    return matches[0].strip() if matches else llm_response\n"
-    )
-    (package / "config.py").write_text(
-        "class EvaluatorConfig:\n"
-        "    def __init__(self, **kwargs):\n"
-        "        self.__dict__.update(kwargs)\n"
-    )
-    (evaluation / "__init__.py").write_text(
-        "class Result:\n"
-        "    metrics = {'combined_score': 1.25}\n"
-        "    artifacts = {'status': 'success'}\n"
-        "class Evaluator:\n"
-        "    async def evaluate_program(self, source, program_id, mode='train'):\n"
-        "        assert source == "
-        "'def evaluate():\\n    result = 10\\n    return result'\n"
-        "        assert mode == 'train'\n"
-        "        return Result()\n"
-        "    def close(self):\n"
-        "        pass\n"
-        "def create_evaluator(config, max_concurrent=1):\n"
-        "    return Evaluator()\n"
-    )
-    _git(root, "init")
-    _git(root, "config", "user.email", "fixture@example.invalid")
-    _git(root, "config", "user.name", "Fixture")
-    _git(root, "add", ".")
-    _git(root, "commit", "-m", "fixture")
-    revision = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
-    ).strip()
-
-    task = evox_problems.EvoXProblemsBenchmark().load_tasks(
-        {
-            "repository_path": str(root),
-            "revision": revision,
-            "problems": [{"path": "benchmarks/fixture"}],
-        }
-    )[0]
-    assert "seed = 1" in task.problem
-    assert "evaluator-only" not in task.problem
-    assert "evaluator-only" not in str(task.metadata)
-    scorer = evox_problems.EvoXProblemsScorer()
-    scorer.setup({})
-    try:
-        agent_response = direct_llm_response(
-            monkeypatch,
-            task,
-            "```python\ndef evaluate():\n    result = 10\n    return result\n```",
-        )
-        assert agent_response.answer == "10"
-        result = scorer.score(task, agent_response)
-    finally:
-        for name in list(sys.modules):
-            if name == "skydiscover" or name.startswith("skydiscover."):
-                sys.modules.pop(name, None)
-    assert result.correct and result.score == 1.25
-    assert result.metadata["mode"] == "train"
-
-
-def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
-    root = tmp_path / "checkout"
-    root.mkdir()
-    _git(root, "init")
-    _git(root, "config", "user.email", "fixture@example.invalid")
-    _git(root, "config", "user.name", "Fixture")
-    marker = root / "tracked"
-    marker.write_text("one")
-    _git(root, "add", ".")
-    _git(root, "commit", "-m", "fixture")
-    revision = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
-    ).strip()
-    marker.write_text("two")
-    with pytest.raises(ValueError, match="clean"):
-        evox_problems.EvoXProblemsBenchmark().load_tasks(
-            {"repository_path": str(root), "revision": revision, "problems": ["tracked"]}
-        )
-
-
 def test_ale_public_scoring_never_rewards_compilation_errors(monkeypatch):
     """A submission that never ran must not outrank valid solutions.
 
@@ -730,3 +624,109 @@ def test_ale_public_scoring_never_rewards_all_non_accepted_results(monkeypatch):
     assert timed_out.score == scorer._failure_score
     assert timed_out.score < working.score
     assert working.correct
+
+
+def _git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_path):
+    root = tmp_path / "skydiscover-checkout"
+    problem = root / "benchmarks" / "fixture"
+    package = root / "skydiscover"
+    evaluation = package / "evaluation"
+    utils = package / "utils"
+    problem.mkdir(parents=True)
+    evaluation.mkdir(parents=True)
+    utils.mkdir(parents=True)
+    (problem / "initial_program.py").write_text("seed = 1\n")
+    (problem / "evaluator.py").write_text("PROTECTED = 'evaluator-only'\n")
+    (problem / "config.yaml").write_text(
+        "prompt:\n  system_message: Improve the score.\nevaluator:\n  cascade_evaluation: false\n"
+    )
+    (package / "__init__.py").write_text("")
+    (utils / "__init__.py").write_text("")
+    (utils / "code_utils.py").write_text(
+        "import re\n"
+        "def parse_full_rewrite(llm_response, language='python'):\n"
+        "    matches = re.findall(r'```' + language + r'\\n(.*?)```', llm_response, re.DOTALL)\n"
+        "    if matches:\n"
+        "        return matches[0].strip()\n"
+        "    matches = re.findall(r'```(.*?)```', llm_response, re.DOTALL)\n"
+        "    return matches[0].strip() if matches else llm_response\n"
+    )
+    (package / "config.py").write_text(
+        "class EvaluatorConfig:\n"
+        "    def __init__(self, **kwargs):\n"
+        "        self.__dict__.update(kwargs)\n"
+    )
+    (evaluation / "__init__.py").write_text(
+        "class Result:\n"
+        "    metrics = {'combined_score': 1.25}\n"
+        "    artifacts = {'status': 'success'}\n"
+        "class Evaluator:\n"
+        "    async def evaluate_program(self, source, program_id, mode='train'):\n"
+        "        assert source == "
+        "'def evaluate():\\n    result = 10\\n    return result'\n"
+        "        assert mode == 'train'\n"
+        "        return Result()\n"
+        "    def close(self):\n"
+        "        pass\n"
+        "def create_evaluator(config, max_concurrent=1):\n"
+        "    return Evaluator()\n"
+    )
+    _git(root, "init")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    _git(root, "config", "user.name", "Fixture")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "fixture")
+    revision = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+    task = evox_problems.EvoXProblemsBenchmark().load_tasks(
+        {
+            "repository_path": str(root),
+            "revision": revision,
+            "problems": [{"path": "benchmarks/fixture"}],
+        }
+    )[0]
+    assert "seed = 1" in task.problem
+    assert "evaluator-only" not in task.problem
+    assert "evaluator-only" not in str(task.metadata)
+    scorer = evox_problems.EvoXProblemsScorer()
+    scorer.setup({})
+    try:
+        agent_response = direct_llm_response(
+            monkeypatch,
+            task,
+            "```python\ndef evaluate():\n    result = 10\n    return result\n```",
+        )
+        assert agent_response.answer == "10"
+        result = scorer.score(task, agent_response)
+    finally:
+        for name in list(sys.modules):
+            if name == "skydiscover" or name.startswith("skydiscover."):
+                sys.modules.pop(name, None)
+    assert result.correct and result.score == 1.25
+    assert result.metadata["mode"] == "train"
+
+
+def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
+    root = tmp_path / "checkout"
+    root.mkdir()
+    _git(root, "init")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    _git(root, "config", "user.name", "Fixture")
+    marker = root / "tracked"
+    marker.write_text("one")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "fixture")
+    revision = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+    ).strip()
+    marker.write_text("two")
+    with pytest.raises(ValueError, match="clean"):
+        evox_problems.EvoXProblemsBenchmark().load_tasks(
+            {"repository_path": str(root), "revision": revision, "problems": ["tracked"]}
+        )

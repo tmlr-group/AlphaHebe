@@ -179,15 +179,27 @@ class DianaExecutor:
             raise ValueError("evaluation library path must be a string")
         self.gpu = gpu
         self.library_path = library_path
-        if self.python is None:
-            # The worker inherits this process's interpreter, so the parent's
-            # own identities are the ones it will validate against.
-            self.runtime = verify_runtime()
-            implementation = implementation_identity()
-            plugin_code = plugin_identity(envelope.imports)
-        else:
-            self.runtime, implementation, plugin_code = self._probe_worker_identity()
+        # Created before the probe: the probe resolves imports from this
+        # private root exactly as the worker will from its execution
+        # directory, never from the caller's checkout. A preflight failure
+        # removes the root directory this constructor just created (parents
+        # created alongside it are left to the caller's output layout).
+        fresh_root = not self.root.exists()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            if self.python is None:
+                # The worker inherits this process's interpreter, so the
+                # parent's own identities are the ones it will validate
+                # against.
+                self.runtime = verify_runtime()
+                implementation = implementation_identity()
+                plugin_code = plugin_identity(envelope.imports)
+            else:
+                self.runtime, implementation, plugin_code = self._probe_worker_identity()
+        except BaseException:
+            if fresh_root:
+                self.root.rmdir()
+            raise
         self.identity = {
             **envelope.public_identity(),
             "runtime": self.runtime,
@@ -219,17 +231,24 @@ class DianaExecutor:
         return env
 
     def _probe_worker_identity(self) -> tuple[dict, dict, dict]:
-        """Collect the worker identities from the configured environment.
+        """Collect and vet the worker identities from the configured environment.
 
-        The probe runs the exact interpreter and launch environment the
-        worker will use, so the frozen identity can never describe a
-        different Python or dependency set than the one that executes.
-        Failing here is a preflight rejection: an environment that cannot
-        report the worker identity could not run the worker either.
+        The probe runs the exact interpreter, launch environment and
+        import-resolution directory the worker will use, so the frozen
+        identity can never describe different code than the one that
+        executes. The child's report is then cross-checked against this
+        package's own requirements: the child's ``verify_runtime`` reads the
+        child's installed pin, so without this check a stale worker
+        installation could authorize itself. Python and dependency versions
+        are deliberately allowed to differ; the Diana pin and the Hebe
+        implementation contract may not. Failing here is a preflight
+        rejection: an environment that cannot run this exact worker could
+        not execute protected evaluation either.
         """
         try:
             probe = subprocess.run(
                 [str(self.python), "-c", _IDENTITY_PROBE, *self.envelope.imports],
+                cwd=self.root,
                 env=self._launch_environment(),
                 capture_output=True,
                 text=True,
@@ -238,8 +257,9 @@ class DianaExecutor:
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError(
                 f"Evaluation python {str(self.python)!r} could not be probed "
-                f"({type(exc).__name__}); the configured environment must be "
-                "able to run the Diana worker"
+                f"({type(exc).__name__}; the probe budget is "
+                f"{_IDENTITY_PROBE_TIMEOUT_S:.0f}s); the configured "
+                "environment must be able to run the Diana worker"
             ) from exc
         if probe.returncode != 0:
             reason = (probe.stderr.strip().splitlines() or [""])[-1][:200]
@@ -265,6 +285,22 @@ class DianaExecutor:
                 f"Evaluation python {str(self.python)!r} reported an unusable "
                 f"worker identity: {type(exc).__name__}"
             ) from exc
+        required_runtime = verify_runtime()
+        if runtime["commit"] != required_runtime["commit"]:
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} pins AlphaDiana "
+                f"{runtime['commit']!r}, but this Hebe installation requires "
+                f"{required_runtime['commit']!r}; update the configured "
+                "environment to the supported submodule pin"
+            )
+        expected = implementation_identity()
+        contract = ("package", "version", "code_digest")
+        if any(implementation.get(name) != expected[name] for name in contract):
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} runs a different Hebe "
+                "implementation than the invoking package; install this exact "
+                "Hebe build in the configured environment"
+            )
         return runtime, implementation, plugin_code
 
     def execute(

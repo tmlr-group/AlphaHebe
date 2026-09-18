@@ -155,17 +155,16 @@ def test_model_evaluator_binds_the_configured_runtime(tmp_path):
 
     from alphahebe.integrations.diana.execution import DianaExecutor
     from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+    from alphahebe.integrations.diana.provenance import (
+        implementation_identity,
+        verify_runtime,
+    )
 
+    expected = implementation_identity()
     report = json.dumps(
         {
-            "runtime": {"commit": "stub-pin", "package": "alphadiana", "runtime": "stub"},
-            "implementation": {
-                "package": "alphahebe",
-                "version": "0.0.stub",
-                "code_digest": "0" * 64,
-                "python": "9.9.stub",
-                "dependencies": {},
-            },
+            "runtime": {**verify_runtime(), "runtime": "stub"},
+            "implementation": {**expected, "python": "9.9.stub"},
             "plugin_code": {},
         }
     )
@@ -200,4 +199,5 @@ def test_model_evaluator_binds_the_configured_runtime(tmp_path):
         "library_path": "/opt/model-libs",
     }
     assert evaluator.executor.identity["implementation"]["python"] == "9.9.stub"
-    assert evaluator.executor.runtime["commit"] == "stub-pin"
+    assert evaluator.executor.runtime["commit"] == verify_runtime()["commit"]
+    assert evaluator.executor.identity["implementation"]["code_digest"] == expected["code_digest"]

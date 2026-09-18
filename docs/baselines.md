@@ -56,7 +56,13 @@ protocol, enforced before any execution:
 - **ALE-Bench**: search/promotion load the same frozen problem set; search uses
   public-seed evaluation, promotion uses private-seed evaluation (the official
   evaluator judges both; only seed visibility differs). SFT/GRPO additionally
-  require disjoint train and held-out problem inventories.
+  require disjoint train and held-out problem inventories. ALE's
+  `benchmark.config.max_tasks` cap must cover the frozen split inventory
+  (coerced with `int()` exactly like the plugin; booleans rejected) — a cap
+  that would truncate the split fails preflight. `num_samples` belongs only at
+  the structured `benchmark.num_samples` field; a copy inside
+  `benchmark.config` is rejected as dead configuration. EvoX rejects a
+  `max_tasks` key outright (its plugin never reads one).
 - **EvoX problems**: search uses `train`-mode evaluators, promotion uses
   `test`-mode evaluators from the same pinned SkyDiscover checkout. The
   promotion's independence rests entirely on the selected evaluators actually
@@ -68,7 +74,9 @@ protocol, enforced before any execution:
   promotion score as confirmatory only until an independent split protocol
   is approved.
 - **HLE-Verified**: protected final audit; only `--algorithm none` may evaluate
-  it. Optimization and training arms are rejected explicitly.
+  it. Optimization and training arms are rejected explicitly. Its
+  `max_tasks` cap is a dataset-side limit with no runner-frozen inventory,
+  so the runner-side cap guard does not apply to it.
 
 ## Environment and credentials
 
@@ -89,18 +97,38 @@ for EvoX. The model endpoint itself must accept tool calls: start vLLM with
 DeepSeek harness send tools with `tool_choice: auto`; a plain chat endpoint
 fails every request with HTTP 400).
 
-SFT/GRPO additionally need the isolated trainer environment (Python with
-torch, verl and the pinned AlphaApollo checkout), one idle GPU selected with
-`training.gpu` (exported to the trainer job as `CUDA_VISIBLE_DEVICES`), and
-`training.python` pointing at that environment's interpreter. See
-`docs/model_learning.md`.
+SFT/GRPO additionally need the isolated trainer environment — Python with
+torch, verl, the pinned AlphaApollo checkout and this exact alphahebe build —
+plus one idle GPU selected with `training.gpu` (exported to the trainer job as
+`CUDA_VISIBLE_DEVICES`) and `training.python` pointing at that environment's
+interpreter. The evaluator preflights that environment before any training
+starts; a failed preflight may leave a freshly created output directory that
+must be recreated. See `docs/model_learning.md`.
 
 ## Outputs
 
 Every arm writes into its output directory:
 
 - `experiment.json` — resolved specification, digest and arm result.
-- `summary.json` — arm-level scores, decisions and artifact locations.
+- `summary.json` — arm-level scores, decisions and artifact locations. For
+  `--algorithm none`: `score`, `cost`, distinct `task_count` (never
+  task×sample records), `samples_per_task` (so
+  `successful_samples` ≤ `task_count × samples_per_task`) and sample-level
+  `successful_samples` (a total across all records); ALE/EvoX count against
+  their frozen id-mapped
+  inventories, while HLE-Verified (no task-id mapping by design) derives
+  the count from the validated task×sample cross-product itself. For
+  SFT/GRPO: aggregate `metrics` (incumbent/candidate/selected promotion
+  scores) and separately measured `costs` (training, incumbent and
+  candidate evaluation); unknown cost records are preserved as null, and
+  item-level protected evidence stays private. Token counts are
+  provider-reported: an arm whose provider omitted them reports canonical
+  zeros, not a measured zero. GEPA/Meta-Harness summaries carry their own
+  key set (`run_id`, `selected_version`, `selected_execution`,
+  `baseline_version`, `promoted`, `reason`, `trial_count`) with no score or
+  artifacts map; their scores live in the private promotion call journal
+  (`private/promotion-calls.json`) and the promotion executor's private
+  execution outputs.
 - `history/` — the durable run repository (versions, executions, promotions).
 - `private/` — run-private material (mode 0o700, access token guarded); for
   the `none` arm this also holds execution-private evidence.
