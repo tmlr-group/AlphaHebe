@@ -151,11 +151,26 @@ def test_training_execution_cannot_be_replayed_as_protected_evaluation(evaluator
 
 def test_model_evaluator_binds_the_configured_runtime(tmp_path):
     """The evaluator's executor and public identity record the bound runtime."""
+    import json
+
     from alphahebe.integrations.diana.execution import DianaExecutor
     from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 
+    report = json.dumps(
+        {
+            "runtime": {"commit": "stub-pin", "package": "alphadiana", "runtime": "stub"},
+            "implementation": {
+                "package": "alphahebe",
+                "version": "0.0.stub",
+                "code_digest": "0" * 64,
+                "python": "9.9.stub",
+                "dependencies": {},
+            },
+            "plugin_code": {},
+        }
+    )
     interpreter = tmp_path / "venv-python"
-    interpreter.write_text("#!/bin/sh\n")
+    interpreter.write_text(f"#!/bin/sh\nprintf '%s' {json.dumps(report)}\n")
     interpreter.chmod(0o755)
     envelope = EvaluationEnvelope(
         {
@@ -184,3 +199,5 @@ def test_model_evaluator_binds_the_configured_runtime(tmp_path):
         "gpu": "3",
         "library_path": "/opt/model-libs",
     }
+    assert evaluator.executor.identity["implementation"]["python"] == "9.9.stub"
+    assert evaluator.executor.runtime["commit"] == "stub-pin"
