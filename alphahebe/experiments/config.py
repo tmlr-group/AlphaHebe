@@ -87,6 +87,7 @@ _TRAINING_KEYS = {
     "group_size",
     "device",
     "selection",
+    "lora",
 }
 # Derived from SFTSelection itself: one authority for selection option keys.
 _SELECTION_KEYS = {item.name for item in fields(SFTSelection)}
@@ -166,6 +167,7 @@ class TrainingSpec:
     group_size: int = 8
     device: str = "cuda"
     selection: dict[str, Any] | None = None
+    lora: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -468,6 +470,17 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                     f"Unknown training.selection keys {sorted(map(repr, unknown))}; "
                     f"allowed: {sorted(_SELECTION_KEYS)}"
                 )
+        lora_raw = training_raw.get("lora")
+        if lora_raw is None:
+            lora = None
+        elif (
+            not isinstance(lora_raw, dict)
+            or set(lora_raw) != {"rank", "alpha"}
+            or any(type(lora_raw[key]) is not int or lora_raw[key] < 1 for key in lora_raw)
+        ):
+            raise SpecificationError("training.lora must map rank and alpha to positive integers")
+        else:
+            lora = (lora_raw["rank"], lora_raw["alpha"])
         training = TrainingSpec(
             python=_optional_str(training_raw.get("python"), "training.python"),
             gpu=_identifier(training_raw.get("gpu", "0"), "training.gpu"),
@@ -501,11 +514,14 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             group_size=_positive_int(training_raw.get("group_size", 8), "training.group_size"),
             device=_identifier(training_raw.get("device", "cuda"), "training.device"),
             selection=None if selection is None else dict(selection),
+            lora=lora,
         )
         if training.device not in {"cpu", "cuda"}:
             raise SpecificationError("training.device must be cpu or cuda")
-        if not re.fullmatch(r"[0-9]+", training.gpu):
-            raise SpecificationError("training.gpu must be one physical GPU index")
+        if not re.fullmatch(r"[0-9]+(,[0-9]+)*", training.gpu) or len(
+            set(training.gpu.split(","))
+        ) != len(training.gpu.split(",")):
+            raise SpecificationError("training.gpu must be unique physical GPU indices")
 
     model_arm = algorithm.name in MODEL_ALGORITHMS
     optimization_arm = algorithm.name in ("gepa", "meta_harness")

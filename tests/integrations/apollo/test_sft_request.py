@@ -17,7 +17,17 @@ def request():
         "micro_batch_size": 2,
         "max_sequence_length": 64,
         "seed": 0,
+        "lora": None,
     }
+
+
+@pytest.mark.parametrize(
+    "lora",
+    [True, 0, [0, 8], [8], [8, "16"], {"rank": 8, "alpha": 16}],
+)
+def test_invalid_lora_settings_fail_before_runtime(lora):
+    with pytest.raises(ValueError, match="lora"):
+        run_request({**request(), "lora": lora})
 
 
 @pytest.mark.parametrize(

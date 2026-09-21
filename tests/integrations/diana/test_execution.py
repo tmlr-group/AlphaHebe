@@ -734,8 +734,10 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
 def test_executor_rejects_invalid_runtime_selection(tmp_path):
     with pytest.raises(ValueError, match="installed executable"):
         DianaExecutor(tmp_path / "missing-python", envelope(), python=tmp_path / "absent")
-    with pytest.raises(ValueError, match="physical GPU index"):
+    with pytest.raises(ValueError, match="physical GPU indices"):
         DianaExecutor(tmp_path / "bad-gpu", envelope(), gpu="all")
+    with pytest.raises(ValueError, match="physical GPU indices"):
+        DianaExecutor(tmp_path / "dup-gpu", envelope(), gpu="3,3")
 
 
 def test_executor_identity_comes_from_the_configured_environment(tmp_path):
