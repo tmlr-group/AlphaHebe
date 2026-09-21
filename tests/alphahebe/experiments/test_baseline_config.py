@@ -602,7 +602,7 @@ def test_optimizer_budget_keys_are_validated_at_load() -> None:
         load_spec(config)
 
 
-def test_proposer_auth_file_is_not_a_baseline_override(tmp_path) -> None:
+def test_proposer_auth_file_is_a_baseline_override(tmp_path) -> None:
     import subprocess
 
     workspace = tmp_path / "extension"
@@ -636,8 +636,8 @@ def test_proposer_auth_file_is_not_a_baseline_override(tmp_path) -> None:
         },
         "proposer": {"model": "gpt-5.6", "api_base": "http://127.0.0.1:8000/v1"},
     }
-    with pytest.raises(SpecificationError, match="auth_file"):
-        load_spec(config)
+    spec = load_spec(config)
+    assert spec.algorithm.optimizer["proposer"] == {"auth_file": "/tmp/auth.json"}
 
 
 def test_yaml_repeated_mapping_keys_are_rejected(tmp_path) -> None:

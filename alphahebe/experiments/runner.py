@@ -272,6 +272,12 @@ def _optimize_config(spec: BaselineSpec) -> dict:
             "timeout_seconds": proposer.timeout_seconds,
         }
         proposer_config.update(options.pop("proposer", {}))
+        if proposer_config.get("auth_file"):
+            # A ChatGPT-login proposer authenticates through its read-only
+            # auth file instead of an explicit endpoint; dropping the
+            # endpoint pair keeps CodexProposer's exclusivity check happy.
+            proposer_config.pop("base_url", None)
+            proposer_config.pop("api_key_env", None)
         options["proposer"] = proposer_config
         source = spec.harness.source or {}
         workspace = Path(source["workspace"]).resolve()
