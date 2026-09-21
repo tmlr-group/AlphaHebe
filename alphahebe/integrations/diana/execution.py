@@ -240,6 +240,15 @@ class DianaExecutor:
             env["CUDA_VISIBLE_DEVICES"] = self.gpu
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
+        if "HTTP_PROXY" in env or "http_proxy" in env:
+            # Forwarded proxies must never capture loopback traffic; workers
+            # talk to colocated serving endpoints with bearer credentials.
+            loopback = "localhost,127.0.0.1,::1"
+            for name in ("NO_PROXY", "no_proxy"):
+                parts = [part for part in env.get(name, "").split(",") if part]
+                env[name] = ",".join(
+                    parts + [entry for entry in loopback.split(",") if entry not in parts]
+                )
         return env
 
     def _probe_worker_identity(self) -> tuple[dict, dict, dict]:

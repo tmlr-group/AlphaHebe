@@ -44,8 +44,9 @@ earlier baseline implementation, not a substitute for testing these changes.
   dispatches groups; per-task/sample generators avoid shared random state.
 - `integrations/huggingface.py`: verified full safetensors loading, without hub
   downloads, remote code, pickle weights, or implicit adapter merging.
-- `integrations/apollo/sft.py` and `sft_dataset.py`: a single-GPU torchrun entry
-  delegating to Apollo's SFT trainer and its custom dataset hook. Native token
+- `integrations/apollo/sft.py` and `sft_dataset.py`: a torchrun entry (one
+  process per selected GPU) delegating to Apollo's SFT trainer and its custom
+  dataset hook. Native token
   boundaries/loss masks are retained, truncation is rejected. Native file-logger
   metrics establish each completed step.
 - `integrations/apollo/grpo.py`: isolated single-GPU Ray job and strict GRPO
@@ -88,9 +89,11 @@ SFT updates on A800 with the exact pins below, torch 2.6.0+cu124, transformers
 to 2.2663302; maximum actual parameter change was 0.0020014. Both checkpoints
 loaded through fresh Diana processes on separate held-out tasks. Held-out scores
 were both zero: this is execution/correctness evidence, not a quality improvement
-claim. The first SFT adapter is single-GPU, full-weight, text-only self-SFT using
-an explicitly authorized token-native batch from its bound base policy; external
-teacher distillation, adapters and training resume are not claimed.
+claim. The first SFT adapter is a torchrun (multi-GPU capable), full-weight,
+text-only self-SFT using an explicitly authorized token-native batch from its
+bound base policy; optional LoRA adapters merge back into the full-weight
+export on save. External teacher distillation and training resume are not
+claimed.
 
 ## Native GRPO verification
 

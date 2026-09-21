@@ -522,6 +522,16 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             set(training.gpu.split(","))
         ) != len(training.gpu.split(",")):
             raise SpecificationError("training.gpu must be unique physical GPU indices")
+        if algorithm.name == "grpo" and training.lora is not None:
+            raise SpecificationError(
+                "training.lora is wired for sft updates only; a grpo arm would "
+                "silently train full weights instead"
+            )
+        if algorithm.name == "grpo" and "," in training.gpu:
+            raise SpecificationError(
+                "training.gpu accepts multiple indices for sft torchrun only; the "
+                "grpo adapter is single-GPU and would fail late inside the job"
+            )
 
     model_arm = algorithm.name in MODEL_ALGORITHMS
     optimization_arm = algorithm.name in ("gepa", "meta_harness")

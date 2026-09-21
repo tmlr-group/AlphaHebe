@@ -124,7 +124,7 @@ class LocalModelHarness(Agent):
             # Incremental decoding with the KV cache: each step forwards only
             # the new token. The sampled logits sequence is identical to the
             # full-recompute loop, so seeds, temperatures and outputs match
-            # bit for bit - only the quadratic recompute is gone.
+            # within floating-point kernel differences - only the quadratic recompute is gone.
             input_ids = torch.tensor([prompt], dtype=torch.long, device=device)
             attention_mask = torch.ones_like(input_ids)
             out = self.model(input_ids=input_ids, attention_mask=attention_mask, use_cache=True)
