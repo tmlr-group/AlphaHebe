@@ -25,9 +25,19 @@ def export_model(repository: RunRepository, version_id: str, destination: str | 
     if target.resolve().is_relative_to(source.resolve()):
         raise ValueError("model export must not modify its original checkpoint")
     target.parent.mkdir(parents=True, exist_ok=True)
+
+    def _link_or_copy(source_file, target_file):
+        # Checkpoint files are immutable and hash-verified, so a hard link is
+        # byte-identical to a copy; on the same filesystem it costs no space
+        # for multi-GB safetensors bundles.
+        try:
+            os.link(source_file, target_file)
+        except OSError:
+            shutil.copy2(source_file, target_file)
+
     with tempfile.TemporaryDirectory(prefix=".model-export-", dir=target.parent) as stage:
         bundle = export_artifact(repository, version_id, Path(stage) / "bundle")
-        shutil.copytree(source, bundle / "checkpoint")
+        shutil.copytree(source, bundle / "checkpoint", copy_function=_link_or_copy)
         checkpoint.verify()
         checkpoint.verify(bundle / "checkpoint")
         # Artifact payload remains byte-identical; checkpoint/ is its explicitly
