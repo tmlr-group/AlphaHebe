@@ -1,7 +1,8 @@
-"""Bounded single-GPU SFT entry that delegates updates to Apollo's native trainer.
+"""Bounded SFT entry that delegates updates to Apollo's native trainer.
 
-Launch with torchrun, not a replacement local loss implementation:
-    torchrun --standalone --nproc-per-node=1 -m alphahebe.integrations.apollo.sft request.json
+Launch with torchrun (one process per selected GPU), not a replacement
+local loss implementation:
+    torchrun --standalone --nproc-per-node=N -m alphahebe.integrations.apollo.sft request.json
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ def run_request(request: dict) -> dict:
         "micro_batch_size",
         "max_sequence_length",
         "seed",
+        "lora",
     }
     if set(request) != required:
         raise ValueError("SFT request fields differ from the supported contract")
@@ -42,8 +44,16 @@ def run_request(request: dict) -> dict:
     lr = request["learning_rate"]
     if type(lr) not in (int, float) or not math.isfinite(lr) or lr <= 0:
         raise ValueError("learning_rate must be positive and finite")
-    if os.environ.get("WORLD_SIZE") != "1" or os.environ.get("RANK") != "0":
-        raise RuntimeError("this SFT adapter currently requires single-process torchrun")
+    lora = request["lora"]
+    if lora is not None and (
+        not isinstance(lora, list)
+        or len(lora) != 2
+        or any(type(value) is not int or value < 1 for value in lora)
+    ):
+        raise ValueError("lora must be null or a [rank, alpha] pair of positive integers")
+    if "WORLD_SIZE" not in os.environ or "RANK" not in os.environ:
+        raise RuntimeError("this SFT adapter must be launched through torchrun")
+    rank = int(os.environ.get("RANK", "0"))
     runtime = verify_runtime()
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
     model_path = validate_checkpoint(checkpoint)
@@ -81,12 +91,17 @@ def run_request(request: dict) -> dict:
     )
     with initialize_config_dir(config_dir=str(config_directory), version_base=None):
         config = compose(config_name="sft_trainer_informal_math")
+    # Every torchrun rank trains (verl's DDP path). Shared outputs are
+    # written by rank 0 only; per-rank copies avoid write races for inputs
+    # each rank's dataset hook reads.
+    batch_copy = output / f"batch.rank{rank}.json"
+    metrics_path = output / f"native-metrics.rank{rank}.jsonl"
     overrides = {
         "model.path": str(model_path),
         "model.use_remove_padding": False,
         "model.enable_gradient_checkpointing": False,
         "model.trust_remote_code": False,
-        "data.train_files": str(output / "batch.json"),
+        "data.train_files": str(batch_copy),
         "data.val_files": None,
         "data.custom_cls.path": "pkg://alphahebe.integrations.apollo.sft_dataset",
         "data.custom_cls.name": "NativeTokenDataset",
@@ -113,15 +128,31 @@ def run_request(request: dict) -> dict:
         "trainer.seed": request["seed"],
         "checkpoint.save_contents": ["model", "optimizer", "extra", "hf_model"],
     }
+    if lora is not None:
+        # Freeze the base weights and train a low-rank adapter; the saved
+        # hf_model merges the adapter back into full weights. The frozen base
+        # stays in bf16 (fp32 doubles the sharding peak for weights that do
+        # not train), and gradient checkpointing trades cheap recomputation
+        # of the frozen trunk for the activation memory that MoE grouped
+        # matrix multiplications otherwise peak on.
+        overrides["model.lora_rank"] = lora[0]
+        overrides["model.lora_alpha"] = lora[1]
+        overrides["model.lora.merge"] = True
+        overrides["engine.model_dtype"] = "bfloat16"
+        overrides["model.enable_gradient_checkpointing"] = True
+        # Only the merged full-weight export is consumed downstream; skipping
+        # FSDP shards and optimizer state keeps the checkpoint footprint at
+        # one model copy.
+        overrides["checkpoint.save_contents"] = ["hf_model"]
     for key, value in overrides.items():
         OmegaConf.update(config, key, value, merge=False)
     OmegaConf.resolve(config)
-    output.mkdir(parents=True, mode=0o700)
-    # The dataset consumes this private immutable copy, not the caller's mutable path.
-    (output / "batch.json").write_bytes(content)
-    (output / "request.json").write_text(json.dumps(request, indent=2))
-    (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
-    metrics_path = output / "native-metrics.jsonl"
+    output.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Each rank consumes its own private immutable copy of the authorized batch.
+    batch_copy.write_bytes(content)
+    if rank == 0:
+        (output / "request.json").write_text(json.dumps(request, indent=2))
+        (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     previous_logger_path = os.environ.get("VERL_FILE_LOGGER_PATH")
     os.environ["VERL_FILE_LOGGER_PATH"] = str(metrics_path)
     try:
@@ -131,6 +162,8 @@ def run_request(request: dict) -> dict:
             os.environ.pop("VERL_FILE_LOGGER_PATH", None)
         else:
             os.environ["VERL_FILE_LOGGER_PATH"] = previous_logger_path
+    if rank != 0:
+        return None
     metrics = [json.loads(line) for line in metrics_path.read_text().splitlines()]
     if [record["step"] for record in metrics] != list(range(1, request["total_steps"] + 1)):
         raise RuntimeError("native SFT metrics do not establish all requested update steps")

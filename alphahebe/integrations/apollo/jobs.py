@@ -41,8 +41,12 @@ class ApolloTrainingBackend:
         self.python = Path(python).absolute()
         if not self.python.is_file() or not os.access(self.python, os.X_OK):
             raise ValueError("training python must be an installed executable")
-        if not isinstance(gpu, str) or not re.fullmatch(r"[0-9]+", gpu):
-            raise ValueError("explicitly select one physical GPU index")
+        if (
+            not isinstance(gpu, str)
+            or not re.fullmatch(r"[0-9]+(,[0-9]+)*", gpu)
+            or len(set(gpu.split(","))) != len(gpu.split(","))
+        ):
+            raise ValueError("explicitly select unique physical GPU indices")
         if (
             type(timeout_seconds) not in (int, float)
             or not math.isfinite(timeout_seconds)

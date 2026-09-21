@@ -182,8 +182,11 @@ class DianaExecutor:
                 raise ValueError("evaluation python must be an installed executable")
         else:
             self.python = None
-        if gpu is not None and not re.fullmatch(r"[0-9]+", gpu):
-            raise ValueError("explicitly select one physical GPU index")
+        if gpu is not None and (
+            not re.fullmatch(r"[0-9]+(,[0-9]+)*", gpu)
+            or len(set(gpu.split(","))) != len(gpu.split(","))
+        ):
+            raise ValueError("explicitly select unique physical GPU indices")
         if library_path is not None and not isinstance(library_path, str):
             raise ValueError("evaluation library path must be a string")
         self.gpu = gpu

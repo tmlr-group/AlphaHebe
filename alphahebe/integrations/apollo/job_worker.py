@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -93,9 +94,13 @@ def run_job(body: dict) -> None:
             "batch_size": selected_turns,
             "max_sequence_length": request.max_prompt_tokens + plan.max_new_tokens,
             "seed": plan.seed,
+            "lora": list(request.lora) if request.lora is not None else None,
         }
         path = output / "native-request.json"
         path.write_bytes(canonical_bytes(native_request))
+        # One torchrun process per GPU the outer runner pinned for this job.
+        visible = os.environ.get("CUDA_VISIBLE_DEVICES", "0")
+        processes = str(max(1, len(visible.split(","))))
         # Inherit the outer process group. Cancellation belongs to jobs.py;
         # this child is not a second detached training service.
         subprocess.run(
@@ -104,7 +109,7 @@ def run_job(body: dict) -> None:
                 "-m",
                 "torch.distributed.run",
                 "--standalone",
-                "--nproc-per-node=1",
+                f"--nproc-per-node={processes}",
                 "-m",
                 "alphahebe.integrations.apollo.sft",
                 str(path),
