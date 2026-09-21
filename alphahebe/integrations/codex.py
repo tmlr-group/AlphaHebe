@@ -23,7 +23,10 @@ from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalReque
 _INSTRUCTIONS = """Run one iteration of basic Meta-Harness scaffold search.
 Read /input/request.json: it contains the objective, all evaluated candidate
 implementations, training observations (including successful and failed traces),
-and the per-task and overall frontier. Follow this search procedure:
+and the per-task and overall frontier. Work autonomously until
+/workspace/proposal.json exists: never end a response with a statement of
+future intent — when you plan the next action, emit its tool call in that
+same response. Follow this search procedure:
 
 1. Examine both successful and failed training trajectories when available.
    Compare the candidates' behavior, identify the failure mechanism, and preserve
@@ -36,8 +39,12 @@ and the per-task and overall frontier. Follow this search procedure:
    smallest coherent change that tests that hypothesis, without bundling
    unrelated improvements. Generalize to unseen tasks: do not embed task/dataset
    names, answers, task-specific branches or hints in code, prompts or comments.
-3. Validate the implementation locally before submitting it. Write the exact
-   proposed files under /workspace/checks/ and inspect the diff against the parent.
+3. Validate the implementation locally before submitting it. The command
+runner executes argv directly — there is no shell, so heredocs, pipes into
+files and redirection operators do not work. To create or overwrite a file,
+run a python3 -c command that calls open(path, "w").write(...) with the full
+text. Write the exact proposed files under /workspace/checks/ and inspect
+the diff against the parent.
    For each Pi JavaScript/TypeScript file run:
      node --experimental-vm-modules /input/check_pi_syntax.mjs /workspace/checks/<relative/path>
    Write a focused local check of the changed behavior to /workspace/checks/check.mjs,
@@ -206,14 +213,15 @@ class CodexProposer:
             str(Path("/runtime/node") / self.codex_relative),
             "exec",
             "--skip-git-repo-check",
-            "--ignore-user-config",
-            "--ignore-rules",
             "--sandbox",
             "workspace-write",
             "--json",
             "-m",
             self.model,
         ]
+        if "0.44" not in self.identity["version"]:
+            # 0.44 predates these isolation flags; newer CLIs support them.
+            command += ["--ignore-user-config", "--ignore-rules"]
         settings = {
             "model_reasoning_effort": self.effort,
             "features.multi_agent": False,
@@ -225,7 +233,7 @@ class CodexProposer:
                     "model_provider": "hebe",
                     "model_providers.hebe.name": "Hebe proposer endpoint",
                     "model_providers.hebe.base_url": self.base_url,
-                    "model_providers.hebe.wire_api": "responses",
+                    "model_providers.hebe.wire_api": "chat",
                     "model_providers.hebe.env_key": self.api_key_env,
                     "model_reasoning_effort": self.effort,
                     "model_providers.hebe.request_max_retries": 0,
@@ -245,7 +253,21 @@ class CodexProposer:
         write_json(inputs / "request.json", asdict(request))
         (inputs / "instructions.txt").write_text(_INSTRUCTIONS)
         (inputs / "check_pi_syntax.mjs").write_text(_PI_SYNTAX_CHECK)
-        environment = {"LANG": "C.UTF-8"}
+        environment = {
+            "LANG": "C.UTF-8",
+            "PATH": os.environ.get("PATH", ""),
+            "CODEX_HOME": str(session / "codex-home"),
+        }
+        for name in (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "no_proxy",
+        ):
+            if os.environ.get(name):
+                environment[name] = os.environ[name]
         if self.proxy_env:
             environment.update(
                 HTTP_PROXY=os.environ[self.proxy_env],

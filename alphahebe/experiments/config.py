@@ -757,12 +757,11 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
         },
-        # auth_file auth stays a direct optimize-CLI concern: the baseline
-        # entrypoint always composes an explicit endpoint for the proposer.
+        # auth_file (an existing Codex ChatGPT login, read-only) is allowed as
+        # a proposer override; when present the runner drops the explicit
+        # endpoint pair so CodexProposer's exclusivity check passes.
         "proposer": {
-            name
-            for name in inspect.signature(CodexProposer).parameters
-            if name not in {"workspace", "auth_file"}
+            name for name in inspect.signature(CodexProposer).parameters if name != "workspace"
         },
     }
     for option, allowed_fields in override_fields.items():
