@@ -131,6 +131,15 @@ _WORKER_ENV_KEYS = {
     # Keep the caller's GPU confinement in model-capable harnesses unless an
     # explicit GPU was selected for this executor.
     "CUDA_VISIBLE_DEVICES",
+    # Egress transport configuration: workers fetch pinned benchmark datasets
+    # (HF Hub) and must traverse the same proxy as the caller. NO_PROXY keeps
+    # loopback endpoints (the local serving adapter) direct.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
 }
 
 _IDENTITY_PROBE_TIMEOUT_S = 300.0
