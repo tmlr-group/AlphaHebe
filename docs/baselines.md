@@ -168,5 +168,9 @@ from a checkout with the pinned AlphaDiana submodule present.
   images cannot be sampled for training; prefer text-only problems.
 - The DeepSeek harness sends `reasoning_effort: high`; endpoints that reject
   that field fail every request.
-- Qwen training runs full-weight (safetensors) checkpoints; adapter training
-  is not wired into the entrypoint.
+- Qwen training runs full-weight (safetensors) checkpoints; optional
+  `training.lora: {rank, alpha}` trains a low-rank adapter that is merged back
+  into a full-weight export on save (SFT arms only, and `training.gpu` accepts
+  multiple GPU indices for SFT torchrun only). Adding these keys changes the
+  resolved specification digest: receipts recorded before them no longer
+  re-verify byte-identically.

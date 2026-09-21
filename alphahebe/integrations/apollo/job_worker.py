@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -100,7 +101,11 @@ def run_job(body: dict) -> None:
         path.write_bytes(canonical_bytes(native_request))
         # One torchrun process per GPU the outer runner pinned for this job.
         visible = os.environ.get("CUDA_VISIBLE_DEVICES", "0")
-        processes = str(max(1, len(visible.split(","))))
+        if not re.fullmatch(r"[0-9]+(,[0-9]+)*", visible) or len(set(visible.split(","))) != len(
+            visible.split(",")
+        ):
+            raise ValueError("CUDA_VISIBLE_DEVICES must be unique physical GPU indices")
+        processes = str(len(visible.split(",")))
         # Inherit the outer process group. Cancellation belongs to jobs.py;
         # this child is not a second detached training service.
         subprocess.run(

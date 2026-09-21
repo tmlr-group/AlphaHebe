@@ -293,6 +293,17 @@ def test_rejects_problems_outside_the_frozen_inventory(checkpoint: Path) -> None
         load_spec(config)
 
 
+def test_grpo_rejects_lora_and_multi_gpu(checkpoint: Path) -> None:
+    config = ale_model_arm("grpo", checkpoint=checkpoint)
+    config["training"]["lora"] = {"rank": 8, "alpha": 16}
+    with pytest.raises(SpecificationError, match="training.lora is wired for sft"):
+        load_spec(config)
+    config = ale_model_arm("grpo", checkpoint=checkpoint)
+    config["training"]["gpu"] = "3,4"
+    with pytest.raises(SpecificationError, match="multiple indices for sft"):
+        load_spec(config)
+
+
 def test_rejects_invalid_grpo_training_shapes(checkpoint: Path) -> None:
     with pytest.raises(SpecificationError, match="micro_batch_size"):
         load_spec(ale_model_arm("grpo", checkpoint=checkpoint, micro_batch_size=3))

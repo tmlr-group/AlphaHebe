@@ -165,7 +165,10 @@ mode retains the CLI's built-in retry behavior inside the hard proposer timeout.
 For real solver and proposer calls, omit `--fixture`, pass the three proposer
 options above, and supply `--solver-base-url URL --solver-model MODEL
 --solver-key-env ENV_NAME`. The solver URL must be reachable from the Pi
-container. GEPA reflection uses a chat-completions endpoint; Codex uses Responses.
+container. GEPA reflection uses a chat-completions endpoint; the Codex proposer also
+speaks chat completions (`wire_api = "chat"`) so self-hosted OpenAI-compatible
+serving works — endpoints that only implement the Responses API are not
+compatible.
 Live demonstrations make model calls and are bounded to one iteration, at most
 six GEPA training evaluations or two Meta-Harness training evaluations, plus
 the independent gate and one replay. This is an integration exercise.

@@ -172,3 +172,14 @@ def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, t
         )
         assert (behavior.returncode == 0) == (fault is None), behavior.stderr.decode()
     assert (checks / filename).read_text() == source
+
+
+def test_isolation_flag_version_gate_is_numeric():
+    from alphahebe.integrations.codex import _supports_isolation_flags
+
+    assert _supports_isolation_flags("codex-cli 0.156.0") is True
+    assert _supports_isolation_flags("codex-cli 0.45.0") is True
+    assert _supports_isolation_flags("codex-cli 10.44.0") is True  # not 0.44
+    assert _supports_isolation_flags("codex-cli 0.44.0") is False
+    assert _supports_isolation_flags("codex-cli 0.44.1") is False
+    assert _supports_isolation_flags("") is True  # unparseable keeps flags

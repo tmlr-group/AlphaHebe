@@ -740,6 +740,17 @@ def test_executor_rejects_invalid_runtime_selection(tmp_path):
         DianaExecutor(tmp_path / "dup-gpu", envelope(), gpu="3,3")
 
 
+def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path):
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    executor = DianaExecutor(tmp_path / "x", envelope(), python=None, gpu="5")
+    env = executor._launch_environment()
+    assert env["HTTP_PROXY"] == "http://proxy.example:3128"
+    for name in ("NO_PROXY", "no_proxy"):
+        assert set(env[name].split(",")) >= {"localhost", "127.0.0.1", "::1"}
+
+
 def test_executor_identity_comes_from_the_configured_environment(tmp_path):
     """A configured interpreter's own report is the frozen identity, so the
     worker handshake matches across distinct parent/worker environments."""

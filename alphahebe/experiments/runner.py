@@ -251,8 +251,20 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     algorithm = spec.algorithm.name
     agent = _agent_material(spec)
     options = dict(spec.algorithm.optimizer)
-    base_url = _proposer_base_url(spec)
     proposer = spec.proposer
+    # A ChatGPT-login meta proposer authenticates through its read-only auth
+    # file and has no endpoint at all; resolving one would force deployments
+    # to configure a placeholder URL. Explicitly mixing auth_file with
+    # endpoint overrides stays a configuration error.
+    override = options.get("proposer")
+    auth_login = (
+        algorithm != "gepa" and isinstance(override, dict) and bool(override.get("auth_file"))
+    )
+    if auth_login and ("base_url" in override or "api_key_env" in override):
+        raise SpecificationError(
+            "optimizer.proposer.auth_file excludes explicit endpoint overrides"
+        )
+    base_url = "" if auth_login else _proposer_base_url(spec)
     if algorithm == "gepa":
         reflection = {
             "base_url": base_url,
@@ -265,19 +277,19 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         options["reflection"] = reflection
         artifact = {"kind": "configuration", "agent": agent}
     else:
-        proposer_config = {
-            "base_url": base_url,
-            "model": proposer.model,
-            "api_key_env": proposer.api_key_env or "OPENAI_API_KEY",
-            "timeout_seconds": proposer.timeout_seconds,
-        }
+        if auth_login:
+            proposer_config = {
+                "model": proposer.model,
+                "timeout_seconds": proposer.timeout_seconds,
+            }
+        else:
+            proposer_config = {
+                "base_url": base_url,
+                "model": proposer.model,
+                "api_key_env": proposer.api_key_env or "OPENAI_API_KEY",
+                "timeout_seconds": proposer.timeout_seconds,
+            }
         proposer_config.update(options.pop("proposer", {}))
-        if proposer_config.get("auth_file"):
-            # A ChatGPT-login proposer authenticates through its read-only
-            # auth file instead of an explicit endpoint; dropping the
-            # endpoint pair keeps CodexProposer's exclusivity check happy.
-            proposer_config.pop("base_url", None)
-            proposer_config.pop("api_key_env", None)
         options["proposer"] = proposer_config
         source = spec.harness.source or {}
         workspace = Path(source["workspace"]).resolve()

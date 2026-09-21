@@ -80,6 +80,8 @@ class ModelTrainingRequest:
         value["sampling"] = SamplingPlan(**plan)
         if value.get("data_selection") is not None:
             value["data_selection"] = SFTSelection(**value["data_selection"])
+        if value.get("lora") is not None:
+            value["lora"] = tuple(value["lora"])
         return cls(**value)
 
 

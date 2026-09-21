@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -88,6 +89,32 @@ const javascript = ['.ts', '.mts', '.cts'].includes(extname(path).toLowerCase())
 new SourceTextModule(javascript, { identifier: path });
 console.log('Syntax check passed: ' + path);
 """
+
+_LOOPBACK_DIRECT = "localhost,127.0.0.1,::1"
+
+
+def _supports_isolation_flags(version: str) -> bool:
+    """Numeric (major, minor) gate for --ignore-user-config/--ignore-rules.
+
+    Substring checks would misjudge hypothetical future versions like 10.44;
+    unparseable versions keep the flags so isolation fails loudly, not
+    silently.
+    """
+    match = re.search(r"(\d+)\.(\d+)", version or "")
+    if not match:
+        return True
+    return (int(match.group(1)), int(match.group(2))) >= (0, 45)
+
+
+def _force_loopback_direct(environment: dict[str, str]) -> None:
+    """Loopback traffic must bypass any inherited proxy, in both spellings."""
+    for name in ("NO_PROXY", "no_proxy"):
+        current = environment.get(name, "")
+        parts = [part for part in current.split(",") if part]
+        for entry in _LOOPBACK_DIRECT.split(","):
+            if entry not in parts:
+                parts.append(entry)
+        environment[name] = ",".join(parts)
 
 
 class CodexProposer:
@@ -219,8 +246,7 @@ class CodexProposer:
             "-m",
             self.model,
         ]
-        if "0.44" not in self.identity["version"]:
-            # 0.44 predates these isolation flags; newer CLIs support them.
+        if _supports_isolation_flags(self.identity["version"]):
             command += ["--ignore-user-config", "--ignore-rules"]
         settings = {
             "model_reasoning_effort": self.effort,
@@ -256,7 +282,6 @@ class CodexProposer:
         environment = {
             "LANG": "C.UTF-8",
             "PATH": os.environ.get("PATH", ""),
-            "CODEX_HOME": str(session / "codex-home"),
         }
         for name in (
             "HTTP_PROXY",
@@ -272,8 +297,10 @@ class CodexProposer:
             environment.update(
                 HTTP_PROXY=os.environ[self.proxy_env],
                 HTTPS_PROXY=os.environ[self.proxy_env],
-                NO_PROXY="localhost,127.0.0.1",
             )
+        # Inherited or explicit proxies must never capture loopback traffic
+        # (credential-bearing requests to colocated endpoints).
+        _force_loopback_direct(environment)
         if self.api_key_env:
             credential = os.environ.get(self.api_key_env)
             if not credential:
