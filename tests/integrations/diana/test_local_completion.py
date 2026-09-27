@@ -18,7 +18,7 @@ def test_local_capture_terminates_at_eos_or_budget(eos):
         generation_config = SimpleNamespace(eos_token_id=eos)
 
         def __call__(self, **kwargs):
-            return SimpleNamespace(logits=torch.tensor([[[-1000.0, 0.0]]]))
+            return SimpleNamespace(logits=torch.tensor([[[-1000.0, 0.0]]]), past_key_values=None)
 
     harness = LocalModelHarness()
     harness.model = Model()

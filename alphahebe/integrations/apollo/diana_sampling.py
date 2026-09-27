@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import importlib
 import json
+import threading
 from dataclasses import asdict
+from pathlib import Path
 
 from alphadiana.harness.base import Agent, AgentResponse
 from alphadiana.harness.registry import AgentRegistry
@@ -20,7 +22,11 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
         importlib.import_module(module)
 
     if harness is not None:
-        from pathlib import Path
+        if harness.name == "hebe_pi":
+            _register_live_pi(client, tokenizer, plan, prompt_length, publication, request, harness)
+            return run_request(request)
+        if harness.name != "hebe_opencode":
+            raise ValueError("unsupported live-token training harness")
 
         from alphahebe.integrations.apollo.opencode_rollout import register_live_opencode
         from alphahebe.integrations.diana.opencode_worker import record_worker
@@ -117,3 +123,54 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
 
     AgentRegistry.register(BoundTokenHarness.name, BoundTokenHarness)
     return run_request(request)
+
+
+def _register_live_pi(client, tokenizer, plan, prompt_length, publication, request, harness):
+    """Bind the synchronized token client; Diana still owns the Pi episode."""
+    from alphahebe.integrations.apollo.opencode_rollout import LiveChatBackend
+    from alphahebe.integrations.diana.pi_training import (
+        checkpoint_settings,
+        run_episode,
+        validate_task,
+    )
+
+    settings = checkpoint_settings(harness.config)
+    if settings["max_model_len"] < prompt_length + plan.max_new_tokens:
+        raise ValueError("Pi context limit is smaller than the training sequence bound")
+    traces = Path(request["output_dir"]).parent / "native-calls"
+    traces.mkdir(mode=0o700, exist_ok=False)
+    backend = LiveChatBackend(
+        client,
+        tokenizer,
+        plan,
+        prompt_length,
+        publication,
+        traces,
+        timeout=settings["timeout"],
+        tool_call_parser=settings.get("tool_call_parser", "hermes"),
+        vllm_version=settings.get("vllm_version", "0.12.0"),
+    )
+    lock = threading.Lock()
+
+    class LivePi(Agent):
+        name = "hebe_training_client"
+        version = "1"
+
+        def setup(self, config):
+            if config != {"sampling_plan": asdict(plan)}:
+                raise ValueError("Diana live harness sampling configuration changed")
+
+        def solve(self, task, sandbox=None):
+            validate_task(task, plan, sandbox)
+            with lock:
+                return run_episode(
+                    task,
+                    plan,
+                    settings,
+                    backend,
+                    execution_id=request["execution_id"],
+                    complete=backend.complete,
+                    publication=publication,
+                )
+
+    AgentRegistry.register(LivePi.name, LivePi)

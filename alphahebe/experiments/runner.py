@@ -448,7 +448,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         training.micro_batch_size,
         training.max_prompt_tokens,
         data_selection=SFTSelection(**training.selection) if algorithm == "sft" else None,
-        lora=training.lora if algorithm == "sft" else None,
+        lora=training.lora,
     )
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     repository = _new_repository(output)
@@ -467,18 +467,15 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         gpu=training.gpu,
         library_path=training.library_path,
     )
-    # GRPO samples through the trainer's native single-turn token client; the
-    # configured checkpoint-v1 harness serves promotion evaluation for both
-    # algorithms (verify_lifecycle.py established this wiring). Promotion
-    # evaluation is bound to the same configured interpreter, GPU and library
-    # path as training, so a training success can never be followed by an
-    # evaluation that silently runs a different runtime or device.
+    # The local-model GRPO baseline uses Diana's native single-turn token client.
+    # Explicit multi-turn harnesses remain the sampling authority for training
+    # and promotion; selecting Pi must never fall back to the single-turn path.
     trainer = ApolloTrainingBackend(
         training.python,
         output / "jobs",
         training_envelope,
         gpu=training.gpu,
-        harness=harness if algorithm == "sft" else None,
+        harness=None if algorithm == "grpo" and harness.name == "hebe_local_model" else harness,
         timeout_seconds=training.timeout_seconds,
         library_path=training.library_path,
     )

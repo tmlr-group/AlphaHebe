@@ -293,14 +293,15 @@ def test_rejects_problems_outside_the_frozen_inventory(checkpoint: Path) -> None
         load_spec(config)
 
 
-def test_grpo_rejects_lora_and_multi_gpu(checkpoint: Path) -> None:
+def test_grpo_accepts_lora_and_divisible_multi_gpu(checkpoint: Path) -> None:
     config = ale_model_arm("grpo", checkpoint=checkpoint)
     config["training"]["lora"] = {"rank": 8, "alpha": 16}
-    with pytest.raises(SpecificationError, match="training.lora is wired for sft"):
-        load_spec(config)
-    config = ale_model_arm("grpo", checkpoint=checkpoint)
+    assert load_spec(config).training.lora == (8, 16)
     config["training"]["gpu"] = "3,4"
-    with pytest.raises(SpecificationError, match="multiple indices for sft"):
+    config["training"]["micro_batch_size"] = 4
+    assert load_spec(config).training.gpu == "3,4"
+    config["training"]["micro_batch_size"] = 8
+    with pytest.raises(SpecificationError, match="global micro_batch_size"):
         load_spec(config)
 
 
@@ -309,8 +310,12 @@ def test_rejects_invalid_grpo_training_shapes(checkpoint: Path) -> None:
         load_spec(ale_model_arm("grpo", checkpoint=checkpoint, micro_batch_size=3))
     with pytest.raises(SpecificationError, match="group_size"):
         load_spec(ale_model_arm("grpo", checkpoint=checkpoint, group_size=1))
-    with pytest.raises(SpecificationError, match="SFT-only"):
-        load_spec(ale_model_arm("grpo", checkpoint=checkpoint, harness="hebe_opencode"))
+    assert (
+        load_spec(
+            ale_model_arm("grpo", checkpoint=checkpoint, harness="hebe_opencode")
+        ).training.harness
+        == "hebe_opencode"
+    )
 
 
 def test_rejects_sft_selection_errors_at_load_time(checkpoint: Path) -> None:

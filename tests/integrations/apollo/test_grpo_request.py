@@ -115,6 +115,73 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     assert recorded["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
 
 
+def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
+    import os
+    import sys
+
+    model = os.environ.get("ALPHAHEBE_TEST_MODEL")
+    if model is None:
+        pytest.skip("requires the pinned native runtime and a cached model")
+    ray = pytest.importorskip("ray")
+    torch = pytest.importorskip("torch")
+    from omegaconf import OmegaConf
+
+    from alphahebe.integrations.huggingface import capture_checkpoint
+
+    checkpoint = capture_checkpoint(model)
+    value = request()
+    value["checkpoint"] = asdict(checkpoint)
+    value["sampling_plan"]["policy"] = asdict(checkpoint.policy)
+    value["training_envelope"] = {
+        "configuration": {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {"problems": [{"id": "task", "problem": "Q", "answer": "A"}]},
+        }
+    }
+    value["output_dir"] = str(tmp_path / "native")
+    value["micro_batch_size"] = 1
+    value["lora"] = [8, 16]
+    value["harness"] = {
+        "name": "hebe_pi",
+        "config": {
+            "image": "sha256:" + "0" * 64,
+            "inference_python": sys.executable,
+            "vllm_version": "0.19.0",
+            "tool_call_parser": "qwen3_coder",
+            "gdn_prefill_backend": "triton",
+            "tensor_parallel_size": 2,
+            "max_model_len": 128,
+        },
+    }
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(ray, "is_initialized", lambda: False)
+
+    class BeforeLaunch(Exception):
+        pass
+
+    def stop(**kwargs):
+        assert kwargs["num_gpus"] == 2
+        assert "VLLM_ATTENTION_BACKEND" not in kwargs["runtime_env"]["env_vars"]
+        raise BeforeLaunch
+
+    monkeypatch.setattr(ray, "init", stop)
+    monkeypatch.setattr(ray, "shutdown", lambda: None)
+    with pytest.raises(BeforeLaunch):
+        run_request(value)
+    config = OmegaConf.load(tmp_path / "native" / "resolved-config.yaml")
+    assert config.trainer.n_gpus_per_node == 2
+    assert config.actor_rollout_ref.model.lora_rank == 8
+    assert config.actor_rollout_ref.model.lora_alpha == 16
+    assert config.actor_rollout_ref.actor.ppo_mini_batch_size == 2
+    assert config.actor_rollout_ref.rollout.tensor_model_parallel_size == 2
+    assert config.actor_rollout_ref.rollout.dtype == "bfloat16"
+    assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
+        "gdn_prefill_backend": "triton"
+    }
+
+
 def test_live_collector_keeps_declared_harness_imports(tmp_path):
     pytest.importorskip("ray")
     pytest.importorskip("verl")

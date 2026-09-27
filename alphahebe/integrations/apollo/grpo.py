@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 from dataclasses import asdict
@@ -19,7 +20,7 @@ from alphahebe.search.model.sampling import SamplingPlan
 
 
 def run_request(request):
-    if set(request) - {"harness"} != {
+    if set(request) - {"harness", "lora"} != {
         "checkpoint",
         "sampling_plan",
         "training_envelope",
@@ -33,8 +34,17 @@ def run_request(request):
     harness = (
         ModelHarnessConfig(**request["harness"]) if request.get("harness") is not None else None
     )
-    if harness is not None and (harness.name != "hebe_opencode" or harness.version != "1"):
-        raise ValueError("GRPO only supports the explicit hebe_opencode live-token harness")
+    if harness is not None and (
+        harness.name not in {"hebe_opencode", "hebe_pi"} or harness.version != "1"
+    ):
+        raise ValueError("GRPO requires an explicit supported live-token harness")
+    lora = request.get("lora")
+    if lora is not None and (
+        not isinstance(lora, (list, tuple))
+        or len(lora) != 2
+        or any(type(value) is not int or value < 1 for value in lora)
+    ):
+        raise ValueError("lora must contain a positive rank and alpha")
     for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
         if type(request[name]) is not int or request[name] < 1:
             raise ValueError(f"{name} must be a positive integer")
@@ -76,8 +86,27 @@ def run_request(request):
 
     if ray.is_initialized():
         raise RuntimeError("training must own its isolated Ray cluster")
-    if "CUDA_VISIBLE_DEVICES" not in os.environ or torch.cuda.device_count() != 1:
-        raise RuntimeError("select exactly one GPU explicitly for this first GRPO adapter")
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
+    gpu_count = torch.cuda.device_count()
+    if (
+        not re.fullmatch(r"[0-9]+(,[0-9]+)*", visible)
+        or len(set(visible.split(","))) != len(visible.split(","))
+        or gpu_count != len(visible.split(","))
+    ):
+        raise RuntimeError("GRPO requires an explicit, unique, available CUDA device selection")
+    global_micro_batch = request["micro_batch_size"] * gpu_count
+    if harness is None and trajectories % global_micro_batch:
+        raise ValueError("complete GRPO groups must divide global actor microbatches")
+    pi_settings = None
+    if harness is not None and harness.name == "hebe_pi":
+        from alphahebe.integrations.diana.pi_training import checkpoint_settings
+
+        pi_settings = checkpoint_settings(harness.config)
+        parallel_size = pi_settings.get("tensor_parallel_size", 1)
+        if gpu_count % parallel_size:
+            raise ValueError("Pi tensor_parallel_size must divide the visible GPU count")
+        if pi_settings["max_model_len"] < request["max_prompt_tokens"] + plan.max_new_tokens:
+            raise ValueError("Pi context limit is smaller than the training sequence bound")
     config_path = Path(runtime["origins"]["alphaapollo"]) / "alphaapollo/learning/on_policy/configs"
     with initialize_config_dir(config_dir=str(config_path), version_base=None):
         config = compose(
@@ -92,10 +121,12 @@ def run_request(request):
         "actor_rollout_ref.model.path": str(model_path),
         "actor_rollout_ref.model.trust_remote_code": False,
         "actor_rollout_ref.model.use_remove_padding": False,
-        "actor_rollout_ref.model.enable_gradient_checkpointing": False,
+        "actor_rollout_ref.model.enable_gradient_checkpointing": lora is not None,
+        "actor_rollout_ref.model.lora_rank": lora[0] if lora else 0,
+        "actor_rollout_ref.model.lora_alpha": lora[1] if lora else 16,
         # Variable turn counts must not create synthetic rows. One microbatch
         # per native optimizer minibatch; the collector rejects nondivisible rows.
-        "actor_rollout_ref.actor.ppo_mini_batch_size": request["micro_batch_size"]
+        "actor_rollout_ref.actor.ppo_mini_batch_size": global_micro_batch
         if harness
         else trajectories,
         "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu": request["micro_batch_size"],
@@ -141,7 +172,7 @@ def run_request(request):
         "algorithm.use_kl_in_reward": False,
         "reward.reward_model.enable": False,
         "reward.num_workers": 1,
-        "trainer.n_gpus_per_node": 1,
+        "trainer.n_gpus_per_node": gpu_count,
         "trainer.nnodes": 1,
         "trainer.total_training_steps": request["total_steps"],
         "trainer.total_epochs": request["total_steps"],
@@ -156,7 +187,7 @@ def run_request(request):
         "trainer.experiment_name": "grpo",
         "trainer.balance_batch": False,
     }
-    if harness is not None:
+    if harness is not None and harness.name == "hebe_opencode":
         # Long tool contexts amplify reduced-precision inference/training
         # differences. Keep the first live adapter in FP32 and retain the strict
         # likelihood gate; throughput tuning needs separate parity evidence.
@@ -170,13 +201,34 @@ def run_request(request):
             "reduce_dtype": "fp32",
             "buffer_dtype": "fp32",
         }
+    if pi_settings is not None:
+        # Pi uses an explicitly selected inference profile. Native old-policy
+        # likelihood validation remains mandatory, including after weight sync.
+        overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = pi_settings.get(
+            "tensor_parallel_size", 1
+        )
+        overrides["actor_rollout_ref.rollout.gpu_memory_utilization"] = pi_settings[
+            "gpu_memory_utilization"
+        ]
+        overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
+        overrides["actor_rollout_ref.rollout.dtype"] = "bfloat16"
+        overrides["actor_rollout_ref.model.enable_gradient_checkpointing"] = True
+        if "gdn_prefill_backend" in pi_settings:
+            overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
+                "gdn_prefill_backend": pi_settings["gdn_prefill_backend"]
+            }
     for key, value in overrides.items():
         OmegaConf.update(
             config,
             key,
             value,
             merge=False,
-            force_add=key in {"alphahebe", "actor_rollout_ref.actor.fsdp_config.mixed_precision"},
+            force_add=key
+            in {
+                "alphahebe",
+                "actor_rollout_ref.actor.fsdp_config.mixed_precision",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config",
+            },
         )
     OmegaConf.resolve(config)
     output.mkdir(parents=True, mode=0o700)
@@ -184,7 +236,7 @@ def run_request(request):
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     env = get_ppo_ray_runtime_env()
     env.setdefault("env_vars", {})["VERL_FILE_LOGGER_PATH"] = str(output / "native-metrics.jsonl")
-    if harness is not None:
+    if harness is not None and harness.name == "hebe_opencode":
         # FP32 alone is insufficient: vLLM's default Triton attention uses tl.dot
         # without IEEE input precision. FLEX honors torch's FP32 precision policy.
         # A retained long-context row differed by 0.140 with default attention vs
@@ -201,7 +253,7 @@ def run_request(request):
         ray.init(
             address="local",
             num_cpus=8,
-            num_gpus=1,
+            num_gpus=gpu_count,
             include_dashboard=False,
             object_store_memory=256 * 1024 * 1024,
             _temp_dir=ray_directory,

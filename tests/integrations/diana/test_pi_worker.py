@@ -1,0 +1,212 @@
+"""Checkpoint-Pi worker dispatch and cancellation; no model or container fixtures."""
+
+import json
+import os
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("alphadiana")
+
+from alphadiana.benchmarks.base import BenchmarkTask
+from alphadiana.harness.registry import AgentRegistry
+
+from alphahebe.integrations.diana import execution, pi_training, worker
+from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+
+
+@pytest.fixture
+def worker_request(tmp_path, monkeypatch):
+    monkeypatch.setattr(worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(worker, "implementation_identity", lambda: {})
+    monkeypatch.setattr(worker, "plugin_identity", lambda _: {})
+    monkeypatch.setattr(AgentRegistry, "_registry", dict(AgentRegistry._registry))
+    AgentRegistry.register("hebe_pi", pi_training.PiCheckpointHarness)
+    pi_training.record_execution(tmp_path, "a" * 32)
+    return {
+        "implementation": {},
+        "plugin_code": {},
+        "imports": [],
+        "evaluation": {"benchmark_name": "fixture", "scorer_name": "fixture"},
+        "agent": {"name": "hebe_pi", "version": "1", "config": {"hebe_checkpoint_contract": "v1"}},
+        "execution_id": "a" * 32,
+        "output_dir": str(tmp_path / "traces"),
+        "public_metadata_keys": ["sample_index"],
+    }
+
+
+def test_pi_worker_binds_execution_and_preserves_public_projection(worker_request, monkeypatch):
+    import alphadiana.engine.config.experiment_config as config_module
+    import alphadiana.engine.runner as runner_module
+
+    request = worker_request
+    calls = []
+    private = BenchmarkTask(
+        "task", "public", "protected", metadata={"sample_index": 0, "private": "hidden"}
+    )
+
+    @dataclass
+    class Summary:
+        completed: int = 1
+
+    class Runner:
+        def __init__(self, config):
+            self.config = config
+            self.agent = AgentRegistry.get(config.agent_name)()
+            self.benchmark = SimpleNamespace(load_tasks=lambda _: [private])
+            self.result_store = SimpleNamespace(load=lambda: [], load_manifest=lambda: {})
+
+        def setup(self):
+            self.agent.setup(self.config.agent_config)
+
+        def run(self):
+            self.agent.solve(private)
+            return Summary()
+
+        def teardown(self):
+            self.agent.teardown()
+
+    def setup(self, config):
+        assert config["_execution_id"] == request["execution_id"]
+        lease = json.loads((Path(request["output_dir"]).parent / "pi-execution.json").read_text())
+        assert lease == {"execution_id": config["_execution_id"]}
+        calls.append("setup")
+
+    def solve(self, task, sandbox=None):
+        assert task.ground_truth is None
+        assert task.metadata == {"sample_index": 0}
+        assert task.problem == "public"
+        calls.append("solve")
+
+    monkeypatch.setattr(
+        config_module,
+        "ExperimentConfig",
+        lambda **kwargs: SimpleNamespace(**kwargs, benchmark_config={}),
+    )
+    monkeypatch.setattr(runner_module, "Runner", Runner)
+    monkeypatch.setattr(pi_training.PiCheckpointHarness, "setup", setup)
+    monkeypatch.setattr(pi_training.PiCheckpointHarness, "solve", solve)
+    monkeypatch.setattr(
+        pi_training.PiCheckpointHarness, "teardown", lambda self: calls.append("teardown")
+    )
+    result = worker.run_request(request)
+    assert result["summary"]["completed"] == 1
+    assert calls == ["setup", "solve", "teardown"]
+    assert private.ground_truth == "protected"
+    assert private.metadata["private"] == "hidden"
+
+
+@pytest.mark.parametrize(
+    "fault", ["registry", "contract", "missing-lease", "lease", "execution-id"]
+)
+def test_pi_worker_rejects_foreign_authority_before_runner_setup(
+    worker_request, monkeypatch, fault
+):
+    import alphadiana.engine.runner as runner_module
+
+    request = worker_request
+
+    def runner(*args, **kwargs):
+        pytest.fail("invalid Pi authority reached the Runner")
+
+    monkeypatch.setattr(runner_module, "Runner", runner)
+    lease = Path(request["output_dir"]).parent / "pi-execution.json"
+    if fault == "registry":
+
+        class ForeignPi(pi_training.PiCheckpointHarness):
+            pass
+
+        AgentRegistry.register("hebe_pi", ForeignPi)
+    elif fault == "contract":
+        request["agent"]["config"].pop("hebe_checkpoint_contract")
+    elif fault == "missing-lease":
+        lease.unlink()
+    elif fault == "lease":
+        lease.write_text(json.dumps({"execution_id": "b" * 32}))
+    else:
+        request["execution_id"] = "grpo-step-1"
+    with pytest.raises((ValueError, FileNotFoundError)):
+        worker.run_request(request)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX worker process-group cancellation")
+@pytest.mark.parametrize(
+    "mode", ["complete", "failure", "timeout", "cancel", "group-cleanup-fails"]
+)
+def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, monkeypatch, mode):
+    monkeypatch.setattr(execution, "verify_runtime", lambda: {})
+    monkeypatch.setattr(execution, "implementation_identity", lambda: {})
+    monkeypatch.setattr(execution, "plugin_identity", lambda _: {})
+    envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
+    executor = DianaExecutor(tmp_path / "private", envelope)
+    observed = {}
+    cleanups = []
+
+    def cleanup(directory):
+        lease = json.loads((directory / "pi-execution.json").read_text())
+        assert lease["execution_id"] == observed["execution_id"]
+        cleanups.append(directory)
+
+    monkeypatch.setattr(pi_training, "cleanup_execution", cleanup)
+
+    def kill(*args):
+        if mode == "group-cleanup-fails":
+            raise PermissionError("process cleanup denied")
+
+    monkeypatch.setattr(execution.os, "killpg", kill)
+
+    class Process:
+        pid = 123
+
+        def poll(self):
+            return None if mode in {"timeout", "cancel"} else 0
+
+        def wait(self, timeout=None):
+            if timeout is not None:
+                if mode == "timeout":
+                    raise subprocess.TimeoutExpired("fixture-worker", timeout)
+                if mode == "cancel":
+                    raise KeyboardInterrupt("cancelled")
+            return 1 if mode == "failure" else 0
+
+    def spawn(command, **kwargs):
+        body = json.loads(Path(command[-2]).read_text())
+        observed.update(body)
+        directory = Path(body["output_dir"]).parent
+        lease = json.loads((directory / "pi-execution.json").read_text())
+        assert lease == {"execution_id": body["execution_id"]}
+        assert re.fullmatch(r"[0-9a-f]{32}", body["execution_id"])
+        Path(command[-1]).write_text(
+            json.dumps(
+                {
+                    "runtime": {},
+                    "dataset_digest": "d" * 64,
+                    "records": [
+                        {"task_id": "task", "sample_index": 0, "score": 1.0, "correct": True}
+                    ],
+                    "summary": {"failed": 0, "completed": 1, "mean_score": 1.0, "total_tokens": {}},
+                    "manifest": {
+                        "expected_task_ids": ["task"],
+                        "num_samples": 1,
+                        "expected_sample_count": 1,
+                    },
+                }
+            )
+        )
+        return Process()
+
+    monkeypatch.setattr(execution.subprocess, "Popen", spawn)
+    payload = DianaAgentConfigCodec().dump({"name": "hebe_pi", "version": "1", "config": {}})
+    if mode == "cancel":
+        with pytest.raises(KeyboardInterrupt, match="cancelled"):
+            executor.execute(payload, candidate_id="candidate")
+    else:
+        evidence = executor.execute(payload, candidate_id="candidate")
+        assert evidence.status == ("complete" if mode == "complete" else "failed")
+    assert cleanups == [executor.root / observed["execution_id"]]
+    assert not list(executor.root.rglob("request.json"))

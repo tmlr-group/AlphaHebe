@@ -21,7 +21,15 @@ def test_config_is_frozen_and_roundtrips():
 
 
 @pytest.mark.parametrize(
-    "field", ["checkpoint", "device", "hebe_sampling", "hebe_checkpoint_contract", "api_key"]
+    "field",
+    [
+        "checkpoint",
+        "device",
+        "hebe_sampling",
+        "hebe_checkpoint_contract",
+        "_execution_id",
+        "api_key",
+    ],
 )
 def test_reserved_binding_and_credentials_cannot_be_overridden(field):
     with pytest.raises(ValueError):
@@ -42,6 +50,22 @@ def test_imports_merge_without_selecting_a_fallback():
     config = ModelHarnessConfig("external", imports=("agent_plugin",))
     assert config.envelope(envelope).imports == ("agent_plugin", "scorer_plugin")
     assert "alphahebe.integrations.diana.model_harness" not in config.envelope(envelope).imports
+
+
+@pytest.mark.parametrize(
+    "name,module",
+    [
+        ("hebe_local_model", "model_harness"),
+        ("hebe_opencode", "opencode_training"),
+        ("hebe_pi", "pi_training"),
+    ],
+)
+def test_checkpoint_adapters_import_only_their_own_implementation(name, module):
+    envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
+    assert ModelHarnessConfig(name).envelope(envelope).imports == (
+        f"alphahebe.integrations.diana.{module}",
+    )
+    assert ModelHarnessConfig("pi").envelope(envelope).imports == ()
 
 
 def test_non_training_harness_rejected_before_setup():

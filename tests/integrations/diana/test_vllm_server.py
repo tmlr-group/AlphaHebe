@@ -1,0 +1,172 @@
+"""Owned-server API profiles and process arguments without starting a GPU process."""
+
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from alphahebe.integrations.diana import vllm_server
+
+
+@pytest.fixture
+def settings():
+    return {
+        "inference_python": sys.executable,
+        "max_model_len": 128,
+        "max_model_calls": 4,
+        "timeout": 10,
+        "startup_timeout": 10,
+        "gpu_memory_utilization": 0.35,
+    }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("tensor_parallel_size", True),
+        ("tensor_parallel_size", 0),
+        ("tensor_parallel_size", "2"),
+        ("vllm_version", "0.24.0"),
+        ("vllm_version", None),
+        ("vllm_version", ["0.19.0"]),
+        ("tool_call_parser", ""),
+        ("tool_call_parser", "module.Parser"),
+        ("tool_call_parser", None),
+        ("inference_library_path", ""),
+        ("inference_library_path", 1),
+    ],
+)
+def test_invalid_runtime_options_fail_before_process(settings, field, value):
+    with pytest.raises(ValueError, match=field):
+        vllm_server.CheckpointServer(None, {**settings, field: value})
+
+
+def _runtime(monkeypatch, runtime_version):
+    calls = SimpleNamespace(commands=[], probes=[], checks=[], stops=[])
+    checkpoint = SimpleNamespace(
+        directory="/owned/model",
+        policy=SimpleNamespace(weights_digest="a" * 64),
+        verify=lambda: calls.checks.append("verify"),
+    )
+
+    class Socket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def bind(self, address):
+            assert address == ("127.0.0.1", 0)
+
+        def getsockname(self):
+            return "127.0.0.1", 17001
+
+    class Process:
+        terminated = False
+
+        def __init__(self, args, **kwargs):
+            calls.commands.append((args, kwargs))
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+            calls.stops.append("terminate")
+
+        def wait(self, timeout):
+            calls.stops.append("wait")
+
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs == {"trust_env": False, "timeout": 2}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def get(self, url, **kwargs):
+            assert url == "http://127.0.0.1:17001/v1/models"
+            return SimpleNamespace(
+                raise_for_status=lambda: None,
+                json=lambda: {"data": [{"id": "hebe-" + "a" * 64}]},
+            )
+
+    def probe(args, **kwargs):
+        calls.probes.append((args, kwargs))
+        return runtime_version
+
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3,7")
+    monkeypatch.setattr(vllm_server.socket, "socket", Socket)
+    monkeypatch.setattr(vllm_server.subprocess, "check_output", probe)
+    monkeypatch.setattr(vllm_server.subprocess, "Popen", Process)
+    monkeypatch.setattr(vllm_server.httpx, "Client", Client)
+    return checkpoint, calls
+
+
+@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1"])
+def test_server_launch_reads_selected_profile_parser_gpus_and_library_path(
+    settings, monkeypatch, profile
+):
+    modern = profile != "0.12.0"
+    checkpoint, calls = _runtime(monkeypatch, profile)
+    if modern:
+        settings.update(
+            vllm_version=profile, tool_call_parser="qwen3_coder", tensor_parallel_size=2
+        )
+    settings["inference_library_path"] = "/owned/cuda/lib:/owned/torch/lib"
+    server = vllm_server.CheckpointServer(checkpoint, settings)
+    server.start()
+    try:
+        args, kwargs = calls.commands[0]
+        assert args[args.index("--tensor-parallel-size") + 1] == ("2" if modern else "1")
+        assert args[args.index("--tool-call-parser") + 1] == ("qwen3_coder" if modern else "hermes")
+        assert ("--disable-log-requests" in args) is (not modern)
+        assert "--enable-log-requests" not in args
+        assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == "3,7"
+        assert kwargs["env"]["LD_LIBRARY_PATH"] == settings["inference_library_path"]
+        assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
+        assert calls.probes[0][0][0] == sys.executable
+        assert len(calls.checks) == 2
+    finally:
+        server.close()
+    assert calls.stops == ["terminate", "wait"]
+    assert server.log is None
+
+
+def test_version_mismatch_rejected_before_launch(settings, monkeypatch):
+    checkpoint, calls = _runtime(monkeypatch, "0.24.0")
+    settings["vllm_version"] = "0.19.0"
+    server = vllm_server.CheckpointServer(checkpoint, settings)
+    with pytest.raises(ValueError, match="requested vLLM 0.19.0, found 0.24.0"):
+        server.start()
+    assert not calls.commands
+    assert server.log is None
+
+
+def test_parallelism_cannot_exceed_confined_devices(settings, monkeypatch):
+    checkpoint, calls = _runtime(monkeypatch, "0.19.0")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
+    server = vllm_server.CheckpointServer(
+        checkpoint, {**settings, "vllm_version": "0.19.0", "tensor_parallel_size": 2}
+    )
+    with pytest.raises(ValueError, match="visible GPU"):
+        server.start()
+    assert not calls.commands
+
+
+def test_launch_failure_closes_owned_log(settings, monkeypatch):
+    checkpoint, calls = _runtime(monkeypatch, "0.12.0")
+
+    def fail(*args, **kwargs):
+        raise OSError("cannot launch")
+
+    monkeypatch.setattr(vllm_server.subprocess, "Popen", fail)
+    server = vllm_server.CheckpointServer(checkpoint, settings)
+    with pytest.raises(OSError, match="cannot launch"):
+        server.start()
+    assert server.log is None
+    assert not calls.commands

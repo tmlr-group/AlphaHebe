@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -43,6 +44,7 @@ class DianaCollector:
         prompt_length: int,
         harness=None,
         micro_batch_size=1,
+        world_size=1,
     ):
         self.checkpoint = checkpoint
         self.plan = plan
@@ -52,6 +54,9 @@ class DianaCollector:
         self.prompt_length = prompt_length
         self.harness = harness
         self.micro_batch_size = micro_batch_size
+        if type(world_size) is not int or world_size < 1:
+            raise ValueError("world_size must be a positive integer")
+        self.world_size = world_size
         self.trainer = None
         self.client = None
         self.backend = None
@@ -108,11 +113,15 @@ class DianaCollector:
                 "config": {"sampling_plan": asdict(plan)},
             },
             "output_dir": str(round_output / "diana"),
-            "execution_id": f"grpo-step-{step}",
+            "execution_id": uuid.uuid4().hex,
             "public_metadata_keys": sorted(
                 set(self.envelope.public_metadata_keys) | {"sample_index"}
             ),
         }
+        if self.harness is not None and self.harness.name == "hebe_pi":
+            from alphahebe.integrations.diana.pi_training import record_execution
+
+            record_execution(round_output, request["execution_id"])
         # A dedicated one-shot process makes the entire Diana round cancellable,
         # including a scorer that hangs after generation. It never updates weights.
         sampling = ray.remote(num_cpus=1, max_calls=1)(sample_with_diana).remote(
@@ -130,7 +139,11 @@ class DianaCollector:
             ray.cancel(sampling, force=True)
             raise
         finally:
-            if self.harness is not None:
+            if self.harness is not None and self.harness.name == "hebe_pi":
+                from alphahebe.integrations.diana.pi_training import cleanup_execution
+
+                cleanup_execution(round_output)
+            elif self.harness is not None:
                 from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                 cleanup_worker(round_output)
@@ -153,8 +166,10 @@ class DianaCollector:
             for sample in batch.samples
             for index, turn in enumerate(sample.turns)
         ]
-        if len(indexed_turns) % self.micro_batch_size:
-            raise ValueError("complete multi-turn rows must divide microbatches; no row padding")
+        if len(indexed_turns) % (self.micro_batch_size * self.world_size):
+            raise ValueError(
+                "complete multi-turn rows must divide global microbatches; no row padding"
+            )
         rows = [
             build_rollout_row(
                 prompt_ids=turn.prompt_token_ids,

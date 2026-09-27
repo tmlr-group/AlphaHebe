@@ -413,6 +413,12 @@ class DianaExecutor:
         process_env = self._launch_environment()
         interpreter = str(self.python) if self.python is not None else sys.executable
         try:
+            if material["name"] == "hebe_pi":
+                from alphahebe.integrations.diana.pi_training import record_execution
+
+                # Persist cleanup authority before launching the worker. A killed
+                # worker must not be able to leave an unidentifiable Pi container.
+                record_execution(destination, execution_id)
             with (destination / "worker.log").open("xb") as log:
                 process = subprocess.Popen(
                     [
@@ -466,6 +472,10 @@ class DianaExecutor:
                             from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                             cleanup_worker(destination)
+                        if material["name"] == "hebe_pi":
+                            from alphahebe.integrations.diana.pi_training import cleanup_execution
+
+                            cleanup_execution(destination)
             if returncode != 0:
                 raise RuntimeError("AlphaDiana worker failed; inspect its private execution log")
             result = json.loads(result_path.read_text())
