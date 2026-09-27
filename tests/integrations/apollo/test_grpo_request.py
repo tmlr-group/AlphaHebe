@@ -177,6 +177,7 @@ def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == 2
     assert config.actor_rollout_ref.rollout.tensor_model_parallel_size == 2
     assert config.actor_rollout_ref.rollout.dtype == "bfloat16"
+    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == "bfloat16"
     assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
         "gdn_prefill_backend": "triton"
     }
