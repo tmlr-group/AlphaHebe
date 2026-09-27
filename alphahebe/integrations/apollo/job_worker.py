@@ -133,6 +133,7 @@ def run_job(body: dict) -> None:
                 "training_envelope": asdict(envelope),
                 "max_prompt_tokens": request.max_prompt_tokens,
                 "harness": asdict(harness) if harness is not None else None,
+                "lora": list(request.lora) if request.lora is not None else None,
             }
         )
         checkpoints = [

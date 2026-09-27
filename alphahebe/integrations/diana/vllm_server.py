@@ -1,8 +1,9 @@
-"""An owned, offline vLLM process bound to one verified checkpoint (SFT only)."""
+"""Owned offline vLLM serving for checkpoint-bound sampling and evaluation."""
 
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -12,13 +13,42 @@ from pathlib import Path
 
 import httpx
 
+_VLLM_API_MODULES = {
+    "0.12.0": (
+        "vllm.entrypoints.openai.protocol",
+        "vllm.entrypoints.openai.tool_parsers",
+    ),
+    "0.19.0": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
+    "0.19.1": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
+}
+
+
+def vllm_api_modules(vllm_version, tool_call_parser):
+    """Resolve only explicitly supported capture APIs; never guess from a version."""
+    if not isinstance(vllm_version, str) or vllm_version not in _VLLM_API_MODULES:
+        raise ValueError(
+            "vllm_version must select a supported API profile: 0.12.0, 0.19.0, or 0.19.1"
+        )
+    if not isinstance(tool_call_parser, str) or not re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9_-]*", tool_call_parser
+    ):
+        raise ValueError("tool_call_parser must name a registered vLLM parser")
+    return _VLLM_API_MODULES[vllm_version]
+
 
 class CheckpointServer:
     """Never attach to an arbitrary endpoint and assume its display name attests weights."""
 
     def __init__(self, checkpoint, settings):
+        validate_settings(settings)
         self.checkpoint = checkpoint
-        self.settings = settings
+        self.settings = dict(settings)
         self.process = None
         self.log = None
         self.key = secrets.token_hex(32)
@@ -41,8 +71,15 @@ class CheckpointServer:
             text=True,
             timeout=30,
         ).strip()
-        if version != "0.12.0":
-            raise ValueError("checkpoint token capture requires the tested vLLM 0.12.0 API")
+        requested_version = self.settings.get("vllm_version", "0.12.0")
+        if version != requested_version:
+            raise ValueError(
+                f"checkpoint token capture requested vLLM {requested_version}, found {version}"
+            )
+        parallel_size = self.settings.get("tensor_parallel_size", 1)
+        visible = env.get("CUDA_VISIBLE_DEVICES")
+        if visible is not None and parallel_size > len([gpu for gpu in visible.split(",") if gpu]):
+            raise ValueError("tensor_parallel_size exceeds the explicitly visible GPU count")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -61,6 +98,8 @@ class CheckpointServer:
             str(port),
             "--dtype",
             "bfloat16",
+            "--tensor-parallel-size",
+            str(parallel_size),
             "--max-model-len",
             str(self.settings["max_model_len"]),
             "--gpu-memory-utilization",
@@ -70,15 +109,20 @@ class CheckpointServer:
             "--enforce-eager",
             "--enable-auto-tool-choice",
             "--tool-call-parser",
-            "hermes",
+            self.settings.get("tool_call_parser", "hermes"),
             "--generation-config",
             "vllm",
-            "--disable-log-requests",
         ]
+        # 0.19 removed the old disabling flag and defaults enable_log_requests
+        # to False. Do not pass an obsolete flag or enable private prompt logs.
+        if requested_version == "0.12.0":
+            command.append("--disable-log-requests")
+        if "gdn_prefill_backend" in self.settings:
+            command.extend(["--gdn-prefill-backend", self.settings["gdn_prefill_backend"]])
         self.log = tempfile.TemporaryFile(mode="w+b")
         # Inherit Diana worker's process group: its cancellation owns all descendants.
-        self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log)
         try:
+            self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log)
             deadline = time.monotonic() + self.settings["startup_timeout"]
             with httpx.Client(trust_env=False, timeout=2) as client:
                 while True:
@@ -129,3 +173,22 @@ def validate_settings(settings):
     fraction = settings["gpu_memory_utilization"]
     if type(fraction) not in (float, int) or not 0 < fraction < 1:
         raise ValueError("gpu_memory_utilization must be between zero and one")
+    parallel_size = settings.get("tensor_parallel_size", 1)
+    if type(parallel_size) is not int or parallel_size < 1:
+        raise ValueError("tensor_parallel_size must be a positive integer")
+    vllm_api_modules(
+        settings.get("vllm_version", "0.12.0"), settings.get("tool_call_parser", "hermes")
+    )
+    if "gdn_prefill_backend" in settings and (
+        settings.get("vllm_version") not in {"0.19.0", "0.19.1"}
+        or settings["gdn_prefill_backend"] not in {"triton", "flashinfer"}
+    ):
+        raise ValueError(
+            "gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer"
+        )
+    if "inference_library_path" in settings and (
+        not isinstance(settings["inference_library_path"], str)
+        or not settings["inference_library_path"]
+        or "\x00" in settings["inference_library_path"]
+    ):
+        raise ValueError("inference_library_path must be a nonempty library-path string")

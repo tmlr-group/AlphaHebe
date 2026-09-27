@@ -16,6 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.integrations.apollo.lora_export import export_lora_checkpoint
 from alphahebe.integrations.apollo.provenance import verify_runtime
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
 from alphahebe.search.model.selection import SFTDataset
@@ -138,15 +139,14 @@ def run_request(request: dict) -> dict:
         "checkpoint.save_contents": ["model", "optimizer", "extra", "hf_model"],
     }
     if lora is not None:
-        # Freeze the base weights and train a low-rank adapter; the saved
-        # hf_model merges the adapter back into full weights. The frozen base
+        # Freeze the base weights and train a low-rank adapter. The validated
+        # export below merges its PEFT state into full weights. The frozen base
         # stays in bf16 (fp32 doubles the sharding peak for weights that do
         # not train), and gradient checkpointing trades cheap recomputation
         # of the frozen trunk for the activation memory that MoE grouped
         # matrix multiplications otherwise peak on.
         overrides["model.lora_rank"] = lora[0]
         overrides["model.lora_alpha"] = lora[1]
-        overrides["model.lora.merge"] = True
         overrides["engine.model_dtype"] = "bfloat16"
         overrides["model.enable_gradient_checkpointing"] = True
         # Only the merged full-weight export is consumed downstream; skipping
@@ -183,7 +183,13 @@ def run_request(request: dict) -> dict:
                 raise RuntimeError(f"native SFT produced absent/nonfinite {field}")
     export_dir = output / "checkpoints" / f"global_step_{request['total_steps']}" / "huggingface"
     if lora is not None:
-        export_dir = _merge_lora_export(model_path, export_dir, lora)
+        export_dir = export_lora_checkpoint(
+            checkpoint,
+            export_dir,
+            export_dir.with_name("huggingface-merged"),
+            task_root=output,
+            lora=lora,
+        )
     checkpoint.verify()
     candidate = capture_checkpoint(export_dir)
     result = {
@@ -200,79 +206,6 @@ def run_request(request: dict) -> dict:
     with (output / "result.json").open("x") as destination:
         json.dump(result, destination, indent=2, allow_nan=False)
     return result
-
-
-_LORA_KEY_PREFIX = "base_model.model."
-
-
-def _lora_adapter_name(key: str) -> str:
-    return key.replace(_LORA_KEY_PREFIX, "")
-
-
-def _merge_lora_export(model_path, export_dir, lora):
-    """Rebuild the merged full-weight export the trainer should have written.
-
-    verl's ``hf_model`` checkpoint saves the wrapped PEFT state dict as-is
-    (``base_model.model.*``-prefixed keys with ``lora_A``/``lora_B`` entries)
-    and never reads ``model.lora.merge`` on this path, so loading the export
-    with plain transformers silently drops every trained update. Extract the
-    adapter from that export, merge it into a fresh base copy on CPU, and
-    replace the export directory with the merged full weights.
-    """
-    import shutil
-
-    import torch
-    import transformers
-    from peft import PeftModel
-    from safetensors.torch import load_file, save_file
-
-    rank, alpha = int(lora[0]), int(lora[1])
-    adapters = {}
-    for shard in sorted(Path(export_dir).glob("model-*.safetensors")):
-        for key, value in load_file(str(shard)).items():
-            if "lora_" in key:
-                adapters[_lora_adapter_name(key)] = value
-    if not adapters:
-        raise RuntimeError("trainer export contains no LoRA adapter weights to merge")
-    stage = Path(export_dir).parent / "adapter"
-    stage.mkdir(parents=True, exist_ok=True)
-    save_file(adapters, str(stage / "adapter_model.safetensors"))
-    (stage / "adapter_config.json").write_text(
-        json.dumps(
-            {
-                "peft_type": "LORA",
-                "r": rank,
-                "lora_alpha": alpha,
-                "lora_dropout": 0.0,
-                "target_modules": "all-linear",
-                "bias": "none",
-                "task_type": "CAUSAL_LM",
-                "base_model_name_or_path": str(model_path),
-            }
-        )
-    )
-    config = transformers.AutoConfig.from_pretrained(str(model_path))
-    architecture = getattr(transformers, config.architectures[0])
-    base = architecture.from_pretrained(str(model_path), torch_dtype=torch.bfloat16)
-    merged = PeftModel.from_pretrained(base, str(stage)).merge_and_unload()
-    merged_dir = Path(export_dir).parent / "huggingface-merged"
-    merged.save_pretrained(str(merged_dir), safe_serialization=True)
-    for name in (
-        "tokenizer_config.json",
-        "vocab.json",
-        "merges.txt",
-        "tokenizer.json",
-        "special_tokens_map.json",
-        "added_tokens.json",
-        "chat_template.jinja",
-    ):
-        source = Path(model_path) / name
-        if source.is_file():
-            (merged_dir / name).write_bytes(source.read_bytes())
-    shutil.rmtree(Path(export_dir))
-    shutil.rmtree(stage)
-    merged_dir.rename(Path(export_dir))
-    return Path(export_dir)
 
 
 def main():

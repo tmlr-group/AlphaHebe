@@ -49,8 +49,6 @@ class ModelTrainingRequest:
             len(self.lora) != 2 or any(type(value) is not int or value < 1 for value in self.lora)
         ):
             raise ValueError("lora must be a (rank, alpha) pair of positive integers")
-        if self.algorithm == "grpo" and self.lora is not None:
-            raise ValueError("LoRA adapters are only wired for SFT updates")
         if self.algorithm == "grpo" and self.sampling.group_size < 2:
             raise ValueError("GRPO requires multiple samples per group")
         if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):

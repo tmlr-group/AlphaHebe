@@ -28,8 +28,16 @@ class ModelHarnessConfig:
     def __post_init__(self):
         value = {"name": self.name, "version": self.version, "config": dict(self.config)}
         DianaAgentConfigCodec().validate(value)
-        if set(self.config) & {"checkpoint", "hebe_sampling", "device", "hebe_checkpoint_contract"}:
-            raise ValueError("checkpoint, device and sampling are owned by the model job")
+        if set(self.config) & {
+            "checkpoint",
+            "hebe_sampling",
+            "device",
+            "hebe_checkpoint_contract",
+            "_execution_id",
+        }:
+            raise ValueError(
+                "checkpoint, device, sampling and execution identity are owned by the model job"
+            )
         if not isinstance(self.imports, (tuple, list)) or any(
             not isinstance(module, str)
             or not module
@@ -50,6 +58,8 @@ class ModelHarnessConfig:
             imports.add("alphahebe.integrations.diana.model_harness")
         elif self.name == "hebe_opencode":
             imports.add("alphahebe.integrations.diana.opencode_training")
+        elif self.name == "hebe_pi":
+            imports.add("alphahebe.integrations.diana.pi_training")
         return replace(envelope, imports=tuple(sorted(imports)))
 
     def bind(self, checkpoint: ModelCheckpoint, *, device: str) -> dict:

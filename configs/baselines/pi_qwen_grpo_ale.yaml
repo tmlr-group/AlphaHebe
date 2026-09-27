@@ -1,8 +1,6 @@
 # GRPO arm: on-policy group sampling around the frozen baseline, followed by
 # policy updates and fresh sampling each round. Sampling runs through the
-# trainer's native single-turn token client; the configured checkpoint-v1
-# harness (training.harness) serves promotion evaluation (training-capable Pi
-# sampling is pending the agreed AlphaDiana delivery). Training feedback uses
+# trainer's native token client through Diana's Pi harness. Training feedback uses
 # ALE-Bench public seeds on the training problems, promotion uses private seeds
 # on the disjoint held-out problems.
 #
@@ -10,7 +8,8 @@
 # evaluation run from the local checkpoint inside the trainer environment.
 #
 # Required before running:
-#   - model.checkpoint_path, training.python, one idle GPU: see pi_qwen_sft_ale.
+#   - model.checkpoint_path, training.python and two selected GPUs: see pi_qwen_sft_ale.
+#   - Build the pinned Diana Pi image and replace the image digest below.
 #   - Freeze train/heldout problem ids during preflight; they must be disjoint.
 #   - train problem count x group_size must divide into micro_batch_size.
 #   - Training sampling is text-only: prefer ALE problems without statement
@@ -24,8 +23,6 @@ schema: alphahebe.baseline-experiment.v1
 run_id: pi-qwen-grpo-ale
 
 harness:
-  # Kept for identity only: sft/grpo arms never execute the Pi container;
-  # sampling and evaluation run from the local checkpoint.
   name: pi
 
 model:
@@ -49,11 +46,18 @@ algorithm:
 
 training:
   python: /opt/apollo-venv/bin/python
-  gpu: "0"
-  harness: hebe_local_model
+  gpu: "0,1"
+  harness: hebe_pi
   harness_config:
-    # Shapes promotion evaluation only; GRPO training sampling via the native
-    # token client has no system prompt.
+    image: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    inference_python: /opt/apollo-venv/bin/python
+    vllm_version: "0.19.0"
+    tool_call_parser: qwen3_coder
+    gdn_prefill_backend: triton
+    tensor_parallel_size: 2
+    max_model_len: 49152
+    max_model_calls: 16
+    gpu_memory_utilization: 0.35
     system_prompt: >-
       Solve the competitive programming task. Return a complete contest
       submission as a single fenced code block.
@@ -67,3 +71,6 @@ training:
   seed: 23
   group_size: 8
   device: cuda
+  lora:
+    rank: 8
+    alpha: 16

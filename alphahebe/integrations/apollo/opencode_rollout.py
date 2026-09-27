@@ -1,6 +1,6 @@
 """Diana/OpenCode transport over the trainer's synchronized native token client.
 
-No agent loop or weight loader lives here. The pinned vLLM Hermes parser only
+No agent loop or weight loader lives here. The explicitly selected vLLM parser
 projects native model output into OpenAI tool calls for Diana's existing CLI.
 """
 
@@ -12,7 +12,9 @@ import json
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict
+from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
 
@@ -20,15 +22,38 @@ from alphadiana.harness.base import Agent
 from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe.integrations.diana.opencode_training import run_episode, validate_task
+from alphahebe.integrations.diana.vllm_server import vllm_api_modules
 from alphahebe.search.model.sampling import TokenTurn
 
 
 class LiveChatBackend:
     def __init__(
-        self, client, tokenizer, plan, prompt_length, publication, trace_directory=None, timeout=300
+        self,
+        client,
+        tokenizer,
+        plan,
+        prompt_length,
+        publication,
+        trace_directory=None,
+        timeout=300,
+        *,
+        tool_call_parser="hermes",
+        vllm_version="0.12.0",
     ):
-        if version("vllm") != "0.12.0":
-            raise ValueError("live OpenCode capture requires the tested vLLM 0.12.0 parser")
+        protocol_module, parser_module = vllm_api_modules(vllm_version, tool_call_parser)
+        actual_version = version("vllm")
+        if actual_version != vllm_version:
+            raise ValueError(
+                f"live token capture requested vLLM {vllm_version}, found {actual_version}"
+            )
+        self.request_type = import_module(protocol_module).ChatCompletionRequest
+        try:
+            self.parser_type = import_module(parser_module).ToolParserManager.get_tool_parser(
+                tool_call_parser
+            )
+        except KeyError as error:
+            raise ValueError(f"unknown vLLM tool_call_parser: {tool_call_parser}") from error
+        self.tool_call_parser = tool_call_parser
         self.client, self.tokenizer, self.plan = client, tokenizer, plan
         self.prompt_length = prompt_length
         self.model_name = "hebe-" + plan.policy.weights_digest
@@ -37,9 +62,6 @@ class LiveChatBackend:
         self.timeout = timeout
 
     def complete(self, request):
-        from vllm.entrypoints.openai.protocol import ChatCompletionRequest
-        from vllm.entrypoints.openai.tool_parsers.hermes_tool_parser import Hermes2ProToolParser
-
         if request["model"] != self.model_name or request.get("tool_choice", "auto") != "auto":
             raise ValueError("live rollout requires the bound model and automatic tool selection")
         messages = copy.deepcopy(request["messages"])
@@ -47,33 +69,38 @@ class LiveChatBackend:
         for message in messages:
             for call in message.get("tool_calls") or []:
                 call["function"]["arguments"] = json.loads(call["function"]["arguments"])
-        ids = self.tokenizer.apply_chat_template(
-            messages,
-            tools=request.get("tools"),
-            tokenize=True,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
-        if not ids or len(ids) > self.prompt_length:
-            raise ValueError("native multi-turn prompt exceeds the configured bound")
-        call_id = "chatcmpl-" + uuid.uuid4().hex
-        native = asyncio.run(
-            asyncio.wait_for(
-                self.client.generate(
-                    request_id=f"{self.publication}:{call_id}",
-                    prompt_ids=ids,
-                    sampling_params={
-                        "temperature": self.plan.temperature,
-                        "top_p": 1.0,
-                        "top_k": -1,
-                        "max_tokens": self.plan.max_new_tokens,
-                        "seed": request["seed"],
-                        "logprobs": True,
-                    },
-                ),
-                timeout=self.timeout,
+        ids = _prompt_token_ids(
+            self.tokenizer.apply_chat_template(
+                messages,
+                tools=request.get("tools"),
+                tokenize=True,
+                add_generation_prompt=True,
+                enable_thinking=False,
             )
         )
+        if len(ids) > self.prompt_length:
+            raise ValueError("native multi-turn prompt exceeds the configured bound")
+        call_id = "chatcmpl-" + uuid.uuid4().hex
+        try:
+            native = asyncio.run(
+                asyncio.wait_for(
+                    self.client.generate(
+                        request_id=f"{self.publication}:{call_id}",
+                        prompt_ids=ids,
+                        sampling_params={
+                            "temperature": self.plan.temperature,
+                            "top_p": 1.0,
+                            "top_k": -1,
+                            "max_tokens": self.plan.max_new_tokens,
+                            "seed": request["seed"],
+                            "logprobs": True,
+                        },
+                    ),
+                    timeout=self.timeout,
+                )
+            )
+        except asyncio.TimeoutError as error:
+            raise TimeoutError("native model call exceeded the episode timeout") from error
         if native.stop_reason != "completed" or native.log_probs is None:
             raise ValueError("live token server returned incomplete likelihood evidence")
         turn = TokenTurn(ids, native.token_ids, [1] * len(native.token_ids), native.log_probs)
@@ -98,9 +125,9 @@ class LiveChatBackend:
         ):
             raise ValueError("live completion lacks a native EOS or exceeds the output budget")
         text = self.tokenizer.decode(turn.response_token_ids, skip_special_tokens=True)
-        parsed = Hermes2ProToolParser(self.tokenizer).extract_tool_calls(
+        parsed = self.parser_type(self.tokenizer).extract_tool_calls(
             text,
-            ChatCompletionRequest(
+            self.request_type(
                 model=self.model_name, messages=request["messages"], tools=request.get("tools")
             ),
         )
@@ -108,6 +135,12 @@ class LiveChatBackend:
         # that fallback must not become a trainable final answer here.
         if "<tool_call>" in text and not parsed.tools_called:
             raise ValueError("model emitted an unparseable tool action")
+        # Qwen's parser can discard individual malformed XML functions. Such a
+        # projection would train tokens for actions the harness never executed.
+        if self.tool_call_parser == "qwen3_coder" and text.count("<function=") != len(
+            parsed.tool_calls
+        ):
+            raise ValueError("model emitted an unparseable or partially parsed tool action")
         message = {"role": "assistant", "content": parsed.content}
         if parsed.tools_called:
             message["tool_calls"] = [call.model_dump() for call in parsed.tool_calls]
@@ -133,6 +166,23 @@ class LiveChatBackend:
         }
 
 
+def _prompt_token_ids(value):
+    """Unwrap exactly one native token sequence, without decoding/re-tokenizing."""
+    if isinstance(value, Mapping):
+        value = value.get("input_ids")
+    if hasattr(value, "tolist"):
+        value = value.tolist()
+    if isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], (list, tuple)):
+        value = value[0]
+    if (
+        not isinstance(value, (list, tuple))
+        or not value
+        or any(type(token) is not int or token < 0 for token in value)
+    ):
+        raise ValueError("chat template must return exactly one nonempty native token-ID sequence")
+    return list(value)
+
+
 def register_live_opencode(client, tokenizer, plan, prompt_length, publication, harness, directory):
     """Register only inside the one-shot Diana worker; it cannot outlive the round."""
     from alphahebe.integrations.diana.opencode_training import checkpoint_settings
@@ -143,7 +193,15 @@ def register_live_opencode(client, tokenizer, plan, prompt_length, publication, 
     traces = Path(directory) / "native-calls"
     traces.mkdir(mode=0o700, exist_ok=False)
     backend = LiveChatBackend(
-        client, tokenizer, plan, prompt_length, publication, traces, timeout=settings["timeout"]
+        client,
+        tokenizer,
+        plan,
+        prompt_length,
+        publication,
+        traces,
+        timeout=settings["timeout"],
+        tool_call_parser=settings.get("tool_call_parser", "hermes"),
+        vllm_version=settings.get("vllm_version", "0.12.0"),
     )
     lock = threading.Lock()
 

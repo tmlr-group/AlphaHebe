@@ -86,10 +86,12 @@ class ApolloTrainingBackend:
         if (
             request.algorithm == "grpo"
             and self.harness is not None
-            and (self.harness.name != "hebe_opencode" or self.harness.version != "1")
+            and (
+                self.harness.name not in {"hebe_opencode", "hebe_pi"} or self.harness.version != "1"
+            )
         ):
             raise ValueError(
-                "GRPO supports only the native single-turn or hebe_opencode live-token adapter"
+                "GRPO requires the native single-turn, hebe_opencode or hebe_pi live-token adapter"
             )
         output = self.root / job_id
         if output.resolve().is_relative_to(Path(request.checkpoint.directory).resolve()):
@@ -147,14 +149,22 @@ class ApolloTrainingBackend:
                     process.wait()
                 finally:
                     if request.algorithm == "grpo" and self.harness is not None:
-                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
-
                         # Also reclaim after outer timeout or process cleanup failure,
                         # when the Ray driver's collector finally could not run.
-                        for lease in (output / "native" / "sampling").glob(
-                            "step-*/opencode-worker.json"
-                        ):
-                            cleanup_worker(lease.parent)
+                        if self.harness.name == "hebe_pi":
+                            from alphahebe.integrations.diana.pi_training import cleanup_execution
+
+                            for lease in (output / "native" / "sampling").glob(
+                                "step-*/pi-execution.json"
+                            ):
+                                cleanup_execution(lease.parent)
+                        else:
+                            from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+
+                            for lease in (output / "native" / "sampling").glob(
+                                "step-*/opencode-worker.json"
+                            ):
+                                cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)

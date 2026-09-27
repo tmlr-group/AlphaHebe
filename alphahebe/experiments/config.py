@@ -27,7 +27,7 @@ HARNESSES = ("pi", "deepseek_harness")
 ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo")
-TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode")
+TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi")
 
 BENCHMARK_PLUGINS = {
     benchmark: f"alphahebe.integrations.diana.benchmarks.{benchmark}" for benchmark in BENCHMARKS
@@ -522,16 +522,6 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             set(training.gpu.split(","))
         ) != len(training.gpu.split(",")):
             raise SpecificationError("training.gpu must be unique physical GPU indices")
-        if algorithm.name == "grpo" and training.lora is not None:
-            raise SpecificationError(
-                "training.lora is wired for sft updates only; a grpo arm would "
-                "silently train full weights instead"
-            )
-        if algorithm.name == "grpo" and "," in training.gpu:
-            raise SpecificationError(
-                "training.gpu accepts multiple indices for sft torchrun only; the "
-                "grpo adapter is single-GPU and would fail late inside the job"
-            )
 
     model_arm = algorithm.name in MODEL_ALGORITHMS
     optimization_arm = algorithm.name in ("gepa", "meta_harness")
@@ -868,9 +858,30 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     if training.harness not in TRAINING_HARNESS_OPTIONS:
         raise SpecificationError(
             "training.harness must be a checkpoint-v1 capable evaluation harness "
-            f"({list(TRAINING_HARNESS_OPTIONS)}); training-capable Pi sampling is "
-            "pending the agreed AlphaDiana delivery"
+            f"({list(TRAINING_HARNESS_OPTIONS)})"
         )
+    if training.harness == "hebe_pi":
+        from alphahebe.integrations.diana.pi_training import checkpoint_settings
+
+        if spec.harness.name != "pi" or training.device != "cuda":
+            raise SpecificationError("hebe_pi requires harness.name=pi and training.device=cuda")
+        try:
+            settings = checkpoint_settings(training.harness_config)
+        except (TypeError, ValueError, OSError) as exc:
+            raise SpecificationError(f"training.harness_config is invalid: {exc}") from exc
+        gpu_count = len(training.gpu.split(","))
+        parallel_size = settings.get("tensor_parallel_size", 1)
+        if parallel_size > gpu_count or (
+            spec.algorithm.name == "grpo" and gpu_count % parallel_size
+        ):
+            raise SpecificationError(
+                "training.harness_config.tensor_parallel_size must fit the selected GPUs "
+                "and divide their count for grpo"
+            )
+        if training.max_new_tokens >= settings["max_model_len"]:
+            raise SpecificationError(
+                "training.max_new_tokens must leave room for a Pi prompt in max_model_len"
+            )
     if training.python is None or not _inspected(Path.is_file, training.python, "training.python"):
         raise SpecificationError(
             "training.python must point at the installed trainer-environment python "
@@ -893,17 +904,23 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
             raise SpecificationError(f"benchmark.{label} must not repeat a problem id")
     if spec.algorithm.name == "grpo" and training.group_size < 2:
         raise SpecificationError("grpo requires training.group_size >= 2")
-    if spec.algorithm.name == "grpo" and training.harness == "hebe_opencode":
-        raise SpecificationError(
-            "hebe_opencode checkpoint capture is SFT-only; GRPO samples through the "
-            "native single-turn token client until training-capable Pi sampling lands"
-        )
     if spec.algorithm.name == "grpo" and (
         len(train_ids) * training.group_size % training.micro_batch_size
     ):
         raise SpecificationError(
             "grpo requires train problem count times group_size to divide into "
             "micro_batch_size batches"
+        )
+    if (
+        spec.algorithm.name == "grpo"
+        and training.harness == "hebe_local_model"
+        and len(train_ids)
+        * training.group_size
+        % (training.micro_batch_size * len(training.gpu.split(",")))
+    ):
+        raise SpecificationError(
+            "single-turn grpo samples must divide into global micro_batch_size batches "
+            "across the selected GPUs"
         )
     if spec.algorithm.name == "sft" and training.selection is None:
         raise SpecificationError("sft requires training.selection with an explicit policy")
