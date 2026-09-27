@@ -213,6 +213,10 @@ def run_request(request):
         overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
         overrides["actor_rollout_ref.rollout.dtype"] = "bfloat16"
         overrides["actor_rollout_ref.model.enable_gradient_checkpointing"] = True
+        # verl defaults the FSDP actor load to fp32, which materializes a full
+        # 35B model on each GPU before sharding. Match the Pi BF16 rollout and
+        # keep initial parameter materialization within the selected GPUs.
+        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = "bfloat16"
         if "gdn_prefill_backend" in pi_settings:
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
                 "gdn_prefill_backend": pi_settings["gdn_prefill_backend"]
