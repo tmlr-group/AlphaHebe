@@ -61,6 +61,16 @@ def test_agent_material_requires_resolved_inputs(monkeypatch) -> None:
         _agent_material(load_spec(config))
 
 
+@pytest.mark.parametrize(
+    "endpoint", ["https://user:password@example.test/v1", "user:password@example.test"]
+)
+def test_agent_material_rejects_endpoint_credentials_before_persistence(endpoint) -> None:
+    config = resolved_none_config()
+    config["model"]["api_base"] = endpoint
+    with pytest.raises(SpecificationError, match="URL|userinfo"):
+        _agent_material(load_spec(config))
+
+
 def test_envelope_kwargs_split_ale_bench_by_seed_authority() -> None:
     spec = load_spec(resolved_none_config())
     search = _envelope_kwargs(spec, "search", credentials=True)
@@ -99,6 +109,20 @@ def test_hle_judge_credential_falls_back_to_the_target_model() -> None:
     kwargs = _envelope_kwargs(load_spec(config), "promotion", credentials=True)
     assert kwargs["credential_env"] == {"api_key": "MODEL_KEY"}
     assert kwargs["scorer_credential_env"] == {"api_key": "MODEL_KEY"}
+
+
+def test_hle_scorer_endpoint_rejects_embedded_credentials() -> None:
+    config = resolved_none_config()
+    config["benchmark"] = {
+        "name": "hle_verified",
+        "config": {"max_tasks": 4},
+        "scorer_config": {
+            "judge_model": "judge",
+            "api_base": "https://user:secret@example.test/v1",
+        },
+    }
+    with pytest.raises(SpecificationError, match="userinfo"):
+        _envelope_kwargs(load_spec(config), "promotion", credentials=True)
 
 
 def test_evox_authorities_share_one_inventory_with_forced_modes(tmp_path) -> None:
@@ -150,6 +174,31 @@ def test_optimize_config_gepa_satisfies_the_frozen_split_contract() -> None:
         EvaluationEnvelope(**optimize_config["search"]),
         EvaluationEnvelope(**optimize_config["promotion"]),
     ]
+
+
+def test_optimize_config_rejects_proposer_userinfo() -> None:
+    config = resolved_none_config()
+    config["algorithm"] = {"name": "gepa", "optimizer": {"steps": 1}}
+    config["proposer"] = {
+        "model": "gpt-5.6",
+        "api_base": "https://user:secret@example.test/v1",
+    }
+    with pytest.raises(SpecificationError, match="userinfo"):
+        _optimize_config(load_spec(config))
+
+
+def test_optimize_config_rejects_reflection_override_userinfo() -> None:
+    config = resolved_none_config()
+    config["algorithm"] = {
+        "name": "gepa",
+        "optimizer": {
+            "steps": 1,
+            "reflection": {"base_url": "https://user:secret@example.test/v1"},
+        },
+    }
+    config["proposer"] = {"model": "gpt-5.6", "api_base": BASE}
+    with pytest.raises(SpecificationError, match="userinfo"):
+        _optimize_config(load_spec(config))
 
 
 @pytest.fixture

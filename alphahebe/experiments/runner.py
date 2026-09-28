@@ -13,6 +13,7 @@ import secrets
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import write_json
 from alphahebe.control.recording import RepositoryEvidenceCollector
@@ -99,6 +100,21 @@ def _api_base(spec: BaselineSpec) -> str:
             "model endpoint is required: set model.api_base or export "
             f"{(model.api_base_env or 'OPENAI_BASE_URL')!r}"
         )
+    return _public_endpoint(value, "model.api_base")
+
+
+def _public_endpoint(value: str, label: str) -> str:
+    """Reject credentials in a URL before it can enter a durable specification."""
+    if not isinstance(value, str) or not value.strip():
+        raise SpecificationError(f"{label} must be an absolute HTTP(S) URL")
+    try:
+        parsed = urlsplit(value)
+    except ValueError as exc:
+        raise SpecificationError(f"{label} must be an absolute HTTP(S) URL") from exc
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise SpecificationError(f"{label} must be an absolute HTTP(S) URL")
+    if parsed.username is not None or parsed.password is not None:
+        raise SpecificationError(f"{label} must not contain URL userinfo or credentials")
     return value
 
 
@@ -166,6 +182,10 @@ def _benchmark_config(spec: BaselineSpec, authority: str) -> dict:
 
 def _scorer_config(spec: BaselineSpec, authority: str) -> dict:
     config = dict(spec.benchmark.scorer_config)
+    if config.get("api_base") is not None:
+        config["api_base"] = _public_endpoint(
+            config["api_base"], "benchmark.scorer_config.api_base"
+        )
     if spec.benchmark.name == "ale_bench":
         config["evaluation_mode"] = "public" if authority in ("search", "training") else "private"
     return config
@@ -244,7 +264,7 @@ def _proposer_base_url(spec: BaselineSpec) -> str:
             "proposer endpoint is required: set proposer.api_base or export "
             f"{(proposer.api_base_env or 'OPENAI_BASE_URL')!r}"
         )
-    return value
+    return _public_endpoint(value, "proposer.api_base")
 
 
 def _optimize_config(spec: BaselineSpec) -> dict:
@@ -274,6 +294,9 @@ def _optimize_config(spec: BaselineSpec) -> dict:
             "request_timeout_s": proposer.request_timeout_s,
         }
         reflection.update(options.pop("reflection", {}))
+        reflection["base_url"] = _public_endpoint(
+            reflection["base_url"], "optimizer.reflection.base_url"
+        )
         options["reflection"] = reflection
         artifact = {"kind": "configuration", "agent": agent}
     else:
@@ -290,6 +313,10 @@ def _optimize_config(spec: BaselineSpec) -> dict:
                 "timeout_seconds": proposer.timeout_seconds,
             }
         proposer_config.update(options.pop("proposer", {}))
+        if "base_url" in proposer_config:
+            proposer_config["base_url"] = _public_endpoint(
+                proposer_config["base_url"], "optimizer.proposer.base_url"
+            )
         options["proposer"] = proposer_config
         source = spec.harness.source or {}
         workspace = Path(source["workspace"]).resolve()
