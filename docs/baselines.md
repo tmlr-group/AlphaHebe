@@ -99,7 +99,7 @@ fails every request with HTTP 400).
 
 SFT/GRPO additionally need the isolated trainer environment — Python with
 torch, verl, the pinned AlphaApollo checkout and this exact alphahebe build —
-plus one idle GPU selected with `training.gpu` (exported to the trainer job as
+plus the idle GPU(s) selected with `training.gpu` (exported to the trainer job as
 `CUDA_VISIBLE_DEVICES`) and `training.python` pointing at that environment's
 interpreter. The evaluator preflights that environment before any training
 starts; a failed preflight may leave a freshly created output directory that
@@ -155,22 +155,20 @@ from a checkout with the pinned AlphaDiana submodule present.
 
 ## Current limitations
 
-- SFT/GRPO sampling does not run through Pi containers: SFT samples through the
-  configured checkpoint-v1 harness (`hebe_local_model`, or SFT-only
-  `hebe_opencode`), and GRPO samples through the trainer's native single-turn
-  token client (`training.harness` names the promotion-evaluation harness for
-  both algorithms). Training-capable Pi sampling — native token IDs, assistant
-  masks and behavior logprobs captured through the Pi serving path, plus GRPO
-  group collection and weight publication — is pending the agreed AlphaDiana
-  delivery; when it lands, the arm binds it by changing `training.harness`
-  without CLI changes.
-- Training sampling is text-only and single-turn: ALE problems with statement
-  images cannot be sampled for training; prefer text-only problems.
+- `training.harness: hebe_pi` uses the pinned AlphaDiana Pi container for
+  multi-turn SFT and GRPO sampling. It requires an immutable local Pi image,
+  a checkpoint-owned vLLM environment, explicit GPU selection and the
+  supported parser/version profile. SFT captures assistant tokens from every
+  turn; GRPO additionally requires native behavior logprobs and a complete
+  on-policy group. Other supported checkpoint-v1 harnesses remain available.
+- Training sampling is text-only: ALE problems with statement images cannot be
+  sampled for training; prefer text-only problems.
 - The DeepSeek harness sends `reasoning_effort: high`; endpoints that reject
   that field fail every request.
 - Qwen training runs full-weight (safetensors) checkpoints; optional
   `training.lora: {rank, alpha}` trains a low-rank adapter that is merged back
-  into a full-weight export on save (SFT arms only, and `training.gpu` accepts
-  multiple GPU indices for SFT torchrun only). Adding these keys changes the
+  into a full-weight export on save. SFT and GRPO both accept explicit multiple
+  GPU indices; GRPO requires complete groups compatible with the selected
+  trainer world size. Adding these keys changes the
   resolved specification digest: receipts recorded before them no longer
   re-verify byte-identically.

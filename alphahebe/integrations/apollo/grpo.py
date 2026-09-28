@@ -217,6 +217,16 @@ def run_request(request):
         # 35B model on each GPU before sharding. Match the Pi BF16 rollout and
         # keep initial parameter materialization within the selected GPUs.
         overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = "bfloat16"
+        # verl builds the actor before starting its vLLM engine. Offload the
+        # actor after FSDP initialization and between train/eval contexts so
+        # its sharded weights do not overlap the full rollout replica on GPU.
+        overrides["actor_rollout_ref.actor.fsdp_config.param_offload"] = True
+        if lora is not None:
+            # Load the verified baseline directly in vLLM and synchronize only
+            # the adapter. Dummy loading would trigger a full-model base sync;
+            # a full FSDP summon overlaps vLLM's weights and exceeds 80 GB.
+            overrides["actor_rollout_ref.rollout.load_format"] = "safetensors"
+            overrides["actor_rollout_ref.rollout.layered_summon"] = True
         if "gdn_prefill_backend" in pi_settings:
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
                 "gdn_prefill_backend": pi_settings["gdn_prefill_backend"]

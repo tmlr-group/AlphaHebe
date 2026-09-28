@@ -183,9 +183,7 @@ def validate_settings(settings):
         settings.get("vllm_version") not in {"0.19.0", "0.19.1"}
         or settings["gdn_prefill_backend"] not in {"triton", "flashinfer"}
     ):
-        raise ValueError(
-            "gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer"
-        )
+        raise ValueError("gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer")
     if "inference_library_path" in settings and (
         not isinstance(settings["inference_library_path"], str)
         or not settings["inference_library_path"]
