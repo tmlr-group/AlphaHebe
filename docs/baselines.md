@@ -174,3 +174,62 @@ from a checkout with the pinned AlphaDiana submodule present.
   trainer world size. Adding these keys changes the
   resolved specification digest: receipts recorded before them no longer
   re-verify byte-identically.
+
+
+### DeepSeek native training
+
+Set `harness.name: deepseek_harness` and `training.harness: hebe_deepseek` for
+SFT/GRPO. See `configs/baselines/deepseek_qwen_sft_ale.yaml` and
+`configs/baselines/deepseek_qwen_grpo_ale.yaml`; model paths, image digests and
+trainer paths are deployment placeholders. These are recipes, not passed
+benchmark results. DeepSeek arms reject generic or Pi sampling substitutions.
+
+Diana owns the actual DeepSeek tool loop and token capture. Hebe binds the
+checkpoint/live policy, validates native harness identity and owns promotion;
+Apollo/verl only updates weights. The native bridge must be rebuilt from the
+pinned Diana checkout: training turns reasoning off explicitly, while ordinary
+evaluation keeps its existing behavior. Only non-thinking text trajectories are
+supported; partial episodes and changed tool-call histories cannot train.
+
+Shared Hebe native lifecycle primitives live in
+`integrations/diana/_internal/native_training.py`; Pi and DeepSeek have thin
+checkpoint adapters. Cleanup leases now use `native-execution.json`. Diana's
+shared capture uses `alphadiana.native-training.v1`. Start fresh training runs:
+old Pi capture identities/leases are not migrated and partial training resume
+remains unsupported.
+
+### Meta-Harness with a local structured proposer
+
+Codex remains the default. To use a chat-compatible local Qwen endpoint without
+Codex tools, add this to an existing Meta-Harness experiment:
+
+```yaml
+proposer:
+  model: local-qwen
+  api_base_env: PROPOSER_BASE_URL
+  api_key_env: PROPOSER_API_KEY
+  max_tokens: 8192
+  request_timeout_s: 300
+  timeout_seconds: 600
+algorithm:
+  name: meta_harness
+  optimizer:
+    iterations: 3
+    objective: Improve the allowed source using training feedback only.
+    proposer:
+      provider: structured
+```
+
+The target model endpoint stays in `model`. The structured proposer uses chat
+completions without tools and returns complete files, a known parent and a
+rationale. One format repair is allowed within the same deadline. It never
+falls back to Codex. Codex authentication/reasoning options are rejected for this
+provider. Node with TypeScript stripping and Bubblewrap are still required for
+network-isolated syntax checks; model access does not require the Codex CLI.
+
+The controller records exact submitted bytes, attempts and syntax results, then
+uses the normal Diana candidate evaluation and independent promotion path.
+Syntax checks are not runtime-loading evidence or measured improvements. The
+provider and prompt/check identities participate in durable search identity;
+changing them requires a new run. Existing population projection rules keep
+held-out records, evaluator gold and scorer credentials out of model messages.

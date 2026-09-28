@@ -15,14 +15,18 @@ from tests.integrations.diana.test_native_harness import IMAGE, load_demo
 
 
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real Pi integration")
-@pytest.mark.parametrize("live_codex", [False, True])
-def test_native_population_search_resume_and_source_free_replay(tmp_path, live_codex):
+@pytest.mark.parametrize("mode", ["fixture", "codex", "structured"])
+@pytest.mark.parametrize("harness", ["pi", "deepseek_harness"])
+def test_native_population_search_resume_and_source_free_replay(
+    tmp_path, mode, harness, monkeypatch
+):
+    live_codex = mode == "codex"
     if live_codex and not os.environ.get("ALPHAHEBE_CODEX_SMOKE"):
         pytest.skip("Set ALPHAHEBE_CODEX_SMOKE=1 to spend one bounded Codex proposal")
     demo = load_demo()
     source = tmp_path / "source"
     source.mkdir()
-    original = demo.module_source("pi", "BASELINE")
+    original = demo.module_source(harness, "BASELINE")
     (source / "candidate.ts").write_text(original)
     demo.git(source, "init")
     demo.git(source, "add", "candidate.ts")
@@ -74,24 +78,56 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
             assert set(request.population) == {"baseline"}
             return CodeProposal(
                 "baseline",
-                {"candidate.ts": demo.module_source("pi", "CANDIDATE_GOOD")},
+                {"candidate.ts": demo.module_source(harness, "CANDIDATE_GOOD")},
                 "Change marker to satisfy training requirement",
                 {},
             )
 
-    proposer = None if live_codex else FixtureProposer()
+    model_calls = []
+    if mode == "structured":
+        from alphahebe.integrations import structured_proposer
+        from alphahebe.search.sampling import MessageLLMResult
+
+        class FixtureModel:
+            run_identity = {"model": "constructed-JSON-proposal"}
+
+            def __init__(self, **kwargs):
+                pass
+
+            def close(self):
+                pass
+
+            def propose_observed_with_timeout(self, messages, *, timeout_s):
+                assert "heldout" not in json.dumps(messages)
+                model_calls.append(messages)
+                return MessageLLMResult(
+                    json.dumps(
+                        {
+                            "parent": "baseline",
+                            "files": {
+                                "candidate.ts": demo.module_source(harness, "CANDIDATE_GOOD")
+                            },
+                            "rationale": "Constructed fixture changes marker; not a model quality claim",
+                        }
+                    ),
+                    "fixture",
+                    {},
+                )
+
+        monkeypatch.setattr(structured_proposer, "OpenAIMessageLLM", FixtureModel)
+    proposer = FixtureProposer() if mode == "fixture" else None
     output = tmp_path / "run"
     with demo.fixture_server() as (endpoint, requests):
         config = {
             "method": "meta_harness",
-            "max_trials": 2 if live_codex else 3,
+            "max_trials": 3 if mode == "fixture" else 2,
             "artifact": {
                 "kind": "source",
                 "workspace": str(source),
                 "revision": demo.git(source, "rev-parse", "HEAD"),
                 "entrypoint": "candidate.ts",
                 "agent": {
-                    "name": "pi",
+                    "name": harness,
                     "version": "fixture-v1",
                     "config": {
                         "image": IMAGE,
@@ -105,7 +141,7 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
             "search": evaluation("train"),
             "promotion": evaluation("heldout"),
             "optimizer": {
-                "iterations": 1 if live_codex else 2,
+                "iterations": 2 if mode == "fixture" else 1,
                 "objective": "Improve this Pi extension: in session_start write CANDIDATE_GOOD "
                 "to /work/marker.txt. Only candidate.ts may change. "
                 "Keep the extension valid; the evaluator runs externally.",
@@ -120,6 +156,14 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
                 },
             },
         }
+        if mode == "structured":
+            config["optimizer"]["proposer"] = {
+                "provider": "structured",
+                "model": "fixture",
+                "base_url": "http://unused/v1",
+                "api_key_env": "FIXTURE_KEY",
+                "timeout_seconds": 30,
+            }
         if live_codex and os.environ.get("ALPHAHEBE_CODEX_AUTH_FILE"):
             options = config["optimizer"]["proposer"]
             options.pop("base_url")
@@ -140,6 +184,8 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
         assert len(requests) == before
         if proposer:
             assert proposer.calls == 2
+        if mode == "structured":
+            assert len(model_calls) == 1
         replay = subprocess.run(
             [
                 sys.executable,

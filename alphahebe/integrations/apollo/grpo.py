@@ -35,7 +35,7 @@ def run_request(request):
         ModelHarnessConfig(**request["harness"]) if request.get("harness") is not None else None
     )
     if harness is not None and (
-        harness.name not in {"hebe_opencode", "hebe_pi"} or harness.version != "1"
+        harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"} or harness.version != "1"
     ):
         raise ValueError("GRPO requires an explicit supported live-token harness")
     lora = request.get("lora")
@@ -97,16 +97,16 @@ def run_request(request):
     global_micro_batch = request["micro_batch_size"] * gpu_count
     if harness is None and trajectories % global_micro_batch:
         raise ValueError("complete GRPO groups must divide global actor microbatches")
-    pi_settings = None
-    if harness is not None and harness.name == "hebe_pi":
-        from alphahebe.integrations.diana.pi_training import checkpoint_settings
+    native_settings = None
+    if harness is not None and harness.name in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.diana._internal.native_training import checkpoint_settings
 
-        pi_settings = checkpoint_settings(harness.config)
-        parallel_size = pi_settings.get("tensor_parallel_size", 1)
+        native_settings = checkpoint_settings(harness.config)
+        parallel_size = native_settings.get("tensor_parallel_size", 1)
         if gpu_count % parallel_size:
-            raise ValueError("Pi tensor_parallel_size must divide the visible GPU count")
-        if pi_settings["max_model_len"] < request["max_prompt_tokens"] + plan.max_new_tokens:
-            raise ValueError("Pi context limit is smaller than the training sequence bound")
+            raise ValueError("Native tensor_parallel_size must divide the visible GPU count")
+        if native_settings["max_model_len"] < request["max_prompt_tokens"] + plan.max_new_tokens:
+            raise ValueError("Native context limit is smaller than the training sequence bound")
     config_path = Path(runtime["origins"]["alphaapollo"]) / "alphaapollo/learning/on_policy/configs"
     with initialize_config_dir(config_dir=str(config_path), version_base=None):
         config = compose(
@@ -198,13 +198,13 @@ def run_request(request):
             "reduce_dtype": "fp32",
             "buffer_dtype": "fp32",
         }
-    if pi_settings is not None:
+    if native_settings is not None:
         # Pi uses an explicitly selected inference profile. Native old-policy
         # likelihood validation remains mandatory, including after weight sync.
-        overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = pi_settings.get(
+        overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = native_settings.get(
             "tensor_parallel_size", 1
         )
-        overrides["actor_rollout_ref.rollout.gpu_memory_utilization"] = pi_settings[
+        overrides["actor_rollout_ref.rollout.gpu_memory_utilization"] = native_settings[
             "gpu_memory_utilization"
         ]
         overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
@@ -224,9 +224,9 @@ def run_request(request):
             # a full FSDP summon overlaps vLLM's weights and exceeds 80 GB.
             overrides["actor_rollout_ref.rollout.load_format"] = "safetensors"
             overrides["actor_rollout_ref.rollout.layered_summon"] = True
-        if "gdn_prefill_backend" in pi_settings:
+        if "gdn_prefill_backend" in native_settings:
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
-                "gdn_prefill_backend": pi_settings["gdn_prefill_backend"]
+                "gdn_prefill_backend": native_settings["gdn_prefill_backend"]
             }
     for key, value in overrides.items():
         OmegaConf.update(

@@ -87,12 +87,11 @@ class ApolloTrainingBackend:
             request.algorithm == "grpo"
             and self.harness is not None
             and (
-                self.harness.name not in {"hebe_opencode", "hebe_pi"} or self.harness.version != "1"
+                self.harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"}
+                or self.harness.version != "1"
             )
         ):
-            raise ValueError(
-                "GRPO requires the native single-turn, hebe_opencode or hebe_pi live-token adapter"
-            )
+            raise ValueError("GRPO requires a supported native-token sampling adapter")
         output = self.root / job_id
         if output.resolve().is_relative_to(Path(request.checkpoint.directory).resolve()):
             raise ValueError("training must not write into its baseline model")
@@ -151,11 +150,13 @@ class ApolloTrainingBackend:
                     if request.algorithm == "grpo" and self.harness is not None:
                         # Also reclaim after outer timeout or process cleanup failure,
                         # when the Ray driver's collector finally could not run.
-                        if self.harness.name == "hebe_pi":
-                            from alphahebe.integrations.diana.pi_training import cleanup_execution
+                        if self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+                            from alphahebe.integrations.diana._internal.native_training import (
+                                cleanup_execution,
+                            )
 
                             for lease in (output / "native" / "sampling").glob(
-                                "step-*/pi-execution.json"
+                                "step-*/native-execution.json"
                             ):
                                 cleanup_execution(lease.parent)
                         else:

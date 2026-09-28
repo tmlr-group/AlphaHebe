@@ -540,6 +540,8 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
     paths = sorted(repository.glob("*.yaml"))
     assert paths, "shipped baseline configuration set is empty"
     expected_failures = {
+        "deepseek_qwen_sft_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
+        "deepseek_qwen_grpo_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
         "pi_qwen_sft_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
         "pi_qwen_grpo_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
         "pi_qwen_gepa_evox.yaml": (
@@ -1078,3 +1080,50 @@ def test_evox_rejects_a_dead_max_tasks_key(tmp_path) -> None:
     config["benchmark"]["config"]["max_tasks"] = 1
     with pytest.raises(SpecificationError, match="does not consume"):
         load_spec(config, base_dir=tmp_path)
+
+
+@pytest.mark.parametrize("algorithm", ["sft", "grpo"])
+def test_deepseek_training_requires_matching_native_harness(checkpoint, algorithm):
+    config = ale_model_arm(
+        algorithm,
+        checkpoint=checkpoint,
+        harness="hebe_deepseek",
+        harness_config={"image": "sha256:" + "d" * 64, "inference_python": sys.executable},
+    )
+    config["harness"]["name"] = "deepseek_harness"
+    assert load_spec(config).training.harness == "hebe_deepseek"
+    config["harness"]["name"] = "pi"
+    with pytest.raises(SpecificationError, match="harness.name=deepseek_harness"):
+        load_spec(config)
+
+
+def test_structured_proposer_settings_and_codex_default(tmp_path, monkeypatch):
+    from alphahebe.experiments import runner
+
+    (tmp_path / "candidate.ts").write_text("export default function(pi) {}")
+    config = mutate(
+        ALE_NONE,
+        harness={
+            "image": "sha256:" + "d" * 64,
+            "source": {"workspace": str(tmp_path), "entrypoint": "candidate.ts"},
+        },
+        algorithm={
+            "name": "meta_harness",
+            "optimizer": {"objective": "Improve", "proposer": {"provider": "structured"}},
+        },
+        proposer={"model": "local-qwen", "api_base": "http://localhost/v1", "max_tokens": 8192},
+    )
+    monkeypatch.setattr(runner, "_source_revision", lambda *_: "a" * 40)
+    monkeypatch.setenv("PI_HARNESS_IMAGE", "sha256:" + "d" * 64)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost/v1")
+    # Use one explicit image source, as required by the existing config contract.
+    config["harness"].pop("image_env", None)
+    result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
+    assert result["provider"] == "structured" and result["max_tokens"] == 8192
+    config["algorithm"]["optimizer"]["proposer"]["auth_file"] = "/tmp/auth.json"
+    with pytest.raises(SpecificationError, match="not supported"):
+        load_spec(config)
+    config["algorithm"]["optimizer"].pop("proposer")
+    config["proposer"].pop("max_tokens")
+    result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
+    assert "provider" not in result

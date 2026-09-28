@@ -118,8 +118,8 @@ class DianaCollector:
                 set(self.envelope.public_metadata_keys) | {"sample_index"}
             ),
         }
-        if self.harness is not None and self.harness.name == "hebe_pi":
-            from alphahebe.integrations.diana.pi_training import record_execution
+        if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+            from alphahebe.integrations.diana._internal.native_training import record_execution
 
             record_execution(round_output, request["execution_id"])
         # A dedicated one-shot process makes the entire Diana round cancellable,
@@ -139,8 +139,8 @@ class DianaCollector:
             ray.cancel(sampling, force=True)
             raise
         finally:
-            if self.harness is not None and self.harness.name == "hebe_pi":
-                from alphahebe.integrations.diana.pi_training import cleanup_execution
+            if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+                from alphahebe.integrations.diana._internal.native_training import cleanup_execution
 
                 cleanup_execution(round_output)
             elif self.harness is not None:

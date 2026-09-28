@@ -27,7 +27,7 @@ HARNESSES = ("pi", "deepseek_harness")
 ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo")
-TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi")
+TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
 BENCHMARK_PLUGINS = {
     benchmark: f"alphahebe.integrations.diana.benchmarks.{benchmark}" for benchmark in BENCHMARKS
@@ -579,6 +579,13 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 if algorithm.name == "gepa"
                 else {"max_tokens", "request_timeout_s"}
             )
+            options = algorithm.optimizer.get("proposer", {})
+            if (
+                algorithm.name == "meta_harness"
+                and isinstance(options, dict)
+                and options.get("provider") == "structured"
+            ):
+                unread = set()
             ignored = proposer_only_keys & unread
             if ignored:
                 raise SpecificationError(
@@ -768,7 +775,15 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
 
     from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.structured_proposer import StructuredProposer
 
+    proposal_options = spec.algorithm.optimizer.get("proposer", {})
+    provider = (
+        proposal_options.get("provider", "codex") if isinstance(proposal_options, dict) else "codex"
+    )
+    if not isinstance(provider, str) or provider not in {"codex", "structured"}:
+        raise SpecificationError("optimizer.proposer.provider must be codex or structured")
+    proposer_class = CodexProposer if provider == "codex" else StructuredProposer
     override_fields = {
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
@@ -777,8 +792,9 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         # a proposer override; when present the runner drops the explicit
         # endpoint pair so CodexProposer's exclusivity check passes.
         "proposer": {
-            name for name in inspect.signature(CodexProposer).parameters if name != "workspace"
-        },
+            name for name in inspect.signature(proposer_class).parameters if name != "workspace"
+        }
+        | {"provider"},
     }
     for option, allowed_fields in override_fields.items():
         if option not in spec.algorithm.optimizer:
@@ -855,16 +871,24 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     training = spec.training
     if training is None:
         raise SpecificationError(f"{spec.algorithm.name} requires a training section")
+    if spec.harness.name == "deepseek_harness" and training.harness != "hebe_deepseek":
+        raise SpecificationError(
+            "DeepSeek model arms require training.harness=hebe_deepseek; "
+            "generic or Pi sampling is not DeepSeek training"
+        )
     if training.harness not in TRAINING_HARNESS_OPTIONS:
         raise SpecificationError(
             "training.harness must be a checkpoint-v1 capable evaluation harness "
             f"({list(TRAINING_HARNESS_OPTIONS)})"
         )
-    if training.harness == "hebe_pi":
-        from alphahebe.integrations.diana.pi_training import checkpoint_settings
+    if training.harness in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.diana._internal.native_training import checkpoint_settings
 
-        if spec.harness.name != "pi" or training.device != "cuda":
-            raise SpecificationError("hebe_pi requires harness.name=pi and training.device=cuda")
+        expected = {"hebe_pi": "pi", "hebe_deepseek": "deepseek_harness"}[training.harness]
+        if spec.harness.name != expected or training.device != "cuda":
+            raise SpecificationError(
+                f"{training.harness} requires harness.name={expected} and training.device=cuda"
+            )
         try:
             settings = checkpoint_settings(training.harness_config)
         except (TypeError, ValueError, OSError) as exc:

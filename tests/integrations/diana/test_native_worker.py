@@ -15,32 +15,46 @@ pytest.importorskip("alphadiana")
 from alphadiana.benchmarks.base import BenchmarkTask
 from alphadiana.harness.registry import AgentRegistry
 
-from alphahebe.integrations.diana import execution, pi_training, worker
+from alphahebe.integrations.diana import deepseek_training, execution, pi_training, worker
+from alphahebe.integrations.diana._internal import native_training
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 
 
+@pytest.fixture(
+    params=[pi_training.PiCheckpointHarness, deepseek_training.DeepSeekCheckpointHarness]
+)
+def bound_harness(request):
+    return request.param
+
+
 @pytest.fixture
-def worker_request(tmp_path, monkeypatch):
+def worker_request(tmp_path, monkeypatch, bound_harness):
     monkeypatch.setattr(worker, "verify_runtime", lambda: {})
     monkeypatch.setattr(worker, "implementation_identity", lambda: {})
     monkeypatch.setattr(worker, "plugin_identity", lambda _: {})
     monkeypatch.setattr(AgentRegistry, "_registry", dict(AgentRegistry._registry))
-    AgentRegistry.register("hebe_pi", pi_training.PiCheckpointHarness)
-    pi_training.record_execution(tmp_path, "a" * 32)
+    AgentRegistry.register(bound_harness.name, bound_harness)
+    native_training.record_execution(tmp_path, "a" * 32)
     return {
         "implementation": {},
         "plugin_code": {},
         "imports": [],
         "evaluation": {"benchmark_name": "fixture", "scorer_name": "fixture"},
-        "agent": {"name": "hebe_pi", "version": "1", "config": {"hebe_checkpoint_contract": "v1"}},
+        "agent": {
+            "name": bound_harness.name,
+            "version": "1",
+            "config": {"hebe_checkpoint_contract": "v1"},
+        },
         "execution_id": "a" * 32,
         "output_dir": str(tmp_path / "traces"),
         "public_metadata_keys": ["sample_index"],
     }
 
 
-def test_pi_worker_binds_execution_and_preserves_public_projection(worker_request, monkeypatch):
+def test_pi_worker_binds_execution_and_preserves_public_projection(
+    worker_request, monkeypatch, bound_harness
+):
     import alphadiana.engine.config.experiment_config as config_module
     import alphadiana.engine.runner as runner_module
 
@@ -73,7 +87,9 @@ def test_pi_worker_binds_execution_and_preserves_public_projection(worker_reques
 
     def setup(self, config):
         assert config["_execution_id"] == request["execution_id"]
-        lease = json.loads((Path(request["output_dir"]).parent / "pi-execution.json").read_text())
+        lease = json.loads(
+            (Path(request["output_dir"]).parent / "native-execution.json").read_text()
+        )
         assert lease == {"execution_id": config["_execution_id"]}
         calls.append("setup")
 
@@ -89,11 +105,9 @@ def test_pi_worker_binds_execution_and_preserves_public_projection(worker_reques
         lambda **kwargs: SimpleNamespace(**kwargs, benchmark_config={}),
     )
     monkeypatch.setattr(runner_module, "Runner", Runner)
-    monkeypatch.setattr(pi_training.PiCheckpointHarness, "setup", setup)
-    monkeypatch.setattr(pi_training.PiCheckpointHarness, "solve", solve)
-    monkeypatch.setattr(
-        pi_training.PiCheckpointHarness, "teardown", lambda self: calls.append("teardown")
-    )
+    monkeypatch.setattr(bound_harness, "setup", setup)
+    monkeypatch.setattr(bound_harness, "solve", solve)
+    monkeypatch.setattr(bound_harness, "teardown", lambda self: calls.append("teardown"))
     result = worker.run_request(request)
     assert result["summary"]["completed"] == 1
     assert calls == ["setup", "solve", "teardown"]
@@ -105,7 +119,7 @@ def test_pi_worker_binds_execution_and_preserves_public_projection(worker_reques
     "fault", ["registry", "contract", "missing-lease", "lease", "execution-id"]
 )
 def test_pi_worker_rejects_foreign_authority_before_runner_setup(
-    worker_request, monkeypatch, fault
+    worker_request, monkeypatch, fault, bound_harness
 ):
     import alphadiana.engine.runner as runner_module
 
@@ -115,13 +129,13 @@ def test_pi_worker_rejects_foreign_authority_before_runner_setup(
         pytest.fail("invalid Pi authority reached the Runner")
 
     monkeypatch.setattr(runner_module, "Runner", runner)
-    lease = Path(request["output_dir"]).parent / "pi-execution.json"
+    lease = Path(request["output_dir"]).parent / "native-execution.json"
     if fault == "registry":
 
-        class ForeignPi(pi_training.PiCheckpointHarness):
+        class ForeignPi(bound_harness):
             pass
 
-        AgentRegistry.register("hebe_pi", ForeignPi)
+        AgentRegistry.register(bound_harness.name, ForeignPi)
     elif fault == "contract":
         request["agent"]["config"].pop("hebe_checkpoint_contract")
     elif fault == "missing-lease":
@@ -148,11 +162,11 @@ def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, 
     cleanups = []
 
     def cleanup(directory):
-        lease = json.loads((directory / "pi-execution.json").read_text())
+        lease = json.loads((directory / "native-execution.json").read_text())
         assert lease["execution_id"] == observed["execution_id"]
         cleanups.append(directory)
 
-    monkeypatch.setattr(pi_training, "cleanup_execution", cleanup)
+    monkeypatch.setattr(native_training, "cleanup_execution", cleanup)
 
     def kill(*args):
         if mode == "group-cleanup-fails":
@@ -178,7 +192,7 @@ def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, 
         body = json.loads(Path(command[-2]).read_text())
         observed.update(body)
         directory = Path(body["output_dir"]).parent
-        lease = json.loads((directory / "pi-execution.json").read_text())
+        lease = json.loads((directory / "native-execution.json").read_text())
         assert lease == {"execution_id": body["execution_id"]}
         assert re.fullmatch(r"[0-9a-f]{32}", body["execution_id"])
         Path(command[-1]).write_text(
