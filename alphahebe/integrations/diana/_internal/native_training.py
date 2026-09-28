@@ -17,46 +17,15 @@ from pathlib import Path
 from alphadiana.harness.base import Agent
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
+from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.policy_server import PolicyServer
-from alphahebe.integrations.diana.vllm_server import CheckpointServer, validate_settings
+from alphahebe.integrations.diana.vllm_server import CheckpointServer
 from alphahebe.integrations.huggingface import validate_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 _EXECUTION_ID = re.compile(r"[0-9a-f]{32}")
 _BOUND = {"checkpoint", "hebe_sampling", "hebe_checkpoint_contract", "device", "_execution_id"}
-
-
-def checkpoint_settings(config):
-    defaults = {
-        "max_model_len": 16384,
-        "max_model_calls": 16,
-        "timeout": 300,
-        "startup_timeout": 240,
-        "gpu_memory_utilization": 0.35,
-    }
-    required = {"inference_python", "image"}
-    optional = {
-        "inference_library_path",
-        "system_prompt",
-        "tensor_parallel_size",
-        "tool_call_parser",
-        "vllm_version",
-        "gdn_prefill_backend",
-    }
-    if not required <= set(config) or set(config) - (required | set(defaults) | optional):
-        raise ValueError("unsupported or missing checkpoint-bound native settings")
-    settings = {**defaults, **config}
-    validate_settings(settings)
-    if settings["max_model_calls"] > 1024:
-        raise ValueError("Native max_model_calls must be no greater than 1024")
-    if not isinstance(settings["image"], str) or not re.fullmatch(
-        r"(?:sha256:|[^\s]+@sha256:)[0-9a-f]{64}", settings["image"]
-    ):
-        raise ValueError("Native image must be an immutable locally installed Podman image")
-    if "system_prompt" in settings and not isinstance(settings["system_prompt"], str):
-        raise ValueError("Native system_prompt must be text")
-    return settings
 
 
 def validate_task(task, plan, sandbox=None):

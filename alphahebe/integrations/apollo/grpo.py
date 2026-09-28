@@ -99,7 +99,7 @@ def run_request(request):
         raise ValueError("complete GRPO groups must divide global actor microbatches")
     native_settings = None
     if harness is not None and harness.name in {"hebe_pi", "hebe_deepseek"}:
-        from alphahebe.integrations.diana._internal.native_training import checkpoint_settings
+        from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 
         native_settings = checkpoint_settings(harness.config)
         parallel_size = native_settings.get("tensor_parallel_size", 1)

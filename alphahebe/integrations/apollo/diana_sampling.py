@@ -130,8 +130,8 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
 def _register_live_native(client, tokenizer, plan, prompt_length, publication, request, harness):
     """Bind the synchronized token client; Diana still owns the native episode."""
     from alphahebe.integrations.apollo.opencode_rollout import LiveChatBackend
+    from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
     from alphahebe.integrations.diana._internal.native_training import (
-        checkpoint_settings,
         run_episode,
         validate_task,
     )
