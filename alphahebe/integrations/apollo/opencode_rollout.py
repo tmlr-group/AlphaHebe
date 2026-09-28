@@ -21,8 +21,8 @@ from pathlib import Path
 from alphadiana.harness.base import Agent
 from alphadiana.harness.registry import AgentRegistry
 
+from alphahebe.integrations.diana._internal.native_config import vllm_api_modules
 from alphahebe.integrations.diana.opencode_training import run_episode, validate_task
-from alphahebe.integrations.diana.vllm_server import vllm_api_modules
 from alphahebe.search.model.sampling import TokenTurn
 
 

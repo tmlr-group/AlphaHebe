@@ -1,12 +1,19 @@
 """Structured-chat source proposals keep the canonical controller boundary."""
 
 import json
+import shutil
 from types import SimpleNamespace
 
 import pytest
 
 from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 from alphahebe.methods.meta_harness.contracts import ProposalRequest
+
+
+@pytest.fixture(autouse=True)
+def syntax_runtime():
+    if not all(shutil.which(name) for name in ("node", "bwrap")):
+        pytest.skip("Structured proposal integration requires Node and Bubblewrap")
 
 
 def request():

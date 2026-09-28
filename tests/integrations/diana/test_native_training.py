@@ -12,6 +12,7 @@ pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana._internal import native_training
+from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -24,9 +25,7 @@ def plan():
 
 @pytest.fixture
 def settings():
-    return native_training.checkpoint_settings(
-        {"image": "sha256:" + "d" * 64, "inference_python": sys.executable}
-    )
+    return checkpoint_settings({"image": "sha256:" + "d" * 64, "inference_python": sys.executable})
 
 
 def task():
@@ -44,7 +43,7 @@ def task():
 )
 def test_harness_config_cannot_override_owned_binding(field):
     with pytest.raises(ValueError, match="settings"):
-        native_training.checkpoint_settings(
+        checkpoint_settings(
             {"image": "sha256:" + "d" * 64, "inference_python": sys.executable, field: "x"}
         )
 
@@ -52,7 +51,7 @@ def test_harness_config_cannot_override_owned_binding(field):
 @pytest.mark.parametrize("value", ["mutable-tag:latest", "sha256:bad", None])
 def test_image_must_be_immutable(value):
     with pytest.raises(ValueError, match="immutable"):
-        native_training.checkpoint_settings({"image": value, "inference_python": sys.executable})
+        checkpoint_settings({"image": value, "inference_python": sys.executable})
 
 
 def test_public_boundary_and_dispatch_checked_before_services(plan, settings):

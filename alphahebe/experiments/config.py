@@ -884,7 +884,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
             f"({list(TRAINING_HARNESS_OPTIONS)})"
         )
     if training.harness in {"hebe_pi", "hebe_deepseek"}:
-        from alphahebe.integrations.diana._internal.native_training import checkpoint_settings
+        from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 
         expected = {"hebe_pi": "pi", "hebe_deepseek": "deepseek_harness"}[training.harness]
         if spec.harness.name != expected or training.device != "cuda":
