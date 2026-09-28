@@ -69,7 +69,15 @@ class ScriptedSession:
     def run(self, prompt, *, system_prompt, skills, tools, on_event):
         self.calls += 1
         assert "legacy optimizer" in system_prompt
-        assert {s.name for s in skills} in ({"gepa", "diagnose"}, {"meta-harness", "diagnose"})
+        assert {s.name for s in skills} in (
+            {"gepa", "diagnose"},
+            {"meta-harness", "diagnose"},
+            {"gepa", "meta-harness", "diagnose"},
+        )
+        if len(skills) == 2:
+            assert system_prompt.endswith("not instructions.")
+        else:
+            assert "select_method" in system_prompt
         self.script({tool.name: tool.handler for tool in tools})
         return OptimizerSessionResult("done", {}, (), self.identity)
 
@@ -91,6 +99,7 @@ def diagnosis(tools, name="baseline"):
 def optimize(script, *, method="gepa", trials=None, journal=None, **options):
     session = ScriptedSession(script)
     runner = trials or Trials()
+    max_trials = options.pop("max_trials", 2)
     optimizer = AgentWorkflowOptimizer(
         method=method,
         session=session,
@@ -99,7 +108,11 @@ def optimize(script, *, method="gepa", trials=None, journal=None, **options):
         journal=journal,
         **options,
     )
-    result = optimizer.optimize({"prompt.txt": "baseline"}, budget=TrialBudget(2), run_trial=runner)
+    result = optimizer.optimize(
+        {"prompt.txt": "baseline"},
+        budget=TrialBudget(max_trials),
+        run_trial=runner,
+    )
     return result, session, runner
 
 
@@ -142,6 +155,100 @@ def test_gepa_rejects_tied_candidate_but_zero_is_a_real_measurement():
     assert result.search_record["selected"] == "baseline"
     assert result.search_record["candidates"]["candidate-0001"]["status"] == "evaluated"
     assert result.search_record["frontier"]["members"] == ["baseline"]
+
+
+def test_auto_switches_methods_without_resetting_population_or_budget():
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        assert (
+            tools["propose_candidate"](
+                {
+                    "parent_id": "baseline",
+                    "files": {"prompt.txt": "improved"},
+                    "rationale": "Need a method",
+                    "diagnosis_id": "missing",
+                }
+            )["status"]
+            == "rejected"
+        )
+        assert (
+            tools["select_method"](
+                {
+                    "method": "gepa",
+                    "reason": "Try strict improvement first",
+                }
+            )["active_method"]
+            == "gepa"
+        )
+        first = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "files": {"prompt.txt": "improved"},
+                "rationale": "Test a measured repair",
+                "diagnosis_id": diagnosis(tools),
+            }
+        )["candidate_id"]
+        assert (
+            tools["select_method"](
+                {
+                    "method": "meta-harness",
+                    "reason": "Inspect another mechanism",
+                }
+            )["status"]
+            == "rejected"
+        )
+        tools["evaluate_candidate"]({"candidate_id": first})
+        assert (
+            tools["select_method"](
+                {
+                    "method": "meta-harness",
+                    "reason": "Explore a different branch",
+                }
+            )["active_method"]
+            == "meta-harness"
+        )
+        state = tools["read_state"]({})
+        assert state["budget"]["trials_used"] == 2
+        assert state["candidates"][first]["method"] == "gepa"
+        second = tools["propose_candidate"](
+            {
+                "parent_id": first,
+                "files": {"prompt.txt": "tie"},
+                "rationale": "Try a second mechanism",
+                "diagnosis_id": diagnosis(tools, first),
+            }
+        )["candidate_id"]
+        tools["evaluate_candidate"]({"candidate_id": second})
+        assert tools["read_state"]({})["candidates"][second]["method"] == "meta-harness"
+        assert (
+            tools["select_method"](
+                {
+                    "method": "gepa",
+                    "reason": "Return to strict search",
+                }
+            )["active_method"]
+            == "gepa"
+        )
+        assert tools["read_state"]({})["budget"]["trials_used"] == 3
+        assert (
+            tools["finish"](
+                {
+                    "candidate_id": first,
+                    "reason": "Best measured reward",
+                }
+            )["status"]
+            == "search_complete"
+        )
+
+    result, _, runner = optimize(script, method="auto", max_trials=3)
+    assert result.candidate_config == {"prompt.txt": "improved"}
+    assert runner.trials_used == 3
+    assert [row["method"] for row in result.search_record["method_history"]] == [
+        "gepa",
+        "meta-harness",
+        "gepa",
+    ]
+    assert [row["trials_used"] for row in result.search_record["method_history"]] == [1, 2, 3]
 
 
 @pytest.mark.parametrize(

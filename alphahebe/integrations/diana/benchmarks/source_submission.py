@@ -89,13 +89,19 @@ class SourceSubmissionDianaExecutor(DianaExecutor):
         source_file: str,
         trusted_source: bool,
     ) -> None:
-        self.container_mode = envelope.configuration["scorer_name"] == "circle_packing_container"
+        scorer_name = envelope.configuration["scorer_name"]
+        self.container_mode = scorer_name == "circle_packing_container"
+        self.official_ale_mode = (
+            scorer_name == "ale_bench" and envelope.configuration["benchmark_name"] == "ale_bench"
+        )
         concurrency = envelope.configuration.get("max_concurrent", 1)
-        if self.container_mode and (type(concurrency) is not int or concurrency != 1):
+        if (self.container_mode or self.official_ale_mode) and (
+            type(concurrency) is not int or concurrency != 1
+        ):
             # Samples share an evaluation-owned cleanup label. Until cleanup
             # is scoped per sample, overlapping containers are unsupported.
             raise ValueError("Container source evaluation requires max_concurrent=1")
-        if trusted_source is not True and not self.container_mode:
+        if trusted_source is not True and not (self.container_mode or self.official_ale_mode):
             raise PermissionError(
                 "Benchmark source execution requires explicit trust; local is not a sandbox"
             )
@@ -114,9 +120,13 @@ class SourceSubmissionDianaExecutor(DianaExecutor):
             "source_revision": materializer.revision,
             "source_entrypoint": source_file,
             "trusted_source": trusted_source,
-            "execution_isolation": "candidate-container"
-            if self.container_mode
-            else "trusted-host-process",
+            "execution_isolation": (
+                "candidate-container"
+                if self.container_mode
+                else "official-ale-docker"
+                if self.official_ale_mode
+                else "trusted-host-process"
+            ),
             "container_cleanup": "per-execution-owned-label" if self.container_mode else None,
             "source_policy": {
                 **{

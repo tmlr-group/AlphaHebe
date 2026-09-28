@@ -17,12 +17,19 @@ It does not call the existing native GEPA or Meta-Harness Python loop.
 | `alphahebe/control/` and `alphahebe/runs/` | Execution authority, budgets, artifact identity, lineage, durable records, and promotion. |
 | `alphahebe/integrations/diana/` | Independent target execution and scoring. |
 
-One Pi agent uses both its method Skill and the shared diagnosis Skill. The
+In a fixed-method run, one Pi agent uses its method Skill and the shared diagnosis Skill. The
 diagnosis is a persisted intermediate artifact, not an untracked paragraph in a
 conversation. A second diagnosis model is not required. Method Skills own search
 decisions; diagnosis does not change sampling or acceptance rules. Deterministic
 score, frontier, and identity calculations remain tools rather than free-form
 model arithmetic.
+
+With `method="auto"`, the same optimizer session loads both harness method Skills
+and diagnosis. After measuring the baseline, it calls `select_method` with an
+evidence-based reason. It may switch after each completed candidate evaluation.
+The selected method is recorded on each candidate; earlier GEPA acceptance
+decisions are not reclassified when the method changes. The population, trial
+budget, tool-call budget, task set and evaluation bindings remain shared.
 
 These runtime Skills are package resources, separate from developer instructions
 under `.agents/skills/`. `alphahebe.skills.load_skill(name)` returns the exact
@@ -44,6 +51,7 @@ tools, ambient project instructions, or arbitrary plugin extensions.
 | `evaluate_candidate` | Independent execution of the specified artifact on the configured training set. |
 | `compare_candidates` | Matched per-task and aggregate deltas; no model-assigned score. |
 | `finish` | Request a measured search result; this is not deployment or promotion. |
+| `select_method` (auto only) | Choose GEPA or Meta-Harness for the next proposal; record why and when. |
 
 The usual sequence is baseline evaluation, parent inspection, diagnosis,
 proposal, evaluation, comparison, and another method-directed step or finish.
@@ -111,6 +119,15 @@ integration. No evaluator-specific diagnosis, scoring rule, or server path belon
 in the shared Skills. An unavailable evidence field is an interface gap to report,
 not permission to add implementation inside the consumer project.
 
+For a provider that stores one role prompt as a versioned artifact,
+`PromptFileAdapter` and `PromptWorkflowAdapter` bridge its existing read,
+validation, and materialization methods into controlled Workflow search.
+They do not own the provider's scorer or case format. If its evidence collector
+lacks the optional `timeout_s` parameter, `PostcheckDeadlineCollector` provides
+an explicit compatibility boundary. Its deadline is checked only after the
+provider call returns; it does **not** interrupt a blocked call and must not be
+reported as a hard execution timeout.
+
 Real case data, labels, evidence, and run-derived reports belong in the authorized
 run directory. Do not package them with Skills or publish them to a code-hosting
 service. The bundled behavioral eval definitions use only public benchmarks or
@@ -172,6 +189,15 @@ task/scorer bindings, and evaluation budgets remain outside the mutable document
 Embedding a complete solver or a memorized task answer in prompt text is not a
 valid demonstration of harness improvement. Review the measured candidate as well
 as its JSON shape: schema validation alone cannot establish semantic compliance.
+
+The separate native-source path can change explicitly allowlisted JS/TS target
+extension files, including modules that hold a target's prompt, workflow, or
+tool handlers. `SourceFileAdapter` exposes only those files to the optimizer;
+`HarnessSourceDianaExecutor` exports the versioned candidate into Diana's
+isolated target container. Entrypoint, image, dependencies, model, credentials,
+and evaluator bindings remain fixed. A multi-module boundary test verifies
+candidate files reach that executor while unlisted files remain unchanged;
+it is not a live claim that any particular tool implementation improved.
 
 The optimizer and target are separate Pi sessions with separate context. The
 target does not load optimization Skills, candidate-population history, diagnoses,
@@ -296,6 +322,10 @@ python examples/pi_circle_packing.py \
 
 Run the same command with `--method meta-harness` and a different, new output
 directory to exercise Meta-Harness under the same benchmark conditions. The
+`--method auto` option lets the optimizer select and switch between those two
+Harness Skills in one run. Supply at least two candidate iterations to exercise
+an actual switch; search history records the method used for each proposal.
+The
 output directory must be outside Git checkouts; export-location validation runs
 before evaluation to avoid discovering that restriction after paid work. Use
 `--node /absolute/path/to/node` and `--sdk-path

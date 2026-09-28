@@ -20,7 +20,9 @@ class SourceFileAdapter:
         # the complete tree for execution and reconstruction.
         return {
             selector.path: candidate.files[selector.path].decode("utf-8")
-            for selector in self.materializer.policy.allowed_selectors
+            for selector in sorted(
+                self.materializer.policy.allowed_selectors, key=lambda item: item.path
+            )
         }
 
     def candidate_digest(self, candidate):
