@@ -288,7 +288,7 @@ def test_session_process_group_membership_and_cleanup(isolated, tmp_path, monkey
 
 
 def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(tmp_path, monkeypatch):
-    node = os.environ.get("ALPHAHEBE_TEST_NODE") or shutil.which("node")
+    node = shutil.which(os.environ.get("ALPHAHEBE_TEST_NODE") or "node")
     sdk = Path(
         os.environ.get(
             "ALPHAHEBE_TEST_PI_SDK",
