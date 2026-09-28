@@ -62,12 +62,18 @@ def test_agent_material_requires_resolved_inputs(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "endpoint", ["https://user:password@example.test/v1", "user:password@example.test"]
+    "endpoint",
+    [
+        "https://user:password@example.test/v1",
+        "user:password@example.test",
+        "https://example.test/v1?api_key=secret",
+        "https://example.test/v1#token=secret",
+    ],
 )
 def test_agent_material_rejects_endpoint_credentials_before_persistence(endpoint) -> None:
     config = resolved_none_config()
     config["model"]["api_base"] = endpoint
-    with pytest.raises(SpecificationError, match="URL|userinfo"):
+    with pytest.raises(SpecificationError, match="URL|userinfo|query|fragment"):
         _agent_material(load_spec(config))
 
 
