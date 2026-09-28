@@ -13,6 +13,16 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `control/`: fixed proposal, materialization, comparison, promotion, and durable
   evidence-recording lifecycle.
 - `evidence/`: immutable search feedback and complete execution evidence.
+- `evidence/diagnosis.py`: evidence-linked observations and testable search hypotheses.
+- `optimizer/`: provider-neutral Agent sessions, bounded tools, and candidate search state.
+- `skills/`: packaged GEPA, Meta-Harness, and shared diagnosis runtime instructions.
+- `integrations/pi/`: pinned Pi SDK bridge; no ambient tools or project discovery.
+- `integrations/pi/target.py`: declarative target stages and trusted answer submission,
+  separated from optimizer Skills and context.
+- `integrations/diana/pi_target.py`: fixed-runtime target execution, durable stage
+  evidence and CAS-bound training feedback through Diana.
+- `integrations/configuration_search.py`: JSON proposal view over existing bounded
+  configuration artifacts, without inventing a source-tree revision.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
 - `integrations/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
@@ -24,6 +34,7 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `runs/repository.py`: the public transactional repository API.
 - `runs/_storage/`: private SQLite and content-addressed blob implementation.
 - `runs/operations.py`: redacted inspection, portable export, and linked replay.
+- `runs/agent_events.py`: controller-owned, append-only optimizer event traces.
 - `search/`: artifact-neutral model transport, compute budgets, and bounded trial
   contracts.
 - `search/prompt/`: prompt-specific metering, sampling, scoring, identity, and recipe runtime.
@@ -36,9 +47,14 @@ Diana-specific files under `integrations/diana/`:
 - `artifacts.py`: canonical native/serialized agent material and bounded mutation.
 - `source.py`: existing source materialization connected to controller and executor ports.
 - `execution.py`: immutable evaluator envelope, bounded worker lifetime and evidence projection.
+- `container_program.py`: offline candidate-only Docker execution, enforced resource
+  checks, bounded untrusted JSON, and ownership-scoped cleanup.
+- `container_program.Dockerfile`: public Python/NumPy/SciPy candidate image recipe.
 - `worker.py`: actual Diana Runner invocation and public task projection.
 - `benchmarks/`: evaluator-owned HLE-Verified, ALE-Bench, and SkyDiscover/EvoX
   benchmark/scorer plugins loaded through `EvaluationEnvelope.imports`.
+  `circle_packing_container.py` verifies candidate geometry outside the sandbox;
+  `source_submission.py` carries exact source and scoped execution ownership.
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
 - `provenance.py` and `pin.json`: imported runtime verification and installed-code identity.
 - `replay.py`: strict, new-process linked replay without rewriting old records.
