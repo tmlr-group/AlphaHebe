@@ -82,6 +82,8 @@ protocol, enforced before any execution:
 
 Credentials are referenced by environment variable name only; values never
 appear in commands, configuration files or persisted reports.
+Endpoint base URLs must be absolute HTTP(S) URLs without userinfo, query or
+fragment; pass API credentials through the named environment variables instead.
 
 | Variable | Used for |
 |---|---|

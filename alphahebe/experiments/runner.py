@@ -115,6 +115,8 @@ def _public_endpoint(value: str, label: str) -> str:
         raise SpecificationError(f"{label} must be an absolute HTTP(S) URL")
     if parsed.username is not None or parsed.password is not None:
         raise SpecificationError(f"{label} must not contain URL userinfo or credentials")
+    if parsed.query or parsed.fragment:
+        raise SpecificationError(f"{label} must not contain a query or fragment")
     return value
 
 
