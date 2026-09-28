@@ -473,7 +473,7 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", choices=("gepa", "meta-harness"), required=True)
+    parser.add_argument("--method", choices=("gepa", "meta-harness", "auto"), required=True)
     parser.add_argument("--target", choices=("program", "pi-harness"), default="program")
     parser.add_argument("--benchmark-repository", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

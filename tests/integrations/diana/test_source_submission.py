@@ -135,6 +135,39 @@ def test_source_submission_requires_trust(tmp_path):
         )
 
 
+def test_official_ale_submission_uses_scorer_owned_docker_without_host_trust(tmp_path):
+    envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "ale_bench",
+            "scorer_name": "ale_bench",
+            "scorer_config": {"evaluation_mode": "public"},
+            "max_concurrent": 1,
+        },
+        imports=("alphahebe.integrations.diana.benchmarks.ale_bench",),
+    )
+    executor = SourceSubmissionDianaExecutor(
+        tmp_path,
+        envelope,
+        materializer=materializer(),
+        source_file="solver.py",
+        trusted_source=False,
+    )
+    assert executor.identity["execution_isolation"] == "official-ale-docker"
+    assert executor.identity["container_cleanup"] is None
+
+
+def test_ale_named_scorer_without_matching_benchmark_requires_trust(tmp_path):
+    envelope = EvaluationEnvelope({"benchmark_name": "unused", "scorer_name": "ale_bench"})
+    with pytest.raises(PermissionError, match="explicit trust"):
+        SourceSubmissionDianaExecutor(
+            tmp_path,
+            envelope,
+            materializer=materializer(),
+            source_file="solver.py",
+            trusted_source=False,
+        )
+
+
 def test_example_rejects_git_output_before_loading_benchmark_or_spending(
     tmp_path, pi_circle_example
 ):
