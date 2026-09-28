@@ -180,10 +180,10 @@ class CodexProposer:
         try:
             codex_relative = codex_path.relative_to(self.node_root)
         except ValueError:
-            # The standalone Codex distribution is not installed under Node.
-            # Expose only its executable, not the user's Codex home or history.
-            self.codex_source = codex_path
-            self.codex_target = Path("/runtime/codex")
+            # The standalone release keeps the code-mode host beside Codex.
+            # Expose its read-only bin directory, not Codex home or history.
+            self.codex_source = codex_path.parent
+            self.codex_target = Path("/runtime/codex-bin/codex")
         else:
             self.codex_source = None
             self.codex_target = Path("/runtime/node") / codex_relative
@@ -246,7 +246,7 @@ class CodexProposer:
             "/runtime/node",
         ]
         if self.codex_source is not None:
-            command += ["--ro-bind", str(self.codex_source), str(self.codex_target)]
+            command += ["--ro-bind", str(self.codex_source), str(self.codex_target.parent)]
         for path in (
             "/usr",
             "/bin",

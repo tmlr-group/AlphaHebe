@@ -289,3 +289,33 @@ if not marker.exists():
         "attempts"
     ]
     assert attempts[0]["recoverable_tool_failure"] is True
+
+
+def test_standalone_release_mounts_code_mode_host(proposer, tmp_path):
+    if proposer.codex_source is None:
+        pytest.skip("Codex is installed under Node rather than as a standalone release")
+    host = proposer.codex_source / "codex-code-mode-host"
+    if not host.is_file():
+        pytest.skip("This standalone release does not include a code-mode host")
+    inputs, output = tmp_path / "input", tmp_path / "output"
+    inputs.mkdir()
+    output.mkdir()
+    command = proposer.command(inputs, output)
+    index = command.index(str(proposer.codex_source))
+    assert command[index - 1 : index + 2] == [
+        "--ro-bind",
+        str(proposer.codex_source),
+        "/runtime/codex-bin",
+    ]
+    result = subprocess.run(
+        [
+            *command[: command.index("exec") - 1],
+            "/bin/sh",
+            "-c",
+            "test -x /runtime/codex-bin/codex-code-mode-host",
+        ],
+        env={"LANG": "C.UTF-8"},
+        capture_output=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr.decode()
