@@ -40,7 +40,7 @@ def run_request(request):
         raise ValueError("GRPO requires an explicit supported live-token harness")
     lora = request.get("lora")
     if lora is not None and (
-        not isinstance(lora, (list, tuple))
+        not isinstance(lora, list | tuple)
         or len(lora) != 2
         or any(type(value) is not int or value < 1 for value in lora)
     ):
@@ -136,12 +136,9 @@ def run_request(request):
         "actor_rollout_ref.actor.use_kl_loss": False,
         "actor_rollout_ref.actor.entropy_coeff": 0.0,
         "actor_rollout_ref.actor.fsdp_config.use_torch_compile": False,
-        "actor_rollout_ref.actor.checkpoint.save_contents": [
-            "model",
-            "optimizer",
-            "extra",
-            "hf_model",
-        ],
+        # Run resumption is not supported; retain the native HF export needed
+        # for versioned weight publication, not duplicate FSDP/optimizer shards.
+        "actor_rollout_ref.actor.checkpoint.save_contents": ["hf_model"],
         "actor_rollout_ref.rollout.name": "vllm",
         "actor_rollout_ref.rollout.n": 1,
         "actor_rollout_ref.rollout.agent.num_workers": 1,
