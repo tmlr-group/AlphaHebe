@@ -231,8 +231,15 @@ class DianaExecutor:
         }
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
 
-    def _launch_environment(self) -> dict[str, str]:
+    def _launch_environment(self, *, for_execution: bool = False) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items() if key in _WORKER_ENV_KEYS}
+        if for_execution and self.envelope.configuration.get("benchmark_name") == "hle_verified":
+            # The gated dataset loader reads HF_TOKEN from its process
+            # environment. Never put its value in the durable worker request
+            # or in the unrelated identity-probe subprocess.
+            token = os.environ.get("HF_TOKEN")
+            if token:
+                env["HF_TOKEN"] = token
         if self.gpu is not None:
             # The trainer's GPU selection is authoritative for promotion
             # evaluation too; never let a different inherited confinement
@@ -410,7 +417,7 @@ class DianaExecutor:
         request["scorer_credentials"] = scorer_credentials
         with request_path.open("x") as output:
             output.write(canonical_bytes(request).decode())
-        process_env = self._launch_environment()
+        process_env = self._launch_environment(for_execution=True)
         interpreter = str(self.python) if self.python is not None else sys.executable
         try:
             if material["name"] == "hebe_pi":

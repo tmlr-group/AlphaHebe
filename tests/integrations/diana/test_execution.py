@@ -751,6 +751,18 @@ def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path):
         assert set(env[name].split(",")) >= {"localhost", "127.0.0.1", "::1"}
 
 
+def test_hle_dataset_token_reaches_only_hle_execution_worker(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_TOKEN", "private-dataset-token")
+    hle = DianaExecutor(
+        tmp_path / "hle",
+        EvaluationEnvelope({"benchmark_name": "hle_verified", "scorer_name": "hle_verified"}),
+    )
+    assert "HF_TOKEN" not in hle._launch_environment()
+    assert hle._launch_environment(for_execution=True)["HF_TOKEN"] == "private-dataset-token"
+    other = DianaExecutor(tmp_path / "other", envelope())
+    assert "HF_TOKEN" not in other._launch_environment(for_execution=True)
+
+
 def test_executor_identity_comes_from_the_configured_environment(tmp_path):
     """A configured interpreter's own report is the frozen identity, so the
     worker handshake matches across distinct parent/worker environments."""
