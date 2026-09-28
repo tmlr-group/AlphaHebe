@@ -323,13 +323,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             )
         if proposer is None:
             from alphahebe.integrations.codex import CodexProposer
-            from alphahebe.integrations.structured_proposer import StructuredProposer
+            from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
             settings = dict(options["proposer"])
-            provider = settings.pop("provider", "codex")
-            providers = {"codex": CodexProposer, "structured": StructuredProposer}
+            provider = settings.pop("kind", "codex")
+            providers = {"codex": CodexProposer, "structured_chat": StructuredChatCodeProposer}
             if not isinstance(provider, str) or provider not in providers:
-                raise ValueError("Proposer provider must be codex or structured")
+                raise ValueError("Proposer kind must be codex or structured_chat")
             proposer = providers[provider](workspace=private / "proposer", **settings)
         proposer_identity = proposer.identity
     identity = {

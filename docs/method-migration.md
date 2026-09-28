@@ -228,7 +228,7 @@ top-level fields:
 | Field | Meaning |
 | --- | --- |
 | `method` | `gepa` or `meta_harness` |
-| `artifact` | GEPA: `kind=configuration` and native `agent`; Meta-Harness: `kind=source`, `workspace`, exact Git `revision`, `entrypoint`, native Pi `agent` |
+| `artifact` | GEPA: `kind=configuration` and native `agent`; Meta-Harness: `kind=source`, `workspace`, exact Git `revision`, `entrypoint`, native harness `agent` |
 | `search` | Training `EvaluationEnvelope` fields, including `configuration` |
 | `promotion` | Separate held-out `EvaluationEnvelope` fields |
 | `max_trials` | Maximum complete training-envelope evaluations |
@@ -242,12 +242,23 @@ required; the reflection transport can support concurrent ComBEE batches.
 Meta-Harness optimizer options are `iterations`, `objective`, and `proposer`
 (`CodexProposer` model, base_url, api_key_env, timeout_seconds, reasoning_effort;
 or auth_file instead of base_url/api_key_env; optional explicit proxy_env).
+The default `proposer.kind` is `codex`. Set `proposer.kind` to
+`structured_chat` for an OpenAI-compatible model that reliably returns JSON
+but cannot use Codex tool calls; this variant accepts `model`, `base_url`,
+`api_key_env`, `timeout_seconds`, `request_timeout_s`, and `max_tokens`.
+The controller supplies a private `workspace` to `StructuredChatCodeProposer`
+for durable requests, bounded format-repair attempts, exact source bytes and
+network-isolated Node syntax checks. Direct Python callers must also supply
+that workspace. It submits one complete replacement file set through the same
+source validation and independent evaluation gate. Syntax parsing is not a
+mocked behavior test or actual runtime-loading evidence; successful generation
+alone is not a promotion claim.
 The training budget must cover the baseline plus all requested iterations.
 Only the declared entrypoint can change; file additions, removals and other
 source edits are rejected. The CLI requires a dedicated single-file extension
 Git tree so its portable artifact cannot inadvertently include unrelated data.
 The programmatic file adapter projects only allowlisted source from a larger
-snapshot and leaves other bytes unchanged. Candidate execution remains in the native Pi
+snapshot and leaves other bytes unchanged. Candidate execution remains in the native harness
 container; the proposer does not run evaluations.
 
 The optimization CLI accepts three frozen split protocols: explicit `custom`

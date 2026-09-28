@@ -3,12 +3,12 @@
 import json
 import shutil
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations import structured_proposer as module
+from alphahebe.integrations import structured_chat as module
 from alphahebe.methods.meta_harness.contracts import ProposalRequest
-from alphahebe.search.sampling import MessageLLMResult
 
 
 @pytest.fixture
@@ -61,24 +61,35 @@ def model(monkeypatch):
 
         def __init__(self, **kwargs):
             self.closed = False
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
         def close(self):
             self.closed = True
 
-        def propose_observed_with_timeout(self, messages, *, timeout_s):
+        def create(self, **kwargs):
+            messages, timeout_s = kwargs["messages"], kwargs["timeout"]
             assert not self.closed
             assert timeout_s > 0
             self.calls.append(json.loads(json.dumps(messages)))
-            return MessageLLMResult(self.answers.pop(0), "fixture", {})
+            return SimpleNamespace(
+                id="fixture",
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop", message=SimpleNamespace(content=self.answers.pop(0))
+                    )
+                ],
+            )
 
-    monkeypatch.setattr(module, "OpenAIMessageLLM", Model)
+    import openai
+
+    monkeypatch.setattr(openai, "OpenAI", Model)
     return Model
 
 
 def proposer(tmp_path):
     if not all(shutil.which(name) for name in ("node", "bwrap")):
         pytest.skip("Node/Bubblewrap unavailable")
-    return module.StructuredProposer(
+    return module.StructuredChatCodeProposer(
         workspace=tmp_path,
         model="fixture",
         base_url="http://localhost/v1",
@@ -172,7 +183,7 @@ def test_real_chat_transport_sends_no_tools_and_records_response(tmp_path, reque
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
-            selected = module.StructuredProposer(
+            selected = module.StructuredChatCodeProposer(
                 workspace=tmp_path,
                 model="fixture",
                 base_url=f"http://127.0.0.1:{server.server_port}/v1",
