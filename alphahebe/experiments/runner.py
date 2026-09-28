@@ -280,7 +280,10 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     # endpoint overrides stays a configuration error.
     override = options.get("proposer")
     auth_login = (
-        algorithm != "gepa" and isinstance(override, dict) and bool(override.get("auth_file"))
+        algorithm != "gepa"
+        and isinstance(override, dict)
+        and override.get("kind", "codex") == "codex"
+        and bool(override.get("auth_file"))
     )
     if auth_login and ("base_url" in override or "api_key_env" in override):
         raise SpecificationError(

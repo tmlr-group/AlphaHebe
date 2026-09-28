@@ -322,9 +322,18 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
                 )
             )
         if proposer is None:
-            from alphahebe.integrations.codex import CodexProposer
+            proposer_options = dict(options["proposer"])
+            kind = proposer_options.pop("kind", "codex")
+            if kind == "codex":
+                from alphahebe.integrations.codex import CodexProposer
 
-            proposer = CodexProposer(workspace=private / "proposer", **options["proposer"])
+                proposer = CodexProposer(workspace=private / "proposer", **proposer_options)
+            elif kind == "structured_chat":
+                from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+
+                proposer = StructuredChatCodeProposer(**proposer_options)
+            else:
+                raise ValueError(f"Unknown source proposer kind: {kind!r}")
         proposer_identity = proposer.identity
     identity = {
         "config_digest": digest(config),
