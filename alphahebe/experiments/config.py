@@ -583,7 +583,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             if (
                 algorithm.name == "meta_harness"
                 and isinstance(options, dict)
-                and options.get("provider") == "structured"
+                and options.get("kind") == "structured_chat"
             ):
                 unread = set()
             ignored = proposer_only_keys & unread
@@ -775,15 +775,15 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
 
     from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.openai import OpenAIMessageLLM
-    from alphahebe.integrations.structured_proposer import StructuredProposer
+    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
     proposal_options = spec.algorithm.optimizer.get("proposer", {})
     provider = (
-        proposal_options.get("provider", "codex") if isinstance(proposal_options, dict) else "codex"
+        proposal_options.get("kind", "codex") if isinstance(proposal_options, dict) else "codex"
     )
-    if not isinstance(provider, str) or provider not in {"codex", "structured"}:
-        raise SpecificationError("optimizer.proposer.provider must be codex or structured")
-    proposer_class = CodexProposer if provider == "codex" else StructuredProposer
+    if not isinstance(provider, str) or provider not in {"codex", "structured_chat"}:
+        raise SpecificationError("optimizer.proposer.kind must be codex or structured_chat")
+    proposer_class = CodexProposer if provider == "codex" else StructuredChatCodeProposer
     override_fields = {
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
@@ -792,9 +792,11 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         # a proposer override; when present the runner drops the explicit
         # endpoint pair so CodexProposer's exclusivity check passes.
         "proposer": {
-            name for name in inspect.signature(proposer_class).parameters if name != "workspace"
+            name
+            for name in inspect.signature(proposer_class).parameters
+            if name not in {"workspace", "client"}
         }
-        | {"provider"},
+        | {"kind"},
     }
     for option, allowed_fields in override_fields.items():
         if option not in spec.algorithm.optimizer:

@@ -250,6 +250,21 @@ def test_optimize_config_meta_harness_pins_the_tracked_revision(extension_reposi
     _envelopes(optimize_config)
 
 
+def test_meta_harness_selects_structured_chat_without_codex_workspace(
+    extension_repository: Path,
+) -> None:
+    config = _meta_config(extension_repository)
+    config["algorithm"]["optimizer"]["proposer"] = {
+        "kind": "structured_chat",
+        "max_tokens": 4096,
+    }
+    options = _optimize_config(load_spec(config))["optimizer"]["proposer"]
+    assert options["kind"] == "structured_chat"
+    assert options["max_tokens"] == 4096
+    assert options["base_url"] == BASE
+    assert "auth_file" not in options
+
+
 def test_meta_harness_rejects_dirty_workspaces(extension_repository: Path) -> None:
     (extension_repository / "notes.txt").write_text("stray\n")
     with pytest.raises(SpecificationError, match="clean"):

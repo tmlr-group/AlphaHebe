@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import subprocess
 import time
@@ -13,7 +14,6 @@ from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
-from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalRequest
 
 _INSTRUCTIONS = """Propose one basic Meta-Harness source change using only the supplied
@@ -66,17 +66,18 @@ def parse_proposal(text: str, request: ProposalRequest) -> dict:
     return value
 
 
-class StructuredProposer:
+class StructuredChatCodeProposer:
     def __init__(
         self,
         *,
         workspace: str | Path,
         model: str,
         base_url: str,
-        api_key_env: str,
-        max_tokens: int = 4096,
+        api_key_env: str = "OPENAI_API_KEY",
+        max_tokens: int = 8192,
         request_timeout_s: float = 300,
-        timeout_seconds: float = 600,
+        timeout_seconds: float = 300,
+        client=None,
     ):
         url = urlsplit(base_url)
         if (
@@ -89,7 +90,7 @@ class StructuredProposer:
         ):
             raise ValueError("Proposer endpoint must be HTTP(S) without embedded credentials")
         if (
-            isinstance(timeout_seconds, bool)
+            type(timeout_seconds) not in (int, float)
             or not math.isfinite(timeout_seconds)
             or timeout_seconds <= 0
         ):
@@ -100,18 +101,29 @@ class StructuredProposer:
         self.node = Path(node).resolve()
         self.workspace = Path(workspace).resolve()
         self.timeout = timeout_seconds
-        self._transport_settings = dict(
-            model=model,
-            base_url=base_url,
-            api_key_env=api_key_env,
-            max_tokens=max_tokens,
-            request_timeout_s=request_timeout_s,
-        )
-        transport = OpenAIMessageLLM(**self._transport_settings)
-        transport.close()
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("Proposer model is required")
+        if not isinstance(api_key_env, str) or not api_key_env.isidentifier():
+            raise ValueError("Credential environment name is invalid")
+        if type(max_tokens) is not int or max_tokens < 1:
+            raise ValueError("Proposer max_tokens must be positive")
+        if (
+            type(request_timeout_s) not in (int, float)
+            or not math.isfinite(request_timeout_s)
+            or request_timeout_s <= 0
+        ):
+            raise ValueError("Proposer request timeout must be positive and finite")
+        self.model, self.max_tokens = model, max_tokens
+        self.request_timeout = request_timeout_s
+        self.base_url, self.api_key_env = base_url, api_key_env
+        self._client = client
         self.identity = {
-            "provider": "structured",
-            "transport": transport.run_identity,
+            "proposer": "structured_chat",
+            "endpoint_digest": digest(base_url),
+            "model": model,
+            "api_key_env": api_key_env,
+            "max_tokens": max_tokens,
+            "request_timeout_s": request_timeout_s,
             "timeout_seconds": timeout_seconds,
             "max_attempts": 2,
             "instructions_digest": digest(_INSTRUCTIONS),
@@ -197,24 +209,47 @@ class StructuredProposer:
         ]
         deadline = time.monotonic() + self.timeout
         attempts = []
-        transport = OpenAIMessageLLM(**self._transport_settings)
+        client = self._client
+        if client is None:
+            from openai import OpenAI
+
+            client = OpenAI(
+                base_url=self.base_url,
+                api_key=os.environ.get(self.api_key_env) or "EMPTY",
+                max_retries=0,
+                timeout=min(self.timeout, self.request_timeout),
+            )
         try:
             for index in range(2):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Proposer deadline expired")
-                response = transport.propose_observed_with_timeout(messages, timeout_s=remaining)
-                attempts.append(asdict(response))
+                response = client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    temperature=0,
+                    max_tokens=self.max_tokens,
+                    response_format={"type": "json_object"},
+                    timeout=min(remaining, self.request_timeout),
+                )
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Structured-chat response exceeded the total deadline")
+                if len(response.choices) != 1 or response.choices[0].finish_reason != "stop":
+                    raise ValueError("Structured-chat proposer did not complete one response")
+                content = response.choices[0].message.content
+                if not isinstance(content, str):
+                    raise ValueError("Structured-chat proposal has no JSON text")
+                attempts.append({"text": content, "response_id": response.id})
                 write_json(session / "attempts.json", attempts)
                 try:
-                    value = parse_proposal(response.text, request)
+                    value = parse_proposal(content, request)
                     break
                 except ValueError as exc:
                     if index:
                         raise
                     messages.extend(
                         [
-                            {"role": "assistant", "content": response.text},
+                            {"role": "assistant", "content": content},
                             {"role": "user", "content": str(exc) + ". Return corrected JSON only."},
                         ]
                     )
@@ -224,7 +259,8 @@ class StructuredProposer:
             return CodeProposal(
                 **value,
                 interaction={
-                    "provider": "structured",
+                    "transport": "structured_chat",
+                    "response_id": response.id,
                     "attempts": len(attempts),
                     "checks": checks,
                     "session": str(session),
@@ -236,4 +272,9 @@ class StructuredProposer:
             )
             raise
         finally:
-            transport.close()
+            if self._client is None:
+                client.close()
+
+    def close(self):
+        if self._client is not None:
+            self._client.close()

@@ -209,6 +209,29 @@ def test_meta_harness_requires_source_workspace_and_objective(tmp_path) -> None:
     assert load_spec(config).harness.source["entrypoint"] == "candidate.ts"
 
 
+def test_meta_harness_rejects_incompatible_structured_chat_options(tmp_path) -> None:
+    (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
+    base = mutate(
+        ALE_NONE,
+        harness={"source": {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}},
+        proposer={"model": "fixture"},
+    )
+    for override, message in (
+        ({"kind": "unknown"}, "kind must be"),
+        ({"kind": "structured_chat", "auth_file": "/tmp/auth.json"}, "not supported"),
+        ({"kind": "structured_chat", "max_tokens": None}, "must not be null"),
+    ):
+        config = mutate(
+            base,
+            algorithm={
+                "name": "meta_harness",
+                "optimizer": {"objective": "Improve.", "proposer": override},
+            },
+        )
+        with pytest.raises(SpecificationError, match=message):
+            load_spec(config)
+
+
 @pytest.mark.parametrize(
     ("method", "optimizer"),
     [
@@ -1097,7 +1120,7 @@ def test_deepseek_training_requires_matching_native_harness(checkpoint, algorith
         load_spec(config)
 
 
-def test_structured_proposer_settings_and_codex_default(tmp_path, monkeypatch):
+def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
     from alphahebe.experiments import runner
 
     (tmp_path / "candidate.ts").write_text("export default function(pi) {}")
@@ -1109,7 +1132,7 @@ def test_structured_proposer_settings_and_codex_default(tmp_path, monkeypatch):
         },
         algorithm={
             "name": "meta_harness",
-            "optimizer": {"objective": "Improve", "proposer": {"provider": "structured"}},
+            "optimizer": {"objective": "Improve", "proposer": {"kind": "structured_chat"}},
         },
         proposer={"model": "local-qwen", "api_base": "http://localhost/v1", "max_tokens": 8192},
     )
@@ -1119,11 +1142,11 @@ def test_structured_proposer_settings_and_codex_default(tmp_path, monkeypatch):
     # Use one explicit image source, as required by the existing config contract.
     config["harness"].pop("image_env", None)
     result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
-    assert result["provider"] == "structured" and result["max_tokens"] == 8192
+    assert result["kind"] == "structured_chat" and result["max_tokens"] == 8192
     config["algorithm"]["optimizer"]["proposer"]["auth_file"] = "/tmp/auth.json"
     with pytest.raises(SpecificationError, match="not supported"):
         load_spec(config)
     config["algorithm"]["optimizer"].pop("proposer")
     config["proposer"].pop("max_tokens")
     result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
-    assert "provider" not in result
+    assert "kind" not in result

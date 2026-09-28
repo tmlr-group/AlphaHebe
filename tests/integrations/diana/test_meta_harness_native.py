@@ -85,36 +85,39 @@ def test_native_population_search_resume_and_source_free_replay(
 
     model_calls = []
     if mode == "structured":
-        from alphahebe.integrations import structured_proposer
-        from alphahebe.search.sampling import MessageLLMResult
+        from types import SimpleNamespace
+
+        import openai
 
         class FixtureModel:
-            run_identity = {"model": "constructed-JSON-proposal"}
-
             def __init__(self, **kwargs):
-                pass
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
             def close(self):
                 pass
 
-            def propose_observed_with_timeout(self, messages, *, timeout_s):
+            def create(self, **kwargs):
+                messages = kwargs["messages"]
                 assert "heldout" not in json.dumps(messages)
+                assert "tools" not in kwargs
                 model_calls.append(messages)
-                return MessageLLMResult(
-                    json.dumps(
-                        {
-                            "parent": "baseline",
-                            "files": {
-                                "candidate.ts": demo.module_source(harness, "CANDIDATE_GOOD")
-                            },
-                            "rationale": "Constructed fixture changes marker; not a model quality claim",
-                        }
-                    ),
-                    "fixture",
-                    {},
+                content = json.dumps(
+                    {
+                        "parent": "baseline",
+                        "files": {"candidate.ts": demo.module_source(harness, "CANDIDATE_GOOD")},
+                        "rationale": "Constructed marker fixture; no model quality claim",
+                    }
+                )
+                return SimpleNamespace(
+                    id="fixture",
+                    choices=[
+                        SimpleNamespace(
+                            finish_reason="stop", message=SimpleNamespace(content=content)
+                        )
+                    ],
                 )
 
-        monkeypatch.setattr(structured_proposer, "OpenAIMessageLLM", FixtureModel)
+        monkeypatch.setattr(openai, "OpenAI", FixtureModel)
     proposer = FixtureProposer() if mode == "fixture" else None
     output = tmp_path / "run"
     with demo.fixture_server() as (endpoint, requests):
@@ -158,7 +161,7 @@ def test_native_population_search_resume_and_source_free_replay(
         }
         if mode == "structured":
             config["optimizer"]["proposer"] = {
-                "provider": "structured",
+                "kind": "structured_chat",
                 "model": "fixture",
                 "base_url": "http://unused/v1",
                 "api_key_env": "FIXTURE_KEY",

@@ -280,7 +280,10 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     # endpoint overrides stays a configuration error.
     override = options.get("proposer")
     auth_login = (
-        algorithm != "gepa" and isinstance(override, dict) and bool(override.get("auth_file"))
+        algorithm != "gepa"
+        and isinstance(override, dict)
+        and override.get("kind", "codex") == "codex"
+        and bool(override.get("auth_file"))
     )
     if auth_login and ("base_url" in override or "api_key_env" in override):
         raise SpecificationError(
@@ -314,7 +317,7 @@ def _optimize_config(spec: BaselineSpec) -> dict:
                 "api_key_env": proposer.api_key_env or "OPENAI_API_KEY",
                 "timeout_seconds": proposer.timeout_seconds,
             }
-        if isinstance(override, dict) and override.get("provider") == "structured":
+        if isinstance(override, dict) and override.get("kind") == "structured_chat":
             proposer_config.update(
                 max_tokens=proposer.max_tokens, request_timeout_s=proposer.request_timeout_s
             )

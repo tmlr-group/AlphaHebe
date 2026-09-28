@@ -48,6 +48,13 @@ harness:
 | `gepa` | original weights | optimized | system prompt |
 | `meta_harness` | original weights | optimized | allowlisted extension source file |
 
+Meta-Harness defaults to the tool-using Codex proposer. For OpenAI-compatible
+models without reliable Codex tool calls, set
+`algorithm.optimizer.proposer.kind: structured_chat` and optionally
+`algorithm.optimizer.proposer.max_tokens`. The controller still validates the
+source mutation and uses a separate promotion evaluation; a syntactically
+valid JSON proposal by itself is not an improvement.
+
 ## Split protocol per benchmark
 
 Search feedback and final evaluation are separated by the benchmark's own
@@ -217,7 +224,7 @@ algorithm:
     iterations: 3
     objective: Improve the allowed source using training feedback only.
     proposer:
-      provider: structured
+      kind: structured_chat
 ```
 
 The target model endpoint stays in `model`. The structured proposer uses chat
@@ -230,6 +237,6 @@ network-isolated syntax checks; model access does not require the Codex CLI.
 The controller records exact submitted bytes, attempts and syntax results, then
 uses the normal Diana candidate evaluation and independent promotion path.
 Syntax checks are not runtime-loading evidence or measured improvements. The
-provider and prompt/check identities participate in durable search identity;
+proposer kind and prompt/check identities participate in durable search identity;
 changing them requires a new run. Existing population projection rules keep
 held-out records, evaluator gold and scorer credentials out of model messages.
