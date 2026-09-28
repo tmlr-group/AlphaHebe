@@ -77,6 +77,10 @@ class LocalModelHarness(Agent):
             prompt = prompt["input_ids"]
         if hasattr(prompt, "tolist"):
             prompt = prompt.tolist()
+        if prompt and isinstance(prompt[0], (list, tuple)):
+            if len(prompt) != 1:
+                raise ValueError("chat template must produce exactly one prompt")
+            prompt = prompt[0]
         prompt = [int(token) for token in prompt]
         if not prompt:
             raise ValueError("chat template produced an empty context")
