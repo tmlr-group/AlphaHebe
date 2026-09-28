@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -32,9 +33,7 @@ def test_real_mount_namespace_hides_host_and_freezes_inputs(proposer, tmp_path):
     secret.write_text("must never be mounted")
     (inputs / "request.json").write_text("training")
     command = proposer.command(inputs, outputs)
-    index = command.index(
-        str(__import__("pathlib").Path("/runtime/node") / proposer.codex_relative)
-    )
+    index = command.index("exec") - 1
     script = (
         'test -r /input/request.json && test ! -e "$1" && '
         "test ! -e /home/weikaihuang && test ! -e /data2 && "
@@ -78,8 +77,7 @@ def test_explicit_login_is_read_only_and_does_not_mount_its_directory(proposer, 
     inputs.mkdir()
     output.mkdir()
     command = selected.command(inputs, output)
-    binary = str(__import__("pathlib").Path("/runtime/node") / selected.codex_relative)
-    index = command.index(binary)
+    index = command.index("exec") - 1
     result = subprocess.run(
         [
             *command[:index],
@@ -132,11 +130,11 @@ def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, t
       assert.equal(result.systemPrompt, 'seed Check arithmetic.');
     """)
     command = proposer.command(inputs, output)
-    binary = str(__import__("pathlib").Path("/runtime/node") / proposer.codex_relative)
+    binary = str(proposer.codex_target)
     # Match the inner Codex tool sandbox as well as the outer mount namespace.
     # The former exposed a child-checker EPERM that outer-only tests missed.
     prefix = [
-        *command[: command.index(binary)],
+        *command[: command.index("exec") - 1],
         binary,
         "sandbox",
         "-c",
@@ -183,3 +181,47 @@ def test_isolation_flag_version_gate_is_numeric():
     assert _supports_isolation_flags("codex-cli 0.44.0") is False
     assert _supports_isolation_flags("codex-cli 0.44.1") is False
     assert _supports_isolation_flags("") is True  # unparseable keeps flags
+
+
+def test_bounded_continuation_finishes_a_partial_proposal(tmp_path, monkeypatch):
+    proposer = object.__new__(CodexProposer)
+    proposer.workspace = tmp_path / "sessions"
+    proposer.api_key_env = None
+    proposer.proxy_env = None
+    proposer.timeout = 10
+    proposer.max_attempts = 3
+    proposer.identity = {"provider": "fixture"}
+    script = """import json, pathlib, sys
+output = pathlib.Path(sys.argv[1])
+marker = output / 'partial'
+if not marker.exists():
+    marker.write_text('in-progress check')
+else:
+    (output / 'proposal.json').write_text(json.dumps({
+        'parent': 'baseline', 'files': {'candidate.ts': 'export default () => {}'},
+        'rationale': 'checked the candidate'}))
+"""
+    monkeypatch.setattr(
+        proposer, "command", lambda _inputs, output: [sys.executable, "-c", script, str(output)]
+    )
+    result = proposer.propose(ProposalRequest(1, "x", {}, (), {}))
+    assert result.parent == "baseline"
+    assert result.interaction["attempts"] == 2
+    session = proposer.workspace / "iteration-000001"
+    assert (session / "events-002.jsonl").is_file()
+    assert json.loads((session / "status.json").read_text())["status"] == "complete"
+
+
+def test_bounded_continuation_fails_without_proposal(tmp_path, monkeypatch):
+    proposer = object.__new__(CodexProposer)
+    proposer.workspace = tmp_path / "sessions"
+    proposer.api_key_env = None
+    proposer.proxy_env = None
+    proposer.timeout = 10
+    proposer.max_attempts = 2
+    proposer.identity = {"provider": "fixture"}
+    monkeypatch.setattr(proposer, "command", lambda *_: [sys.executable, "-c", "pass"])
+    with pytest.raises(ValueError, match="2 attempts"):
+        proposer.propose(ProposalRequest(1, "x", {}, (), {}))
+    session = proposer.workspace / "iteration-000001"
+    assert json.loads((session / "status.json").read_text())["status"] == "failed"

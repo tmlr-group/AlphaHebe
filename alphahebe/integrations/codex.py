@@ -91,6 +91,11 @@ console.log('Syntax check passed: ' + path);
 """
 
 _LOOPBACK_DIRECT = "localhost,127.0.0.1,::1"
+_CONTINUE = """Continue the same proposal in /workspace. Read /input/instructions.txt
+and /input/request.json. Inspect any files already written under /workspace/checks,
+finish the required local checks, and write /workspace/proposal.json now. Do not
+stop after describing a future action: execute it. Do not run benchmark evaluations.
+"""
 
 
 def _supports_isolation_flags(version: str) -> bool:
@@ -129,6 +134,7 @@ class CodexProposer:
         proxy_env: str | None = None,
         timeout_seconds: float = 300,
         reasoning_effort: str = "medium",
+        max_attempts: int = 3,
     ):
         if not isinstance(model, str) or not model.strip():
             raise ValueError("Proposer model is required")
@@ -156,15 +162,31 @@ class CodexProposer:
             raise ValueError("Proposer timeout must be positive and finite")
         if reasoning_effort not in {"minimal", "low", "medium", "high", "xhigh", "max"}:
             raise ValueError("Unsupported reasoning effort")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            raise ValueError("Proposer max_attempts must be a positive integer")
         codex, node, bwrap = (shutil.which(name) for name in ("codex", "node", "bwrap"))
         if not all((codex, node, bwrap)):
             raise RuntimeError("Codex proposer requires codex, node and bwrap")
         self.node_root = Path(node).resolve().parent.parent
-        self.codex_relative = Path(codex).resolve().relative_to(self.node_root)
+        codex_path = Path(codex).resolve()
+        try:
+            codex_relative = codex_path.relative_to(self.node_root)
+        except ValueError:
+            # The standalone Codex distribution is not installed under Node.
+            # Expose only its executable, not the user's Codex home or history.
+            self.codex_source = codex_path
+            self.codex_target = Path("/runtime/codex")
+        else:
+            self.codex_source = None
+            self.codex_target = Path("/runtime/node") / codex_relative
         self.bwrap = bwrap
         self.workspace = Path(workspace).resolve()
         self.model, self.base_url, self.api_key_env = model, base_url, api_key_env
-        self.timeout, self.effort = timeout_seconds, reasoning_effort
+        self.timeout, self.effort, self.max_attempts = (
+            timeout_seconds,
+            reasoning_effort,
+            max_attempts,
+        )
         self.identity = {
             "provider": "codex-cli",
             "model": model,
@@ -174,8 +196,10 @@ class CodexProposer:
             "proxy_digest": digest(os.environ[proxy_env]) if proxy_env else None,
             "reasoning_effort": reasoning_effort,
             "timeout_seconds": timeout_seconds,
+            "max_attempts": max_attempts,
             "version": subprocess.check_output([codex, "--version"], text=True).strip(),
             "instructions_digest": digest(_INSTRUCTIONS),
+            "continuation_instructions_digest": digest(_CONTINUE),
             "syntax_check_digest": digest(_PI_SYNTAX_CHECK),
             "isolation": "bubblewrap-v1",
             "subagents": False,
@@ -211,6 +235,8 @@ class CodexProposer:
             str(self.node_root),
             "/runtime/node",
         ]
+        if self.codex_source is not None:
+            command += ["--ro-bind", str(self.codex_source), str(self.codex_target)]
         for path in (
             "/usr",
             "/bin",
@@ -237,7 +263,7 @@ class CodexProposer:
             "--setenv",
             "PATH",
             "/runtime/node/bin:/usr/bin:/bin",
-            str(Path("/runtime/node") / self.codex_relative),
+            str(self.codex_target),
             "exec",
             "--skip-git-repo-check",
             "--sandbox",
@@ -308,63 +334,92 @@ class CodexProposer:
             environment[self.api_key_env] = credential
         started = time.monotonic()
         command = self.command(inputs, output)
-        with (
-            (session / "events.jsonl").open("xb") as events,
-            (session / "stderr.txt").open("xb") as errors,
-        ):
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.PIPE,
-                stdout=events,
-                stderr=errors,
-                env=environment,
-                start_new_session=True,
-            )
-            status = "failed"
-            try:
-                process.communicate(_INSTRUCTIONS.encode(), timeout=self.timeout)
+        proposal_path = output / "proposal.json"
+        status = "failed"
+        attempts = []
+        proposal = None
+        try:
+            for attempt in range(1, self.max_attempts + 1):
+                remaining = self.timeout - (time.monotonic() - started)
+                if remaining <= 0:
+                    raise TimeoutError("Codex proposer exceeded its total timeout")
+                event_name = "events.jsonl" if attempt == 1 else f"events-{attempt:03d}.jsonl"
+                error_name = "stderr.txt" if attempt == 1 else f"stderr-{attempt:03d}.txt"
+                with (
+                    (session / event_name).open("xb") as events,
+                    (session / error_name).open("xb") as errors,
+                ):
+                    process = subprocess.Popen(
+                        command,
+                        stdin=subprocess.PIPE,
+                        stdout=events,
+                        stderr=errors,
+                        env=environment,
+                        start_new_session=True,
+                    )
+                    try:
+                        prompt = _INSTRUCTIONS if attempt == 1 else _CONTINUE
+                        process.communicate(prompt.encode(), timeout=remaining)
+                    finally:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        process.wait()
+                    attempts.append({"events": event_name, "returncode": process.returncode})
                 if process.returncode:
                     raise RuntimeError("Codex proposer failed; inspect its private session log")
-                status = "complete"
-            finally:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait()
-                write_json(
-                    session / "status.json",
-                    {
-                        "status": status,
-                        "returncode": process.returncode,
-                        "wall_seconds": time.monotonic() - started,
-                    },
+                if proposal_path.is_symlink() or (
+                    proposal_path.exists()
+                    and (not proposal_path.is_file() or proposal_path.stat().st_size > 2_000_000)
+                ):
+                    raise ValueError("Codex must write a bounded regular proposal.json")
+                if proposal_path.is_file():
+                    try:
+                        candidate = json.loads(proposal_path.read_text())
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(candidate, dict) or set(candidate) != {
+                        "parent",
+                        "files",
+                        "rationale",
+                    }:
+                        raise ValueError("Codex proposal has unexpected fields")
+                    proposal = candidate
+                    break
+            if proposal is None:
+                raise ValueError(
+                    f"Codex did not write a valid proposal.json in {len(attempts)} attempts"
                 )
-        proposal_path = output / "proposal.json"
-        if (
-            proposal_path.is_symlink()
-            or not proposal_path.is_file()
-            or proposal_path.stat().st_size > 2_000_000
-        ):
-            raise ValueError("Codex must write a bounded regular proposal.json")
-        proposal = json.loads(proposal_path.read_text())
-        if set(proposal) != {"parent", "files", "rationale"}:
-            raise ValueError("Codex proposal has unexpected fields")
-        usage = None
-        for line in (session / "events.jsonl").read_text().splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if event.get("type") == "turn.completed":
-                usage = event.get("usage")
+            status = "complete"
+        finally:
+            write_json(
+                session / "status.json",
+                {
+                    "status": status,
+                    "attempts": attempts,
+                    "wall_seconds": time.monotonic() - started,
+                },
+            )
+        usage_totals: dict[str, int] = {}
+        for attempt in attempts:
+            for line in (session / attempt["events"]).read_text().splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+                    for name, count in event["usage"].items():
+                        if type(count) is int and count >= 0:
+                            usage_totals[name] = usage_totals.get(name, 0) + count
         return CodeProposal(
             **proposal,
             interaction={
                 "session": str(session),
                 "identity": self.identity,
                 "wall_seconds": time.monotonic() - started,
-                "usage": usage,
+                "usage": usage_totals or None,
+                "attempts": len(attempts),
                 "cost_usd": None,
             },
         )
