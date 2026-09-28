@@ -135,6 +135,7 @@ class CodexProposer:
         timeout_seconds: float = 300,
         reasoning_effort: str = "medium",
         max_attempts: int = 3,
+        attempt_timeout_seconds: float | None = None,
     ):
         if not isinstance(model, str) or not model.strip():
             raise ValueError("Proposer model is required")
@@ -164,6 +165,13 @@ class CodexProposer:
             raise ValueError("Unsupported reasoning effort")
         if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
             raise ValueError("Proposer max_attempts must be a positive integer")
+        if attempt_timeout_seconds is not None and (
+            isinstance(attempt_timeout_seconds, bool)
+            or not isinstance(attempt_timeout_seconds, int | float)
+            or not math.isfinite(attempt_timeout_seconds)
+            or attempt_timeout_seconds <= 0
+        ):
+            raise ValueError("Proposer attempt_timeout_seconds must be positive and finite")
         codex, node, bwrap = (shutil.which(name) for name in ("codex", "node", "bwrap"))
         if not all((codex, node, bwrap)):
             raise RuntimeError("Codex proposer requires codex, node and bwrap")
@@ -187,6 +195,7 @@ class CodexProposer:
             reasoning_effort,
             max_attempts,
         )
+        self.attempt_timeout = attempt_timeout_seconds
         self.identity = {
             "provider": "codex-cli",
             "model": model,
@@ -197,6 +206,7 @@ class CodexProposer:
             "reasoning_effort": reasoning_effort,
             "timeout_seconds": timeout_seconds,
             "max_attempts": max_attempts,
+            "attempt_timeout_seconds": attempt_timeout_seconds,
             "version": subprocess.check_output([codex, "--version"], text=True).strip(),
             "instructions_digest": digest(_INSTRUCTIONS),
             "continuation_instructions_digest": digest(_CONTINUE),
@@ -285,7 +295,7 @@ class CodexProposer:
                     "model_provider": "hebe",
                     "model_providers.hebe.name": "Hebe proposer endpoint",
                     "model_providers.hebe.base_url": self.base_url,
-                    "model_providers.hebe.wire_api": "chat",
+                    "model_providers.hebe.wire_api": "responses",
                     "model_providers.hebe.env_key": self.api_key_env,
                     "model_reasoning_effort": self.effort,
                     "model_providers.hebe.request_max_retries": 0,
@@ -343,8 +353,10 @@ class CodexProposer:
                 remaining = self.timeout - (time.monotonic() - started)
                 if remaining <= 0:
                     raise TimeoutError("Codex proposer exceeded its total timeout")
+                wait_seconds = min(remaining, self.attempt_timeout or remaining)
                 event_name = "events.jsonl" if attempt == 1 else f"events-{attempt:03d}.jsonl"
                 error_name = "stderr.txt" if attempt == 1 else f"stderr-{attempt:03d}.txt"
+                timed_out = False
                 with (
                     (session / event_name).open("xb") as events,
                     (session / error_name).open("xb") as errors,
@@ -359,15 +371,24 @@ class CodexProposer:
                     )
                     try:
                         prompt = _INSTRUCTIONS if attempt == 1 else _CONTINUE
-                        process.communicate(prompt.encode(), timeout=remaining)
+                        process.communicate(prompt.encode(), timeout=wait_seconds)
+                    except subprocess.TimeoutExpired as exc:
+                        timed_out = True
+                        timeout_error = exc
                     finally:
                         try:
                             os.killpg(process.pid, signal.SIGKILL)
                         except ProcessLookupError:
                             pass
                         process.wait()
-                    attempts.append({"events": event_name, "returncode": process.returncode})
-                if process.returncode:
+                    attempts.append(
+                        {
+                            "events": event_name,
+                            "returncode": process.returncode,
+                            "timed_out": timed_out,
+                        }
+                    )
+                if process.returncode and not timed_out:
                     raise RuntimeError("Codex proposer failed; inspect its private session log")
                 if proposal_path.is_symlink() or (
                     proposal_path.exists()
@@ -387,6 +408,10 @@ class CodexProposer:
                         raise ValueError("Codex proposal has unexpected fields")
                     proposal = candidate
                     break
+                if timed_out and (
+                    attempt == self.max_attempts or time.monotonic() - started >= self.timeout
+                ):
+                    raise timeout_error
             if proposal is None:
                 raise ValueError(
                     f"Codex did not write a valid proposal.json in {len(attempts)} attempts"

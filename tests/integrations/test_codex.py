@@ -33,6 +33,7 @@ def test_real_mount_namespace_hides_host_and_freezes_inputs(proposer, tmp_path):
     secret.write_text("must never be mounted")
     (inputs / "request.json").write_text("training")
     command = proposer.command(inputs, outputs)
+    assert 'model_providers.hebe.wire_api="responses"' in command
     index = command.index("exec") - 1
     script = (
         'test -r /input/request.json && test ! -e "$1" && '
@@ -190,6 +191,7 @@ def test_bounded_continuation_finishes_a_partial_proposal(tmp_path, monkeypatch)
     proposer.proxy_env = None
     proposer.timeout = 10
     proposer.max_attempts = 3
+    proposer.attempt_timeout = None
     proposer.identity = {"provider": "fixture"}
     script = """import json, pathlib, sys
 output = pathlib.Path(sys.argv[1])
@@ -219,9 +221,40 @@ def test_bounded_continuation_fails_without_proposal(tmp_path, monkeypatch):
     proposer.proxy_env = None
     proposer.timeout = 10
     proposer.max_attempts = 2
+    proposer.attempt_timeout = None
     proposer.identity = {"provider": "fixture"}
     monkeypatch.setattr(proposer, "command", lambda *_: [sys.executable, "-c", "pass"])
     with pytest.raises(ValueError, match="2 attempts"):
         proposer.propose(ProposalRequest(1, "x", {}, (), {}))
     session = proposer.workspace / "iteration-000001"
     assert json.loads((session / "status.json").read_text())["status"] == "failed"
+
+
+def test_timed_out_attempt_continues_from_the_same_workspace(tmp_path, monkeypatch):
+    proposer = object.__new__(CodexProposer)
+    proposer.workspace = tmp_path / "sessions"
+    proposer.api_key_env = None
+    proposer.proxy_env = None
+    proposer.timeout = 5
+    proposer.max_attempts = 2
+    proposer.attempt_timeout = 0.2
+    proposer.identity = {"provider": "fixture"}
+    script = """import json, pathlib, sys, time
+output = pathlib.Path(sys.argv[1])
+marker = output / 'partial'
+if not marker.exists():
+    marker.write_text('checked source')
+    time.sleep(10)
+else:
+    (output / 'proposal.json').write_text(json.dumps({
+        'parent': 'baseline', 'files': {'candidate.ts': 'export default () => {}'},
+        'rationale': marker.read_text()}))
+"""
+    monkeypatch.setattr(
+        proposer, "command", lambda _inputs, output: [sys.executable, "-c", script, str(output)]
+    )
+    result = proposer.propose(ProposalRequest(1, "x", {}, (), {}))
+    assert result.interaction["attempts"] == 2
+    status = json.loads((proposer.workspace / "iteration-000001/status.json").read_text())
+    assert status["status"] == "complete"
+    assert [item["timed_out"] for item in status["attempts"]] == [True, False]
