@@ -1,12 +1,25 @@
 """Fresh-process artifact inspection/export/replay shared by both target kinds."""
 
 import hashlib
+import importlib.util
 import json
 import subprocess
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture
+def pi_circle_example():
+    # Load just the example so clean-wheel tests do not import the source package
+    # through an added repository PYTHONPATH or an installed examples namespace.
+    path = Path(__file__).resolve().parents[3] / "examples" / "pi_circle_packing.py"
+    spec = importlib.util.spec_from_file_location("hebe_pi_circle_example", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.fixture

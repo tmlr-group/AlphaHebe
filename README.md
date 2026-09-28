@@ -103,10 +103,26 @@ do not import these packages eagerly. See the [capability/migration matrix](docs
 for what is retained, what is exercised, and which integrations need explicit
 model/adapter bindings. A placeholder directory does not advertise tool optimization.
 
-Meta-Harness currently provides a scoped Pi/TypeScript adaptation: one Codex
+The legacy Meta-Harness backend provides a scoped Pi/TypeScript adaptation: one Codex
 proposer searches an allowlisted extension through Hebe/Diana. It does not
 reproduce the full upstream proposer procedure, Python harness search space or
 original benchmark experiments; see the method guide for the exact boundaries.
+
+The separate **Pi optimizer Skill path** runs a real Pi agent with bounded Hebe
+tools and packaged GEPA, Meta-Harness, and diagnosis instructions. It does not
+invoke the legacy optimizer loops. Its Circle Packing example uses Diana,
+candidate-only containers and the pinned problem's geometry predicate, retains
+candidate/diagnosis provenance, and independently re-evaluates the selected
+artifact. `--target pi-harness` optimizes a separate target Pi Agent's declarative
+prompts, ordered stages and submission-tool description: the target generates
+the program, and final evaluation calls the target again. `--target program`
+retains direct solver-source optimization as a distinct mode. Arbitrary JS/TS
+extensions and new tool implementations are not part of this declarative mode.
+The initial GEPA mode is full-batch/no-merge, not native-package parity.
+The container adapter recomputes scores from bounded numeric results outside the
+candidate process and refuses unenforced resource limits. See the
+[agent-driven optimization guide](docs/alphahebe/agent-driven-optimization.md)
+for setup, runtime identity, limitations, and both method commands.
 
 - [Architecture and provider integration](docs/integration.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
