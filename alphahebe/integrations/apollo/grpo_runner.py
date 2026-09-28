@@ -7,6 +7,7 @@ import shutil
 from dataclasses import asdict
 from pathlib import Path
 
+import ray
 import torch
 from alphaapollo.learning.on_policy.task_runner import AlphaApolloTaskRunner
 from alphaapollo.learning.on_policy.trainer import AlphaApolloRayPPOTrainer
@@ -14,6 +15,7 @@ from omegaconf import OmegaConf
 from torch.utils.data import Dataset
 from transformers import AutoTokenizer
 from verl.utils.config import validate_config
+from verl.workers.rollout.vllm_rollout import vllm_async_server
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.apollo.diana_collector import DianaCollector
@@ -39,10 +41,38 @@ class SamplingTaskDataset(Dataset):
         return {"dummy_tensor": torch.zeros(1), "task_id": self.task_ids[index]}
 
 
+class HebeVLLMHttpServer(vllm_async_server.vLLMHttpServer):
+    """Expose an explicit engine close before Ray disposes its server actor."""
+
+    async def shutdown_engine(self):
+        engine = getattr(self, "engine", None)
+        if engine is not None:
+            engine.shutdown()
+            self.engine = None
+
+
+class HebeVLLMReplica(vllm_async_server.vLLMReplica):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.server_class = ray.remote(HebeVLLMHttpServer)
+
+
 class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
     def init_workers(self):
-        super().init_workers()
+        # This job runs in its own process. Limit the override to construction;
+        # the pinned verl manager otherwise has no engine-shutdown method.
+        original = vllm_async_server.vLLMReplica
+        vllm_async_server.vLLMReplica = HebeVLLMReplica
+        try:
+            super().init_workers()
+        finally:
+            vllm_async_server.vLLMReplica = original
         self.traj_collector.bind(self)
+
+    def shutdown_rollout_engine(self):
+        manager = getattr(self, "llm_server_manager", None)
+        if manager is not None:
+            ray.get([server.shutdown_engine.remote() for server in manager.server_handles])
 
     def _validate(self, *args, **kwargs):
         raise RuntimeError("independent model evaluation must run through Hebe/Diana")
@@ -165,6 +195,9 @@ class DianaTaskRunner(AlphaApolloTaskRunner):
             envs=None,
             val_envs=None,
         )
-        trainer.init_workers()
-        trainer.fit()
+        try:
+            trainer.init_workers()
+            trainer.fit()
+        finally:
+            trainer.shutdown_rollout_engine()
         (collector.output / "rounds.json").write_text(json.dumps(collector.rounds, indent=2))
