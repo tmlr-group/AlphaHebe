@@ -5,6 +5,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+
+pytest.importorskip(
+    "alphaapollo.learning.on_policy.trainer",
+    reason="GRPO lifecycle coverage needs the optional alphaapollo/verl training stack",
+)
+
 from alphaapollo.learning.on_policy.trainer import AlphaApolloRayPPOTrainer
 from verl.workers.rollout.vllm_rollout import vllm_async_server
 
