@@ -1,7 +1,7 @@
 """Private HTTP transport for a checkpoint-owned or synchronized policy backend.
 
 The caller must own the loaded checkpoint or the trainer's synchronized client.
-This is not an attestation adapter for arbitrary external URLs. Diana's Pi proxy
+This is not an attestation adapter for arbitrary external URLs. Diana's native proxy
 owns capture, request normalization and native-token validation; this server only
 transports the trusted backend response and binds its actual policy publication.
 """

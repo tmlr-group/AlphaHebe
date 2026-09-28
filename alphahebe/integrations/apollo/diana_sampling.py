@@ -22,8 +22,10 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
         importlib.import_module(module)
 
     if harness is not None:
-        if harness.name == "hebe_pi":
-            _register_live_pi(client, tokenizer, plan, prompt_length, publication, request, harness)
+        if harness.name in {"hebe_pi", "hebe_deepseek"}:
+            _register_live_native(
+                client, tokenizer, plan, prompt_length, publication, request, harness
+            )
             return run_request(request)
         if harness.name != "hebe_opencode":
             raise ValueError("unsupported live-token training harness")
@@ -125,10 +127,10 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
     return run_request(request)
 
 
-def _register_live_pi(client, tokenizer, plan, prompt_length, publication, request, harness):
-    """Bind the synchronized token client; Diana still owns the Pi episode."""
+def _register_live_native(client, tokenizer, plan, prompt_length, publication, request, harness):
+    """Bind the synchronized token client; Diana still owns the native episode."""
     from alphahebe.integrations.apollo.opencode_rollout import LiveChatBackend
-    from alphahebe.integrations.diana.pi_training import (
+    from alphahebe.integrations.diana._internal.native_training import (
         checkpoint_settings,
         run_episode,
         validate_task,
@@ -136,7 +138,7 @@ def _register_live_pi(client, tokenizer, plan, prompt_length, publication, reque
 
     settings = checkpoint_settings(harness.config)
     if settings["max_model_len"] < prompt_length + plan.max_new_tokens:
-        raise ValueError("Pi context limit is smaller than the training sequence bound")
+        raise ValueError("Native context limit is smaller than the training sequence bound")
     traces = Path(request["output_dir"]).parent / "native-calls"
     traces.mkdir(mode=0o700, exist_ok=False)
     backend = LiveChatBackend(
@@ -152,7 +154,7 @@ def _register_live_pi(client, tokenizer, plan, prompt_length, publication, reque
     )
     lock = threading.Lock()
 
-    class LivePi(Agent):
+    class LiveNative(Agent):
         name = "hebe_training_client"
         version = "1"
 
@@ -168,9 +170,12 @@ def _register_live_pi(client, tokenizer, plan, prompt_length, publication, reque
                     plan,
                     settings,
                     backend,
+                    native_name={"hebe_pi": "pi", "hebe_deepseek": "deepseek_harness"}[
+                        harness.name
+                    ],
                     execution_id=request["execution_id"],
                     complete=backend.complete,
                     publication=publication,
                 )
 
-    AgentRegistry.register(LivePi.name, LivePi)
+    AgentRegistry.register(LiveNative.name, LiveNative)
