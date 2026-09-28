@@ -25,7 +25,7 @@ in-process worker boundary:
   `alphahebe/integrations/diana/pin.json` before every execution. Pin updates
   are deliberate, coordinated changes — never incidental.
 
-## What Diana has published and Hebe has not yet integrated
+## Diana integration status
 
 Diana `main` (`fb35888`) ships `alphadiana/single_rollout.py` and
 `configs/examples/single_rollout/` (Pi × HLE-Verified/ALE-Bench/EvoX plus
@@ -35,16 +35,15 @@ an A100 host (one judge run reached the official ALE judge end to end) and
 confirmed the failure-classification and endpoint prerequisites below.
 
 Workstream A (native Pi training capture) is delivered for review in
-AlphaDiana PR #91, head `ce77e041` (branch `feat/issue14-training-sampling`,
-not yet merged): native-token Pi SFT/GRPO capture with assistant masks,
+AlphaDiana PR #91, pinned here at `88096fb` (branch
+`feat/issue14-training-sampling`, not yet merged): native-token Pi SFT/GRPO capture with assistant masks,
 identity checks, behavior logprobs, policy attestation, contract fixtures
 and runnable capture examples, validated against the real rootless-Podman
 image (full suite 55 passed) including a complete two-sample GRPO group,
 plus a passing AlphaHebe `project_training_batch` interoperability smoke
-(`alphahebe.training-batch.v2`). Hebe will integrate it by updating the
-pinned gitlink together with `pin.json` once it is merged and reproduced —
-the SFT/GRPO arms then bind `training.harness` to the Pi capture path
-without CLI changes.
+(`alphahebe.training-batch.v2`). Hebe pins that exact PR commit in the
+gitlink and `pin.json` and accepts `training.harness: hebe_pi` without a CLI
+change. A later Diana merge requires a deliberate pin update and revalidation.
 
 Evaluation-trust counterpart (2026-09-17): AlphaDiana PR #92 classifies
 evaluation records *after* the Hebe scorer returns — `INTERNAL_ERROR` maps to
@@ -94,9 +93,8 @@ documented in `docs/benchmarks.md`.
 3. **Training-capable Pi sampling** (SFT): actual per-call input/output token
    IDs, assistant masks, termination/completeness, model/tokenizer/chat
    template identities through the Pi serving path — captured from real
-   generation, not re-tokenized answers. Until delivery, Hebe's SFT arm
-   samples through the checkpoint-v1 harnesses, GRPO through the trainer's
-   native single-turn token client, and the entrypoint says so.
+   generation, not re-tokenized answers. Hebe's `hebe_pi` adapter binds this
+   capture to a checkpoint-owned or trainer-synchronized policy endpoint.
 4. **GRPO group collection**: complete groups with behavior logprobs, policy
    attestation, sample isolation, and execution against newly published
    policies (serve-updated-checkpoint lifecycle). Hebe defines the sampling
@@ -107,8 +105,8 @@ documented in `docs/benchmarks.md`.
 
 ## Open decisions for the Diana counterparts
 
-1. Which revision becomes the agreed integration pin (current `3bdbb662`
-   versus PR #91's head once merged and reproduced), and when.
+1. Whether and when to advance the pinned PR #91 commit after its merge;
+   any change requires exact provenance and integration revalidation.
 2. ~~Whether SFT/GRPO trajectory capture lands through a new Pi-native
    training harness or by extending the existing checkpoint-v1 plugin
    contract.~~ Answered by PR #91: a Pi-native capture path projecting the

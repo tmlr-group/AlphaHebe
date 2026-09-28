@@ -4,6 +4,9 @@ For checkpoint-bound multi-turn tool trajectories, see
 [OpenCode SFT](opencode_sft.md) and [on-policy OpenCode GRPO](opencode_grpo.md).
 GRPO defaults to its existing single-turn path; an explicit OpenCode harness
 enables complete multi-turn episodes with native episode-level advantage mapping.
+An explicit `hebe_pi` harness uses the pinned Diana Pi container for native
+multi-turn SFT or GRPO sampling. The trainer still belongs to Apollo/verl;
+Diana owns the tool loop, token capture, grouping and training reward.
 
 The native SFT and GRPO training paths and durable Diana evaluation lifecycle
 have real offline smoke evidence and local regression/clean-install verification.
@@ -49,7 +52,7 @@ earlier baseline implementation, not a substitute for testing these changes.
   dataset hook. Native token
   boundaries/loss masks are retained, truncation is rejected. Native file-logger
   metrics establish each completed step.
-- `integrations/apollo/grpo.py`: isolated single-GPU Ray job and strict GRPO
+- `integrations/apollo/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
   configuration. `grpo_runner.py` delegates fit/advantage/loss/update to the pinned
   Apollo trainer, exporting the real actor checkpoint after every update.
 - `integrations/apollo/diana_collector.py` and `diana_sampling.py`: a one-shot
@@ -104,7 +107,7 @@ per task. There are no pretrained downloads or paid calls. The tested GRPO
 environment used torch 2.9.0, transformers 4.57.6, vLLM 0.12.0, TensorDict 0.10.0
 and torchdata 0.11.0; this is separate from the tested SFT environment above.
 
-The two-round numerical run on 2026-09-09 established:
+The earlier two-round numerical run on 2026-09-09 established:
 
 - Nondegenerate rewards in every group and 32 nonzero advantage tokens each round.
 - Native actor gradient norms 4.2150 and 5.5375; actual maximum parameter change
@@ -117,12 +120,14 @@ The two-round numerical run on 2026-09-09 established:
 - Round two used the actual round-one saved weights with a new native publication,
   unchanged tokenizer/template identity, then produced a different final checkpoint.
 
-This proves numerical execution, not held-out quality improvement. The production
+This proves numerical execution for the earlier single-turn adapter, not held-out
+quality improvement or the later Pi path. The production
 boundary rejects rollout/old-policy discrepancies above 0.05 log units; this is
-an explicit rejection bound, not a bitwise equivalence claim. The first adapter
-supports full-weight, text-only, one-call samples, complete synchronous groups,
-one GPU, and no KL/reference model. Unsupported multimodal, tool/sandbox, partial
-or stale rollout and training resume paths fail closed.
+an explicit rejection bound, not a bitwise equivalence claim. The default path
+retains the earlier single-turn behavior; `hebe_pi` supports text-only multi-turn
+tool samples and complete synchronous groups on explicitly selected GPUs. It
+does not support partial or stale rollout, a KL/reference model, or training
+resume; unsupported paths fail closed.
 
 The entry point is `python -m alphahebe.integrations.apollo.grpo request.json`;
 the example writes a complete request and resolved configuration. Select an idle
