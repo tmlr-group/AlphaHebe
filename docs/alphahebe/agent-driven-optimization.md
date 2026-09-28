@@ -253,7 +253,7 @@ and the Pi runtime dependencies:
 git submodule update --init alphadiana
 python -m pip install -e './alphadiana' --config-settings editable_mode=strict
 python -m pip install -e '.[dev,diana,evox-problems]'
-pnpm --dir alphahebe/integrations/pi install --frozen-lockfile
+pnpm --dir alphahebe/integrations/pi install --frozen-lockfile --ignore-scripts
 ```
 
 Build the candidate image using an explicitly pinned Python 3.12 base image and
