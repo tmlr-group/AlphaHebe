@@ -48,6 +48,13 @@ harness:
 | `gepa` | original weights | optimized | system prompt |
 | `meta_harness` | original weights | optimized | allowlisted extension source file |
 
+Meta-Harness defaults to the tool-using Codex proposer. For OpenAI-compatible
+models without reliable Codex tool calls, set
+`algorithm.optimizer.proposer.kind: structured_chat` and optionally
+`algorithm.optimizer.proposer.max_tokens`. The controller still validates the
+source mutation and uses a separate promotion evaluation; a syntactically
+valid JSON proposal by itself is not an improvement.
+
 ## Split protocol per benchmark
 
 Search feedback and final evaluation are separated by the benchmark's own

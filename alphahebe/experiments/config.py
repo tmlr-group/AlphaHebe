@@ -768,6 +768,17 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
 
     from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+
+    proposer_override = spec.algorithm.optimizer.get("proposer", {})
+    proposer_kind = (
+        proposer_override.get("kind", "codex") if isinstance(proposer_override, dict) else None
+    )
+    if proposer_kind not in {"codex", "structured_chat"}:
+        raise SpecificationError(
+            "algorithm.optimizer.proposer.kind must be codex or structured_chat"
+        )
+    proposer_type = CodexProposer if proposer_kind == "codex" else StructuredChatCodeProposer
 
     override_fields = {
         "reflection": {
@@ -777,8 +788,10 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         # a proposer override; when present the runner drops the explicit
         # endpoint pair so CodexProposer's exclusivity check passes.
         "proposer": {
-            name for name in inspect.signature(CodexProposer).parameters if name != "workspace"
-        },
+            name
+            for name in inspect.signature(proposer_type).parameters
+            if name not in {"workspace", "client"}
+        } | {"kind"},
     }
     for option, allowed_fields in override_fields.items():
         if option not in spec.algorithm.optimizer:

@@ -209,6 +209,29 @@ def test_meta_harness_requires_source_workspace_and_objective(tmp_path) -> None:
     assert load_spec(config).harness.source["entrypoint"] == "candidate.ts"
 
 
+def test_meta_harness_rejects_incompatible_structured_proposer_options(tmp_path) -> None:
+    (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
+    base = mutate(
+        ALE_NONE,
+        harness={"source": {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}},
+        proposer={"model": "fixture"},
+    )
+    for override, message in (
+        ({"kind": "unknown"}, "kind must be"),
+        ({"kind": "structured_chat", "auth_file": "/tmp/auth.json"}, "not supported"),
+        ({"kind": "structured_chat", "max_tokens": None}, "must not be null"),
+    ):
+        config = mutate(
+            base,
+            algorithm={
+                "name": "meta_harness",
+                "optimizer": {"objective": "Improve.", "proposer": override},
+            },
+        )
+        with pytest.raises(SpecificationError, match=message):
+            load_spec(config)
+
+
 @pytest.mark.parametrize(
     ("method", "optimizer"),
     [
