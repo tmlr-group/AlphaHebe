@@ -258,3 +258,34 @@ else:
     status = json.loads((proposer.workspace / "iteration-000001/status.json").read_text())
     assert status["status"] == "complete"
     assert [item["timed_out"] for item in status["attempts"]] == [True, False]
+
+
+def test_malformed_model_tool_args_get_one_bounded_retry(tmp_path, monkeypatch):
+    proposer = object.__new__(CodexProposer)
+    proposer.workspace = tmp_path / "sessions"
+    proposer.api_key_env = None
+    proposer.proxy_env = None
+    proposer.timeout = 5
+    proposer.max_attempts = 2
+    proposer.attempt_timeout = None
+    proposer.identity = {"provider": "fixture"}
+    script = """import json, pathlib, sys
+output = pathlib.Path(sys.argv[1])
+marker = output / 'partial'
+if not marker.exists():
+    marker.write_text('candidate inspected')
+    print('failed to parse function arguments', file=sys.stderr)
+    sys.exit(1)
+(output / 'proposal.json').write_text(json.dumps({
+    'parent': 'baseline', 'files': {'candidate.ts': 'export default () => {}'},
+    'rationale': marker.read_text()}))
+"""
+    monkeypatch.setattr(
+        proposer, "command", lambda _inputs, output: [sys.executable, "-c", script, str(output)]
+    )
+    result = proposer.propose(ProposalRequest(1, "x", {}, (), {}))
+    assert result.interaction["attempts"] == 2
+    attempts = json.loads((proposer.workspace / "iteration-000001/status.json").read_text())[
+        "attempts"
+    ]
+    assert attempts[0]["recoverable_tool_failure"] is True

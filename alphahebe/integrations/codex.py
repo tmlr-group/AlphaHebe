@@ -389,6 +389,18 @@ class CodexProposer:
                         }
                     )
                 if process.returncode and not timed_out:
+                    # A malformed model-generated tool argument is a candidate
+                    # attempt failure, not a trusted proposal. A bounded fresh
+                    # attempt may use the checked files left in this workspace.
+                    stderr_path = session / error_name
+                    recoverable = (
+                        stderr_path.stat().st_size <= 100_000
+                        and "failed to parse function arguments"
+                        in stderr_path.read_text(errors="replace")
+                    )
+                    attempts[-1]["recoverable_tool_failure"] = recoverable
+                    if recoverable and attempt < self.max_attempts:
+                        continue
                     raise RuntimeError("Codex proposer failed; inspect its private session log")
                 if proposal_path.is_symlink() or (
                     proposal_path.exists()
