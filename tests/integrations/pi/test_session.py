@@ -135,7 +135,7 @@ def real_pi():
             / "alphahebe/integrations/pi/node_modules/@earendil-works/pi-coding-agent",
         )
     )
-    node = os.environ.get("ALPHAHEBE_TEST_NODE") or shutil.which("node")
+    node = shutil.which(os.environ.get("ALPHAHEBE_TEST_NODE") or "node")
     if not node or not (sdk / "package.json").is_file():
         pytest.skip(
             "Install pinned Pi SDK and set ALPHAHEBE_TEST_NODE to run real SDK transport tests"
