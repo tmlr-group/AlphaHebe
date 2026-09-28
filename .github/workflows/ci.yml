@@ -44,7 +44,7 @@ jobs:
           node-version: '24.19.0'
       - run: python -m pip install -e '.[dev]'
       - run: npm install --global pnpm@11.19.0
-      - run: pnpm --dir alphahebe/integrations/pi install --frozen-lockfile
+      - run: pnpm --dir alphahebe/integrations/pi install --frozen-lockfile --ignore-scripts
       # These drive the real SDK against an in-process synthetic provider,
       # without credentials, paid endpoints, Docker, or private submodules.
       - run: python -m pytest tests/integrations/pi tests/alphahebe/skills -q -rs
