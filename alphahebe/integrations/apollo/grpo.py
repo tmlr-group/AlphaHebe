@@ -257,8 +257,8 @@ def run_request(request):
         # 0.00024 with FLEX. Keep the independent per-round likelihood gate too.
         env["env_vars"]["VLLM_ATTENTION_BACKEND"] = "FLEX_ATTENTION"
     # Ray's Unix socket names exceed AF_UNIX limits under long experiment paths.
-    # Keep its task-owned diagnostics at a short path and record that location.
-    ray_directory = tempfile.mkdtemp(prefix="hebe-ray-", dir="/tmp")
+    # Honor TMPDIR so the caller can select a short path with adequate space.
+    ray_directory = tempfile.mkdtemp(prefix="hebe-ray-")
     (output / "ray-runtime.json").write_text(
         json.dumps({"directory": ray_directory, "runtime_env": env}, indent=2)
     )
