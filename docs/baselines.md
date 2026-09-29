@@ -181,3 +181,169 @@ from a checkout with the pinned AlphaDiana submodule present.
   trainer world size. Adding these keys changes the
   resolved specification digest: receipts recorded before them no longer
   re-verify byte-identically.
+
+
+### DeepSeek native training
+
+Set `harness.name: deepseek_harness` and `training.harness: hebe_deepseek` for
+SFT/GRPO. See `configs/baselines/deepseek_qwen_sft_ale.yaml` and
+`configs/baselines/deepseek_qwen_grpo_ale.yaml`; model paths, image digests and
+trainer paths are deployment placeholders. These are recipes, not passed
+benchmark results. DeepSeek arms reject generic or Pi sampling substitutions.
+
+Diana owns the actual DeepSeek tool loop and token capture. Hebe binds the
+checkpoint/live policy, validates native harness identity and owns promotion;
+Apollo/verl only updates weights. The native bridge must be rebuilt from the
+pinned Diana checkout: training turns reasoning off explicitly, while ordinary
+evaluation keeps its existing behavior. Only non-thinking text trajectories are
+supported; partial episodes and changed tool-call histories cannot train.
+
+Shared Hebe native lifecycle primitives live in
+`integrations/diana/_internal/native_training.py`; Pi and DeepSeek have thin
+checkpoint adapters. Cleanup leases now use `native-execution.json`. Diana's
+shared capture uses `alphadiana.native-training.v1`. Start fresh training runs:
+old Pi capture identities/leases are not migrated and partial training resume
+remains unsupported.
+
+### Meta-Harness with a local structured proposer
+
+Codex remains the default. To use a chat-compatible local Qwen endpoint without
+Codex tools, add this to an existing Meta-Harness experiment:
+
+```yaml
+proposer:
+  model: local-qwen
+  api_base_env: PROPOSER_BASE_URL
+  api_key_env: PROPOSER_API_KEY
+  max_tokens: 8192
+  request_timeout_s: 300
+  timeout_seconds: 600
+algorithm:
+  name: meta_harness
+  optimizer:
+    iterations: 3
+    objective: Improve the allowed source using training feedback only.
+    proposer:
+      kind: structured_chat
+      enable_thinking: false
+```
+
+The target model endpoint stays in `model`. The structured proposer uses chat
+completions without tools and returns complete files, a known parent and a
+rationale. One format repair is allowed within the same deadline. It never
+falls back to Codex. Codex authentication/reasoning options are rejected for this
+provider. Node with TypeScript stripping and Bubblewrap are still required for
+network-isolated syntax checks; model access does not require the Codex CLI.
+
+For Qwen, explicitly set `enable_thinking: false` as above. The chat endpoint
+must support `chat_template_kwargs.enable_thinking` (for example vLLM). Omitting
+this option leaves the endpoint default intact for other OpenAI-compatible
+providers. This setting participates in replay identity. Raw model responses,
+including reasoning, usage and truncation, stay in private proposal diagnostics;
+a truncated or refused response cannot become a candidate.
+
+The controller records exact submitted bytes, attempts and syntax results, then
+uses the normal Diana candidate evaluation and independent promotion path.
+Syntax checks are not runtime-loading evidence or measured improvements. The
+proposer kind and prompt/check identities participate in durable search identity;
+changing them requires a new run. Existing population projection rules keep
+held-out records, evaluator gold and scorer credentials out of model messages.
+
+### Qwen runtime checks
+
+Validate the serving protocol separately from an optimizer benchmark. With an
+owned local Qwen service using the `qwen3_coder` tool parser and native token-ID
+responses, run:
+
+```bash
+export ALPHAHEBE_QWEN_BASE_URL=http://127.0.0.1:8000/v1
+export ALPHAHEBE_QWEN_MODEL=your-served-model-name
+export ALPHAHEBE_QWEN_CHECKPOINT=/absolute/exact/local/checkpoint
+python -m pytest tests/integrations/test_qwen_protocol.py -q
+# Also set ALPHADIANA_NATIVE_IMAGE to the installed immutable image digest.
+python -m pytest tests/integrations/diana/test_meta_harness_native.py -k qwen -q
+```
+
+The first check uses real model responses for structured proposals, a two-turn
+tool loop, exact local-template/server prompt-token agreement and finite native
+logprobs. The second asks that model for an actual Pi/DeepSeek source proposal,
+loads its exact bytes inside each native container, then tests independent
+promotion, resume and fresh-process replay after deleting the source directory.
+Its marker tasks are constructed integration fixtures, not benchmark gains.
+These opt-in tests skip when their endpoint or image is absent.
+
+The 35B recipes reserve 65% per GPU for TP=2 serving on 80-GiB A800s.
+A real Qwen3.6-35B-A3B load used about 32.86 GiB per GPU: the old 35%
+setting failed with negative KV-cache capacity even at an 8,192-token limit.
+The 65% profile started and served real requests. This is serving evidence,
+not proof that all training/context-size combinations fit; revalidate the
+selected model, sequence lengths and colocated trainer before a benchmark.
+
+Serving compatibility does not establish training compatibility. GRPO preflights
+the actual installed vLLM version, capture API and tool parser before allocating
+trainer workers; it does not silently substitute a newer installation for a
+selected 0.19.x profile. Use the pinned Apollo and its pinned verl in an isolated
+trainer environment. Do not upgrade a shared environment in place.
+
+SFT must use `torchrun --standalone` (or a unique explicit rendezvous ID). Rank
+zero initializes the output directory once; other ranks join only the same launch
+and request, even if rank zero has already written its files. Reusing a partial
+output directory is rejected. Global batches must divide into complete per-GPU
+microbatches; otherwise training fails before model allocation instead of dropping
+rows through the distributed loader. A passing protocol check still needs actual
+SFT/GRPO weight-update, export and held-out-evaluation evidence for the chosen
+checkpoint and training stack.
+
+The worker also imports the actual trainer and FlashAttention extension before
+collecting trajectories. A version string does not establish CUDA-extension ABI
+compatibility: a FlashAttention binary built for another Torch can fail with an
+`undefined symbol` error. Rebuild/install the matching extension in the isolated
+trainer, preserving the original shared environment. The preflight retains the
+underlying import error and publishes no successful training receipt.
+
+For LoRA jobs, preflight also constructs the pinned trainer's PEFT configuration
+before sampling. PEFT 0.15.2 imports successfully but rejects the trainer's
+`target_parameters` argument after model allocation. Select a PEFT build that
+supports this constructor contract; package import alone is insufficient.
+GRPO additionally checks that PEFT preserves the relative layer state used by
+the pinned verl collector. PEFT 0.21.0 passes construction but returns an empty
+adapter at that boundary; 0.18.1 preserves it. The CPU-only probe restores the
+caller's random state and checks tensor values, not just key names. Training
+provenance records PEFT, FlashAttention and vLLM versions, including absence.
+
+The recipes select vLLM 0.19.1. The 35B serving check at 49,152 tokens is separate
+from training acceptance. The trainer now pins unmodified official verl v0.9.1
+(`1876b06d0a3e4e71e06230be10af14492ca8a75b`), which permits NumPy 2 and
+contains the FP32 synchronization and explicit-false CLI fixes. No personal
+verl fork or runtime patch installation is required. This is an explicit
+dependency upgrade from the older official `74cebc50` pin.
+
+For the isolated Python 3.12 CUDA profile, resolve Torch 2.10.0, vLLM 0.19.1,
+Transformers 5.10.2, tokenizers 0.22.2, PEFT 0.18.1 and NumPy 2.2.6 together
+with the pinned Apollo/verl checkouts. Official verl requires Transformers
+`>=5.5.3,!=5.6.0,<5.11`; the earlier 5.17.0 environment is not this profile.
+Install a FlashAttention build matching Torch, then check the dependency resolver
+and actual trainer imports before sampling. See Apollo's `INSTALL.md` for the
+official source and its V0 task-runner interface.
+
+When installing the nested Diana/Apollo checkouts from the Hebe repository,
+use setuptools' path-based editable mode so the enclosing submodule directories
+cannot shadow the installed packages as namespace packages:
+
+```bash
+python -m pip install --config-settings editable_mode=compat \
+  -e ./alphadiana -e ./alphaapollo -e ./alphaapollo/third_party/verl
+python -m pip check
+```
+
+Install the Hebe wheel into that trainer environment, and verify its imports and
+pin metadata outside the source checkout as well as through the standard CLI.
+
+Both SFT and native GRPO initialize the model in FP32 so Qwen's RoPE buffers
+are not rounded by an early whole-model cast. This increases initialization
+memory, including for LoRA; large-model serving results do not establish that
+the same GPUs can train it. BF16 computation/rollout remains a separate setting,
+and GRPO retains its likelihood parity gate. Published full-weight exports set
+their HF auto-load dtype from the actual saved tensors before artifact capture;
+raw trainer output remains intact. Mixed/quantized full-weight exports are
+rejected instead of silently narrowing their weights.

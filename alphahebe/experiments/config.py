@@ -27,7 +27,7 @@ HARNESSES = ("pi", "deepseek_harness")
 ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo")
-TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi")
+TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
 BENCHMARK_PLUGINS = {
     benchmark: f"alphahebe.integrations.diana.benchmarks.{benchmark}" for benchmark in BENCHMARKS
@@ -579,6 +579,13 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 if algorithm.name == "gepa"
                 else {"max_tokens", "request_timeout_s"}
             )
+            options = algorithm.optimizer.get("proposer", {})
+            if (
+                algorithm.name == "meta_harness"
+                and isinstance(options, dict)
+                and options.get("kind") == "structured_chat"
+            ):
+                unread = set()
             ignored = proposer_only_keys & unread
             if ignored:
                 raise SpecificationError(
@@ -770,16 +777,19 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
     from alphahebe.integrations.openai import OpenAIMessageLLM
     from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
-    proposer_override = spec.algorithm.optimizer.get("proposer", {})
-    proposer_kind = (
-        proposer_override.get("kind", "codex") if isinstance(proposer_override, dict) else None
+    proposal_options = spec.algorithm.optimizer.get("proposer", {})
+    provider = (
+        proposal_options.get("kind", "codex") if isinstance(proposal_options, dict) else "codex"
     )
-    if proposer_kind not in {"codex", "structured_chat"}:
-        raise SpecificationError(
-            "algorithm.optimizer.proposer.kind must be codex or structured_chat"
-        )
-    proposer_type = CodexProposer if proposer_kind == "codex" else StructuredChatCodeProposer
-
+    if not isinstance(provider, str) or provider not in {"codex", "structured_chat"}:
+        raise SpecificationError("optimizer.proposer.kind must be codex or structured_chat")
+    if (
+        provider == "structured_chat"
+        and "enable_thinking" in proposal_options
+        and type(proposal_options["enable_thinking"]) is not bool
+    ):
+        raise SpecificationError("optimizer.proposer.enable_thinking must be a boolean")
+    proposer_class = CodexProposer if provider == "codex" else StructuredChatCodeProposer
     override_fields = {
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
@@ -789,9 +799,10 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
         # endpoint pair so CodexProposer's exclusivity check passes.
         "proposer": {
             name
-            for name in inspect.signature(proposer_type).parameters
+            for name in inspect.signature(proposer_class).parameters
             if name not in {"workspace", "client"}
-        } | {"kind"},
+        }
+        | {"kind"},
     }
     for option, allowed_fields in override_fields.items():
         if option not in spec.algorithm.optimizer:
@@ -868,16 +879,24 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     training = spec.training
     if training is None:
         raise SpecificationError(f"{spec.algorithm.name} requires a training section")
+    if spec.harness.name == "deepseek_harness" and training.harness != "hebe_deepseek":
+        raise SpecificationError(
+            "DeepSeek model arms require training.harness=hebe_deepseek; "
+            "generic or Pi sampling is not DeepSeek training"
+        )
     if training.harness not in TRAINING_HARNESS_OPTIONS:
         raise SpecificationError(
             "training.harness must be a checkpoint-v1 capable evaluation harness "
             f"({list(TRAINING_HARNESS_OPTIONS)})"
         )
-    if training.harness == "hebe_pi":
-        from alphahebe.integrations.diana.pi_training import checkpoint_settings
+    if training.harness in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 
-        if spec.harness.name != "pi" or training.device != "cuda":
-            raise SpecificationError("hebe_pi requires harness.name=pi and training.device=cuda")
+        expected = {"hebe_pi": "pi", "hebe_deepseek": "deepseek_harness"}[training.harness]
+        if spec.harness.name != expected or training.device != "cuda":
+            raise SpecificationError(
+                f"{training.harness} requires harness.name={expected} and training.device=cuda"
+            )
         try:
             settings = checkpoint_settings(training.harness_config)
         except (TypeError, ValueError, OSError) as exc:

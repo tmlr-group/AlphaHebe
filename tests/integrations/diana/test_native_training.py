@@ -11,7 +11,8 @@ import pytest
 pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.diana import pi_training
+from alphahebe.integrations.diana._internal import native_training
+from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -24,9 +25,7 @@ def plan():
 
 @pytest.fixture
 def settings():
-    return pi_training.checkpoint_settings(
-        {"image": "sha256:" + "d" * 64, "inference_python": sys.executable}
-    )
+    return checkpoint_settings({"image": "sha256:" + "d" * 64, "inference_python": sys.executable})
 
 
 def task():
@@ -44,7 +43,7 @@ def task():
 )
 def test_harness_config_cannot_override_owned_binding(field):
     with pytest.raises(ValueError, match="settings"):
-        pi_training.checkpoint_settings(
+        checkpoint_settings(
             {"image": "sha256:" + "d" * 64, "inference_python": sys.executable, field: "x"}
         )
 
@@ -52,28 +51,36 @@ def test_harness_config_cannot_override_owned_binding(field):
 @pytest.mark.parametrize("value", ["mutable-tag:latest", "sha256:bad", None])
 def test_image_must_be_immutable(value):
     with pytest.raises(ValueError, match="immutable"):
-        pi_training.checkpoint_settings({"image": value, "inference_python": sys.executable})
+        checkpoint_settings({"image": value, "inference_python": sys.executable})
 
 
 def test_public_boundary_and_dispatch_checked_before_services(plan, settings):
     private = task()
     private.ground_truth = "private"
     with pytest.raises(PermissionError, match="public task"):
-        pi_training.run_episode(private, plan, settings, None, execution_id="f" * 32)
+        native_training.run_episode(
+            private, plan, settings, None, native_name="pi", execution_id="f" * 32
+        )
     public = task()
     public.metadata["sample_index"] = True
     with pytest.raises(ValueError, match="authorized sampling plan"):
-        pi_training.run_episode(public, plan, settings, None, execution_id="f" * 32)
+        native_training.run_episode(
+            public, plan, settings, None, native_name="pi", execution_id="f" * 32
+        )
     with pytest.raises(ValueError, match="exactly 32"):
-        pi_training.run_episode(task(), plan, settings, None, execution_id="grpo-step-1")
+        native_training.run_episode(
+            task(), plan, settings, None, native_name="pi", execution_id="grpo-step-1"
+        )
 
 
+@pytest.mark.parametrize("native_name", ["pi", "deepseek_harness"])
 @pytest.mark.parametrize("publication", [None, "step-1-sync-1"])
 @pytest.mark.parametrize(
-    "corrupt_field", [None, "task_id", "policy_attestation", "model_identity", "sampling_plan"]
+    "corrupt_field",
+    [None, "task_id", "policy_attestation", "model_identity", "sampling_plan", "harness"],
 )
 def test_episode_delegates_to_pi_and_checks_native_result(
-    plan, settings, publication, corrupt_field, monkeypatch
+    plan, settings, publication, corrupt_field, monkeypatch, native_name
 ):
     calls = []
     captured = {}
@@ -111,7 +118,8 @@ def test_episode_delegates_to_pi_and_checks_native_result(
             response = SimpleNamespace(
                 metadata={
                     "hebe_training": {
-                        "schema": "alphadiana.pi-training.v1",
+                        "schema": "alphadiana.native-training.v1",
+                        "harness": native_name,
                         "tokens_native": True,
                         "trajectory_complete": True,
                         "round_id": plan.round_id,
@@ -132,16 +140,22 @@ def test_episode_delegates_to_pi_and_checks_native_result(
         def teardown(self):
             calls.append("pi-stop")
 
-    monkeypatch.setattr(pi_training, "PolicyServer", Server)
-    monkeypatch.setattr(pi_training, "_new_pi_agent", Pi)
+    monkeypatch.setattr(native_training, "PolicyServer", Server)
+
+    def factory(name):
+        assert name == native_name
+        return Pi()
+
+    monkeypatch.setattr(native_training, "new_native_agent", factory)
     dispatched = task()
 
     def execute():
-        return pi_training.run_episode(
+        return native_training.run_episode(
             dispatched,
             plan,
             settings,
             SimpleNamespace(model_name="owned-model"),
+            native_name=native_name,
             execution_id="f" * 32,
             publication=publication,
         )
@@ -182,41 +196,48 @@ def test_pi_setup_failure_still_tears_down(plan, settings, monkeypatch):
         def teardown(self):
             calls.append("pi-stop")
 
-    monkeypatch.setattr(pi_training, "PolicyServer", Server)
-    monkeypatch.setattr(pi_training, "_new_pi_agent", Pi)
+    monkeypatch.setattr(native_training, "PolicyServer", Server)
+    monkeypatch.setattr(native_training, "new_native_agent", lambda name: Pi())
     with pytest.raises(RuntimeError, match="setup failed"):
-        pi_training.run_episode(
-            task(), plan, settings, SimpleNamespace(model_name="m"), execution_id="f" * 32
+        native_training.run_episode(
+            task(),
+            plan,
+            settings,
+            SimpleNamespace(model_name="m"),
+            native_name="pi",
+            execution_id="f" * 32,
         )
     assert calls == ["pi-stop", "server-stop"]
 
 
 def test_execution_lease_is_created_once_and_rejects_malformed_cleanup(tmp_path):
-    pi_training.record_execution(tmp_path, "f" * 32)
-    assert json.loads((tmp_path / "pi-execution.json").read_text()) == {"execution_id": "f" * 32}
+    native_training.record_execution(tmp_path, "f" * 32)
+    assert json.loads((tmp_path / "native-execution.json").read_text()) == {
+        "execution_id": "f" * 32
+    }
     with pytest.raises(FileExistsError):
-        pi_training.record_execution(tmp_path, "e" * 32)
+        native_training.record_execution(tmp_path, "e" * 32)
     with pytest.raises(ValueError, match="exactly 32"):
-        pi_training.record_execution(tmp_path, "bad")
-    (tmp_path / "pi-execution.json").write_text(json.dumps({"execution_id": "bad"}))
+        native_training.record_execution(tmp_path, "bad")
+    (tmp_path / "native-execution.json").write_text(json.dumps({"execution_id": "bad"}))
     with pytest.raises(ValueError, match="cleanup lease"):
-        pi_training.cleanup_execution(tmp_path)
+        native_training.cleanup_execution(tmp_path)
 
 
 def test_cleanup_uses_only_durable_execution_label(tmp_path, monkeypatch):
     native = pytest.importorskip("alphadiana.harness._internal.podman_agent")
     calls = []
     monkeypatch.setattr(native, "cleanup_execution", calls.append)
-    pi_training.cleanup_execution(tmp_path)
+    native_training.cleanup_execution(tmp_path)
     assert not calls
-    pi_training.record_execution(tmp_path, "f" * 32)
-    pi_training.cleanup_execution(tmp_path)
+    native_training.record_execution(tmp_path, "f" * 32)
+    native_training.cleanup_execution(tmp_path)
     assert calls == ["f" * 32]
 
 
 def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
     """Use upstream capture validation, not a second Hebe capture implementation."""
-    native = pytest.importorskip("alphadiana.harness.pi.training")
+    native = pytest.importorskip("alphadiana.harness._internal.training")
     from alphahebe.integrations.diana.sampling import project_training_batch
 
     identity = {
@@ -312,3 +333,77 @@ def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
         assert sample.turns[1].prompt_token_ids[-1] == 99
         assert all(99 not in turn.response_token_ids for turn in sample.turns)
         assert all(turn.response_mask == (1, 1) for turn in sample.turns)
+
+
+@pytest.mark.parametrize("native_name", ["pi", "deepseek_harness"])
+def test_real_native_episode_through_owned_policy_server(plan, native_name):
+    """Real containers and HTTP policy transport; deterministic tokens, no training claim."""
+    import os
+
+    from alphadiana.benchmarks.base import BenchmarkTask
+
+    image = os.environ.get("ALPHADIANA_NATIVE_IMAGE")
+    if not image:
+        pytest.skip("Set ALPHADIANA_NATIVE_IMAGE to the pinned native runtime image")
+    calls = []
+
+    def complete(request):
+        calls.append(request)
+        results = [m for m in request["messages"] if m["role"] == "tool"]
+        if results:
+            assert "HEBE_NATIVE_OK" in str(results[0]["content"])
+            message = {"role": "assistant", "content": "answer"}
+        else:
+            tool = next(
+                t["function"]
+                for t in request["tools"]
+                if t["function"]["name"] in {"bash", "persistent_bash"}
+            )
+            field = "command" if "command" in tool["parameters"]["properties"] else "script"
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "native-tool",
+                        "type": "function",
+                        "function": {
+                            "name": tool["name"],
+                            "arguments": json.dumps({field: "printf HEBE_NATIVE_OK"}),
+                        },
+                    }
+                ],
+            }
+        return {
+            "id": "fixture",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "owned-model",
+            "prompt_token_ids": [1, 2],
+            "choices": [
+                {
+                    "index": 0,
+                    "message": message,
+                    "finish_reason": "stop" if results else "tool_calls",
+                    "token_ids": [3, 4],
+                    "native_log_probs": [-0.2, -0.3],
+                }
+            ],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 2, "total_tokens": 4},
+        }
+
+    response = native_training.run_episode(
+        BenchmarkTask("task", "Run the shell then answer.", None, metadata={"sample_index": 0}),
+        plan,
+        {"image": image, "timeout": 45, "max_model_calls": 2},
+        SimpleNamespace(model_name="owned-model"),
+        native_name=native_name,
+        execution_id="e" * 32,
+        complete=complete,
+        publication="step-1-sync-1",
+    )
+    assert response.answer == "answer" and len(calls) == 2
+    capture = response.metadata["hebe_training"]
+    assert capture["harness"] == native_name and capture["policy_attestation"] == "verified"
+    assert len(capture["turns"]) == 2
+    assert all(t["behavior_log_probs"] == (-0.2, -0.3) for t in capture["turns"])
