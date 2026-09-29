@@ -24,6 +24,7 @@ from alphaapollo.learning.rollout_contract import (
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo.diana_sampling import sample_with_diana
+from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.provenance import implementation_identity, plugin_identity
 from alphahebe.integrations.diana.sampling import project_training_batch
@@ -118,6 +119,10 @@ class DianaCollector:
                 set(self.envelope.public_metadata_keys) | {"sample_index"}
             ),
         }
+        # Ray preserves frozen tuples/mappings, unlike the JSON subprocess
+        # transport. Give benchmark plugins the same JSON configuration on both
+        # paths, including nested problem lists and scorer options.
+        request = json.loads(canonical_bytes(request))
         if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
             from alphahebe.integrations.diana._internal.native_training import record_execution
 
