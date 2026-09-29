@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
-from alphahebe.integrations.apollo.provenance import verify_runtime
+from alphahebe.integrations.apollo.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import validate_checkpoint
@@ -35,7 +35,7 @@ def run_request(request):
         ModelHarnessConfig(**request["harness"]) if request.get("harness") is not None else None
     )
     if harness is not None and (
-        harness.name not in {"hebe_opencode", "hebe_pi"} or harness.version != "1"
+        harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"} or harness.version != "1"
     ):
         raise ValueError("GRPO requires an explicit supported live-token harness")
     lora = request.get("lora")
@@ -74,6 +74,7 @@ def run_request(request):
     ):
         raise ValueError("GRPO output must be a new absolute directory outside the baseline")
     runtime = verify_runtime()
+    preflight_training("grpo", lora=lora is not None)
 
     import ray
     import torch
@@ -97,16 +98,26 @@ def run_request(request):
     global_micro_batch = request["micro_batch_size"] * gpu_count
     if harness is None and trajectories % global_micro_batch:
         raise ValueError("complete GRPO groups must divide global actor microbatches")
-    pi_settings = None
-    if harness is not None and harness.name == "hebe_pi":
-        from alphahebe.integrations.diana.pi_training import checkpoint_settings
+    native_settings = None
+    if harness is not None and harness.name in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.apollo.opencode_rollout import capture_runtime_types
+        from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 
-        pi_settings = checkpoint_settings(harness.config)
-        parallel_size = pi_settings.get("tensor_parallel_size", 1)
+        native_settings = checkpoint_settings(harness.config)
+        if lora is not None and native_settings.get("inference_dtype") == "float32":
+            raise ValueError(
+                "FP32 native GRPO requires full-parameter training; "
+                "the supported vLLM LoRA kernels require FP16/BF16"
+            )
+        capture_runtime_types(
+            native_settings.get("vllm_version", "0.12.0"),
+            native_settings.get("tool_call_parser", "hermes"),
+        )
+        parallel_size = native_settings.get("tensor_parallel_size", 1)
         if gpu_count % parallel_size:
-            raise ValueError("Pi tensor_parallel_size must divide the visible GPU count")
-        if pi_settings["max_model_len"] < request["max_prompt_tokens"] + plan.max_new_tokens:
-            raise ValueError("Pi context limit is smaller than the training sequence bound")
+            raise ValueError("Native tensor_parallel_size must divide the visible GPU count")
+        if native_settings["max_model_len"] < request["max_prompt_tokens"] + plan.max_new_tokens:
+            raise ValueError("Native context limit is smaller than the training sequence bound")
     config_path = Path(runtime["origins"]["alphaapollo"]) / "alphaapollo/learning/on_policy/configs"
     with initialize_config_dir(config_dir=str(config_path), version_base=None):
         config = compose(
@@ -198,22 +209,33 @@ def run_request(request):
             "reduce_dtype": "fp32",
             "buffer_dtype": "fp32",
         }
-    if pi_settings is not None:
-        # Pi uses an explicitly selected inference profile. Native old-policy
+    if native_settings is not None:
+        # Native harnesses use an explicitly selected inference profile. Old-policy
         # likelihood validation remains mandatory, including after weight sync.
-        overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = pi_settings.get(
+        overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = native_settings.get(
             "tensor_parallel_size", 1
         )
-        overrides["actor_rollout_ref.rollout.gpu_memory_utilization"] = pi_settings[
+        overrides["actor_rollout_ref.rollout.gpu_memory_utilization"] = native_settings[
             "gpu_memory_utilization"
         ]
         overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
-        overrides["actor_rollout_ref.rollout.dtype"] = "bfloat16"
+        dtype = native_settings.get("inference_dtype", "bfloat16")
+        overrides["actor_rollout_ref.rollout.dtype"] = dtype
         overrides["actor_rollout_ref.model.enable_gradient_checkpointing"] = True
-        # verl defaults the FSDP actor load to fp32, which materializes a full
-        # 35B model on each GPU before sharding. Match the Pi BF16 rollout and
-        # keep initial parameter materialization within the selected GPUs.
-        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = "bfloat16"
+        # Keep initialization in FP32 even for BF16 rollout/computation: casting
+        # the whole model earlier irreversibly rounds Qwen's RoPE buffers.
+        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = "float32"
+        if dtype == "float32":
+            overrides["actor_rollout_ref.model.override_config"] = {"attn_implementation": "sdpa"}
+            if native_settings.get("vllm_version", "0.12.0") != "0.12.0":
+                overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend"] = (
+                    "FLEX_ATTENTION"
+                )
+            overrides["actor_rollout_ref.actor.fsdp_config.mixed_precision"] = {
+                "param_dtype": "fp32",
+                "reduce_dtype": "fp32",
+                "buffer_dtype": "fp32",
+            }
         # verl builds the actor before starting its vLLM engine. Offload the
         # actor after FSDP initialization and between train/eval contexts so
         # its sharded weights do not overlap the full rollout replica on GPU.
@@ -224,9 +246,9 @@ def run_request(request):
             # a full FSDP summon overlaps vLLM's weights and exceeds 80 GB.
             overrides["actor_rollout_ref.rollout.load_format"] = "safetensors"
             overrides["actor_rollout_ref.rollout.layered_summon"] = True
-        if "gdn_prefill_backend" in pi_settings:
+        if "gdn_prefill_backend" in native_settings:
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
-                "gdn_prefill_backend": pi_settings["gdn_prefill_backend"]
+                "gdn_prefill_backend": native_settings["gdn_prefill_backend"]
             }
     for key, value in overrides.items():
         OmegaConf.update(
@@ -239,6 +261,7 @@ def run_request(request):
                 "alphahebe",
                 "actor_rollout_ref.actor.fsdp_config.mixed_precision",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend",
             },
         )
     OmegaConf.resolve(config)
@@ -247,12 +270,15 @@ def run_request(request):
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     env = get_ppo_ray_runtime_env()
     env.setdefault("env_vars", {})["VERL_FILE_LOGGER_PATH"] = str(output / "native-metrics.jsonl")
-    if harness is not None and harness.name == "hebe_opencode":
+    if (harness is not None and harness.name == "hebe_opencode") or (
+        native_settings is not None and native_settings.get("inference_dtype") == "float32"
+    ):
         # FP32 alone is insufficient: vLLM's default Triton attention uses tl.dot
         # without IEEE input precision. FLEX honors torch's FP32 precision policy.
         # A retained long-context row differed by 0.140 with default attention vs
         # 0.00024 with FLEX. Keep the independent per-round likelihood gate too.
         env["env_vars"]["VLLM_ATTENTION_BACKEND"] = "FLEX_ATTENTION"
+        env["env_vars"]["NVIDIA_TF32_OVERRIDE"] = "0"
     # Ray's Unix socket names exceed AF_UNIX limits under long experiment paths.
     # Honor TMPDIR so the caller can select a short path with adequate space.
     ray_directory = tempfile.mkdtemp(prefix="hebe-ray-")

@@ -8,7 +8,8 @@ import sys
 
 import pytest
 
-from alphahebe.integrations.codex import _PI_SYNTAX_CHECK, CodexProposer
+from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
+from alphahebe.integrations.codex import CodexProposer
 from alphahebe.methods.meta_harness.contracts import ProposalRequest
 
 
@@ -102,7 +103,7 @@ def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, t
     """The prescribed syntax and mocked-hook checks need no evaluator or Pi install."""
     inputs, output = tmp_path / "input", tmp_path / "output"
     inputs.mkdir()
-    (inputs / "check_pi_syntax.mjs").write_text(_PI_SYNTAX_CHECK)
+    (inputs / "check_pi_syntax.mjs").write_text(NATIVE_SYNTAX_CHECK)
     checks = output / "checks"
     checks.mkdir(parents=True)
     source = """export default function(pi: { on: Function }) {

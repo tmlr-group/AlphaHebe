@@ -115,7 +115,9 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     assert recorded["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
 
 
-def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dtype", ["bfloat16", "float32"])
+@pytest.mark.parametrize("harness_name", ["hebe_pi", "hebe_deepseek"])
+def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, harness_name):
     import os
     import sys
 
@@ -141,19 +143,21 @@ def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
     }
     value["output_dir"] = str(tmp_path / "native")
     value["micro_batch_size"] = 1
-    value["lora"] = [8, 16]
+    value["lora"] = [8, 16] if dtype == "bfloat16" else None
     value["harness"] = {
-        "name": "hebe_pi",
+        "name": harness_name,
         "config": {
             "image": "sha256:" + "0" * 64,
             "inference_python": sys.executable,
-            "vllm_version": "0.19.0",
+            "vllm_version": "0.19.1",
             "tool_call_parser": "qwen3_coder",
-            "gdn_prefill_backend": "triton",
+            "inference_dtype": dtype,
             "tensor_parallel_size": 2,
             "max_model_len": 128,
         },
     }
+    if dtype == "bfloat16":
+        value["harness"]["config"]["gdn_prefill_backend"] = "triton"
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
     monkeypatch.setattr(ray, "is_initialized", lambda: False)
@@ -163,28 +167,45 @@ def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
 
     def stop(**kwargs):
         assert kwargs["num_gpus"] == 2
-        assert "VLLM_ATTENTION_BACKEND" not in kwargs["runtime_env"]["env_vars"]
+        if dtype == "float32":
+            assert kwargs["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
+            assert kwargs["runtime_env"]["env_vars"]["NVIDIA_TF32_OVERRIDE"] == "0"
+        else:
+            assert "VLLM_ATTENTION_BACKEND" not in kwargs["runtime_env"]["env_vars"]
         raise BeforeLaunch
 
     monkeypatch.setattr(ray, "init", stop)
     monkeypatch.setattr(ray, "shutdown", lambda: None)
+    if dtype == "float32":
+        with pytest.raises(ValueError, match="FP32 native GRPO requires full-parameter"):
+            run_request({**value, "lora": [8, 16]})
     with pytest.raises(BeforeLaunch):
         run_request(value)
     config = OmegaConf.load(tmp_path / "native" / "resolved-config.yaml")
     assert config.trainer.n_gpus_per_node == 2
-    assert config.actor_rollout_ref.model.lora_rank == 8
+    assert config.actor_rollout_ref.model.lora_rank == (8 if dtype == "bfloat16" else 0)
     assert config.actor_rollout_ref.model.lora_alpha == 16
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == 2
     assert config.actor_rollout_ref.rollout.tensor_model_parallel_size == 2
-    assert config.actor_rollout_ref.rollout.dtype == "bfloat16"
-    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == "bfloat16"
+    assert config.actor_rollout_ref.rollout.dtype == dtype
+    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == "float32"
+    if dtype == "float32":
+        assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
+        assert config.actor_rollout_ref.model.override_config.attn_implementation == "sdpa"
+        assert (
+            config.actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend
+            == "FLEX_ATTENTION"
+        )
     assert config.actor_rollout_ref.actor.fsdp_config.param_offload is True
     assert list(config.actor_rollout_ref.actor.checkpoint.save_contents) == ["hf_model"]
-    assert config.actor_rollout_ref.rollout.load_format == "safetensors"
-    assert config.actor_rollout_ref.rollout.layered_summon is True
-    assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
-        "gdn_prefill_backend": "triton"
-    }
+    if dtype == "bfloat16":
+        assert config.actor_rollout_ref.rollout.load_format == "safetensors"
+        assert config.actor_rollout_ref.rollout.layered_summon is True
+        assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
+            "gdn_prefill_backend": "triton"
+        }
+    else:
+        assert config.actor_rollout_ref.rollout.load_format == "dummy"
 
 
 def test_live_collector_keeps_declared_harness_imports(tmp_path):
@@ -207,3 +228,64 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     )
     assert collector.envelope.imports == harness.envelope(envelope).imports
     assert "declared_plugin" in collector.envelope.imports
+
+
+def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkeypatch):
+    pytest.importorskip("ray")
+    pytest.importorskip("verl")
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from alphahebe.integrations.apollo import diana_collector as module
+    from alphahebe.integrations.diana.artifacts import canonical_bytes
+    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+
+    configuration = {
+        "benchmark_name": "evox_problems",
+        "scorer_name": "evox_problems",
+        "benchmark_config": {"problems": [{"id": "circle", "path": "math/circle"}]},
+        "scorer_config": {"nested": {"thresholds": [0.1, 0.2]}},
+    }
+    envelope = EvaluationEnvelope(configuration)
+    before = canonical_bytes(envelope.configuration)
+    plan = SamplingPlan(
+        "round", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("evox_circle",), 2, 4, 1.0, 0
+    )
+    collector = module.DianaCollector(
+        checkpoint=SimpleNamespace(verify=Mock(), policy=plan.policy),
+        plan=plan,
+        envelope=envelope,
+        output=tmp_path,
+        tokenizer=None,
+        prompt_length=32,
+    )
+    collector.trainer = SimpleNamespace(global_steps=1)
+    collector.client = object()
+    collector.backend = SimpleNamespace(
+        current_provenance=SimpleNamespace(weights_version="step-1-sync-test")
+    )
+    monkeypatch.setattr(module, "implementation_identity", lambda: {})
+    monkeypatch.setattr(module, "plugin_identity", lambda imports: {})
+
+    class Dispatched(Exception):
+        pass
+
+    def dispatch(*args):
+        request = args[5]
+        assert request["agent"]["config"] == {"sampling_plan": asdict(args[2])}
+        evaluation = request["evaluation"]
+        assert evaluation == {**configuration, "num_samples": 2}
+        problems = evaluation["benchmark_config"]["problems"]
+        assert type(problems) is list
+        assert type(problems[0]) is dict
+        assert type(evaluation["scorer_config"]["nested"]["thresholds"]) is list
+        problems[0]["id"] = "worker-local-change"
+        assert canonical_bytes(envelope.configuration) == before
+        raise Dispatched
+
+    monkeypatch.setattr(
+        module.ray, "remote", lambda **kwargs: lambda fn: SimpleNamespace(remote=dispatch)
+    )
+    batch = SimpleNamespace(non_tensor_batch={"task_id": ["evox_circle"], "uid": ["group"]})
+    with pytest.raises(Dispatched):
+        collector.multi_turn_loop(batch, None, True)

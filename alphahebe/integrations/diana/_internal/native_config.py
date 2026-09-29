@@ -1,0 +1,100 @@
+"""Pure native-serving configuration; no harness, HTTP client or model imports."""
+
+import os
+import re
+from pathlib import Path
+
+_VLLM_API_MODULES = {
+    "0.12.0": (
+        "vllm.entrypoints.openai.protocol",
+        "vllm.entrypoints.openai.tool_parsers",
+    ),
+    "0.19.0": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
+    "0.19.1": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
+}
+
+
+def vllm_api_modules(vllm_version, tool_call_parser):
+    """Resolve only explicitly supported capture APIs; never guess from a version."""
+    if not isinstance(vllm_version, str) or vllm_version not in _VLLM_API_MODULES:
+        raise ValueError(
+            "vllm_version must select a supported API profile: 0.12.0, 0.19.0, or 0.19.1"
+        )
+    if not isinstance(tool_call_parser, str) or not re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9_-]*", tool_call_parser
+    ):
+        raise ValueError("tool_call_parser must name a registered vLLM parser")
+    return _VLLM_API_MODULES[vllm_version]
+
+
+def validate_settings(settings):
+    python = Path(settings["inference_python"])
+    if not python.is_absolute() or not python.is_file() or not os.access(python, os.X_OK):
+        raise ValueError("inference_python must be an absolute installed executable")
+    for key in ("max_model_len", "max_model_calls", "timeout", "startup_timeout"):
+        if type(settings[key]) is not int or settings[key] <= 0:
+            raise ValueError(f"{key} must be a positive integer")
+    fraction = settings["gpu_memory_utilization"]
+    if type(fraction) not in (float, int) or not 0 < fraction < 1:
+        raise ValueError("gpu_memory_utilization must be between zero and one")
+    parallel_size = settings.get("tensor_parallel_size", 1)
+    if type(parallel_size) is not int or parallel_size < 1:
+        raise ValueError("tensor_parallel_size must be a positive integer")
+    dtype = settings.get("inference_dtype", "bfloat16")
+    if not isinstance(dtype, str) or dtype not in {"bfloat16", "float32"}:
+        raise ValueError("inference_dtype must be bfloat16 or float32")
+    if settings.get("inference_dtype") == "float32" and "gdn_prefill_backend" in settings:
+        raise ValueError("Gated DeltaNet native serving requires bfloat16")
+    vllm_api_modules(
+        settings.get("vllm_version", "0.12.0"), settings.get("tool_call_parser", "hermes")
+    )
+    if "gdn_prefill_backend" in settings and (
+        settings.get("vllm_version") not in {"0.19.0", "0.19.1"}
+        or settings["gdn_prefill_backend"] not in {"triton", "flashinfer"}
+    ):
+        raise ValueError("gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer")
+    if "inference_library_path" in settings and (
+        not isinstance(settings["inference_library_path"], str)
+        or not settings["inference_library_path"]
+        or "\x00" in settings["inference_library_path"]
+    ):
+        raise ValueError("inference_library_path must be a nonempty library-path string")
+
+
+def checkpoint_settings(config):
+    defaults = {
+        "max_model_len": 16384,
+        "max_model_calls": 16,
+        "timeout": 300,
+        "startup_timeout": 240,
+        "gpu_memory_utilization": 0.35,
+    }
+    required = {"inference_python", "image"}
+    optional = {
+        "inference_library_path",
+        "system_prompt",
+        "tensor_parallel_size",
+        "tool_call_parser",
+        "vllm_version",
+        "gdn_prefill_backend",
+        "inference_dtype",
+    }
+    if not required <= set(config) or set(config) - (required | set(defaults) | optional):
+        raise ValueError("unsupported or missing checkpoint-bound native settings")
+    settings = {**defaults, **config}
+    validate_settings(settings)
+    if settings["max_model_calls"] > 1024:
+        raise ValueError("Native max_model_calls must be no greater than 1024")
+    if not isinstance(settings["image"], str) or not re.fullmatch(
+        r"(?:sha256:|[^\s]+@sha256:)[0-9a-f]{64}", settings["image"]
+    ):
+        raise ValueError("Native image must be an immutable locally installed Podman image")
+    if "system_prompt" in settings and not isinstance(settings["system_prompt"], str):
+        raise ValueError("Native system_prompt must be text")
+    return settings

@@ -58,6 +58,7 @@ def test_imports_merge_without_selecting_a_fallback():
         ("hebe_local_model", "model_harness"),
         ("hebe_opencode", "opencode_training"),
         ("hebe_pi", "pi_training"),
+        ("hebe_deepseek", "deepseek_training"),
     ],
 )
 def test_checkpoint_adapters_import_only_their_own_implementation(name, module):

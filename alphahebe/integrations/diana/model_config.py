@@ -58,6 +58,8 @@ class ModelHarnessConfig:
             imports.add("alphahebe.integrations.diana.model_harness")
         elif self.name == "hebe_opencode":
             imports.add("alphahebe.integrations.diana.opencode_training")
+        elif self.name == "hebe_deepseek":
+            imports.add("alphahebe.integrations.diana.deepseek_training")
         elif self.name == "hebe_pi":
             imports.add("alphahebe.integrations.diana.pi_training")
         return replace(envelope, imports=tuple(sorted(imports)))

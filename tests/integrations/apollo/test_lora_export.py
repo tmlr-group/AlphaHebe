@@ -143,7 +143,9 @@ def tiny_lora(tmp_path):
     torch = pytest.importorskip("torch")
     peft = pytest.importorskip("peft")
     transformers = pytest.importorskip("transformers")
-    torch.manual_seed(31)
+    # This fixture is CPU-only. Do not seed CUDA generators after composition
+    # tests have temporarily changed the visible-device configuration.
+    torch.random.default_generator.manual_seed(31)
     baseline = tmp_path / "baseline"
     model = transformers.GPT2LMHeadModel(
         transformers.GPT2Config(

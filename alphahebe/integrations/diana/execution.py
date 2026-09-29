@@ -420,8 +420,8 @@ class DianaExecutor:
         process_env = self._launch_environment(for_execution=True)
         interpreter = str(self.python) if self.python is not None else sys.executable
         try:
-            if material["name"] == "hebe_pi":
-                from alphahebe.integrations.diana.pi_training import record_execution
+            if material["name"] in {"hebe_pi", "hebe_deepseek"}:
+                from alphahebe.integrations.diana._internal.native_training import record_execution
 
                 # Persist cleanup authority before launching the worker. A killed
                 # worker must not be able to leave an unidentifiable Pi container.
@@ -479,8 +479,10 @@ class DianaExecutor:
                             from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                             cleanup_worker(destination)
-                        if material["name"] == "hebe_pi":
-                            from alphahebe.integrations.diana.pi_training import cleanup_execution
+                        if material["name"] in {"hebe_pi", "hebe_deepseek"}:
+                            from alphahebe.integrations.diana._internal.native_training import (
+                                cleanup_execution,
+                            )
 
                             cleanup_execution(destination)
             if returncode != 0:

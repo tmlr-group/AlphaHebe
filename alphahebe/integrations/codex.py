@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
 from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalRequest
 
 _INSTRUCTIONS = """Run one iteration of basic Meta-Harness scaffold search.
@@ -75,20 +76,6 @@ surface described in the objective. Do not write credentials into source.
 There is no required subagent workflow or persistent proposer-memory treatment.
 """
 
-_PI_SYNTAX_CHECK = r"""// Parse stripped JavaScript: Node --check file.ts alone can skip validation.
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
-import { extname } from 'node:path';
-import { SourceTextModule } from 'node:vm';
-const path = process.argv[2];
-if (!path) throw new Error('Usage: node check_pi_syntax.mjs CANDIDATE');
-const source = readFileSync(path, 'utf8');
-const javascript = ['.ts', '.mts', '.cts'].includes(extname(path).toLowerCase())
-  ? stripTypeScriptTypes(source, { mode: 'strip' }) : source;
-// Construction parses ESM without linking, evaluating candidate code, or spawning.
-new SourceTextModule(javascript, { identifier: path });
-console.log('Syntax check passed: ' + path);
-"""
 
 _LOOPBACK_DIRECT = "localhost,127.0.0.1,::1"
 _CONTINUE = """Continue the same proposal in /workspace. Read /input/instructions.txt
@@ -210,7 +197,7 @@ class CodexProposer:
             "version": subprocess.check_output([codex, "--version"], text=True).strip(),
             "instructions_digest": digest(_INSTRUCTIONS),
             "continuation_instructions_digest": digest(_CONTINUE),
-            "syntax_check_digest": digest(_PI_SYNTAX_CHECK),
+            "syntax_check_digest": digest(NATIVE_SYNTAX_CHECK),
             "isolation": "bubblewrap-v1",
             "subagents": False,
         }
@@ -314,7 +301,7 @@ class CodexProposer:
         output.mkdir()
         write_json(inputs / "request.json", asdict(request))
         (inputs / "instructions.txt").write_text(_INSTRUCTIONS)
-        (inputs / "check_pi_syntax.mjs").write_text(_PI_SYNTAX_CHECK)
+        (inputs / "check_pi_syntax.mjs").write_text(NATIVE_SYNTAX_CHECK)
         environment = {
             "LANG": "C.UTF-8",
             "PATH": os.environ.get("PATH", ""),

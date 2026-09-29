@@ -14,7 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import CheckpointFile
-from alphahebe.integrations.apollo.provenance import verify_runtime
+from alphahebe.integrations.apollo.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
@@ -50,6 +50,7 @@ def run_job(body: dict) -> None:
     plan = request.sampling
     selection_identity = None
     harness = ModelHarnessConfig(**body["harness"]) if body["harness"] is not None else None
+    preflight_training(request.algorithm, lora=request.lora is not None)
     if request.algorithm == "sft":
         if body["harness"] is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")

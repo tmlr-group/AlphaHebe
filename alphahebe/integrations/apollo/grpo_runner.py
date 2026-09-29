@@ -19,6 +19,7 @@ from verl.workers.rollout.vllm_rollout import vllm_async_server
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.apollo.diana_collector import DianaCollector
+from alphahebe.integrations.apollo.export_precision import preserve_export_precision
 from alphahebe.integrations.apollo.grpo_evidence import record_training_boundary
 from alphahebe.integrations.apollo.grpo_rows import episode_advantages
 from alphahebe.integrations.apollo.lora_export import export_lora_checkpoint
@@ -119,6 +120,7 @@ class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
         else:
             original = capture_checkpoint(native_export)
             shutil.copytree(original.verify(), destination)
+            preserve_export_precision(destination)
             for name in set(original.tokenizer_files) | set(original.template_files):
                 (destination / name).unlink()
         for name in set(baseline.tokenizer_files) | set(baseline.template_files):

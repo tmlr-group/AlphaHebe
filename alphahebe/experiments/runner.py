@@ -317,6 +317,10 @@ def _optimize_config(spec: BaselineSpec) -> dict:
                 "api_key_env": proposer.api_key_env or "OPENAI_API_KEY",
                 "timeout_seconds": proposer.timeout_seconds,
             }
+        if isinstance(override, dict) and override.get("kind") == "structured_chat":
+            proposer_config.update(
+                max_tokens=proposer.max_tokens, request_timeout_s=proposer.request_timeout_s
+            )
         proposer_config.update(options.pop("proposer", {}))
         if "base_url" in proposer_config:
             proposer_config["base_url"] = _public_endpoint(
