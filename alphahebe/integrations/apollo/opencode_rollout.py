@@ -26,6 +26,24 @@ from alphahebe.integrations.diana.opencode_training import run_episode, validate
 from alphahebe.search.model.sampling import TokenTurn
 
 
+def capture_runtime_types(vllm_version, tool_call_parser):
+    """Resolve the actual capture API before allocating any trainer/model workers."""
+    protocol_module, parser_module = vllm_api_modules(vllm_version, tool_call_parser)
+    actual_version = version("vllm")
+    if actual_version != vllm_version:
+        raise ValueError(
+            f"live token capture requested vLLM {vllm_version}, found {actual_version}"
+        )
+    request_type = import_module(protocol_module).ChatCompletionRequest
+    try:
+        parser_type = import_module(parser_module).ToolParserManager.get_tool_parser(
+            tool_call_parser
+        )
+    except KeyError as error:
+        raise ValueError(f"unknown vLLM tool_call_parser: {tool_call_parser}") from error
+    return request_type, parser_type
+
+
 class LiveChatBackend:
     def __init__(
         self,
@@ -40,19 +58,7 @@ class LiveChatBackend:
         tool_call_parser="hermes",
         vllm_version="0.12.0",
     ):
-        protocol_module, parser_module = vllm_api_modules(vllm_version, tool_call_parser)
-        actual_version = version("vllm")
-        if actual_version != vllm_version:
-            raise ValueError(
-                f"live token capture requested vLLM {vllm_version}, found {actual_version}"
-            )
-        self.request_type = import_module(protocol_module).ChatCompletionRequest
-        try:
-            self.parser_type = import_module(parser_module).ToolParserManager.get_tool_parser(
-                tool_call_parser
-            )
-        except KeyError as error:
-            raise ValueError(f"unknown vLLM tool_call_parser: {tool_call_parser}") from error
+        self.request_type, self.parser_type = capture_runtime_types(vllm_version, tool_call_parser)
         self.tool_call_parser = tool_call_parser
         self.client, self.tokenizer, self.plan = client, tokenizer, plan
         self.prompt_length = prompt_length

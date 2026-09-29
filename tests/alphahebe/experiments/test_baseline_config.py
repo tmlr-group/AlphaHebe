@@ -220,6 +220,7 @@ def test_meta_harness_rejects_incompatible_structured_chat_options(tmp_path) -> 
         ({"kind": "unknown"}, "kind must be"),
         ({"kind": "structured_chat", "auth_file": "/tmp/auth.json"}, "not supported"),
         ({"kind": "structured_chat", "max_tokens": None}, "must not be null"),
+        ({"kind": "structured_chat", "enable_thinking": "false"}, "must be a boolean"),
     ):
         config = mutate(
             base,
@@ -1143,6 +1144,9 @@ def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
     config["harness"].pop("image_env", None)
     result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
     assert result["kind"] == "structured_chat" and result["max_tokens"] == 8192
+    config["algorithm"]["optimizer"]["proposer"]["enable_thinking"] = False
+    result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
+    assert result["enable_thinking"] is False
     config["algorithm"]["optimizer"]["proposer"]["auth_file"] = "/tmp/auth.json"
     with pytest.raises(SpecificationError, match="not supported"):
         load_spec(config)

@@ -12,14 +12,35 @@ import json
 import math
 import os
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 
+from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo.lora_export import export_lora_checkpoint
 from alphahebe.integrations.apollo.provenance import verify_runtime
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
 from alphahebe.search.model.selection import SFTDataset
+
+
+def _prepare_output(output, request, rank, launch_id):
+    """Rank zero owns creation; siblings join only this exact torchrun launch."""
+    marker = output / "launch.json"
+    expected = {"launch_id": launch_id, "request_digest": digest(request)}
+    if rank == 0:
+        if output.is_symlink() or (output.exists() and any(output.iterdir())):
+            raise ValueError("output_dir must be a new or empty directory")
+        output.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_json(marker, expected)
+    else:
+        deadline = time.monotonic() + 30
+        while not marker.exists():
+            if time.monotonic() >= deadline:
+                raise TimeoutError("SFT rank zero did not initialize this output directory")
+            time.sleep(0.05)
+        if json.loads(marker.read_text()) != expected:
+            raise ValueError("SFT output belongs to a different launch or request")
 
 
 def run_request(request: dict) -> dict:
@@ -56,8 +77,14 @@ def run_request(request: dict) -> dict:
         raise RuntimeError("this SFT adapter must be launched through torchrun")
     try:
         rank = int(os.environ["RANK"])
+        world_size = int(os.environ["WORLD_SIZE"])
     except ValueError as error:
-        raise RuntimeError("torchrun must set RANK to this process's index") from error
+        raise RuntimeError("torchrun must set valid RANK and WORLD_SIZE") from error
+    launch_id = os.environ.get("TORCHELASTIC_RUN_ID")
+    if world_size < 1 or not 0 <= rank < world_size or not launch_id or launch_id == "none":
+        raise RuntimeError("SFT requires a unique torchrun rendezvous id and valid rank/world size")
+    if request["batch_size"] % (request["micro_batch_size"] * world_size):
+        raise ValueError("SFT batch size must divide into complete per-GPU microbatches")
     runtime = verify_runtime()
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
     model_path = validate_checkpoint(checkpoint)
@@ -83,14 +110,9 @@ def run_request(request: dict) -> dict:
     output = Path(request["output_dir"])
     if not output.is_absolute():
         raise ValueError("output_dir must be an absolute directory")
-    # Torn between ranks: every process checks this before the long trainer
-    # imports, so a sibling may legitimately have created the (still empty)
-    # directory meanwhile. Reject only directories with content; the "x"
-    # create of result.json stays the real single-writer guarantee.
-    if output.exists() and any(output.iterdir()):
-        raise ValueError("output_dir must be a new or empty directory")
     if output.resolve().is_relative_to(model_path.resolve()):
         raise ValueError("training output must not modify the baseline checkpoint bundle")
+    _prepare_output(output, request, rank, launch_id)
 
     from alphaapollo.learning.off_policy.main_off_policy import main_entry
     from hydra import compose, initialize_config_dir
@@ -156,7 +178,6 @@ def run_request(request: dict) -> dict:
     for key, value in overrides.items():
         OmegaConf.update(config, key, value, merge=False)
     OmegaConf.resolve(config)
-    output.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Each rank consumes its own private immutable copy of the authorized batch.
     batch_copy.write_bytes(content)
     if rank == 0:

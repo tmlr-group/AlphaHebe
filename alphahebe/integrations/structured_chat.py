@@ -77,6 +77,7 @@ class StructuredChatCodeProposer:
         max_tokens: int = 8192,
         request_timeout_s: float = 300,
         timeout_seconds: float = 300,
+        enable_thinking: bool | None = None,
         client=None,
     ):
         url = urlsplit(base_url)
@@ -115,6 +116,9 @@ class StructuredChatCodeProposer:
             raise ValueError("Proposer request timeout must be positive and finite")
         self.model, self.max_tokens = model, max_tokens
         self.request_timeout = request_timeout_s
+        if enable_thinking is not None and type(enable_thinking) is not bool:
+            raise ValueError("Proposer enable_thinking must be a boolean when supplied")
+        self.enable_thinking = enable_thinking
         self.base_url, self.api_key_env = base_url, api_key_env
         self._client = client
         self.identity = {
@@ -125,6 +129,7 @@ class StructuredChatCodeProposer:
             "max_tokens": max_tokens,
             "request_timeout_s": request_timeout_s,
             "timeout_seconds": timeout_seconds,
+            "enable_thinking": enable_thinking,
             "max_attempts": 2,
             "instructions_digest": digest(_INSTRUCTIONS),
             "syntax_check_digest": digest(NATIVE_SYNTAX_CHECK),
@@ -231,16 +236,30 @@ class StructuredChatCodeProposer:
                     max_tokens=self.max_tokens,
                     response_format={"type": "json_object"},
                     timeout=min(remaining, self.request_timeout),
+                    **(
+                        {
+                            "extra_body": {
+                                "chat_template_kwargs": {"enable_thinking": self.enable_thinking}
+                            }
+                        }
+                        if self.enable_thinking is not None
+                        else {}
+                    ),
                 )
+                # Preserve truncation, refusal and reasoning evidence before
+                # rejecting the response. Failed Qwen calls can spend their
+                # entire budget thinking without producing any JSON content.
+                attempts.append(response.model_dump(mode="json"))
+                write_json(session / "attempts.json", attempts)
                 if time.monotonic() > deadline:
                     raise TimeoutError("Structured-chat response exceeded the total deadline")
                 if len(response.choices) != 1 or response.choices[0].finish_reason != "stop":
                     raise ValueError("Structured-chat proposer did not complete one response")
+                if response.choices[0].message.tool_calls or response.choices[0].message.refusal:
+                    raise ValueError("Structured-chat proposer returned tools or a refusal")
                 content = response.choices[0].message.content
                 if not isinstance(content, str):
                     raise ValueError("Structured-chat proposal has no JSON text")
-                attempts.append({"text": content, "response_id": response.id})
-                write_json(session / "attempts.json", attempts)
                 try:
                     value = parse_proposal(content, request)
                     break

@@ -225,6 +225,7 @@ algorithm:
     objective: Improve the allowed source using training feedback only.
     proposer:
       kind: structured_chat
+      enable_thinking: false
 ```
 
 The target model endpoint stays in `model`. The structured proposer uses chat
@@ -234,9 +235,54 @@ falls back to Codex. Codex authentication/reasoning options are rejected for thi
 provider. Node with TypeScript stripping and Bubblewrap are still required for
 network-isolated syntax checks; model access does not require the Codex CLI.
 
+For Qwen, explicitly set `enable_thinking: false` as above. The chat endpoint
+must support `chat_template_kwargs.enable_thinking` (for example vLLM). Omitting
+this option leaves the endpoint default intact for other OpenAI-compatible
+providers. This setting participates in replay identity. Raw model responses,
+including reasoning, usage and truncation, stay in private proposal diagnostics;
+a truncated or refused response cannot become a candidate.
+
 The controller records exact submitted bytes, attempts and syntax results, then
 uses the normal Diana candidate evaluation and independent promotion path.
 Syntax checks are not runtime-loading evidence or measured improvements. The
 proposer kind and prompt/check identities participate in durable search identity;
 changing them requires a new run. Existing population projection rules keep
 held-out records, evaluator gold and scorer credentials out of model messages.
+
+### Qwen runtime checks
+
+Validate the serving protocol separately from an optimizer benchmark. With an
+owned local Qwen service using the `qwen3_coder` tool parser and native token-ID
+responses, run:
+
+```bash
+export ALPHAHEBE_QWEN_BASE_URL=http://127.0.0.1:8000/v1
+export ALPHAHEBE_QWEN_MODEL=your-served-model-name
+export ALPHAHEBE_QWEN_CHECKPOINT=/absolute/exact/local/checkpoint
+python -m pytest tests/integrations/test_qwen_protocol.py -q
+# Also set ALPHADIANA_NATIVE_IMAGE to the installed immutable image digest.
+python -m pytest tests/integrations/diana/test_meta_harness_native.py -k qwen -q
+```
+
+The first check uses real model responses for structured proposals, a two-turn
+tool loop, exact local-template/server prompt-token agreement and finite native
+logprobs. The second asks that model for an actual Pi/DeepSeek source proposal,
+loads its exact bytes inside each native container, then tests independent
+promotion, resume and fresh-process replay after deleting the source directory.
+Its marker tasks are constructed integration fixtures, not benchmark gains.
+These opt-in tests skip when their endpoint or image is absent.
+
+Serving compatibility does not establish training compatibility. GRPO preflights
+the actual installed vLLM version, capture API and tool parser before allocating
+trainer workers; it does not silently substitute a newer installation for a
+selected 0.19.x profile. Use the pinned Apollo and its pinned verl in an isolated
+trainer environment. Do not upgrade a shared environment in place.
+
+SFT must use `torchrun --standalone` (or a unique explicit rendezvous ID). Rank
+zero initializes the output directory once; other ranks join only the same launch
+and request, even if rank zero has already written its files. Reusing a partial
+output directory is rejected. Global batches must divide into complete per-GPU
+microbatches; otherwise training fails before model allocation instead of dropping
+rows through the distributed loader. A passing protocol check still needs actual
+SFT/GRPO weight-update, export and held-out-evaluation evidence for the chosen
+checkpoint and training stack.

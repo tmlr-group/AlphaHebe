@@ -783,6 +783,12 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
     )
     if not isinstance(provider, str) or provider not in {"codex", "structured_chat"}:
         raise SpecificationError("optimizer.proposer.kind must be codex or structured_chat")
+    if (
+        provider == "structured_chat"
+        and "enable_thinking" in proposal_options
+        and type(proposal_options["enable_thinking"]) is not bool
+    ):
+        raise SpecificationError("optimizer.proposer.enable_thinking must be a boolean")
     proposer_class = CodexProposer if provider == "codex" else StructuredChatCodeProposer
     override_fields = {
         "reflection": {
