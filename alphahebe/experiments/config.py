@@ -935,9 +935,10 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
                 "training.harness_config.tensor_parallel_size must fit the selected GPUs "
                 "and divide their count for grpo"
             )
-        if training.max_new_tokens >= settings["max_model_len"]:
+        context_window = settings.get("context_window", settings["max_model_len"])
+        if training.max_new_tokens >= context_window:
             raise SpecificationError(
-                "training.max_new_tokens must leave room for a Pi prompt in max_model_len"
+                "training.max_new_tokens must leave room for a Pi prompt in context_window"
             )
     if training.python is None or not _inspected(Path.is_file, training.python, "training.python"):
         raise SpecificationError(

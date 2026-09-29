@@ -1222,6 +1222,25 @@ def test_deepseek_training_requires_matching_native_harness(checkpoint, algorith
         load_spec(config)
 
 
+def test_native_context_window_must_leave_training_prompt_room(checkpoint):
+    config = ale_model_arm(
+        "sft",
+        checkpoint=checkpoint,
+        harness="hebe_pi",
+        harness_config={
+            "image": "sha256:" + "d" * 64,
+            "inference_python": sys.executable,
+            "max_model_len": 16_384,
+            "context_window": 8_192,
+        },
+    )
+    with pytest.raises(SpecificationError, match="leave room.*context_window"):
+        load_spec(config)
+
+    config["training"]["harness_config"]["context_window"] = 8_193
+    assert load_spec(config).training.harness_config["context_window"] == 8_193
+
+
 def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
     from alphahebe.experiments import runner
 

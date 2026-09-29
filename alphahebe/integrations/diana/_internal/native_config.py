@@ -42,6 +42,12 @@ def validate_settings(settings):
             raise ValueError(f"{key} must be a positive integer")
     if type(settings.get("finalize_at_budget", False)) is not bool:
         raise ValueError("finalize_at_budget must be a boolean")
+    if "context_window" in settings:
+        context_window = settings["context_window"]
+        if type(context_window) is not int or context_window <= 0:
+            raise ValueError("context_window must be a positive integer")
+        if context_window > settings["max_model_len"]:
+            raise ValueError("context_window must not exceed max_model_len")
     fraction = settings["gpu_memory_utilization"]
     if type(fraction) not in (float, int) or not 0 < fraction < 1:
         raise ValueError("gpu_memory_utilization must be between zero and one")
@@ -103,6 +109,7 @@ def checkpoint_settings(config):
         "process_root",
         "inference_library_path",
         "system_prompt",
+        "context_window",
         "tensor_parallel_size",
         "tool_call_parser",
         "vllm_version",
