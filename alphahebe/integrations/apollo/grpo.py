@@ -74,7 +74,7 @@ def run_request(request):
     ):
         raise ValueError("GRPO output must be a new absolute directory outside the baseline")
     runtime = verify_runtime()
-    preflight_training("grpo")
+    preflight_training("grpo", lora=lora is not None)
 
     import ray
     import torch

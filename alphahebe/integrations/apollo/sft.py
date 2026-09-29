@@ -86,7 +86,7 @@ def run_request(request: dict) -> dict:
     if request["batch_size"] % (request["micro_batch_size"] * world_size):
         raise ValueError("SFT batch size must divide into complete per-GPU microbatches")
     runtime = verify_runtime()
-    preflight_training("sft")
+    preflight_training("sft", lora=lora is not None)
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
     model_path = validate_checkpoint(checkpoint)
     data_path = Path(request["batch_path"])

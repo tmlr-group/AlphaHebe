@@ -50,7 +50,7 @@ def run_job(body: dict) -> None:
     plan = request.sampling
     selection_identity = None
     harness = ModelHarnessConfig(**body["harness"]) if body["harness"] is not None else None
-    preflight_training(request.algorithm)
+    preflight_training(request.algorithm, lora=request.lora is not None)
     if request.algorithm == "sft":
         if body["harness"] is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
