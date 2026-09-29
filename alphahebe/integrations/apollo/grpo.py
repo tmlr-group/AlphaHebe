@@ -99,9 +99,14 @@ def run_request(request):
         raise ValueError("complete GRPO groups must divide global actor microbatches")
     native_settings = None
     if harness is not None and harness.name in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.apollo.opencode_rollout import capture_runtime_types
         from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 
         native_settings = checkpoint_settings(harness.config)
+        capture_runtime_types(
+            native_settings.get("vllm_version", "0.12.0"),
+            native_settings.get("tool_call_parser", "hermes"),
+        )
         parallel_size = native_settings.get("tensor_parallel_size", 1)
         if gpu_count % parallel_size:
             raise ValueError("Native tensor_parallel_size must divide the visible GPU count")

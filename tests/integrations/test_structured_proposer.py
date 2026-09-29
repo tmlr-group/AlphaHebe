@@ -71,11 +71,18 @@ def model(monkeypatch):
             assert not self.closed
             assert timeout_s > 0
             self.calls.append(json.loads(json.dumps(messages)))
-            return SimpleNamespace(
+            from openai.types.chat import ChatCompletion
+
+            return ChatCompletion(
                 id="fixture",
+                created=0,
+                model="local",
+                object="chat.completion",
                 choices=[
-                    SimpleNamespace(
-                        finish_reason="stop", message=SimpleNamespace(content=self.answers.pop(0))
+                    dict(
+                        index=0,
+                        finish_reason="stop",
+                        message=dict(role="assistant", content=self.answers.pop(0)),
                     )
                 ],
             )

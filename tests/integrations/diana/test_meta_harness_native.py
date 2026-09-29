@@ -1,4 +1,4 @@
-"""Basic Meta-Harness on actual Pi containers; optional live Codex proposer."""
+"""Native containers with fixture, live Codex or live Qwen source proposals."""
 
 import json
 import os
@@ -15,7 +15,7 @@ from tests.integrations.diana.test_native_harness import IMAGE, load_demo
 
 
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real Pi integration")
-@pytest.mark.parametrize("mode", ["fixture", "codex", "structured"])
+@pytest.mark.parametrize("mode", ["fixture", "codex", "structured", "qwen"])
 @pytest.mark.parametrize("harness", ["pi", "deepseek_harness"])
 def test_native_population_search_resume_and_source_free_replay(
     tmp_path, mode, harness, monkeypatch
@@ -23,6 +23,8 @@ def test_native_population_search_resume_and_source_free_replay(
     live_codex = mode == "codex"
     if live_codex and not os.environ.get("ALPHAHEBE_CODEX_SMOKE"):
         pytest.skip("Set ALPHAHEBE_CODEX_SMOKE=1 to spend one bounded Codex proposal")
+    if mode == "qwen" and not os.environ.get("ALPHAHEBE_QWEN_BASE_URL"):
+        pytest.skip("Set ALPHAHEBE_QWEN_BASE_URL and ALPHAHEBE_QWEN_MODEL for a real proposal")
     demo = load_demo()
     source = tmp_path / "source"
     source.mkdir()
@@ -108,11 +110,16 @@ def test_native_population_search_resume_and_source_free_replay(
                         "rationale": "Constructed marker fixture; no model quality claim",
                     }
                 )
-                return SimpleNamespace(
+                return openai.types.chat.ChatCompletion(
                     id="fixture",
+                    created=0,
+                    model="local",
+                    object="chat.completion",
                     choices=[
-                        SimpleNamespace(
-                            finish_reason="stop", message=SimpleNamespace(content=content)
+                        dict(
+                            index=0,
+                            finish_reason="stop",
+                            message=dict(role="assistant", content=content),
                         )
                     ],
                 )
@@ -145,9 +152,10 @@ def test_native_population_search_resume_and_source_free_replay(
             "promotion": evaluation("heldout"),
             "optimizer": {
                 "iterations": 2 if mode == "fixture" else 1,
-                "objective": "Improve this Pi extension: in session_start write CANDIDATE_GOOD "
-                "to /work/marker.txt. Only candidate.ts may change. "
-                "Keep the extension valid; the evaluator runs externally.",
+                "objective": "This is a constructed integration fixture, not an optimization "
+                "benchmark. Change the marker written to /work/marker.txt to CANDIDATE_GOOD. "
+                "Only candidate.ts may change. Preserve the existing native hook interface "
+                "and exports; the evaluator runs externally.",
                 "proposer": {
                     "model": os.environ.get("ALPHAHEBE_CODEX_MODEL", "gpt-5.6-sol"),
                     "base_url": os.environ.get(
@@ -166,6 +174,16 @@ def test_native_population_search_resume_and_source_free_replay(
                 "base_url": "http://unused/v1",
                 "api_key_env": "FIXTURE_KEY",
                 "timeout_seconds": 30,
+            }
+        if mode == "qwen":
+            config["optimizer"]["proposer"] = {
+                "kind": "structured_chat",
+                "model": os.environ["ALPHAHEBE_QWEN_MODEL"],
+                "base_url": os.environ["ALPHAHEBE_QWEN_BASE_URL"],
+                "api_key_env": "ALPHAHEBE_QWEN_API_KEY",
+                "enable_thinking": False,
+                "max_tokens": 2048,
+                "timeout_seconds": 180,
             }
         if live_codex and os.environ.get("ALPHAHEBE_CODEX_AUTH_FILE"):
             options = config["optimizer"]["proposer"]
