@@ -61,6 +61,7 @@ class AgentWorkflowOptimizer:
         max_tool_calls=128,
         trial_timeout_s=180.0,
         gepa_config=None,
+        read_only_context=None,
     ):
         if method not in {"gepa", "meta-harness", "auto"}:
             raise ValueError("Agent method must be gepa, meta-harness or auto")
@@ -93,6 +94,17 @@ class AgentWorkflowOptimizer:
         self.seed, self.max_tool_calls = seed, max_tool_calls
         self.trial_timeout_s = trial_timeout_s
         self.gepa_config = gepa_config
+        if read_only_context is not None and (
+            not isinstance(read_only_context, dict)
+            or any(
+                not isinstance(name, str) or not name or not isinstance(text, str)
+                for name, text in read_only_context.items()
+            )
+        ):
+            raise ValueError("read_only_context must map nonempty names to text")
+        # Caller explicitly authorizes this context for the optimizer, not the
+        # target. Never infer permission from files being present in a snapshot.
+        self.read_only_context = copy.deepcopy(read_only_context or {})
         if gepa_config is not None:
             from alphahebe.optimizer.gepa import GEPASearchConfig, native_helpers
 
@@ -129,6 +141,7 @@ class AgentWorkflowOptimizer:
             "evaluation_unit": "complete-search-envelope",
             "feedback_projection": self.feedback_identity,
             "mutable_files": sorted(self.adapter.files(incumbent)),
+            "read_only_context_sha256": digest(self.read_only_context),
         }
         if self.gepa_config is not None:
             from alphahebe.methods.gepa.provenance import backend_identity
@@ -574,6 +587,13 @@ class _ToolState:
                 "Read only the candidate's allowlisted mutable files.",
                 {"candidate_id": _TEXT},
                 self._read,
+            ),
+            (
+                "read_context",
+                "Read explicitly authorized, immutable reference context. "
+                "These files are not proposal targets or evaluation feedback.",
+                {},
+                lambda args: {"files": copy.deepcopy(self.owner.read_only_context)},
             ),
             (
                 "read_evidence",

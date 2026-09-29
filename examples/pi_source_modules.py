@@ -24,12 +24,10 @@ from alphahebe.integrations.diana.container_source import DockerSourceRunner
 from alphahebe.integrations.diana.source import SourceArtifactAdapter
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.source import (
-    SourceMutationPolicy,
-    SourceSelector,
     SourceTree,
     SourceWorkspaceMaterializer,
 )
-from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.integrations.target_workspace import TargetWorkspace
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository
@@ -160,9 +158,10 @@ def run(args):
     repository = RunRepository(output / "history")
     run_id = "source-modules"
     revision = digest(SEED)[:40]
-    policy = SourceMutationPolicy(
-        frozenset(SourceSelector(p, "replace_file") for p in ("workflow.py", "tools.py"))
+    workspace = TargetWorkspace(
+        revision, ("workflow.py", "tools.py"), ("main.py",), "main.py", "solve"
     )
+    policy = workspace.materializer().policy
     adapter = SourceArtifactAdapter(repository, run_id, revision=revision, policy=policy)
     identity = {
         "runtime": runner.identity,
@@ -172,7 +171,8 @@ def run(args):
         "iterations": args.iterations,
     }
     repository.create_run(run_id, identity)
-    baseline = adapter.seed(SourceTree(revision, {p: s.encode() for p, s in SEED.items()}))
+    snapshot = workspace.snapshot(SourceTree(revision, {p: s.encode() for p, s in SEED.items()}))
+    baseline = adapter.seed(snapshot)
     leaves = [Collect(adapter, runner, (row,), output / "search") for row in TRAIN]
     rows = {str(i): (leaf, leaf.feedback) for i, leaf in enumerate(leaves)}
     collector = TaskBatchCollector({"train": rows, "selection": rows}, identity=identity)
@@ -180,7 +180,8 @@ def run(args):
     optimizer = AgentWorkflowOptimizer(
         method=args.method,
         session=session,
-        artifact_adapter=SourceFileAdapter(adapter.materializer),
+        artifact_adapter=workspace.adapter(),
+        read_only_context=workspace.context(snapshot),
         objective=(
             "Repair this public arithmetic target harness. main.py is fixed and calls "
             "workflow.execute(request). request contains integer start and an ordered "

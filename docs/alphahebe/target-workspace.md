@@ -1,0 +1,87 @@
+# Target workspace and controlled services
+
+AlphaHebe changes candidates, not the consumer checkout. The caller supplies a
+revision-pinned `SourceTree`, `TargetWorkspace`, trusted runtime/service bindings,
+and an independent scorer. None of these contracts name a business domain.
+
+## Exposure and mutation
+
+`TargetWorkspace` declares exact mutable and read-only paths, a Python entrypoint
+and function. Its snapshot excludes every unlisted path. Existing protected and
+secret path checks apply to both exposure classes; reference access is not a
+secret-read permission. Missing files, overlap, invalid Python and non-UTF-8
+content fail before model invocation.
+
+Use `workspace.adapter()` for candidate proposals and
+`read_only_context=workspace.context(seed)` in `AgentWorkflowOptimizer`. Its
+`read_context` tool serves detached references and its journal identity includes
+their digest. GEPA and Meta-Harness use the same fixed mutable components; auto
+mode can choose/switch methods without gaining additional file permissions.
+The existing source artifact adapter validates candidate diffs again when
+retaining them. Context is explicitly authorized by the caller; the optimizer
+does not discover arbitrary files from the host.
+
+`workspace.execute` sends only the declared Python files and caller-projected
+public input to a runtime. Markdown references are optimizer-only. This adapter
+does not support runtime data files, package installation, or file creation and
+deletion. Dependencies belong in the immutable container image. Other language
+or execution adapters remain separate; this is not a universal Python-only
+restriction on AlphaHebe.
+
+## Model-using Python workflows
+
+Wrap `DockerSourceRunner` in `ServiceSourceRunner`. Bind named `HostService`
+callbacks outside the candidate, with an explicit identity for model/provider,
+settings and request schema. A callback validates the entire untrusted payload
+and enforces the supplied transport timeout. Endpoints, credentials, scorer
+answers and tool implementations with host privileges never come from candidates.
+
+Candidate code uses `from hebe_services import call`, then
+`call("authorized-name", payload)`. This is a deterministic continuation protocol:
+
+1. A fresh offline, resource-limited container requests a named service.
+2. The host validates its authorization/size/budget and invokes the trusted callback.
+3. A new container replays the candidate with **only that execution's** recorded
+   responses. Identical prefix requests reuse responses; they do not call models
+   again. The first new call continues the process.
+4. Final output is untrusted and scored independently outside the candidate.
+
+Branching, loops and changed tool implementation are possible within declared
+source files. Computation between calls must be deterministic. Random/time-based
+replay divergence is an error, not a silent retry. There is no persistent external
+side effect or arbitrary network access. This is not an interactive general OS
+agent runtime. Candidate code could fabricate output; it cannot fabricate an
+independent passing score or a host-recorded model call.
+
+`max_calls` bounds host invocations; each container and callback has its own
+deadline. The enclosing evaluator must budget for all continuations. AlphaHebe
+does not pretend it can interrupt arbitrary synchronous Python callbacks.
+`on_event` can persist service start/completion/failure before side effects;
+protect these records as experiment data. They must not be committed when they
+contain private tasks. A transport or candidate failure raises, never becoming a
+normal zero-score observation.
+
+## Public acceptance
+
+`examples/pi_source_modules.py` uses the workspace contract with real Pi
+optimization and separately scored mutable workflow/tool code.
+`examples/service_source_smoke.py` checks real model access through the source
+runner. It uses public constructed inputs and explicitly supplied credentials:
+
+```sh
+python examples/service_source_smoke.py --image sha256:YOUR_IMAGE_DIGEST \
+  --sdk-path /path/to/node_modules/@earendil-works/pi-coding-agent \
+  --codex-auth-file /path/to/authorized/auth.json --model YOUR_MODEL \
+  --output /private/run/service-smoke.json
+```
+
+This checks candidate effectiveness, not benchmark quality. The baseline requests
+`ALPHA`; the changed workflow requests `BETA`. Each gets a fresh target Pi session,
+no optimizer Skills/history, and one actual model call. The Docker regression also
+checks a two-call workflow and a changed arithmetic operation with distinct
+containers and no duplicate service invocation.
+
+Business acceptance additionally requires authorized upstream inputs for every
+optimized component and an approved isolated runtime. A frozen downstream input
+alone cannot prove that an upstream component was rerun. Those gates remain
+consumer-specific configuration/evidence, not framework code.
