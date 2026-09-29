@@ -326,6 +326,19 @@ Install a FlashAttention build matching Torch, then check the dependency resolve
 and actual trainer imports before sampling. See Apollo's `INSTALL.md` for the
 official source and its V0 task-runner interface.
 
+When installing the nested Diana/Apollo checkouts from the Hebe repository,
+use setuptools' path-based editable mode so the enclosing submodule directories
+cannot shadow the installed packages as namespace packages:
+
+```bash
+python -m pip install --config-settings editable_mode=compat \
+  -e ./alphadiana -e ./alphaapollo -e ./alphaapollo/third_party/verl
+python -m pip check
+```
+
+Install the Hebe wheel into that trainer environment, and verify its imports and
+pin metadata outside the source checkout as well as through the standard CLI.
+
 Both SFT and native GRPO initialize the model in FP32 so Qwen's RoPE buffers
 are not rounded by an early whole-model cast. This increases initialization
 memory, including for LoRA; large-model serving results do not establish that
