@@ -115,7 +115,9 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     assert recorded["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
 
 
-def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dtype", ["bfloat16", "float32"])
+@pytest.mark.parametrize("harness_name", ["hebe_pi", "hebe_deepseek"])
+def test_native_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch, dtype, harness_name):
     import os
     import sys
 
@@ -143,17 +145,19 @@ def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
     value["micro_batch_size"] = 1
     value["lora"] = [8, 16]
     value["harness"] = {
-        "name": "hebe_pi",
+        "name": harness_name,
         "config": {
             "image": "sha256:" + "0" * 64,
             "inference_python": sys.executable,
-            "vllm_version": "0.19.0",
+            "vllm_version": "0.19.1",
             "tool_call_parser": "qwen3_coder",
-            "gdn_prefill_backend": "triton",
+            "inference_dtype": dtype,
             "tensor_parallel_size": 2,
             "max_model_len": 128,
         },
     }
+    if dtype == "bfloat16":
+        value["harness"]["config"]["gdn_prefill_backend"] = "triton"
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
     monkeypatch.setattr(ray, "is_initialized", lambda: False)
@@ -163,7 +167,11 @@ def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
 
     def stop(**kwargs):
         assert kwargs["num_gpus"] == 2
-        assert "VLLM_ATTENTION_BACKEND" not in kwargs["runtime_env"]["env_vars"]
+        if dtype == "float32":
+            assert kwargs["runtime_env"]["env_vars"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
+            assert kwargs["runtime_env"]["env_vars"]["NVIDIA_TF32_OVERRIDE"] == "0"
+        else:
+            assert "VLLM_ATTENTION_BACKEND" not in kwargs["runtime_env"]["env_vars"]
         raise BeforeLaunch
 
     monkeypatch.setattr(ray, "init", stop)
@@ -176,15 +184,19 @@ def test_pi_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch):
     assert config.actor_rollout_ref.model.lora_alpha == 16
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == 2
     assert config.actor_rollout_ref.rollout.tensor_model_parallel_size == 2
-    assert config.actor_rollout_ref.rollout.dtype == "bfloat16"
-    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == "bfloat16"
+    assert config.actor_rollout_ref.rollout.dtype == dtype
+    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == dtype
+    if dtype == "float32":
+        assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
+        assert config.actor_rollout_ref.model.override_config.attn_implementation == "sdpa"
     assert config.actor_rollout_ref.actor.fsdp_config.param_offload is True
     assert list(config.actor_rollout_ref.actor.checkpoint.save_contents) == ["hf_model"]
     assert config.actor_rollout_ref.rollout.load_format == "safetensors"
     assert config.actor_rollout_ref.rollout.layered_summon is True
-    assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
-        "gdn_prefill_backend": "triton"
-    }
+    if dtype == "bfloat16":
+        assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
+            "gdn_prefill_backend": "triton"
+        }
 
 
 def test_live_collector_keeps_declared_harness_imports(tmp_path):

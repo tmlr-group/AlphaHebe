@@ -35,6 +35,8 @@ class CheckpointServer:
             if key in {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CUDA_VISIBLE_DEVICES"}
         }
         env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_API_KEY=self.key)
+        if self.settings.get("inference_dtype") == "float32":
+            env.update(VLLM_ATTENTION_BACKEND="FLEX_ATTENTION", NVIDIA_TF32_OVERRIDE="0")
         if self.settings.get("inference_library_path"):
             env["LD_LIBRARY_PATH"] = self.settings["inference_library_path"]
         version = subprocess.check_output(
@@ -69,7 +71,7 @@ class CheckpointServer:
             "--port",
             str(port),
             "--dtype",
-            "bfloat16",
+            self.settings.get("inference_dtype", "bfloat16"),
             "--tensor-parallel-size",
             str(parallel_size),
             "--max-model-len",
