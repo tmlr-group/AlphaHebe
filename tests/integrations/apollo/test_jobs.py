@@ -166,6 +166,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
         ),
     )
     monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker, "preflight_training", lambda _: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *args, **kwargs: batch)
     monkeypatch.setattr(
         job_worker.subprocess, "run", lambda *args, **kwargs: pytest.fail("trainer must not launch")
@@ -225,6 +226,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     clock = iter((10.0, 12.5))
     monkeypatch.setattr(job_worker, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker, "preflight_training", lambda _: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *a, **k: batch)
 
     def native_result():
@@ -298,3 +300,35 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         assert receipt["cost"] == asdict(result.cost)
         if algorithm == "sft":
             assert receipt["selection"]["selected_count"] == 1
+
+
+def test_dependency_preflight_failure_does_not_start_sampling(tmp_path, monkeypatch):
+    from alphahebe.integrations.apollo import job_worker, provenance
+
+    request, backend = request_and_backend(tmp_path)
+    output = tmp_path / "preflight-job"
+    output.mkdir()
+    monkeypatch.chdir(output)
+    monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+
+    def broken_import(name):
+        raise ImportError("FlashAttention built against a different Torch")
+
+    monkeypatch.setattr(provenance, "import_module", broken_import)
+    monkeypatch.setattr(
+        job_worker.DianaTrainingSampler,
+        "sample",
+        lambda *a, **k: pytest.fail("sampling must not start with a broken trainer"),
+    )
+    with pytest.raises(RuntimeError, match="before sampling"):
+        job_worker.run_job(
+            {
+                "schema": "alphahebe.training-job.v2",
+                "job_id": "preflight-test",
+                "request": asdict(request),
+                "training_envelope": asdict(backend.envelope),
+                "output_dir": str(output),
+                "harness": asdict(backend.harness),
+            }
+        )
+    assert not list(output.iterdir())

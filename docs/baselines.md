@@ -293,3 +293,10 @@ microbatches; otherwise training fails before model allocation instead of droppi
 rows through the distributed loader. A passing protocol check still needs actual
 SFT/GRPO weight-update, export and held-out-evaluation evidence for the chosen
 checkpoint and training stack.
+
+The worker also imports the actual trainer and FlashAttention extension before
+collecting trajectories. A version string does not establish CUDA-extension ABI
+compatibility: a FlashAttention binary built for another Torch can fail with an
+`undefined symbol` error. Rebuild/install the matching extension in the isolated
+trainer, preserving the original shared environment. The preflight retains the
+underlying import error and publishes no successful training receipt.

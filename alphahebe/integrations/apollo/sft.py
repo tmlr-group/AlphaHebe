@@ -19,7 +19,7 @@ from pathlib import Path
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo.lora_export import export_lora_checkpoint
-from alphahebe.integrations.apollo.provenance import verify_runtime
+from alphahebe.integrations.apollo.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
 from alphahebe.search.model.selection import SFTDataset
 
@@ -86,6 +86,7 @@ def run_request(request: dict) -> dict:
     if request["batch_size"] % (request["micro_batch_size"] * world_size):
         raise ValueError("SFT batch size must divide into complete per-GPU microbatches")
     runtime = verify_runtime()
+    preflight_training("sft")
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
     model_path = validate_checkpoint(checkpoint)
     data_path = Path(request["batch_path"])
