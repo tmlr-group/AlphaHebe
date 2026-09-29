@@ -297,8 +297,8 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `89ca48819ed81b28bb64967aa0f095c84eb2a0fb`; its own verl gitlink
-is `805a28e9a36100606c9f76731eaa7924a74026ab` from the `tsrigo/verl` integration fork.
+Apollo is pinned at `bb6bac32425ca252b42faea835bfa478ba5d9ff1`; its own verl gitlink
+is `46315007ccdffec2360a5f98a14b9dbe66ad5933` from the `tsrigo/verl` integration fork.
 This published fix preserves model-initialized buffers during FSDP parameter casts:
 rounding FP32 RoPE frequencies to BF16 changes the policy before training. It is
 not a claim that this integration fork has been merged upstream. The fork also
