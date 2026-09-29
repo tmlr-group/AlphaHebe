@@ -272,6 +272,13 @@ promotion, resume and fresh-process replay after deleting the source directory.
 Its marker tasks are constructed integration fixtures, not benchmark gains.
 These opt-in tests skip when their endpoint or image is absent.
 
+The 35B recipes reserve 65% per GPU for TP=2 serving on 80-GiB A800s.
+A real Qwen3.6-35B-A3B load used about 32.86 GiB per GPU: the old 35%
+setting failed with negative KV-cache capacity even at an 8,192-token limit.
+The 65% profile started and served real requests. This is serving evidence,
+not proof that all training/context-size combinations fit; revalidate the
+selected model, sequence lengths and colocated trainer before a benchmark.
+
 Serving compatibility does not establish training compatibility. GRPO preflights
 the actual installed vLLM version, capture API and tool parser before allocating
 trainer workers; it does not silently substitute a newer installation for a
