@@ -222,10 +222,9 @@ def run_request(request):
         dtype = native_settings.get("inference_dtype", "bfloat16")
         overrides["actor_rollout_ref.rollout.dtype"] = dtype
         overrides["actor_rollout_ref.model.enable_gradient_checkpointing"] = True
-        # verl defaults the FSDP actor load to fp32, which materializes a full
-        # 35B model on each GPU before sharding. Match the Pi BF16 rollout and
-        # keep initial parameter materialization within the selected GPUs.
-        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = dtype
+        # Keep initialization in FP32 even for BF16 rollout/computation: casting
+        # the whole model earlier irreversibly rounds Qwen's RoPE buffers.
+        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = "float32"
         if dtype == "float32":
             overrides["actor_rollout_ref.model.override_config"] = {"attn_implementation": "sdpa"}
             if native_settings.get("vllm_version", "0.12.0") != "0.12.0":

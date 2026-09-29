@@ -311,9 +311,26 @@ adapter at that boundary; 0.18.1 preserves it. The CPU-only probe restores the
 caller's random state and checks tensor values, not just key names. Training
 provenance records PEFT, FlashAttention and vLLM versions, including absence.
 
-The recipes select vLLM 0.19.1, tested with the 35B model at the configured
-49,152-token context limit. Resolving a serving profile does not certify the
-complete trainer dependency set: the pinned verl declares NumPy <2 while
-vLLM's OpenCV dependency requires NumPy >=2 on Python 3.12. Record that resolver
-conflict separately from experimental runtime checks; do not describe an overlay
-environment as a clean, supported installation.
+The recipes select vLLM 0.19.1. The 35B serving check at 49,152 tokens is separate
+from training acceptance. The trainer now pins unmodified official verl v0.9.1
+(`1876b06d0a3e4e71e06230be10af14492ca8a75b`), which permits NumPy 2 and
+contains the FP32 synchronization and explicit-false CLI fixes. No personal
+verl fork or runtime patch installation is required. This is an explicit
+dependency upgrade from the older official `74cebc50` pin.
+
+For the isolated Python 3.12 CUDA profile, resolve Torch 2.10.0, vLLM 0.19.1,
+Transformers 5.10.2, tokenizers 0.22.2, PEFT 0.18.1 and NumPy 2.2.6 together
+with the pinned Apollo/verl checkouts. Official verl requires Transformers
+`>=5.5.3,!=5.6.0,<5.11`; the earlier 5.17.0 environment is not this profile.
+Install a FlashAttention build matching Torch, then check the dependency resolver
+and actual trainer imports before sampling. See Apollo's `INSTALL.md` for the
+official source and its V0 task-runner interface.
+
+Both SFT and native GRPO initialize the model in FP32 so Qwen's RoPE buffers
+are not rounded by an early whole-model cast. This increases initialization
+memory, including for LoRA; large-model serving results do not establish that
+the same GPUs can train it. BF16 computation/rollout remains a separate setting,
+and GRPO retains its likelihood parity gate. Published full-weight exports set
+their HF auto-load dtype from the actual saved tensors before artifact capture;
+raw trainer output remains intact. Mixed/quantized full-weight exports are
+rejected instead of silently narrowing their weights.
