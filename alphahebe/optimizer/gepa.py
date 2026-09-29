@@ -146,6 +146,9 @@ class GEPAToolState(_ToolState):
                 timeout_s=self.owner.trial_timeout_s,
                 batch=batch,
             )
+            # A projector can mutate nested diagnostic lists in place. Snapshot
+            # evaluator-owned observations before calling that extension point.
+            canonical = copy.deepcopy(dict(measured.diagnostics))
             projected = (
                 self.owner.feedback(measured) if self.owner.feedback else dict(measured.diagnostics)
             )
@@ -158,7 +161,6 @@ class GEPAToolState(_ToolState):
                 raise ValueError("Batch scores must correspond to every requested occurrence")
             scores = [_finite(x, "batch score") for x in scores]
             # Projections can enrich reflection but never redefine measurements.
-            canonical = measured.diagnostics
             if (
                 digest(canonical.get("batch")) != digest(asdict(batch))
                 or canonical.get("scores") != scores

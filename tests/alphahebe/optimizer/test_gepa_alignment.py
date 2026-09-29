@@ -462,9 +462,10 @@ def test_matches_pinned_native_engine_for_mutations_and_merge():
 
 
 @pytest.mark.parametrize("field", ["scores", "evidence_ids", "batch"])
-def test_projection_cannot_replace_authoritative_observations(field):
+@pytest.mark.parametrize("in_place", [False, True])
+def test_projection_cannot_replace_authoritative_observations(field, in_place):
     def projection(trial):
-        data = copy.deepcopy(dict(trial.diagnostics))
+        data = trial.diagnostics if in_place else copy.deepcopy(dict(trial.diagnostics))
         if field == "batch":
             data[field]["example_ids"] = ("wrong",)
         else:
