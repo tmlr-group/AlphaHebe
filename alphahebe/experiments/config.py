@@ -77,6 +77,7 @@ _TRAINING_KEYS = {
     "harness_config",
     "timeout_seconds",
     "library_path",
+    "allocator_strategy",
     "total_steps",
     "learning_rate",
     "micro_batch_size",
@@ -157,6 +158,7 @@ class TrainingSpec:
     harness_config: dict[str, Any] = field(default_factory=dict)
     timeout_seconds: float = 86400.0
     library_path: str | None = None
+    allocator_strategy: str = "default"
     total_steps: int = 2
     learning_rate: float = 1e-6
     micro_batch_size: int = 8
@@ -481,6 +483,14 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             raise SpecificationError("training.lora must map rank and alpha to positive integers")
         else:
             lora = (lora_raw["rank"], lora_raw["alpha"])
+        allocator_strategy = training_raw.get("allocator_strategy", "default")
+        if type(allocator_strategy) is not str or allocator_strategy not in {
+            "default",
+            "expandable_segments",
+        }:
+            raise SpecificationError(
+                "training.allocator_strategy must be default or expandable_segments"
+            )
         training = TrainingSpec(
             python=_optional_str(training_raw.get("python"), "training.python"),
             gpu=_identifier(training_raw.get("gpu", "0"), "training.gpu"),
@@ -494,6 +504,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 training_raw.get("timeout_seconds", 86400), "training.timeout_seconds"
             ),
             library_path=_optional_str(training_raw.get("library_path"), "training.library_path"),
+            allocator_strategy=allocator_strategy,
             total_steps=_positive_int(training_raw.get("total_steps", 2), "training.total_steps"),
             learning_rate=_positive_float(
                 training_raw.get("learning_rate", 1e-6), "training.learning_rate"

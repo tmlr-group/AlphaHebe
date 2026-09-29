@@ -230,6 +230,12 @@ result = ModelOptimizationController(repository, trainer, evaluator).run("run-00
 For a Conda-based trainer, pass its required `library_path` explicitly; never
 modify global loader settings. Only the selected GPU and a restricted environment
 enter the worker; ambient credentials and PYTHONPATH are not inherited.
+For a memory-constrained multi-GPU run, set
+`training.allocator_strategy: expandable_segments` in the experiment YAML (or
+pass `allocator_strategy="expandable_segments"` to `ApolloTrainingBackend`).
+This records the choice in training identity and sets only
+`PYTORCH_ALLOC_CONF=expandable_segments:True` for the owned worker. The default
+does not set a PyTorch allocator override.
 
 To inspect or export a committed version:
 

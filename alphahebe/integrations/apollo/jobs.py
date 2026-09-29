@@ -37,6 +37,7 @@ class ApolloTrainingBackend:
         harness: ModelHarnessConfig | None = None,
         timeout_seconds: float = 1800,
         library_path: str | None = None,
+        allocator_strategy: str = "default",
     ):
         self.python = Path(python).absolute()
         if not self.python.is_file() or not os.access(self.python, os.X_OK):
@@ -55,11 +56,17 @@ class ApolloTrainingBackend:
             raise ValueError("training timeout must be positive and finite")
         if training_envelope.credential_env:
             raise ValueError("local model training does not accept credential injection")
+        if type(allocator_strategy) is not str or allocator_strategy not in {
+            "default",
+            "expandable_segments",
+        }:
+            raise ValueError("unsupported torch allocator strategy")
         self.root = Path(output_root).absolute()
         self.envelope = training_envelope
         self.gpu = gpu
         self.timeout = timeout_seconds
         self.library_path = library_path
+        self.allocator_strategy = allocator_strategy
         if harness is not None and not isinstance(harness, ModelHarnessConfig):
             raise TypeError("harness must be a ModelHarnessConfig")
         self.harness = harness
@@ -73,6 +80,7 @@ class ApolloTrainingBackend:
             "gpu": self.gpu,
             "timeout_seconds": self.timeout,
             "library_path": self.library_path,
+            "allocator_strategy": self.allocator_strategy,
             "training": self.envelope.public_identity(),
             "harness_digest": self.harness.digest if self.harness is not None else None,
         }
@@ -116,6 +124,8 @@ class ApolloTrainingBackend:
         )
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
+        if self.allocator_strategy == "expandable_segments":
+            env["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
         with (output / "job.log").open("xb") as log:
             process = subprocess.Popen(
                 [str(self.python), "-m", "alphahebe.integrations.apollo.job_worker", str(path)],
