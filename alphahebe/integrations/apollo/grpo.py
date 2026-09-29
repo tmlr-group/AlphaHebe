@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
-from alphahebe.integrations.apollo.provenance import verify_runtime
+from alphahebe.integrations.apollo.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import validate_checkpoint
@@ -74,6 +74,7 @@ def run_request(request):
     ):
         raise ValueError("GRPO output must be a new absolute directory outside the baseline")
     runtime = verify_runtime()
+    preflight_training("grpo")
 
     import ray
     import torch

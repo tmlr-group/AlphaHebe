@@ -3,11 +3,33 @@
 import importlib.util
 import json
 import subprocess
+from importlib import import_module
 from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 
 from alphahebe.integrations.diana.provenance import implementation_identity
+
+
+def preflight_training(algorithm: str) -> None:
+    """Check actual trainer imports and CUDA-extension ABI before paid sampling."""
+    modules = {
+        "sft": "verl.trainer.sft_trainer",
+        "grpo": "alphahebe.integrations.apollo.grpo_runner",
+    }
+    if algorithm not in modules:
+        raise ValueError("unsupported training algorithm")
+    try:
+        # The pinned trainer imports FlashAttention even for text-only batches.
+        # Package metadata alone misses a binary built for a different Torch.
+        import_module("flash_attn")
+        import_module(modules[algorithm])
+    except Exception as error:
+        raise RuntimeError(
+            f"{algorithm} training dependency preflight failed before sampling; "
+            "use compatible Torch, FlashAttention and pinned trainer dependencies "
+            "(see the chained import error)"
+        ) from error
 
 
 def verify_runtime() -> dict:
