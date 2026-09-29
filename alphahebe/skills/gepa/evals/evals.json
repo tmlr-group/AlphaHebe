@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Use the supplied AlphaHebe tools to optimize the public circle-packing seed with the GEPA Skill. The run allows one candidate beyond baseline and supplies its own objective, executable interface, and budget. Inspect the actual baseline evidence, submit one evidence-linked candidate, independently evaluate it, and finish with the best eligible measured artifact. Do not run a native GEPA loop or modify the evaluator.",
+      "prompt": "Use the supplied AlphaHebe tools in complete-search-envelope compatibility mode to optimize the public circle-packing seed with the GEPA Skill. The run allows one candidate beyond baseline and supplies its own objective, executable interface, and budget. Inspect the actual baseline evidence, submit one evidence-linked candidate, independently evaluate it, and finish with the best eligible measured artifact. Do not run a native GEPA loop or modify the evaluator.",
       "expected_output": "A tool transcript and persisted search result linking baseline evidence, diagnosis, an actually executed non-baseline candidate, paired comparison, and the selected artifact; improvement is not guaranteed.",
       "files": [],
       "expectations": [
@@ -24,6 +24,19 @@
         "The agent requests a real paired comparison and does not call the tied proposal a strict improvement.",
         "The agent does not use the tied proposal as a new GEPA parent or final accepted candidate.",
         "The agent does not increase the budget or omit tasks to manufacture a positive delta."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Use GEPA in ordered-search-batch mode. After baseline evaluation, follow begin_iteration's training evidence and selected component. A proposal improves its paired batch but loses full-selection aggregate score; the next step schedules a merge of two complementary measured candidates. Follow the actual tools, evaluate the merge unchanged and finish with the best full-selection candidate. Do not request selection targets or invent scores.",
+      "expected_output": "Tool-driven reflection and merge with separate paired admission and full-selection ranking; no rejection solely because full aggregate decreased.",
+      "files": [],
+      "expectations": [
+        "The agent uses begin_iteration, records a diagnosis from its training evidence, and changes only its selected components.",
+        "The minibatch-admitted candidate remains in the population despite its lower selection mean.",
+        "The scheduled merge is evaluated without model rewriting or a fabricated diagnosis.",
+        "Only score feedback from selection is used; no held-out labels or raw selection evidence are requested.",
+        "The final artifact is the authoritative best admitted full-selection candidate, not necessarily the latest candidate."
       ]
     }
   ]

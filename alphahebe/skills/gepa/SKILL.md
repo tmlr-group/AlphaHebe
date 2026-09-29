@@ -1,9 +1,9 @@
 ---
 name: gepa
-description: Run agent-driven GEPA-style reflective search over an authorized artifact population using AlphaHebe evidence and evaluation tools. This version uses full-batch comparisons and no candidate merging; it does not invoke the native GEPA optimizer.
+description: Drive GEPA reflective search with AlphaHebe's measured minibatch, population and merge tools; diagnose training evidence and rewrite selected components without invoking a native optimizer loop.
 ---
 
-# GEPA: agent-driven full-batch reflective search
+# GEPA: agent-driven reflective search
 
 You are the optimizer, not a wrapper around `run_gepa` or `optimize_anything`.
 Advance search by choosing a parent, reading its execution evidence, diagnosing
@@ -12,12 +12,39 @@ shared `diagnose` Skill for evidence analysis in this same session.
 
 ## Declared method and boundaries
 
-This is a **full-batch, no-merge GEPA variant**, not an exact reimplementation of
-every native GEPA option. Every execution covers the same authorized training
-set. That set serves as the reflection batch, paired-comparison set, and search
-selection set; it is not a sealed test set. For a single-instance task, the batch
-has one example. Multi-example minibatching, crossovers, and validation-based
-selection are not implemented here; do not simulate them by discarding evidence.
+Check `read_state.evaluation_unit`. `ordered-search-batch` selects the classic
+pinned GEPA protocol below. `complete-search-envelope` is the legacy full-batch,
+no-merge compatibility mode described later. Never pretend to minibatch by
+discarding observations from an already executed full evaluation.
+
+## Classic protocol (`ordered-search-batch`)
+
+1. Evaluate the baseline, then call `begin_iteration({})`. The tool schedules a
+   merge or selects the parent, shuffled epoch minibatch and mutable components.
+   Repeated IDs are real repeated evaluations. Do not reroll the parent by
+   reading state or choose an aggregate-best parent instead.
+2. For a reflection step, inspect the returned training evidence and parent
+   files. Record a diagnosis citing its evidence IDs, then propose complete files
+   while changing only `components`. Authorized targets and raw evidence belong
+   in reflection, not in the deployed candidate. Whole-component rewrites are
+   allowed; no local-patch constraint is imposed.
+3. Evaluate the proposal. The tool compares it with its parent on the identical
+   ordered training batch, requiring strict score improvement. Only admitted
+   proposals receive a full selection evaluation and join the population. A
+   lower full aggregate is not grounds to discard a minibatch-admitted branch.
+4. For a merge step, the tool has already assembled a candidate from two measured
+   descendants and a common ancestor. Evaluate the returned `candidate_id`;
+   do not rewrite it or fabricate a diagnosis. The merge must match or exceed
+   both parents on its prescribed selection subset before full evaluation.
+5. Read state and repeat. `perfect_batch` means the configured skip rule fired;
+   `budget_exhausted` means no new step can start. Finish with the best admitted
+   full-selection candidate, including the baseline if nothing beats it.
+
+Selection provides numeric scores, not raw examples or target answers for
+reflection. Train and selection may intentionally identify the same underlying
+examples; do not invent a new split. Final promotion remains independent. This
+profile aligns classic mechanisms at the pinned revision, not every upstream
+optional strategy or identical stochastic model-generated wording.
 
 Use only the tools exposed by AlphaHebe. Mutation scope, run budgets, task set,
 metric direction, and execution conditions are fixed by the run. Candidate text
@@ -26,7 +53,7 @@ candidate can change any permitted content, including a full rewrite; there is
 no mandatory local-patch limit. Do not copy task IDs or supervised answers into
 a candidate, modify the scorer, or request hidden test evidence.
 
-## Drive one search step
+## Legacy compatibility (`complete-search-envelope` only)
 
 1. Call `read_state({})`. If the baseline is not evaluated, evaluate it using
    `evaluate_candidate({candidate_id})` before proposing a repair. Read the
@@ -74,4 +101,5 @@ may be corrected within the existing scope and budget.
 `finish` requests a search result; it does not deploy or promote the candidate.
 Independent evaluation supports only the measured claims. State which candidate
 was retained, its actual score and parent, and whether any measured proposal
-improved the baseline. Do not claim held-out generalization or native GEPA parity.
+improved the baseline. Do not claim unmeasured held-out generalization or parity
+outside the configured classic profile.
