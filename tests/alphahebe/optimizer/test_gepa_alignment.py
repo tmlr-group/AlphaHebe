@@ -459,3 +459,32 @@ def test_matches_pinned_native_engine_for_mutations_and_merge():
         (candidate, batch.example_ids) for candidate, batch, *_ in trials.calls
     ]
     assert native.parents[-1] == [1, 2]
+
+
+@pytest.mark.parametrize("field", ["scores", "evidence_ids", "batch"])
+def test_projection_cannot_replace_authoritative_observations(field):
+    def projection(trial):
+        data = copy.deepcopy(dict(trial.diagnostics))
+        if field == "batch":
+            data[field]["example_ids"] = ("wrong",)
+        else:
+            data[field].reverse()
+        return data
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        step = tools["begin_iteration"]({})
+        name = propose(tools, step)
+        tools["evaluate_candidate"]({"candidate_id": name})
+
+    with pytest.raises(ValueError, match="batch|Batch"):
+        AgentWorkflowOptimizer(
+            method="gepa",
+            session=Session(script),
+            artifact_adapter=Components(),
+            objective="Audit projection integrity",
+            feedback=projection,
+            feedback_identity={"fixture": "bad projection"},
+            gepa_config=GEPASearchConfig(("train",), tuple(map(str, range(6))), 1),
+            seed=0,
+        ).optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(10), run_trial=BatchTrials())

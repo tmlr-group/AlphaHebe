@@ -9,7 +9,7 @@ It does not call the existing native GEPA or Meta-Harness Python loop.
 
 | Owner | Responsibility |
 | --- | --- |
-| `alphahebe/skills/gepa/SKILL.md` | Full-batch reflective search and strict parent-relative acceptance. |
+| `alphahebe/skills/gepa/SKILL.md` | Classic minibatch/component/merge protocol, plus explicit legacy full-batch mode. |
 | `alphahebe/skills/meta-harness/SKILL.md` | Hypothesis-driven population exploration and measured candidate selection. |
 | `alphahebe/skills/diagnose/SKILL.md` | Evidence-linked observations, hypotheses, repair suggestions, and falsification plans. |
 | `alphahebe/optimizer/` | Provider-neutral session/tool contracts and bounded search state. |
@@ -116,6 +116,60 @@ references. Repeated IDs cause repeated execution. Resume checks ordered scores,
 not merely an equal mean. A complete method journal can replay completed batch
 records; an interrupted session remains subject to the existing fail-closed
 journal recovery rules. Do not silently rerun unknown-completion operations.
+
+Feedback projections may enrich diagnostics, but cannot replace canonical batch
+IDs, scores or evidence references, even when the aggregate mean is unchanged.
+The classic workflow identity is now `alphahebe.agent-workflow.v4`; earlier
+sessions must not be resumed under the stronger observation-integrity contract.
+
+## Target neutrality and implementation-source acceptance
+
+AlphaHebe optimizes provider-owned artifacts through adapters; neither
+AlphaApollo nor a particular evaluation application is a required target.
+Core search, diagnosis and promotion do not import consumer code. AlphaApollo
+remains an optional model-training backend, not the definition of model
+optimization. A new model backend supplies the existing model-learning contracts;
+a new harness supplies artifact materialization, execution and authorized
+feedback. Dataset fields, labels, business metrics and component names stay in
+the caller's composition. This does not mean every runtime is supported without
+writing an adapter, nor that SFT/GRPO are already Pi-callable tools.
+
+Pi preflight validates the selected Node executable against the SDK's minimum
+`22.19.0` requirement before starting a model session. Installing a suitable Node
+inside an environment does not change a system `node` selected by PATH; bind the
+intended executable explicitly through `PiOptimizerConfig.node` when needed.
+
+`DockerSourceRunner` is an additional Python multi-file runtime adapter. It
+accepts a normalized relative `.py` source mapping, a fixed entrypoint/function
+and public executor input. It reuses the resource-enforced offline container
+runner: no host source execution, credentials, host mounts or Docker socket are
+available to the candidate. Output and optional traces remain untrusted;
+scoring happens outside the candidate. Use `SourceMutationPolicy` to keep the
+entrypoint and evaluator immutable and explicitly authorize editable modules.
+This adapter does not change the separate JS/TS native-harness support claims.
+
+For a public constructed mechanism check with a real optimizer model:
+
+```bash
+python examples/pi_source_modules.py \
+  --output /tmp/hebe-source-smoke-unique \
+  --image sha256:<local-python-image-id> \
+  --provider openai-codex --model <authorized-model> \
+  --sdk-path /path/to/pi-coding-agent \
+  --codex-auth-file /path/to/private/auth.json
+```
+
+The optimizer can change both workflow control flow and a called tool's Python
+implementation. The example independently scores actual container outputs,
+retains source digests/trajectories, and requires both modules to change and pass
+separate promotion inputs. This is a small arithmetic harness (not a target LLM
+or a scientific benchmark); its purpose is to demonstrate source changes execute.
+For a deterministic live-container regression without model calls:
+
+```bash
+ALPHAHEBE_SOURCE_TEST_IMAGE=sha256:<local-python-image-id> \
+  python -m pytest tests/alphahebe/integrations/test_container_source.py
+```
 
 `TrialBudget` counts batch evaluator calls, not individual examples: baseline
 costs one; reflection normally costs parent + proposal + full selection, with

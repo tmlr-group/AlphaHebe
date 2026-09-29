@@ -157,6 +157,14 @@ class GEPAToolState(_ToolState):
             if not isinstance(scores, list) or len(scores) != len(ids):
                 raise ValueError("Batch scores must correspond to every requested occurrence")
             scores = [_finite(x, "batch score") for x in scores]
+            # Projections can enrich reflection but never redefine measurements.
+            canonical = measured.diagnostics
+            if (
+                digest(canonical.get("batch")) != digest(asdict(batch))
+                or canonical.get("scores") != scores
+                or canonical.get("evidence_ids") != projected.get("evidence_ids")
+            ):
+                raise ValueError("Projected batch observations differ from evaluator evidence")
             if abs(sum(scores) / len(scores) - measured.score) > 1e-9:
                 raise ValueError("Batch aggregate differs from its ordered scores")
             refs = projected.get("evidence_ids")

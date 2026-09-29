@@ -134,7 +134,7 @@ class AgentWorkflowOptimizer:
             from alphahebe.methods.gepa.provenance import backend_identity
 
             identity.update(
-                schema="alphahebe.agent-workflow.v3",
+                schema="alphahebe.agent-workflow.v4",
                 evaluation_unit="ordered-search-batch",
                 gepa_config=asdict(self.gepa_config),
                 gepa_backend=backend_identity(),

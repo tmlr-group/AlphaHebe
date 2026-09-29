@@ -265,6 +265,7 @@ def test_session_process_group_membership_and_cleanup(isolated, tmp_path, monkey
     )
     session = PiOptimizerSession(config)
     assert session.identity["isolate_process_group"] is isolated
+    monkeypatch.setattr(session, "_node_path", lambda: sys.executable)
     monkeypatch.setattr(session, "_sdk_path", lambda: tmp_path)
     monkeypatch.setattr(session, "_credential", lambda: "synthetic-not-an-auth-token")
     launched = []
