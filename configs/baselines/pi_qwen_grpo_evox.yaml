@@ -43,6 +43,7 @@ training:
     gdn_prefill_backend: triton
     tensor_parallel_size: 2
     max_model_len: 49152
+    context_window: 40000
     max_model_calls: 16
     gpu_memory_utilization: 0.65
     system_prompt: >-
