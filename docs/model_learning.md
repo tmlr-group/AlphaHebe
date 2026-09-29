@@ -297,13 +297,17 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `bb6bac32425ca252b42faea835bfa478ba5d9ff1`; its own verl gitlink
-is `46315007ccdffec2360a5f98a14b9dbe66ad5933` from the `tsrigo/verl` integration fork.
+Apollo is pinned at `ef596c0c0efc8e138ec6a353efadcc89c36958b1`; its own verl gitlink
+is `2fd4b7fc9868f0064c5e1549666157809449e83c` from the `tsrigo/verl` integration fork.
 This published fix preserves model-initialized buffers during FSDP parameter casts:
 rounding FP32 RoPE frequencies to BF16 changes the policy before training. It is
 not a claim that this integration fork has been merged upstream. The fork also
 preserves explicit false vLLM settings through CLI parsing instead of silently
-falling back to default-true prefix caching. Initialize the optional training
+falling back to default-true prefix caching. It retains FP32 master weights during
+rollout synchronization and exports matching dtype metadata, so small updates
+survive both the next sampling round and `dtype="auto"` checkpoint reload.
+Its NumPy bound permits the validated 2.2 series required by modern vLLM; the
+NPU-specific requirements retain their separate NumPy <2 constraint. Initialize the optional training
 source with `git submodule update --init --recursive alphaapollo` only when needed.
 Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
 require private Apollo checkout permission or a second independent verl pin.
