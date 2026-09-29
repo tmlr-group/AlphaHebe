@@ -1,0 +1,63 @@
+# GRPO EvoX arm. Every training round samples a complete native Pi group of
+# eight, updates on both selected GPUs, then publishes the checkpoint consumed
+# by the next round. Promotion uses the frozen third_autocorr_ineq task.
+
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-grpo-evox
+
+harness:
+  name: pi
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  # Materialized from the shared /data0 HF snapshot because Hebe's checkpoint
+  # integrity gate deliberately rejects Hub symlinks.
+  checkpoint_path: /path/to/release-input
+
+benchmark:
+  name: evox_problems
+  config:
+    repository_path: /path/to/release-input
+    revision: 700711ec4c37d0be677456f66d38461310c0bcf8
+    problems:
+      - id: circle_packing
+        path: benchmarks/math/circle_packing
+      - id: third_autocorr_ineq
+        path: benchmarks/math/third_autocorr_ineq
+  timeout_seconds: 7200
+  train_problem_ids: [circle_packing]
+  heldout_problem_ids: [third_autocorr_ineq]
+
+algorithm:
+  name: grpo
+
+training:
+  python: /path/to/release-input
+  gpu: "2,3"
+  harness: hebe_pi
+  harness_config:
+    image: sha256:e963e87e3c2457fa2e5fba4ff70c7fb49a1f8e3e94366ae98355e29613d9b723
+    inference_python: /path/to/release-input
+    vllm_version: "0.19.1"
+    tool_call_parser: qwen3_coder
+    gdn_prefill_backend: triton
+    tensor_parallel_size: 2
+    max_model_len: 49152
+    max_model_calls: 16
+    gpu_memory_utilization: 0.65
+    system_prompt: >-
+      Improve the provided seed program for the stated objective. Return the
+      complete rewritten program as a single fenced code block.
+  timeout_seconds: 604800
+  total_steps: 4
+  learning_rate: 1.0e-6
+  micro_batch_size: 8
+  max_prompt_tokens: 32768
+  max_new_tokens: 16384
+  temperature: 1.0
+  seed: 23
+  group_size: 8
+  device: cuda
+  lora:
+    rank: 8
+    alpha: 16
