@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import asdict, replace
 from typing import Any
 
 from alphahebe._internal.deadline import Deadline
@@ -163,8 +164,16 @@ class _MeteredSearchTrials:
         candidate_id: str,
         parent_id: str | None = None,
         timeout_s: float | None = None,
+        batch=None,
     ) -> SearchTrialFeedback:
         deadline = Deadline(timeout_s)
+        if batch is not None:
+            from alphahebe.search.batches import SearchBatch
+
+            if not isinstance(batch, SearchBatch):
+                raise TypeError("batch must be SearchBatch")
+            if not callable(getattr(self._search_collector, "collect_batch", None)):
+                raise ValueError("Search collector must support actual batch execution")
         if not isinstance(candidate_id, str) or not _TRIAL_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe non-empty trial label")
         if parent_id in self._ambiguous_parents:
@@ -188,14 +197,38 @@ class _MeteredSearchTrials:
             candidate,
             execution_id,
         )
-        evidence = _collect_evidence(
-            self._search_collector, version, execution_id, deadline=deadline
-        )
+        if batch is None:
+            evidence = _collect_evidence(
+                self._search_collector, version, execution_id, deadline=deadline
+            )
+        else:
+            evidence = self._search_collector.collect_batch(
+                version, execution_id, batch=batch, **deadline.kwargs()
+            )
+            if not isinstance(evidence, ExecutionEvidence):
+                raise TypeError("Batch collector must return ExecutionEvidence")
+            if (
+                evidence.artifact_digest != version.artifact_digest
+                or evidence.candidate_id != execution_id
+            ):
+                raise ValueError("Batch evidence identity mismatch")
         if candidate_id in self._parents:
             self._ambiguous_parents.add(candidate_id)
         else:
             self._parents[candidate_id] = version
-        return SearchTrialFeedback.from_execution(evidence)
+        feedback = SearchTrialFeedback.from_execution(evidence)
+        if batch is not None:
+            if len(evidence.rewards) != len(batch.example_ids):
+                raise ValueError("Batch evidence must contain one reward per occurrence")
+            feedback = replace(
+                feedback,
+                diagnostics={
+                    "batch": asdict(batch),
+                    "scores": list(evidence.rewards),
+                    "evidence_ids": list(evidence.trajectory_refs),
+                },
+            )
+        return feedback
 
 
 class WorkflowOptimizationController:

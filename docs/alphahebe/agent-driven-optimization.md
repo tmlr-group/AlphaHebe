@@ -62,7 +62,87 @@ distinct non-baseline candidate; merely evaluating and returning the baseline
 does not demonstrate that the optimization path works. A completed search may
 nevertheless retain the baseline when its measured proposals do not improve it.
 
-## What “GEPA” means in this first version
+## Classic GEPA alignment
+
+Pass `gepa_config=GEPASearchConfig(...)` to `AgentWorkflowOptimizer` and install
+`alphahebe[gepa]`. This profile reuses strategy helpers from pinned upstream
+commit `0632cdb5dcc052e690eab439e1b4a7e3e9cfe407`, not its optimization loop.
+Pi executes the packaged Skill and performs reflection. The tools implement:
+
+- One shared seeded RNG, epoch-shuffled minibatches including repeated padding
+  IDs, native coverage-weighted Pareto parent selection and round-robin (or all)
+  component selection.
+- Fresh parent and proposal execution on the same ordered training minibatch;
+  strict improvement admits a reflection proposal. Full selection scores update
+  the population **after** admission, even if its aggregate score decreases.
+- Optional scheduled, common-ancestor component merges, native selection-subset
+  sampling, non-strict comparison against both parents, and two-parent lineage.
+- Final choice by full selection mean. Selection raw evidence is excluded from
+  reflection; independent promotion remains outside search authority.
+
+`train_ids` and `selection_ids` may refer to the same examples when that is the
+experiment contract. They are not automatically split. Scores are finite,
+higher-is-better, and aggregated as an unweighted mean. Weighted/class-balanced
+objectives must be explicitly represented by the authorized evaluator contract,
+not silently substituted for the paired GEPA objective.
+
+Compose existing per-example collectors with the generic batch adapter:
+
+```python
+from alphahebe.control.batching import TaskBatchCollector
+from alphahebe.optimizer.gepa import GEPASearchConfig
+
+# Each value is (existing_leaf_collector, authorized_training_projection).
+# A projection accepts ExecutionEvidence and supplies necessary input, target,
+# prediction and diagnostic context. Selection projections are never invoked.
+batches = TaskBatchCollector(
+    {"train": train_collectors, "selection": selection_collectors},
+    identity=evaluator_and_dataset_identity,
+)
+config = GEPASearchConfig(
+    train_ids=tuple(train_collectors),
+    selection_ids=tuple(selection_collectors),
+    reflection_minibatch_size=3,
+    use_merge=True,
+)
+# AgentWorkflowOptimizer(..., gepa_config=config, feedback=batches.feedback,
+#                        feedback_identity=batches.identity)
+# Controller search_collector: batches (or repository/journal wrappers around it).
+# Controller promotion_collector: your existing separate promotion collector.
+```
+
+The wrapper records ordered batch IDs, per-occurrence scores and evidence
+references. Repeated IDs cause repeated execution. Resume checks ordered scores,
+not merely an equal mean. A complete method journal can replay completed batch
+records; an interrupted session remains subject to the existing fail-closed
+journal recovery rules. Do not silently rerun unknown-completion operations.
+
+`TrialBudget` counts batch evaluator calls, not individual examples: baseline
+costs one; reflection normally costs parent + proposal + full selection, with
+the last omitted after rejection. Start reserves three remaining calls (also
+for merges, which use two); this is a conservative controller budget boundary,
+not upstream's metric-call stopping policy. Records expose actual occurrence
+counts as `metric_calls`. `use_merge=True` is explicit here; upstream defaults
+to disabled merging. Perfect-batch skipping is configurable and off by default.
+
+`method="auto"` can switch only between completed iterations. GEPA uses
+`begin_iteration`; Meta-Harness uses `begin_meta_iteration({parent_id})`, retaining
+its ability to choose a non-best admitted parent and change all allowed modules.
+This hybrid search is not described as an unchanged native GEPA run.
+
+The differential regression in `test_gepa_alignment.py` runs the pinned native
+engine as a **test oracle** and checks every candidate/batch execution, merge
+parents and selected result against the Skill tools. It does not prove identical
+model wording, every optional upstream strategy, or benchmark quality. Add
+`--gepa-classic` to the Circle Packing/ALE CLI with `--method gepa` or `auto`
+to enable the profile. These single-task examples use batch size one; ALE's
+public seed aggregate is one task observation, not seed-level minibatching.
+Multi-component merge coverage is tested by the differential regression, not
+claimed from a one-file benchmark. `--iterations` allocates `1 + 3*N` batch
+calls, not an exact iteration stop (rejections can leave room for more steps).
+Do not report older smoke runs as validation of this profile.
+
+## Legacy full-envelope compatibility (no `gepa_config`)
 
 This implementation is an **agent-driven, full-batch, no-merge GEPA variant**.
 It retains evidence-based reflection, a measured candidate population,

@@ -12,7 +12,11 @@ CandidateT = TypeVar("CandidateT")
 
 @dataclass(frozen=True, slots=True)
 class TrialBudget:
-    """Maximum complete artifact trials available to one method call."""
+    """Maximum evaluator calls (full envelopes or ordered batches) per method.
+
+    This is not a per-example metric-call budget. Batch search records the
+    actual number of example occurrences separately.
+    """
 
     max_trials: int
 

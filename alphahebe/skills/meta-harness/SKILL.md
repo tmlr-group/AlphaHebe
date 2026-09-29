@@ -23,6 +23,13 @@ Explain the choice using previous successes, regressions, and untested hypothese
 Do not force all work to restart from the baseline or always inherit the latest
 candidate. Do not repeatedly submit an unchanged artifact as a new idea.
 
+When `read_state.evaluation_unit` is `ordered-search-batch`, first call
+`begin_meta_iteration({parent_id})` for this parent. It executes the authorized
+training batch and establishes the evidence for diagnosis. Complete that step
+before switching methods. Full selection scores are separate; their raw inputs
+and target answers are not reflection feedback. `compare_candidates` reports
+the paired observation, not a claim that an admitted candidate improved.
+
 Call `read_candidate({candidate_id})` and `read_evidence({candidate_id})` for the
 parent. Compare relevant measured candidates with `compare_candidates` when that
 helps distinguish a mechanism improvement from a tradeoff. Inspect both successful

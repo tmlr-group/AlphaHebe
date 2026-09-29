@@ -15,8 +15,10 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
 from alphahebe.control import WorkflowOptimizationController
+from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
+from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.diana.benchmarks.ale_bench import (
     ALEBenchBenchmark,
     ALEBenchTrainingFeedback,
@@ -33,6 +35,7 @@ from alphahebe.integrations.source import (
     SourceWorkspaceMaterializer,
 )
 from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
@@ -140,6 +143,7 @@ def run(args, *, session=None):
         "optimizer": dict(session.identity),
         "method": args.method,
         "iterations": args.iterations,
+        "gepa_classic": getattr(args, "gepa_classic", False),
         "search_mode": "public",
         "promotion_mode": "private",
     }
@@ -181,6 +185,20 @@ def run(args, *, session=None):
             )
         )
     feedback = ALEBenchTrainingFeedback(collectors[0], executors[0])
+    search_collector, search_feedback, gepa_config = collectors[0], feedback, None
+    if getattr(args, "gepa_classic", False):
+        if args.method == "meta-harness":
+            raise ValueError("--gepa-classic requires gepa or auto")
+        leaf = (
+            collectors[0],
+            lambda evidence: {"execution": feedback(SearchTrialFeedback.from_execution(evidence))},
+        )
+        search_collector = TaskBatchCollector(
+            {"train": {task.task_id: leaf}, "selection": {task.task_id: leaf}},
+            identity=feedback.identity,
+        )
+        search_feedback = search_collector.feedback
+        gepa_config = GEPASearchConfig((task.task_id,), (task.task_id,), 1)
     method = AgentWorkflowOptimizer(
         method=args.method,
         session=session,
@@ -192,17 +210,18 @@ def run(args, *, session=None):
             "Search feedback uses public seeds; private seeds are reserved for independent "
             "promotion and must never be requested or inferred.\n\n" + task.problem
         ),
-        feedback=feedback,
-        feedback_identity=feedback.identity,
+        feedback=search_feedback,
+        feedback_identity=search_collector.identity if gepa_config else feedback.identity,
+        gepa_config=gepa_config,
         journal=SearchJournal(private / "method-calls.json", identity),
         trial_timeout_s=args.evaluation_timeout,
     )
     result = WorkflowOptimizationController(
         method,
         adapter,
-        budget=TrialBudget(args.iterations + 1),
+        budget=TrialBudget(args.iterations * (3 if gepa_config else 1) + 1),
         mutation_policy=policy,
-        search_collector=collectors[0],
+        search_collector=search_collector,
         promotion_collector=collectors[1],
         repository=repository,
         run_id=run_id,
@@ -246,6 +265,11 @@ def main():
     parser.add_argument("--seed-source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--iterations", type=int, default=2)
+    parser.add_argument(
+        "--gepa-classic",
+        action="store_true",
+        help="Use pinned classic GEPA; one public task is the batch unit",
+    )
     parser.add_argument("--provider", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--node", default="node")

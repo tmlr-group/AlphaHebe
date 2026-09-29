@@ -1,0 +1,505 @@
+"""Pi tools for the classic GEPA protocol, using pinned upstream strategy helpers.
+
+Pi owns reflection and issues each search step. This module enforces minibatch
+pairing, component selection, admission and merge semantics; it does not run the
+native optimizer loop. The optional GEPA extra supplies the upstream policies.
+"""
+
+import copy
+import random
+from dataclasses import asdict, dataclass, replace
+from types import SimpleNamespace
+
+from alphahebe._internal.json_file import digest
+from alphahebe.methods.gepa.provenance import PIN as GEPA_REVISION
+from alphahebe.optimizer.contracts import OptimizerTool
+from alphahebe.optimizer.workflow import _finite, _object, _ToolState
+from alphahebe.search.batches import SearchBatch
+
+
+@dataclass(frozen=True)
+class GEPASearchConfig:
+    train_ids: tuple[str, ...]
+    selection_ids: tuple[str, ...]
+    reflection_minibatch_size: int = 3
+    module_selector: str = "round_robin"
+    use_merge: bool = True
+    max_merge_invocations: int = 5
+    merge_val_overlap_floor: int = 5
+    perfect_score: float | None = None
+    skip_perfect_score: bool = False
+
+    def __post_init__(self):
+        for name in ("train_ids", "selection_ids"):
+            values = getattr(self, name)
+            if (
+                not isinstance(values, tuple)
+                or not values
+                or len(set(values)) != len(values)
+                or any(not isinstance(x, str) or not x for x in values)
+            ):
+                raise ValueError(f"{name} must be a nonempty tuple of unique example IDs")
+        for name in (
+            "reflection_minibatch_size",
+            "max_merge_invocations",
+            "merge_val_overlap_floor",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.module_selector not in {"round_robin", "all"}:
+            raise ValueError("module_selector must be round_robin or all")
+        if type(self.use_merge) is not bool or type(self.skip_perfect_score) is not bool:
+            raise TypeError("GEPA switches must be booleans")
+        if self.perfect_score is not None:
+            _finite(self.perfect_score, "perfect_score")
+        if self.skip_perfect_score and self.perfect_score is None:
+            raise ValueError("skip_perfect_score requires perfect_score")
+
+
+def native_helpers():
+    try:
+        from gepa.gepa_utils import (
+            find_dominator_programs,
+            select_program_candidate_from_pareto_front,
+        )
+        from gepa.proposer.merge import (
+            MergeProposer,
+            sample_and_attempt_merge_programs_by_common_predictors,
+        )
+        from gepa.strategies.batch_sampler import EpochShuffledBatchSampler
+    except ImportError as exc:
+        raise ImportError("GEPA Skill alignment requires the pinned alphahebe[gepa] extra") from exc
+    return SimpleNamespace(
+        frontier=find_dominator_programs,
+        select=select_program_candidate_from_pareto_front,
+        merge=sample_and_attempt_merge_programs_by_common_predictors,
+        merge_type=MergeProposer,
+        sampler=EpochShuffledBatchSampler,
+    )
+
+
+class GEPAToolState(_ToolState):
+    def __init__(self, owner, incumbent, budget, runner):
+        super().__init__(owner, incumbent, budget, runner)
+        self.config = owner.gepa_config
+        self.native = native_helpers()
+        self.rng = random.Random(owner.seed)
+        self.sampler = self.native.sampler(self.config.reflection_minibatch_size, self.rng)
+        self.iteration = -1
+        self.pending = None
+        self.accepted = []
+        self.components = list(owner.adapter.files(incumbent))
+        self.component_cursor = {"baseline": 0}
+        self.measurements = []
+        self.iterations = []
+        self.merges_performed = ([], [])
+        self.merges_due = 0
+        self.merges_tested = 0
+        self.last_improved = False
+        self.rows["baseline"]["parents"] = []
+
+    def _eligible(self):
+        return {name: self.rows[name] for name in self.accepted}
+
+    def _population(self):
+        rows = self._eligible()
+        scores = [rows[name]["score"] for name in self.accepted]
+        front = {}
+        for task in self.config.selection_ids:
+            best = max((r["per_task"][task] for r in rows.values()), default=None)
+            front[task] = {
+                i for i, name in enumerate(self.accepted) if rows[name]["per_task"][task] == best
+            }
+        return front, scores
+
+    def _frontier(self):
+        if not self.accepted:
+            return {"members": [], "sampled_parent_id": None}
+        front, scores = self._population()
+        return {
+            "members": [self.accepted[i] for i in self.native.frontier(front, scores)],
+            "sampled_parent_id": self.pending["parent"] if self.pending else None,
+        }
+
+    def _state(self, args):
+        result = super()._state(args)
+        result.update(
+            evaluation_unit="ordered-search-batch",
+            gepa=asdict(self.config),
+            pending=copy.deepcopy(self.pending),
+            iteration=self.iteration,
+            metric_calls=sum(len(m["batch"]["example_ids"]) for m in self.measurements),
+        )
+        return result
+
+    def _measure(self, name, split, ids, phase):
+        batch = SearchBatch(split, tuple(ids))
+        label = f"measurement-{len(self.measurements):06d}"
+        parent = self.rows[name].get("parent")
+        parent_label = self.rows[parent].get("measurement_label") if parent else None
+        try:
+            measured = self.runner.run(
+                self.candidates[name],
+                candidate_id=label,
+                parent_id=parent_label,
+                timeout_s=self.owner.trial_timeout_s,
+                batch=batch,
+            )
+            projected = (
+                self.owner.feedback(measured) if self.owner.feedback else dict(measured.diagnostics)
+            )
+            if measured.artifact_digest != self.rows[name]["artifact_digest"]:
+                raise ValueError("Batch measurement has the wrong artifact")
+            if digest(projected.get("batch")) != digest(asdict(batch)):
+                raise ValueError("Evaluator did not execute the requested ordered batch")
+            scores = projected.get("scores")
+            if not isinstance(scores, list) or len(scores) != len(ids):
+                raise ValueError("Batch scores must correspond to every requested occurrence")
+            scores = [_finite(x, "batch score") for x in scores]
+            if abs(sum(scores) / len(scores) - measured.score) > 1e-9:
+                raise ValueError("Batch aggregate differs from its ordered scores")
+            refs = projected.get("evidence_ids")
+            if (
+                not isinstance(refs, list)
+                or len(refs) != len(scores)
+                or any(not isinstance(x, str) or not x for x in refs)
+            ):
+                raise ValueError("Each batch occurrence requires an evidence reference")
+            if split == "selection":
+                projected = {"batch": asdict(batch), "scores": scores, "evidence_ids": refs}
+            else:
+                examples = projected.get("examples")
+                if (
+                    not isinstance(examples, list)
+                    or len(examples) != len(ids)
+                    or any(not isinstance(row, dict) for row in examples)
+                    or [row.get("task_id") for row in examples] != list(ids)
+                ):
+                    raise ValueError("Reflection requires ordered per-example training evidence")
+            projected = {
+                **projected,
+                "candidate_id": name,
+                "artifact_digest": measured.artifact_digest,
+                "score": measured.score,
+            }
+            self.measurements.append(
+                {
+                    "name": name,
+                    "label": label,
+                    "parent_label": parent_label,
+                    "batch": asdict(batch),
+                    "phase": phase,
+                    "feedback": copy.deepcopy(projected),
+                }
+            )
+            self.rows[name]["measurement_label"] = label
+            return projected
+        except BaseException as exc:
+            self.fatal = exc
+            raise
+
+    def _full(self, name):
+        evidence = self._measure(name, "selection", self.config.selection_ids, "selection")
+        self.rows[name].update(
+            status="evaluated",
+            score=evidence["score"],
+            per_task=dict(zip(self.config.selection_ids, evidence["scores"], strict=True)),
+        )
+        self.accepted.append(name)
+        self.evaluation_order.append(name)
+        return evidence
+
+    def _begin(self, args):
+        if (
+            not self.accepted
+            or self.pending
+            or any(r["status"] == "proposed" for r in self.rows.values())
+        ):
+            raise ValueError("Evaluate the baseline/outstanding candidate before beginning a step")
+        if self.active_method is None:
+            raise ValueError("Select a method first")
+        chosen_parent = args.get("parent_id")
+        if self.active_method == "meta-harness":
+            if chosen_parent not in self.accepted:
+                raise ValueError("Use begin_meta_iteration with an admitted parent")
+        elif chosen_parent is not None:
+            raise ValueError("GEPA selects its parent; use begin_iteration")
+        # Reserve enough batch calls for parent, proposal and selection. Merge
+        # needs only two, but this conservative check precedes the random draw.
+        if self.budget.max_trials - self.runner.trials_used < 3:
+            return {"status": "budget_exhausted"}
+        self.iteration += 1
+        if (
+            self.active_method == "gepa"
+            and self.config.use_merge
+            and self.last_improved
+            and self.merges_due
+            and self.merges_tested < self.config.max_merge_invocations
+        ):
+            self.last_improved = False
+            merge = self._merge_step()
+            if merge is not None:
+                return merge
+        self.last_improved = False
+        front, scores = self._population()
+        index = (
+            self.native.select(front, scores, self.rng)
+            if self.active_method == "gepa"
+            else self.accepted.index(chosen_parent)
+        )
+        parent = self.accepted[index]
+        ids = self.sampler.next_minibatch_ids(
+            _IDs(self.config.train_ids), SimpleNamespace(i=self.iteration)
+        )
+        evidence = self._measure(parent, "train", ids, "reflection")
+        self.feedback[parent] = evidence
+        if self.config.skip_perfect_score and all(
+            x >= self.config.perfect_score for x in evidence["scores"]
+        ):
+            self.iterations.append(
+                {"iteration": self.iteration, "kind": "perfect", "parent": parent, "batch": ids}
+            )
+            return {"status": "perfect_batch", "parent": parent}
+        cursor = self.component_cursor[parent]
+        components = (
+            self.components
+            if self.config.module_selector == "all" or self.active_method == "meta-harness"
+            else [self.components[cursor]]
+        )
+        if self.config.module_selector == "round_robin":
+            self.component_cursor[parent] = (cursor + 1) % len(self.components)
+        self.pending = {
+            "iteration": self.iteration,
+            "kind": "reflection",
+            "parent": parent,
+            "parents": [parent],
+            "batch": ids,
+            "split": "train",
+            "components": components,
+            "before": [sum(evidence["scores"])],
+            "method": self.active_method,
+        }
+        return {**copy.deepcopy(self.pending), "evidence": evidence}
+
+    def _merge_step(self):
+        front, scores = self._population()
+        indexes = {name: i for i, name in enumerate(self.accepted)}
+        parents = [
+            [indexes[p] for p in self.rows[name]["parents"]] or [None] for name in self.accepted
+        ]
+        merged = self.native.merge(
+            scores,
+            self.rng,
+            self.native.frontier(front, scores),
+            self.merges_performed,
+            [self.rows[name]["files"] for name in self.accepted],
+            parents,
+            has_val_support_overlap=lambda i, j: (
+                len(self.config.selection_ids) >= self.config.merge_val_overlap_floor
+            ),
+        )
+        if merged is None:
+            return None
+        files, first, second, ancestor = merged
+        self.merges_performed[0].append((first, second, ancestor))
+        p1, p2 = self.accepted[first], self.accepted[second]
+        # Reuse the native subsampling rule; it only requires this RNG.
+        selector = SimpleNamespace(rng=self.rng)
+        ids = self.native.merge_type.select_eval_subsample_for_merged_program(
+            selector, self.rows[p1]["per_task"], self.rows[p2]["per_task"]
+        )
+        self.pending = {
+            "iteration": self.iteration,
+            "kind": "merge",
+            "parent": p1,
+            "parents": [p1, p2],
+            "ancestor": self.accepted[ancestor],
+            "batch": ids,
+            "split": "selection",
+            "method": "gepa",
+            "before": [sum(self.rows[p]["per_task"][x] for x in ids) for p in (p1, p2)],
+        }
+        name = self._store(p1, files, "Native system-aware component merge", None)
+        return {**copy.deepcopy(self.pending), "candidate_id": name}
+
+    def _store(self, parent, files, rationale, diagnosis_id):
+        candidate = (
+            self.candidates[parent]
+            if files == self.rows[parent]["files"]
+            else self.owner.adapter.rebuild(self.candidates[parent], files)
+        )
+        name = f"candidate-{len(self.candidates):04d}"
+        self.candidates[name] = candidate
+        self.rows[name] = {
+            "parent": parent,
+            "parents": list(self.pending["parents"]),
+            "status": "proposed",
+            "artifact_digest": self.owner.adapter.candidate_digest(candidate),
+            "files": self.owner.adapter.files(candidate),
+            "rationale": rationale,
+            "diagnosis_id": diagnosis_id,
+            "method": self.active_method,
+            "proposal_kind": self.pending["kind"],
+        }
+        self.pending["candidate_id"] = name
+        self.component_cursor[name] = max(self.component_cursor[p] for p in self.pending["parents"])
+        return name
+
+    def _propose(self, args):
+        if (
+            not self.pending
+            or self.pending["kind"] != "reflection"
+            or "candidate_id" in self.pending
+        ):
+            raise ValueError("begin_iteration must provide an unfinished reflection step")
+        if args["parent_id"] != self.pending["parent"]:
+            raise ValueError("Proposal must use the sampled parent")
+        diagnosis = self.diagnoses.get(args["diagnosis_id"])
+        if (
+            diagnosis is None
+            or diagnosis["candidate_id"] != args["parent_id"]
+            or diagnosis.get("iteration") != self.iteration
+        ):
+            raise ValueError("Proposal needs a diagnosis from this exact reflection batch")
+        files = args["files"]
+        original = self.rows[args["parent_id"]]["files"]
+        if not isinstance(files, dict) or set(files) != set(original):
+            raise ValueError("Keep the exact component mapping")
+        if any(files[k] != original[k] for k in original if k not in self.pending["components"]):
+            raise ValueError("Mutation changed an unselected component")
+        if not isinstance(args["rationale"], str) or not args["rationale"].strip():
+            raise ValueError("Proposal requires a rationale")
+        name = self._store(args["parent_id"], files, args["rationale"], args["diagnosis_id"])
+        return {"candidate_id": name, "artifact_digest": self.rows[name]["artifact_digest"]}
+
+    def _diagnose(self, args):
+        if (
+            not self.pending
+            or self.pending["kind"] != "reflection"
+            or args["candidate_id"] != self.pending["parent"]
+        ):
+            raise ValueError("Diagnose the current reflection parent")
+        result = super()._diagnose(args)
+        self.diagnoses[result["diagnosis_id"]]["iteration"] = self.iteration
+        return result
+
+    def _evidence(self, args):
+        if (
+            not self.pending
+            or self.pending["kind"] != "reflection"
+            or args["candidate_id"] != self.pending["parent"]
+        ):
+            raise ValueError("begin_iteration exposes only the current authorized reflection batch")
+        return super()._evidence(args)
+
+    def _evaluate(self, args):
+        name = args["candidate_id"]
+        if name == "baseline" and not self.accepted:
+            return self._full(name)
+        if not self.pending or self.pending.get("candidate_id") != name:
+            raise ValueError("Evaluate the outstanding step's candidate exactly once")
+        step = self.pending
+        evidence = self._measure(name, step["split"], step["batch"], "paired_comparison")
+        after, before = sum(evidence["scores"]), max(step["before"])
+        admitted = after >= before if step["kind"] == "merge" else after > before
+        if step["method"] == "meta-harness":
+            admitted = True
+        row = self.rows[name]
+        row["admission"] = {"before": step["before"], "after": after, "accepted": admitted}
+        if admitted:
+            self._full(name)
+            self.last_improved = step["kind"] == "reflection"
+            if step["kind"] == "merge":
+                self.merges_due -= 1
+                self.merges_tested += 1
+            elif self.config.use_merge and self.merges_tested < self.config.max_merge_invocations:
+                self.merges_due += 1
+        else:
+            row["status"] = "rejected"
+        self.iterations.append({**copy.deepcopy(step), "admission": row["admission"]})
+        self.pending = None
+        return {
+            "candidate_id": name,
+            "status": row["status"],
+            "admission": row["admission"],
+            "selection_score": row.get("score"),
+        }
+
+    def _compare(self, args):
+        row = self.rows.get(args["candidate_id"], {})
+        if row.get("parent") != args["parent_id"] or "admission" not in row:
+            raise ValueError("No paired comparison for these candidates")
+        return copy.deepcopy(row["admission"])
+
+    def _select_method(self, args):
+        if self.pending:
+            raise ValueError("Complete the current iteration before switching methods")
+        return super()._select_method(args)
+
+    def _finish(self, args):
+        if self.pending:
+            raise ValueError("Complete the current iteration before finishing")
+        if not any(m["phase"] == "paired_comparison" for m in self.measurements) and not any(
+            step["kind"] == "perfect" for step in self.iterations
+        ):
+            raise ValueError("No changed candidate has been independently evaluated")
+        # The base finish check counts full evaluations; rejected candidates must
+        # still permit an honest baseline result after a measured attempt.
+        name = args["candidate_id"]
+        if name not in self.accepted or self.rows[name]["score"] < max(
+            self.rows[n]["score"] for n in self.accepted
+        ):
+            raise ValueError("Finish requires the best selection-set candidate")
+        if not isinstance(args["reason"], str) or not args["reason"].strip():
+            raise ValueError("Finish requires a reason")
+        self.selected, self.reason = name, args["reason"]
+        return {"selected": name, "status": "search_complete", "promotion": "not_yet_evaluated"}
+
+    def tools(self):
+        descriptions = {
+            "evaluate_candidate": "Evaluate baseline selection or the pending paired batch; "
+            "admitted candidates also receive full selection evaluation.",
+            "read_evidence": "Read only the current reflection parent's training batch evidence.",
+            "compare_candidates": "Read the recorded paired admission result; no new execution.",
+        }
+        return (
+            *(
+                replace(t, description=descriptions.get(t.name, t.description))
+                for t in super().tools()
+            ),
+            OptimizerTool(
+                "begin_iteration",
+                "Begin a native GEPA mutation or scheduled merge; execute the parent minibatch.",
+                _object({}),
+                self._guard("begin_iteration", {}, self._begin),
+            ),
+            OptimizerTool(
+                "begin_meta_iteration",
+                "When Meta-Harness is active, inspect a chosen parent on a training batch.",
+                _object({"parent_id": {"type": "string"}}),
+                self._guard("begin_meta_iteration", {"parent_id": {}}, self._begin),
+            ),
+        )
+
+    def record(self):
+        return {
+            **super().record(),
+            "evaluation_unit": "ordered-search-batch",
+            "measurements": self.measurements,
+            "iterations": self.iterations,
+            "accepted": self.accepted,
+            "gepa_reference": GEPA_REVISION,
+            "gepa_config": asdict(self.config),
+        }
+
+
+class _IDs:
+    def __init__(self, ids):
+        self.ids = ids
+
+    def __len__(self):
+        return len(self.ids)
+
+    def all_ids(self):
+        return self.ids
