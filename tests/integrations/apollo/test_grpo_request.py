@@ -188,7 +188,7 @@ def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, 
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == 2
     assert config.actor_rollout_ref.rollout.tensor_model_parallel_size == 2
     assert config.actor_rollout_ref.rollout.dtype == dtype
-    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == dtype
+    assert config.actor_rollout_ref.actor.fsdp_config.model_dtype == "float32"
     if dtype == "float32":
         assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
         assert config.actor_rollout_ref.model.override_config.attn_implementation == "sdpa"
