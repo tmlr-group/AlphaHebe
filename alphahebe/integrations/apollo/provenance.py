@@ -4,7 +4,7 @@ import importlib.util
 import json
 import subprocess
 from importlib import import_module
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 
@@ -27,7 +27,8 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
         if lora:
             # Exercise the pinned trainer's constructor contract without loading
             # weights. Older PEFT imports successfully but rejects these fields.
-            import_module("peft").LoraConfig(
+            peft = import_module("peft")
+            peft.LoraConfig(
                 task_type="CAUSAL_LM",
                 r=1,
                 lora_alpha=1,
@@ -36,12 +37,48 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
                 exclude_modules=None,
                 bias="none",
             )
+            if algorithm == "grpo":
+                _check_layered_lora_state(peft)
     except Exception as error:
         raise RuntimeError(
             f"{algorithm} training dependency preflight failed before sampling; "
             "use compatible Torch, FlashAttention, PEFT and pinned trainer dependencies "
             "(see the chained import error)"
         ) from error
+
+
+def _check_layered_lora_state(peft):
+    """Exercise verl's relative layer-state extraction without loading weights."""
+    import torch
+
+    with torch.random.fork_rng(devices=[]):
+        model = peft.get_peft_model(
+            torch.nn.Sequential(torch.nn.Linear(2, 2, device="cpu")),
+            peft.LoraConfig(r=1, lora_alpha=1, target_modules=["0"], bias="none"),
+        )
+        layer = model.base_model.model[0]
+        state = peft.get_peft_model_state_dict(model, state_dict=layer.state_dict())
+        expected = {
+            "lora_A.weight": layer.lora_A["default"].weight,
+            "lora_B.weight": layer.lora_B["default"].weight,
+        }
+        if set(state) != set(expected) or any(
+            not torch.equal(state[name], value) for name, value in expected.items()
+        ):
+            raise RuntimeError(
+                "PEFT does not preserve per-layer LoRA weights required by pinned verl; "
+                "choose a compatible PEFT build before GRPO sampling"
+            )
+
+
+def _optional_dependency_versions():
+    result = {}
+    for name in ("peft", "flash-attn", "vllm"):
+        try:
+            result[name] = version(name)
+        except PackageNotFoundError:
+            result[name] = None
+    return result
 
 
 def verify_runtime() -> dict:
@@ -70,7 +107,8 @@ def verify_runtime() -> dict:
         "implementation": implementation_identity(),
         "commits": pins,
         "origins": {key: str(value) for key, value in roots.items()},
-        "dependencies": {
+        "dependencies": _optional_dependency_versions()
+        | {
             name: version(name)
             for name in (
                 "torch",
