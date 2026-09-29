@@ -85,3 +85,55 @@ Business acceptance additionally requires authorized upstream inputs for every
 optimized component and an approved isolated runtime. A frozen downstream input
 alone cannot prove that an upstream component was rerun. Those gates remain
 consumer-specific configuration/evidence, not framework code.
+
+## Linux execution without Docker
+
+`NamespacePythonRunner(NamespaceProgramConfig(runtime=...))` is an alternative
+bounded Python-function backend for `DockerSourceRunner` and the same controlled
+service protocol. The latter's existing class name does not require a Docker
+backend. No daemon, root login, package installation or writable cgroup is needed.
+The tested platform is Linux x86-64 with unprivileged user/mount/PID/network/IPC/UTS
+namespaces, util-linux `unshare`/`setpriv`, `mount`/`chroot`, and libseccomp 2.5.
+Missing facilities fail; there is no ordinary-process fallback.
+
+The caller explicitly authorizes a Python software prefix and system library
+directory. They must contain trusted runtime software, never private project data
+or credentials. The runner exposes only its interpreter and library directories,
+read-only, with runtime site-packages masked. It fingerprints that visible software
+and rejects subsequent inventory changes. It does not install candidate dependencies.
+
+Every execution has an empty host mountpoint and a private tmpfs root. Only `/tmp`
+is writable. Host home, project, procfs and credential files are absent. The target
+is PID 1 in its namespace, receives a cleared environment and no inherited file
+descriptors except its input/output pipes. Capabilities are dropped and no-new-
+privileges plus seccomp deny process/thread creation, exec, sockets, namespace/mount
+changes, ptrace, kernel-key operations and io_uring. This is an OS-level boundary,
+not a Python import or AST restriction; it still shares the host kernel.
+
+The deliberately supported profile is **single-process, standard-library Python**.
+It uses hard address-space, CPU-time, file-size, open-descriptor and core-dump
+limits, bounded tmpfs, bounded output, and an external wall-clock deadline. CPU
+time is not a cgroup CPU-rate quota. There is no claim of aggregate multi-process
+resource enforcement: creating processes or threads is forbidden. A target that
+needs native dependencies, subprocess tools or persistent side effects needs a
+different explicitly authorized runtime rather than silently weakening these limits.
+
+The launcher is parent-death-bound; wall-time/output failure kills its process
+group, and namespace-init death kills namespace descendants. Candidate setup and
+runtime failures never become successful measurements. Output limit configuration
+must accommodate actual serialized service requests: preserve full authorized
+evidence or fail, never truncate it silently.
+
+Run the opt-in, public constructed regressions on the intended Linux host:
+
+```sh
+ALPHAHEBE_NAMESPACE_RUNTIME=/path/to/authorized/python-prefix \
+  python -m pytest tests/integrations/diana/test_namespace_program.py -q
+```
+
+These tests exercise kernel boundaries and service composition, not business
+accuracy. Consumer records and their derivatives remain in the consumer's approved
+data environment; only generic code and public fixtures belong in this repository.
+For real-model public acceptance, the same `service_source_smoke.py` command
+accepts `--namespace-runtime /path/to/authorized/python-prefix` instead of
+`--image`; declaring both is rejected before execution.

@@ -15,6 +15,10 @@ from alphahebe.integrations.diana.container_program import (
     DockerPythonRunner,
 )
 from alphahebe.integrations.diana.container_source import DockerSourceRunner
+from alphahebe.integrations.diana.namespace_program import (
+    NamespaceProgramConfig,
+    NamespacePythonRunner,
+)
 from alphahebe.integrations.diana.service_source import HostService, ServiceSourceRunner
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.pi.target import HARNESS_SCHEMA, TargetPiRunner
@@ -24,7 +28,9 @@ from alphahebe.integrations.target_workspace import TargetWorkspace
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image", required=True)
+    execution = parser.add_mutually_exclusive_group(required=True)
+    execution.add_argument("--image")
+    execution.add_argument("--namespace-runtime", type=Path)
     parser.add_argument("--sdk-path", type=Path, required=True)
     parser.add_argument("--codex-auth-file", type=Path, required=True)
     parser.add_argument("--model", required=True)
@@ -61,7 +67,12 @@ def main():
         )
         return {"answer": result.answer}
 
-    runtime = DockerSourceRunner(DockerPythonRunner(ContainerProgramConfig(args.image)))
+    backend = (
+        NamespacePythonRunner(NamespaceProgramConfig(str(args.namespace_runtime)))
+        if args.namespace_runtime is not None
+        else DockerPythonRunner(ContainerProgramConfig(args.image))
+    )
+    runtime = DockerSourceRunner(backend)
     runner = ServiceSourceRunner(
         runtime,
         {"model": HostService({"session": session.identity, "contract": "public-text-v1"}, invoke)},
