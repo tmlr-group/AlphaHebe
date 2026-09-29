@@ -297,18 +297,20 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `ef596c0c0efc8e138ec6a353efadcc89c36958b1`; its own verl gitlink
-is `2fd4b7fc9868f0064c5e1549666157809449e83c` from the `tsrigo/verl` integration fork.
-This published fix preserves model-initialized buffers during FSDP parameter casts:
-rounding FP32 RoPE frequencies to BF16 changes the policy before training. It is
-not a claim that this integration fork has been merged upstream. The fork also
-preserves explicit false vLLM settings through CLI parsing instead of silently
-falling back to default-true prefix caching. It retains FP32 master weights during
-rollout synchronization and exports matching dtype metadata, so small updates
-survive both the next sampling round and `dtype="auto"` checkpoint reload.
-Its NumPy bound permits the validated 2.2 series required by modern vLLM; the
-NPU-specific requirements retain their separate NumPy <2 constraint. Initialize the optional training
-source with `git submodule update --init --recursive alphaapollo` only when needed.
+Apollo is pinned at `d0fe2ce8af12833c8026bb035e4aaa995efc4d79`; its own verl
+submodule uses the unmodified official v0.9.1 release
+`1876b06d0a3e4e71e06230be10af14492ca8a75b` from
+`https://github.com/verl-project/verl.git`. No personal fork is required.
+The official release preserves full-precision rollout weight synchronization,
+explicit false vLLM CLI settings, and supports NumPy 2. Apollo adapts to the
+release's V0 task-runner extension boundary without switching training pipelines.
+Hebe initializes training models in FP32 to preserve Qwen's RoPE buffers, and
+sets published full-weight export dtype metadata from the actual tensors before
+capturing their identity. Raw trainer evidence is retained unchanged. This
+increases initialization memory; see [the isolated training profile](baselines.md)
+for installation constraints and the distinction between serving and training.
+Initialize the optional training source with
+`git submodule update --init --recursive alphaapollo` only when needed.
 Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
 require private Apollo checkout permission or a second independent verl pin.
 
