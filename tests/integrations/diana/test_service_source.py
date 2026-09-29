@@ -5,8 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.service_source import HostService, ServiceSourceRunner
-from alphahebe.integrations.diana.service_source import _SERVICES
+from alphahebe.integrations.diana.service_source import _SERVICES, HostService, ServiceSourceRunner
 
 
 class Continuations:
