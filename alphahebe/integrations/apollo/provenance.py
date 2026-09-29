@@ -11,7 +11,7 @@ from pathlib import Path
 from alphahebe.integrations.diana.provenance import implementation_identity
 
 
-def preflight_training(algorithm: str) -> None:
+def preflight_training(algorithm: str, *, lora: bool = False) -> None:
     """Check actual trainer imports and CUDA-extension ABI before paid sampling."""
     modules = {
         "sft": "verl.trainer.sft_trainer",
@@ -24,10 +24,22 @@ def preflight_training(algorithm: str) -> None:
         # Package metadata alone misses a binary built for a different Torch.
         import_module("flash_attn")
         import_module(modules[algorithm])
+        if lora:
+            # Exercise the pinned trainer's constructor contract without loading
+            # weights. Older PEFT imports successfully but rejects these fields.
+            import_module("peft").LoraConfig(
+                task_type="CAUSAL_LM",
+                r=1,
+                lora_alpha=1,
+                target_modules="all-linear",
+                target_parameters=None,
+                exclude_modules=None,
+                bias="none",
+            )
     except Exception as error:
         raise RuntimeError(
             f"{algorithm} training dependency preflight failed before sampling; "
-            "use compatible Torch, FlashAttention and pinned trainer dependencies "
+            "use compatible Torch, FlashAttention, PEFT and pinned trainer dependencies "
             "(see the chained import error)"
         ) from error
 

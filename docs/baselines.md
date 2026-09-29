@@ -300,3 +300,8 @@ compatibility: a FlashAttention binary built for another Torch can fail with an
 `undefined symbol` error. Rebuild/install the matching extension in the isolated
 trainer, preserving the original shared environment. The preflight retains the
 underlying import error and publishes no successful training receipt.
+
+For LoRA jobs, preflight also constructs the pinned trainer's PEFT configuration
+before sampling. PEFT 0.15.2 imports successfully but rejects the trainer's
+`target_parameters` argument after model allocation. Select a PEFT build that
+supports this constructor contract; package import alone is insufficient.

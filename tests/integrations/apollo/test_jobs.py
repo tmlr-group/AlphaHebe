@@ -166,7 +166,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
         ),
     )
     monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
-    monkeypatch.setattr(job_worker, "preflight_training", lambda _: None)
+    monkeypatch.setattr(job_worker, "preflight_training", lambda _, **kwargs: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *args, **kwargs: batch)
     monkeypatch.setattr(
         job_worker.subprocess, "run", lambda *args, **kwargs: pytest.fail("trainer must not launch")
@@ -226,7 +226,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     clock = iter((10.0, 12.5))
     monkeypatch.setattr(job_worker, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
-    monkeypatch.setattr(job_worker, "preflight_training", lambda _: None)
+    monkeypatch.setattr(job_worker, "preflight_training", lambda _, **kwargs: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *a, **k: batch)
 
     def native_result():
