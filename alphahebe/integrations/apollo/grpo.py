@@ -104,6 +104,11 @@ def run_request(request):
         from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 
         native_settings = checkpoint_settings(harness.config)
+        if lora is not None and native_settings.get("inference_dtype") == "float32":
+            raise ValueError(
+                "FP32 native GRPO requires full-parameter training; "
+                "the supported vLLM LoRA kernels require FP16/BF16"
+            )
         capture_runtime_types(
             native_settings.get("vllm_version", "0.12.0"),
             native_settings.get("tool_call_parser", "hermes"),
@@ -223,6 +228,10 @@ def run_request(request):
         overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = dtype
         if dtype == "float32":
             overrides["actor_rollout_ref.model.override_config"] = {"attn_implementation": "sdpa"}
+            if native_settings.get("vllm_version", "0.12.0") != "0.12.0":
+                overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend"] = (
+                    "FLEX_ATTENTION"
+                )
             overrides["actor_rollout_ref.actor.fsdp_config.mixed_precision"] = {
                 "param_dtype": "fp32",
                 "reduce_dtype": "fp32",
@@ -253,6 +262,7 @@ def run_request(request):
                 "alphahebe",
                 "actor_rollout_ref.actor.fsdp_config.mixed_precision",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend",
             },
         )
     OmegaConf.resolve(config)

@@ -158,6 +158,7 @@ def test_float32_serving_uses_explicit_precision_backend(settings, monkeypatch):
     try:
         command, kwargs = calls.commands[0]
         assert command[command.index("--dtype") + 1] == "float32"
+        assert command[command.index("--attention-backend") + 1] == "FLEX_ATTENTION"
         assert kwargs["env"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
         assert kwargs["env"]["NVIDIA_TF32_OVERRIDE"] == "0"
     finally:

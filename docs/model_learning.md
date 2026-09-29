@@ -297,11 +297,13 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `dcdea264cc9bc36e72542b109988afdf67e64770`; its own verl gitlink
-is `7ffd2edec9803a29af8e9541c49346f8a5d1caf5` from the `tsrigo/verl` integration fork.
+Apollo is pinned at `89ca48819ed81b28bb64967aa0f095c84eb2a0fb`; its own verl gitlink
+is `805a28e9a36100606c9f76731eaa7924a74026ab` from the `tsrigo/verl` integration fork.
 This published fix preserves model-initialized buffers during FSDP parameter casts:
 rounding FP32 RoPE frequencies to BF16 changes the policy before training. It is
-not a claim that this integration fork has been merged upstream. Initialize the optional training
+not a claim that this integration fork has been merged upstream. The fork also
+preserves explicit false vLLM settings through CLI parsing instead of silently
+falling back to default-true prefix caching. Initialize the optional training
 source with `git submodule update --init --recursive alphaapollo` only when needed.
 Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
 require private Apollo checkout permission or a second independent verl pin.
@@ -331,4 +333,7 @@ independent evaluation server precision. The resolved harness configuration is
 part of execution/replay identity. Likelihood checks remain mandatory at 0.05.
 FP32 is a precision-validation profile for supported dense models; the Qwen3.5
 Gated DeltaNet Triton inference kernel requires BF16 and cannot use this profile.
+FP32 native GRPO requires full-parameter training: the supported vLLM LoRA
+kernels require FP16/BF16 inputs. This combination is rejected before launching
+the actor/rollout workers. SFT may still train LoRA and serve its merged export.
 Do not infer target-35B or benchmark acceptance from a smaller dense-model smoke.

@@ -91,6 +91,9 @@ class CheckpointServer:
         # to False. Do not pass an obsolete flag or enable private prompt logs.
         if requested_version == "0.12.0":
             command.append("--disable-log-requests")
+        elif self.settings.get("inference_dtype") == "float32":
+            # Modern vLLM removed VLLM_ATTENTION_BACKEND; select the real CLI field.
+            command.extend(["--attention-backend", "FLEX_ATTENTION"])
         if "gdn_prefill_backend" in self.settings:
             command.extend(["--gdn-prefill-backend", self.settings["gdn_prefill_backend"]])
         self.log = tempfile.TemporaryFile(mode="w+b")
