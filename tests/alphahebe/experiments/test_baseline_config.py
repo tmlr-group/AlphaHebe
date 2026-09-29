@@ -591,7 +591,27 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
         "deepseek_qwen_grpo_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
         "pi_qwen_sft_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
         "pi_qwen_grpo_ale.yaml": ("model", "checkpoint_path", r"checkpoint_path"),
+        "pi_qwen_none_evox.yaml": (
+            ("benchmark", "config"),
+            "repository_path",
+            r"repository_path",
+        ),
         "pi_qwen_gepa_evox.yaml": (
+            ("benchmark", "config"),
+            "repository_path",
+            r"repository_path",
+        ),
+        "pi_qwen_meta_harness_evox.yaml": (
+            ("benchmark", "config"),
+            "repository_path",
+            r"repository_path",
+        ),
+        "pi_qwen_sft_evox.yaml": (
+            ("benchmark", "config"),
+            "repository_path",
+            r"repository_path",
+        ),
+        "pi_qwen_grpo_evox.yaml": (
             ("benchmark", "config"),
             "repository_path",
             r"repository_path",
@@ -615,6 +635,62 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
                 load_spec(local, base_dir=repository)
             continue
         assert isinstance(load_spec(config, base_dir=repository), BaselineSpec)
+
+
+def test_evox_pi_shipped_matrix_freezes_tasks_splits_and_modes(tmp_path) -> None:
+    from alphahebe.experiments.runner import _benchmark_config
+
+    repository = Path(__file__).parents[3] / "configs" / "baselines"
+    skydiscover = tmp_path / "skydiscover"
+    checkpoint = tmp_path / "checkpoint"
+    skydiscover.mkdir()
+    checkpoint.mkdir()
+    expected = {
+        "none": "pi_qwen_none_evox.yaml",
+        "gepa": "pi_qwen_gepa_evox.yaml",
+        "meta_harness": "pi_qwen_meta_harness_evox.yaml",
+        "sft": "pi_qwen_sft_evox.yaml",
+        "grpo": "pi_qwen_grpo_evox.yaml",
+    }
+    for algorithm, filename in expected.items():
+        config = read_yaml(repository / filename)
+        config["benchmark"]["config"]["repository_path"] = str(skydiscover)
+        if algorithm in {"sft", "grpo"}:
+            config["model"]["checkpoint_path"] = str(checkpoint)
+            config["training"]["python"] = sys.executable
+            config["training"]["harness_config"]["inference_python"] = sys.executable
+        spec = load_spec(config, base_dir=repository)
+        assert spec.algorithm.name == algorithm
+        assert [item["id"] for item in spec.benchmark.config["problems"]] == [
+            "circle_packing",
+            "third_autocorr_ineq",
+        ]
+        if algorithm in {"sft", "grpo"}:
+            assert task_ids(spec, "training") == ("evox_circle_packing",)
+            assert task_ids(spec, "promotion") == ("evox_third_autocorr_ineq",)
+            assert {item["mode"] for item in _benchmark_config(spec, "training")["problems"]} == {
+                "train"
+            }
+            assert {item["mode"] for item in _benchmark_config(spec, "promotion")["problems"]} == {
+                "test"
+            }
+        else:
+            assert task_ids(spec, "search") == (
+                "evox_circle_packing",
+                "evox_third_autocorr_ineq",
+            )
+            assert task_ids(spec, "promotion") == task_ids(spec, "search")
+            assert {item["mode"] for item in _benchmark_config(spec, "search")["problems"]} == {
+                "train"
+            }
+            assert {item["mode"] for item in _benchmark_config(spec, "promotion")["problems"]} == {
+                "test"
+            }
+        if algorithm == "meta_harness":
+            assert spec.algorithm.optimizer["proposer"] == {
+                "kind": "structured_chat",
+                "enable_thinking": False,
+            }
 
 
 def test_comma_only_problem_inventory_is_rejected() -> None:
