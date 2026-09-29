@@ -121,6 +121,10 @@ extensions and new tool implementations are not part of this declarative mode.
 The separate `pi_source_modules.py` example demonstrates real allowlisted Python
 workflow and tool implementation edits through a generic multi-file container
 adapter; target-specific execution and scoring stay outside core search.
+The [target workspace guide](docs/alphahebe/target-workspace.md) describes explicit
+mutable/read-only scope and controlled host model services for offline Python
+containers; `service_source_smoke.py` verifies real model calls without giving
+candidate code credentials or network access.
 GEPA's `GEPASearchConfig` profile uses pinned native parent selection, epoch
 minibatches, component rotation, paired admission and ancestry-aware merges.
 Pi still drives reflection and search, not a native optimizer loop. Omitting

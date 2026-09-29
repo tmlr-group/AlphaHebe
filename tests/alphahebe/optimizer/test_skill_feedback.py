@@ -106,6 +106,10 @@ def test_authorized_supervision_and_actual_traces_survive_diagnosis_projection(m
     measurements = _Measurements(port, {"seed": {"a": 0.0}, "child": {"a": 1.0}})
 
     def drive(tools):
+        context = tools["read_context"]({})
+        assert context == {"files": {"contract.md": "Compare integer values."}}
+        context["files"]["contract.md"] = "tampered"
+        assert tools["read_context"]({})["files"]["contract.md"] == "Compare integer values."
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
         evidence = tools["read_evidence"]({"candidate_id": "baseline"})
         assert evidence["examples"][0]["training_target"] == "right"
@@ -140,6 +144,7 @@ def test_authorized_supervision_and_actual_traces_survive_diagnosis_projection(m
         session=_ScriptedSession(drive),
         artifact_adapter=port,
         objective="Maximize the synthetic measured mean.",
+        read_only_context={"contract.md": "Compare integer values."},
     ).optimize(
         SourceTree("a" * 40, {"candidate.py": b"value = 'seed'\n"}),
         budget=TrialBudget(2),
