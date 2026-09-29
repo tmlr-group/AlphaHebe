@@ -53,3 +53,47 @@ def test_full_weight_training_does_not_require_lora_constructor(monkeypatch):
 
     monkeypatch.setattr(provenance, "import_module", load)
     provenance.preflight_training("sft")
+
+
+@pytest.mark.parametrize("behavior", ["preserved", "empty", "swapped"])
+def test_layered_state_probe_detects_loss_or_corruption_without_changing_rng(monkeypatch, behavior):
+    torch = pytest.importorskip("torch")
+    peft = pytest.importorskip("peft")
+
+    def extract(model, *, state_dict):
+        assert "lora_A.default.weight" in state_dict
+        values = {
+            "lora_A.weight": state_dict["lora_A.default.weight"],
+            "lora_B.weight": state_dict["lora_B.default.weight"],
+        }
+        if behavior == "empty":
+            return {}
+        if behavior == "swapped":
+            values["lora_A.weight"], values["lora_B.weight"] = (
+                values["lora_B.weight"],
+                values["lora_A.weight"],
+            )
+        return values
+
+    monkeypatch.setattr(peft, "get_peft_model_state_dict", extract)
+    before = torch.random.get_rng_state()
+    if behavior == "preserved":
+        provenance._check_layered_lora_state(peft)
+    else:
+        with pytest.raises(RuntimeError, match="per-layer LoRA weights"):
+            provenance._check_layered_lora_state(peft)
+    assert torch.equal(before, torch.random.get_rng_state())
+
+
+def test_optional_dependency_versions_record_absence(monkeypatch):
+    def installed(name):
+        if name == "vllm":
+            raise provenance.PackageNotFoundError(name)
+        return "test-version"
+
+    monkeypatch.setattr(provenance, "version", installed)
+    assert provenance._optional_dependency_versions() == {
+        "peft": "test-version",
+        "flash-attn": "test-version",
+        "vllm": None,
+    }

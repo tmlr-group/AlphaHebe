@@ -51,7 +51,7 @@ training:
   harness_config:
     image: sha256:0000000000000000000000000000000000000000000000000000000000000000
     inference_python: /opt/apollo-venv/bin/python
-    vllm_version: "0.19.0"
+    vllm_version: "0.19.1"
     tool_call_parser: qwen3_coder
     gdn_prefill_backend: triton
     tensor_parallel_size: 2

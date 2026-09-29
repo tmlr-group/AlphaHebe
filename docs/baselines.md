@@ -305,3 +305,15 @@ For LoRA jobs, preflight also constructs the pinned trainer's PEFT configuration
 before sampling. PEFT 0.15.2 imports successfully but rejects the trainer's
 `target_parameters` argument after model allocation. Select a PEFT build that
 supports this constructor contract; package import alone is insufficient.
+GRPO additionally checks that PEFT preserves the relative layer state used by
+the pinned verl collector. PEFT 0.21.0 passes construction but returns an empty
+adapter at that boundary; 0.18.1 preserves it. The CPU-only probe restores the
+caller's random state and checks tensor values, not just key names. Training
+provenance records PEFT, FlashAttention and vLLM versions, including absence.
+
+The recipes select vLLM 0.19.1, tested with the 35B model at the configured
+49,152-token context limit. Resolving a serving profile does not certify the
+complete trainer dependency set: the pinned verl declares NumPy <2 while
+vLLM's OpenCV dependency requires NumPy >=2 on Python 3.12. Record that resolver
+conflict separately from experimental runtime checks; do not describe an overlay
+environment as a clean, supported installation.
