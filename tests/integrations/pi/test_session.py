@@ -56,7 +56,9 @@ def test_codex_token_is_read_only_and_must_cover_deadline(tmp_path):
         PiOptimizerSession(too_long)._credential()
 
 
-def test_preflight_checks_runtime_and_auth_without_launch_or_secret_return(tmp_path, monkeypatch):
+def test_preflight_checks_runtime_and_auth_without_sdk_launch_or_secret_return(
+    tmp_path, monkeypatch
+):
     from alphahebe.integrations.pi import session as module
 
     (tmp_path / "package.json").write_text(
@@ -75,6 +77,11 @@ def test_preflight_checks_runtime_and_auth_without_launch_or_secret_return(tmp_p
     monkeypatch.setattr(
         module.subprocess, "Popen", lambda *a, **k: pytest.fail("No process launch")
     )
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, "v22.19.0\n", ""),
+    )
     assert session.preflight() == session.identity
     assert "synthetic-preflight-secret" not in json.dumps(session.preflight())
     monkeypatch.delenv("PREFLIGHT_KEY")
@@ -88,6 +95,26 @@ def test_preflight_checks_runtime_and_auth_without_launch_or_secret_return(tmp_p
     )
     with pytest.raises(PiSessionError, match="exactly"):
         session.preflight()
+
+
+@pytest.mark.parametrize("version", ["v18.20.8", "v22.18.0", "Python 3.12", "v22.19.0-rc.1"])
+def test_old_or_non_node_runtime_rejected_before_sdk_or_credentials(version, monkeypatch):
+    from alphahebe.integrations.pi import session as module
+
+    monkeypatch.setattr(module.shutil, "which", lambda _: "/explicit/node")
+
+    def version_probe(argv, **kwargs):
+        assert argv == ["/explicit/node", "--version"]
+        assert kwargs["env"] == {"PATH": os.defpath}
+        assert kwargs["timeout"] == 10
+        return subprocess.CompletedProcess(argv, 0, version, "")
+
+    monkeypatch.setattr(module.subprocess, "run", version_probe)
+    session = PiOptimizerSession(
+        PiOptimizerConfig(provider="fixture", model="fixture", api_key_env="MISSING_KEY")
+    )
+    with pytest.raises(PiSessionError, match="Node.js >=22.19.0"):
+        session.run("task", system_prompt="system", skills=[], tools=[])
 
 
 def test_bridge_content_change_invalidates_resume_before_model_call(tmp_path, monkeypatch):
@@ -374,6 +401,8 @@ def test_session_deadline_terminates_sdk_process(real_pi, model_server, monkeypa
 
     def capture(*args, **kwargs):
         assert "UNRELATED_CREDENTIAL" not in kwargs["env"]
+        if args[0] == [node, "--version"]:
+            return original_popen(*args, **kwargs)
         assert kwargs["start_new_session"] is True
         process = original_popen(*args, **kwargs)
         processes.append(process)

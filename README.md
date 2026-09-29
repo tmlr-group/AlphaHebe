@@ -118,6 +118,9 @@ prompts, ordered stages and submission-tool description: the target generates
 the program, and final evaluation calls the target again. `--target program`
 retains direct solver-source optimization as a distinct mode. Arbitrary JS/TS
 extensions and new tool implementations are not part of this declarative mode.
+The separate `pi_source_modules.py` example demonstrates real allowlisted Python
+workflow and tool implementation edits through a generic multi-file container
+adapter; target-specific execution and scoring stay outside core search.
 GEPA's `GEPASearchConfig` profile uses pinned native parent selection, epoch
 minibatches, component rotation, paired admission and ancestry-aware merges.
 Pi still drives reflection and search, not a native optimizer loop. Omitting

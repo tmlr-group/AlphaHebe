@@ -238,6 +238,20 @@ class PiOptimizerSession:
         node = shutil.which(self.config.node)
         if node is None:
             raise PiSessionError("Node.js is unavailable; configure the node executable")
+        try:
+            probe = subprocess.run(
+                [node, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+                env={"PATH": os.defpath},
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise PiSessionError("Could not validate Node.js runtime version") from exc
+        match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", probe.stdout.strip())
+        if match is None or tuple(map(int, match.groups())) < (22, 19, 0):
+            raise PiSessionError("Pinned Pi SDK requires Node.js >=22.19.0")
         return node
 
     def _sdk_path(self) -> Path:
