@@ -205,7 +205,7 @@ def run_request(request):
             "buffer_dtype": "fp32",
         }
     if native_settings is not None:
-        # Pi uses an explicitly selected inference profile. Native old-policy
+        # Native harnesses use an explicitly selected inference profile. Old-policy
         # likelihood validation remains mandatory, including after weight sync.
         overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = native_settings.get(
             "tensor_parallel_size", 1
@@ -214,12 +214,20 @@ def run_request(request):
             "gpu_memory_utilization"
         ]
         overrides["actor_rollout_ref.rollout.enable_prefix_caching"] = False
-        overrides["actor_rollout_ref.rollout.dtype"] = "bfloat16"
+        dtype = native_settings.get("inference_dtype", "bfloat16")
+        overrides["actor_rollout_ref.rollout.dtype"] = dtype
         overrides["actor_rollout_ref.model.enable_gradient_checkpointing"] = True
         # verl defaults the FSDP actor load to fp32, which materializes a full
         # 35B model on each GPU before sharding. Match the Pi BF16 rollout and
         # keep initial parameter materialization within the selected GPUs.
-        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = "bfloat16"
+        overrides["actor_rollout_ref.actor.fsdp_config.model_dtype"] = dtype
+        if dtype == "float32":
+            overrides["actor_rollout_ref.model.override_config"] = {"attn_implementation": "sdpa"}
+            overrides["actor_rollout_ref.actor.fsdp_config.mixed_precision"] = {
+                "param_dtype": "fp32",
+                "reduce_dtype": "fp32",
+                "buffer_dtype": "fp32",
+            }
         # verl builds the actor before starting its vLLM engine. Offload the
         # actor after FSDP initialization and between train/eval contexts so
         # its sharded weights do not overlap the full rollout replica on GPU.
@@ -253,12 +261,15 @@ def run_request(request):
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     env = get_ppo_ray_runtime_env()
     env.setdefault("env_vars", {})["VERL_FILE_LOGGER_PATH"] = str(output / "native-metrics.jsonl")
-    if harness is not None and harness.name == "hebe_opencode":
+    if (harness is not None and harness.name == "hebe_opencode") or (
+        native_settings is not None and native_settings.get("inference_dtype") == "float32"
+    ):
         # FP32 alone is insufficient: vLLM's default Triton attention uses tl.dot
         # without IEEE input precision. FLEX honors torch's FP32 precision policy.
         # A retained long-context row differed by 0.140 with default attention vs
         # 0.00024 with FLEX. Keep the independent per-round likelihood gate too.
         env["env_vars"]["VLLM_ATTENTION_BACKEND"] = "FLEX_ATTENTION"
+        env["env_vars"]["NVIDIA_TF32_OVERRIDE"] = "0"
     # Ray's Unix socket names exceed AF_UNIX limits under long experiment paths.
     # Honor TMPDIR so the caller can select a short path with adequate space.
     ray_directory = tempfile.mkdtemp(prefix="hebe-ray-")

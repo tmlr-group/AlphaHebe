@@ -34,6 +34,9 @@ def settings():
         ("tool_call_parser", None),
         ("inference_library_path", ""),
         ("inference_library_path", 1),
+        ("inference_dtype", "float16"),
+        ("inference_dtype", None),
+        ("inference_dtype", ["float32"]),
     ],
 )
 def test_invalid_runtime_options_fail_before_process(settings, field, value):
@@ -145,6 +148,27 @@ def test_version_mismatch_rejected_before_launch(settings, monkeypatch):
         server.start()
     assert not calls.commands
     assert server.log is None
+
+
+def test_float32_serving_uses_explicit_precision_backend(settings, monkeypatch):
+    checkpoint, calls = _runtime(monkeypatch, "0.19.1")
+    settings.update(vllm_version="0.19.1", inference_dtype="float32")
+    server = vllm_server.CheckpointServer(checkpoint, settings)
+    server.start()
+    try:
+        command, kwargs = calls.commands[0]
+        assert command[command.index("--dtype") + 1] == "float32"
+        assert kwargs["env"]["VLLM_ATTENTION_BACKEND"] == "FLEX_ATTENTION"
+        assert kwargs["env"]["NVIDIA_TF32_OVERRIDE"] == "0"
+    finally:
+        server.close()
+
+
+def test_float32_gated_delta_net_is_rejected_before_process(settings):
+    with pytest.raises(ValueError, match="Gated DeltaNet"):
+        vllm_server.CheckpointServer(
+            None, {**settings, "inference_dtype": "float32", "gdn_prefill_backend": "triton"}
+        )
 
 
 def test_parallelism_cannot_exceed_confined_devices(settings, monkeypatch):

@@ -46,6 +46,11 @@ def validate_settings(settings):
     parallel_size = settings.get("tensor_parallel_size", 1)
     if type(parallel_size) is not int or parallel_size < 1:
         raise ValueError("tensor_parallel_size must be a positive integer")
+    dtype = settings.get("inference_dtype", "bfloat16")
+    if not isinstance(dtype, str) or dtype not in {"bfloat16", "float32"}:
+        raise ValueError("inference_dtype must be bfloat16 or float32")
+    if settings.get("inference_dtype") == "float32" and "gdn_prefill_backend" in settings:
+        raise ValueError("Gated DeltaNet native serving requires bfloat16")
     vllm_api_modules(
         settings.get("vllm_version", "0.12.0"), settings.get("tool_call_parser", "hermes")
     )
@@ -78,6 +83,7 @@ def checkpoint_settings(config):
         "tool_call_parser",
         "vllm_version",
         "gdn_prefill_backend",
+        "inference_dtype",
     }
     if not required <= set(config) or set(config) - (required | set(defaults) | optional):
         raise ValueError("unsupported or missing checkpoint-bound native settings")

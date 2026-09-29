@@ -297,8 +297,11 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `6d1be0e1fe3b5235b10554b0ab2ad5fef06e8aae`; its own verl gitlink
-is `74cebc50d424d91a0de967291cf070907c05a47b`. Initialize the optional training
+Apollo is pinned at `dcdea264cc9bc36e72542b109988afdf67e64770`; its own verl gitlink
+is `7ffd2edec9803a29af8e9541c49346f8a5d1caf5` from the `tsrigo/verl` integration fork.
+This published fix preserves model-initialized buffers during FSDP parameter casts:
+rounding FP32 RoPE frequencies to BF16 changes the policy before training. It is
+not a claim that this integration fork has been merged upstream. Initialize the optional training
 source with `git submodule update --init --recursive alphaapollo` only when needed.
 Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
 require private Apollo checkout permission or a second independent verl pin.
@@ -317,3 +320,15 @@ next Diana group, and agree with the pinned trainer's group/mask/loss semantics.
 Both paths need durable model lineage, independent promotion, failure cleanup,
 new-process reload/replay, full regression tests and documented runnable examples.
 CI completion is not a gate; self-tests on the final commit are required.
+
+### Native precision selection
+
+Checkpoint-bound Pi and DeepSeek harnesses accept `inference_dtype: float32`
+(default: `bfloat16`). For GRPO this also selects FP32 actor parameters/reductions,
+SDPA on the actor, and FLEX attention with TF32 disabled on the owned vLLM server.
+SFT still uses its separate trainer precision; the field selects its sampling and
+independent evaluation server precision. The resolved harness configuration is
+part of execution/replay identity. Likelihood checks remain mandatory at 0.05.
+FP32 is a precision-validation profile for supported dense models; the Qwen3.5
+Gated DeltaNet Triton inference kernel requires BF16 and cannot use this profile.
+Do not infer target-35B or benchmark acceptance from a smaller dense-model smoke.
