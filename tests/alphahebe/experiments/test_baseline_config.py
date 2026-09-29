@@ -86,6 +86,14 @@ def checkpoint(tmp_path) -> Path:
     return directory
 
 
+def test_training_allocator_strategy_is_explicit_and_validated(checkpoint: Path) -> None:
+    config = ale_model_arm("sft", checkpoint, allocator_strategy="expandable_segments")
+    assert load_spec(config).training.allocator_strategy == "expandable_segments"
+    config["training"]["allocator_strategy"] = "arbitrary"
+    with pytest.raises(SpecificationError, match="training.allocator_strategy"):
+        load_spec(config)
+
+
 def mutate(base: dict, **sections) -> dict:
     config = dict(base)
     for key, value in sections.items():

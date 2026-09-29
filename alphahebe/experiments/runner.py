@@ -514,6 +514,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         harness=None if algorithm == "grpo" and harness.name == "hebe_local_model" else harness,
         timeout_seconds=training.timeout_seconds,
         library_path=training.library_path,
+        allocator_strategy=training.allocator_strategy,
     )
     result = ModelOptimizationController(repository, trainer, evaluator).run(run_id, request)
     # The selected version is the deliverable; the final trained candidate is

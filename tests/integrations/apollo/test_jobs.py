@@ -91,6 +91,37 @@ def test_native_failure_is_not_a_completed_result(tmp_path, monkeypatch):
         backend.train(request, job_id="failed-job")
 
 
+def test_explicit_allocator_strategy_reaches_training_child(tmp_path, monkeypatch):
+    request, backend = request_and_backend(tmp_path)
+    backend.allocator_strategy = "expandable_segments"
+    observed = {}
+
+    def spawn(args, **kwargs):
+        observed.update(kwargs["env"])
+        return SimpleNamespace(pid=123, wait=lambda **k: 1, poll=lambda: 1)
+
+    monkeypatch.setenv("PRIVATE_TOKEN", "must-not-leak")
+    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
+    monkeypatch.setattr(jobs.os, "killpg", lambda *args: None)
+    with pytest.raises(RuntimeError, match="failed"):
+        backend.train(request, job_id="allocator-test")
+    assert observed["PYTORCH_ALLOC_CONF"] == "expandable_segments:True"
+    assert "PRIVATE_TOKEN" not in observed
+    assert backend.public_identity["allocator_strategy"] == "expandable_segments"
+
+
+def test_rejects_unknown_allocator_strategy(tmp_path):
+    _, backend = request_and_backend(tmp_path)
+    with pytest.raises(ValueError, match="allocator strategy"):
+        jobs.ApolloTrainingBackend(
+            backend.python,
+            backend.root,
+            backend.envelope,
+            gpu="0",
+            allocator_strategy="unknown",
+        )
+
+
 def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeypatch):
     from alphahebe.integrations.diana import opencode_worker
 
