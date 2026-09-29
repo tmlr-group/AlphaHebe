@@ -117,7 +117,7 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
 
 @pytest.mark.parametrize("dtype", ["bfloat16", "float32"])
 @pytest.mark.parametrize("harness_name", ["hebe_pi", "hebe_deepseek"])
-def test_native_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch, dtype, harness_name):
+def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, harness_name):
     import os
     import sys
 
@@ -143,7 +143,7 @@ def test_native_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch, dt
     }
     value["output_dir"] = str(tmp_path / "native")
     value["micro_batch_size"] = 1
-    value["lora"] = [8, 16]
+    value["lora"] = [8, 16] if dtype == "bfloat16" else None
     value["harness"] = {
         "name": harness_name,
         "config": {
@@ -176,11 +176,14 @@ def test_native_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch, dt
 
     monkeypatch.setattr(ray, "init", stop)
     monkeypatch.setattr(ray, "shutdown", lambda: None)
+    if dtype == "float32":
+        with pytest.raises(ValueError, match="FP32 native GRPO requires full-parameter"):
+            run_request({**value, "lora": [8, 16]})
     with pytest.raises(BeforeLaunch):
         run_request(value)
     config = OmegaConf.load(tmp_path / "native" / "resolved-config.yaml")
     assert config.trainer.n_gpus_per_node == 2
-    assert config.actor_rollout_ref.model.lora_rank == 8
+    assert config.actor_rollout_ref.model.lora_rank == (8 if dtype == "bfloat16" else 0)
     assert config.actor_rollout_ref.model.lora_alpha == 16
     assert config.actor_rollout_ref.actor.ppo_mini_batch_size == 2
     assert config.actor_rollout_ref.rollout.tensor_model_parallel_size == 2
@@ -189,14 +192,20 @@ def test_native_two_gpu_lora_composition_before_launch(tmp_path, monkeypatch, dt
     if dtype == "float32":
         assert config.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
         assert config.actor_rollout_ref.model.override_config.attn_implementation == "sdpa"
+        assert (
+            config.actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend
+            == "FLEX_ATTENTION"
+        )
     assert config.actor_rollout_ref.actor.fsdp_config.param_offload is True
     assert list(config.actor_rollout_ref.actor.checkpoint.save_contents) == ["hf_model"]
-    assert config.actor_rollout_ref.rollout.load_format == "safetensors"
-    assert config.actor_rollout_ref.rollout.layered_summon is True
     if dtype == "bfloat16":
+        assert config.actor_rollout_ref.rollout.load_format == "safetensors"
+        assert config.actor_rollout_ref.rollout.layered_summon is True
         assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
             "gdn_prefill_backend": "triton"
         }
+    else:
+        assert config.actor_rollout_ref.rollout.load_format == "dummy"
 
 
 def test_live_collector_keeps_declared_harness_imports(tmp_path):
