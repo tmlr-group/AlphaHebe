@@ -28,7 +28,9 @@ def call(name, payload):
     if position == len(history):
         raise Pending(request)
     row = history[position]
-    if request != row['request']:
+    if json.dumps(request, sort_keys=True, allow_nan=False) != json.dumps(
+        row['request'], sort_keys=True, allow_nan=False
+    ):
         raise RuntimeError('Service replay diverged; target must be deterministic')
     position += 1
     return json.loads(json.dumps(row['response'], allow_nan=False))

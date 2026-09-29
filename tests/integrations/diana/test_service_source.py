@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.diana.service_source import HostService, ServiceSourceRunner
+from alphahebe.integrations.diana.service_source import _SERVICES
 
 
 class Continuations:
@@ -22,6 +23,16 @@ class Continuations:
 
 def run(runner):
     return runner.run({"main.py": ""}, entrypoint="main.py", function="run", public_input=7)
+
+
+def test_replay_distinguishes_json_boolean_from_integer():
+    # Execute only the trusted embedded helper, never generated candidate code.
+    namespace = {}
+    exec(_SERVICES, namespace)
+    namespace["history"] = [{"request": {"service": "model", "payload": 1}, "response": 2}]
+    with pytest.raises(RuntimeError, match="diverged"):
+        namespace["call"]("model", True)
+    assert namespace["call"]("model", 1) == 2
 
 
 def test_host_retains_actual_calls_and_does_not_repeat_them():
