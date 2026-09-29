@@ -17,6 +17,7 @@ harness:
   image_env: PI_HARNESS_IMAGE
   config:
     timeout: 3600
+    context_window: 40960
     max_tokens: 32768
     system_prompt: >-
       Improve the provided seed program for the stated objective. Return the
@@ -58,7 +59,11 @@ algorithm:
     objective: >-
       Improve the Pi extension's scientific-program optimization guidance
       using Pi session events. Keep runtime, model and tool bindings unchanged.
-      Only candidate.ts may change. Do not embed problem-specific answers.
+      Only candidate.ts may change. Do not embed problem-specific answers. Use
+      only the documented ExtensionAPI: add guidance with a
+      before_agent_start handler that returns an updated systemPrompt based on
+      event.systemPrompt. Do not invent state APIs such as pi.setContext or
+      pi.getContext.
     proposer:
       kind: structured_chat
       enable_thinking: false
