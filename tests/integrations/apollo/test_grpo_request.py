@@ -228,3 +228,63 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     )
     assert collector.envelope.imports == harness.envelope(envelope).imports
     assert "declared_plugin" in collector.envelope.imports
+
+
+def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkeypatch):
+    pytest.importorskip("ray")
+    pytest.importorskip("verl")
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from alphahebe.integrations.apollo import diana_collector as module
+    from alphahebe.integrations.diana.artifacts import canonical_bytes
+    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+
+    configuration = {
+        "benchmark_name": "evox_problems",
+        "scorer_name": "evox_problems",
+        "benchmark_config": {"problems": [{"id": "circle", "path": "math/circle"}]},
+        "scorer_config": {"nested": {"thresholds": [0.1, 0.2]}},
+    }
+    envelope = EvaluationEnvelope(configuration)
+    before = canonical_bytes(envelope.configuration)
+    plan = SamplingPlan(
+        "round", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("evox_circle",), 2, 4, 1.0, 0
+    )
+    collector = module.DianaCollector(
+        checkpoint=SimpleNamespace(verify=Mock(), policy=plan.policy),
+        plan=plan,
+        envelope=envelope,
+        output=tmp_path,
+        tokenizer=None,
+        prompt_length=32,
+    )
+    collector.trainer = SimpleNamespace(global_steps=1)
+    collector.client = object()
+    collector.backend = SimpleNamespace(
+        current_provenance=SimpleNamespace(weights_version="step-1-sync-test")
+    )
+    monkeypatch.setattr(module, "implementation_identity", lambda: {})
+    monkeypatch.setattr(module, "plugin_identity", lambda imports: {})
+
+    class Dispatched(Exception):
+        pass
+
+    def dispatch(*args):
+        request = args[5]
+        evaluation = request["evaluation"]
+        assert evaluation == {**configuration, "num_samples": 2}
+        problems = evaluation["benchmark_config"]["problems"]
+        assert type(problems) is list
+        assert type(problems[0]) is dict
+        assert type(evaluation["scorer_config"]["nested"]["thresholds"]) is list
+        problems[0]["id"] = "worker-local-change"
+        assert canonical_bytes(envelope.configuration) == before
+        raise Dispatched
+
+    monkeypatch.setattr(
+        module.ray, "remote", lambda **kwargs: lambda fn: SimpleNamespace(remote=dispatch)
+    )
+    batch = SimpleNamespace(non_tensor_batch={"task_id": ["evox_circle"], "uid": ["group"]})
+    with pytest.raises(Dispatched):
+        collector.multi_turn_loop(batch, None, True)
