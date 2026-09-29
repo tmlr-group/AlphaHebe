@@ -62,7 +62,8 @@ training:
     tensor_parallel_size: 2
     max_model_len: 49152
     max_model_calls: 16
-    gpu_memory_utilization: 0.35
+    # TP=2 BF16 weights alone use about 33 GiB per A800; 0.35 cannot fit.
+    gpu_memory_utilization: 0.65
     system_prompt: >-
       Solve the competitive programming task. Return a complete contest
       submission as a single fenced code block.
