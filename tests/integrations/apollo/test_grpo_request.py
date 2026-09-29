@@ -272,6 +272,7 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
 
     def dispatch(*args):
         request = args[5]
+        assert request["agent"]["config"] == {"sampling_plan": asdict(args[2])}
         evaluation = request["evaluation"]
         assert evaluation == {**configuration, "num_samples": 2}
         problems = evaluation["benchmark_config"]["problems"]

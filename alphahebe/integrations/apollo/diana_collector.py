@@ -122,7 +122,7 @@ class DianaCollector:
         # Ray preserves frozen tuples/mappings, unlike the JSON subprocess
         # transport. Give benchmark plugins the same JSON configuration on both
         # paths, including nested problem lists and scorer options.
-        request = json.loads(canonical_bytes(request))
+        request["evaluation"] = json.loads(canonical_bytes(request["evaluation"]))
         if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
             from alphahebe.integrations.diana._internal.native_training import record_execution
 
