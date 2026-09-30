@@ -347,3 +347,11 @@ and GRPO retains its likelihood parity gate. Published full-weight exports set
 their HF auto-load dtype from the actual saved tensors before artifact capture;
 raw trainer output remains intact. Mixed/quantized full-weight exports are
 rejected instead of silently narrowing their weights.
+
+Checkpoint-bound native harness settings accept `finalize_at_budget: true`
+(default `false`). This forwards Diana's explicit final-call policy: the last
+permitted real model request cannot invoke tools, but retains the full message
+history and native token evidence. It grants no extra calls and does not accept
+unfinished tool trajectories. Retain the option in the experiment configuration
+and apply it consistently to baseline and candidate. It changes execution policy,
+not the original benchmark verifier or the GRPO likelihood-parity threshold.
