@@ -106,6 +106,7 @@ def run_episode(
                 "model_identity": dict(server.model_identity),
                 "policy_publication": publication,
                 "max_calls": settings["max_model_calls"],
+                "finalize_at_budget": settings.get("finalize_at_budget", False),
                 "require_logprobs": algorithm == "grpo",
                 "require_policy_attestation": True,
                 "require_model_attestation": True,

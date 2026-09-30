@@ -40,6 +40,8 @@ def validate_settings(settings):
     for key in ("max_model_len", "max_model_calls", "timeout", "startup_timeout"):
         if type(settings[key]) is not int or settings[key] <= 0:
             raise ValueError(f"{key} must be a positive integer")
+    if type(settings.get("finalize_at_budget", False)) is not bool:
+        raise ValueError("finalize_at_budget must be a boolean")
     fraction = settings["gpu_memory_utilization"]
     if type(fraction) not in (float, int) or not 0 < fraction < 1:
         raise ValueError("gpu_memory_utilization must be between zero and one")
@@ -71,6 +73,7 @@ def checkpoint_settings(config):
     defaults = {
         "max_model_len": 16384,
         "max_model_calls": 16,
+        "finalize_at_budget": False,
         "timeout": 300,
         "startup_timeout": 240,
         "gpu_memory_utilization": 0.35,

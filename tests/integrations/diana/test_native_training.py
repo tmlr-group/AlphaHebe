@@ -54,6 +54,21 @@ def test_image_must_be_immutable(value):
         checkpoint_settings({"image": value, "inference_python": sys.executable})
 
 
+@pytest.mark.parametrize("value", [True, False])
+def test_finalization_is_explicit_and_defaults_off(value):
+    config = {"image": "sha256:" + "d" * 64, "inference_python": sys.executable}
+    assert checkpoint_settings(config)["finalize_at_budget"] is False
+    assert checkpoint_settings({**config, "finalize_at_budget": value})["finalize_at_budget"] is value
+
+
+@pytest.mark.parametrize("value", [1, "true", None])
+def test_invalid_finalization_rejected_before_execution(value):
+    with pytest.raises(ValueError, match="finalize_at_budget"):
+        checkpoint_settings({"image": "sha256:" + "d" * 64,
+                             "inference_python": sys.executable,
+                             "finalize_at_budget": value})
+
+
 def test_public_boundary_and_dispatch_checked_before_services(plan, settings):
     private = task()
     private.ground_truth = "private"
@@ -75,13 +90,15 @@ def test_public_boundary_and_dispatch_checked_before_services(plan, settings):
 
 @pytest.mark.parametrize("native_name", ["pi", "deepseek_harness"])
 @pytest.mark.parametrize("publication", [None, "step-1-sync-1"])
+@pytest.mark.parametrize("finalize_at_budget", [False, True])
 @pytest.mark.parametrize(
     "corrupt_field",
     [None, "task_id", "policy_attestation", "model_identity", "sampling_plan", "harness"],
 )
 def test_episode_delegates_to_pi_and_checks_native_result(
-    plan, settings, publication, corrupt_field, monkeypatch, native_name
+    plan, settings, publication, corrupt_field, monkeypatch, native_name, finalize_at_budget
 ):
+    settings = {**settings, "finalize_at_budget": finalize_at_budget}
     calls = []
     captured = {}
     expected_publication = publication or "checkpoint-" + plan.policy.weights_digest
@@ -170,6 +187,7 @@ def test_episode_delegates_to_pi_and_checks_native_result(
     assert captured["training"]["require_logprobs"] is (publication is not None)
     assert captured["training"]["require_policy_attestation"] is True
     assert captured["training"]["require_model_attestation"] is True
+    assert captured["training"]["finalize_at_budget"] is finalize_at_budget
     assert captured["_execution_id"] == "f" * 32
     assert calls == ["server-start", "pi-setup", "pi-solve", "pi-stop", "server-stop"]
 
