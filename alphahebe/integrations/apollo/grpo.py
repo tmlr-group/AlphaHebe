@@ -317,7 +317,8 @@ def run_request(request):
         # address='local' must never attach this job to an existing user cluster.
         ray.init(
             address="local",
-            num_cpus=max(8, 3 * gpu_count + 1),
+            # Three CPUs per pinned verl GPU bundle, plus driver and Diana sampler.
+            num_cpus=max(8, 3 * gpu_count + 2),
             num_gpus=gpu_count,
             include_dashboard=False,
             object_store_memory=256 * 1024 * 1024,
