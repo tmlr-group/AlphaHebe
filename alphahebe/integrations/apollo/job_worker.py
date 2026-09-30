@@ -133,6 +133,7 @@ def run_job(body: dict) -> None:
                 "sampling_plan": asdict(plan),
                 "training_envelope": asdict(envelope),
                 "max_prompt_tokens": request.max_prompt_tokens,
+                "max_rollout_logprob_error": request.max_rollout_logprob_error,
                 "harness": asdict(harness) if harness is not None else None,
                 "lora": list(request.lora) if request.lora is not None else None,
             }

@@ -20,7 +20,7 @@ from alphahebe.search.model.sampling import SamplingPlan
 
 
 def run_request(request):
-    if set(request) - {"harness", "lora"} != {
+    if set(request) - {"harness", "lora", "max_rollout_logprob_error"} != {
         "checkpoint",
         "sampling_plan",
         "training_envelope",
@@ -31,6 +31,9 @@ def run_request(request):
         "max_prompt_tokens",
     }:
         raise ValueError("GRPO request fields differ from the supported contract")
+    tolerance = request.get("max_rollout_logprob_error", 0.05)
+    if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("max_rollout_logprob_error must be positive and finite")
     harness = (
         ModelHarnessConfig(**request["harness"]) if request.get("harness") is not None else None
     )

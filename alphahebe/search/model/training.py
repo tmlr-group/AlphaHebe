@@ -26,6 +26,7 @@ class ModelTrainingRequest:
     max_prompt_tokens: int
     data_selection: SFTSelection | None = None
     lora: tuple[int, int] | None = None
+    max_rollout_logprob_error: float = 0.05
 
     def __post_init__(self):
         if self.algorithm not in {"sft", "grpo"}:
@@ -49,6 +50,14 @@ class ModelTrainingRequest:
             len(self.lora) != 2 or any(type(value) is not int or value < 1 for value in self.lora)
         ):
             raise ValueError("lora must be a (rank, alpha) pair of positive integers")
+        if (
+            type(self.max_rollout_logprob_error) not in (int, float)
+            or not math.isfinite(self.max_rollout_logprob_error)
+            or self.max_rollout_logprob_error <= 0
+        ):
+            raise ValueError("max_rollout_logprob_error must be positive and finite")
+        if self.algorithm == "sft" and self.max_rollout_logprob_error != 0.05:
+            raise ValueError("max_rollout_logprob_error only applies to GRPO")
         if self.algorithm == "grpo" and self.sampling.group_size < 2:
             raise ValueError("GRPO requires multiple samples per group")
         if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):
