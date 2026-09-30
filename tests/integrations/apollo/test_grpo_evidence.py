@@ -89,3 +89,30 @@ def test_no_trainable_tokens_rejected(boundary, tmp_path):
     batch.batch["response_mask"].zero_()
     with pytest.raises(ValueError, match="missing"):
         record_training_boundary(batch, expected, tmp_path / "absent.npz")
+
+
+def test_explicit_diagnostic_limit_preserves_actual_error(boundary, tmp_path):
+    batch, expected = boundary
+    batch.batch["old_log_probs"][0, 0] += 0.4625
+    path = tmp_path / "diagnostic.npz"
+    metrics = record_training_boundary(batch, expected, path, max_logprob_error=1.0)
+    assert metrics["hebe/max_rollout_old_logprob_error"] == pytest.approx(0.4625)
+    assert metrics["hebe/rollout_logprob_error_limit"] == 1.0
+    assert metrics["hebe/strict_rollout_logprob_check_passed"] == 0
+    with np.load(path, allow_pickle=False) as data:
+        assert np.array_equal(data["old_log_probs"], batch.batch["old_log_probs"].numpy())
+
+
+@pytest.mark.parametrize("limit", [0, -1, float("nan"), float("inf"), True])
+def test_invalid_diagnostic_limit_rejected(boundary, tmp_path, limit):
+    batch, expected = boundary
+    with pytest.raises(ValueError, match="positive and finite"):
+        record_training_boundary(batch, expected, tmp_path / "absent.npz", max_logprob_error=limit)
+    assert not list(tmp_path.iterdir())
+
+
+def test_diagnostic_limit_does_not_bypass_identity(boundary, tmp_path):
+    batch, expected = boundary
+    batch.non_tensor_batch["provenance"][0]["weights_version"] = "stale"
+    with pytest.raises(ValueError, match="stale"):
+        record_training_boundary(batch, expected, tmp_path / "absent.npz", max_logprob_error=1.0)

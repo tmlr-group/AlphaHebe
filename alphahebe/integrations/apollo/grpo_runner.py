@@ -96,6 +96,7 @@ class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
                 batch,
                 self.traj_collector.rounds[-1],
                 self.traj_collector.output / f"numeric-step-{self.global_steps}.npz",
+                max_logprob_error=self.config.alphahebe.get("max_rollout_logprob_error", 0.05),
             )
         )
         return batch

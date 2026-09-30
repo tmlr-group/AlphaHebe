@@ -82,6 +82,7 @@ _TRAINING_KEYS = {
     "learning_rate",
     "micro_batch_size",
     "max_prompt_tokens",
+    "max_rollout_logprob_error",
     "max_new_tokens",
     "temperature",
     "seed",
@@ -163,6 +164,7 @@ class TrainingSpec:
     learning_rate: float = 1e-6
     micro_batch_size: int = 8
     max_prompt_tokens: int = 16384
+    max_rollout_logprob_error: float = 0.05
     max_new_tokens: int = 8192
     temperature: float = 1.0
     seed: int = 23
@@ -505,6 +507,10 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             ),
             library_path=_optional_str(training_raw.get("library_path"), "training.library_path"),
             allocator_strategy=allocator_strategy,
+            max_rollout_logprob_error=_positive_float(
+                training_raw.get("max_rollout_logprob_error", 0.05),
+                "training.max_rollout_logprob_error",
+            ),
             total_steps=_positive_int(training_raw.get("total_steps", 2), "training.total_steps"),
             learning_rate=_positive_float(
                 training_raw.get("learning_rate", 1e-6), "training.learning_rate"

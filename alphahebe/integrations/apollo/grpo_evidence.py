@@ -1,12 +1,21 @@
 """Validate and retain the actual GRPO batch immediately before its actor update."""
 
+import math
 from pathlib import Path
 
 
-def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
+def record_training_boundary(
+    batch, expected: dict, destination: Path, *, max_logprob_error: float = 0.05
+) -> dict:
     import numpy as np
     import torch
 
+    if (
+        type(max_logprob_error) not in (int, float)
+        or not math.isfinite(max_logprob_error)
+        or max_logprob_error <= 0
+    ):
+        raise ValueError("max_logprob_error must be positive and finite")
     mask_values = batch.batch["response_mask"]
     if not torch.all((mask_values == 0) | (mask_values == 1)):
         raise ValueError("GRPO response mask is not binary")
@@ -53,9 +62,13 @@ def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
         np.savez_compressed(target, **arrays)
     # Retain finite, identity-validated rejected rows for private diagnosis too.
     # A numeric capture alone is not a successful update or training receipt.
-    if error > 0.05:
-        raise ValueError(f"rollout/old-policy logprob disagreement exceeds 0.05: {error}")
+    if error > max_logprob_error:
+        raise ValueError(
+            f"rollout/old-policy logprob disagreement exceeds {max_logprob_error}: {error}"
+        )
     return {
         "hebe/max_rollout_old_logprob_error": error,
+        "hebe/rollout_logprob_error_limit": float(max_logprob_error),
+        "hebe/strict_rollout_logprob_check_passed": float(error <= 0.05),
         "hebe/nonzero_advantage_tokens": int(torch.count_nonzero(advantage[mask])),
     }
