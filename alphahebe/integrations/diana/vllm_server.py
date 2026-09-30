@@ -36,7 +36,11 @@ class CheckpointServer:
         }
         env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_API_KEY=self.key)
         if self.settings.get("inference_dtype") == "float32":
-            env.update(VLLM_ATTENTION_BACKEND="FLEX_ATTENTION", NVIDIA_TF32_OVERRIDE="0")
+            env.update(
+                VLLM_ATTENTION_BACKEND="FLEX_ATTENTION",
+                NVIDIA_TF32_OVERRIDE="0",
+                TRITON_F32_DEFAULT="ieee",
+            )
         if self.settings.get("inference_library_path"):
             env["LD_LIBRARY_PATH"] = self.settings["inference_library_path"]
         version = subprocess.check_output(
@@ -94,7 +98,20 @@ class CheckpointServer:
         elif self.settings.get("inference_dtype") == "float32":
             # Modern vLLM removed VLLM_ATTENTION_BACKEND; select the real CLI field.
             command.extend(["--attention-backend", "FLEX_ATTENTION"])
-        if "gdn_prefill_backend" in self.settings:
+        if self.settings.get("gdn_prefill_backend") == "torch":
+            command.extend(
+                [
+                    "--gdn-prefill-backend",
+                    "triton",
+                    "--worker-cls",
+                    "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker",
+                    "--block-size",
+                    "512",
+                    "--limit-mm-per-prompt",
+                    '{"image":0,"video":0}',
+                ]
+            )
+        elif "gdn_prefill_backend" in self.settings:
             command.extend(["--gdn-prefill-backend", self.settings["gdn_prefill_backend"]])
         self.log = tempfile.TemporaryFile(mode="w+b")
         # Inherit Diana worker's process group: its cancellation owns all descendants.

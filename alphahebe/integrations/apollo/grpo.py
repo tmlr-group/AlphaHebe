@@ -253,7 +253,24 @@ def run_request(request):
             # a full FSDP summon overlaps vLLM's weights and exceeds 80 GB.
             overrides["actor_rollout_ref.rollout.load_format"] = "safetensors"
             overrides["actor_rollout_ref.rollout.layered_summon"] = True
-        if "gdn_prefill_backend" in native_settings:
+        if native_settings.get("gdn_prefill_backend") == "torch":
+            overrides["actor_rollout_ref.actor.strategy"] = "fsdp2"
+            overrides["actor_rollout_ref.actor.fsdp_config.offload_policy"] = True
+            overrides["actor_rollout_ref.actor.fsdp_config.optimizer_offload"] = True
+            overrides["actor_rollout_ref.rollout.load_format"] = "safetensors"
+            overrides["actor_rollout_ref.rollout.layered_summon"] = True
+            overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls"] = (
+                "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker"
+            )
+            overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.block_size"] = 512
+            overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.limit_mm_per_prompt"] = {
+                "image": 0,
+                "video": 0,
+            }
+            overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
+                "gdn_prefill_backend": "triton"
+            }
+        elif "gdn_prefill_backend" in native_settings:
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
                 "gdn_prefill_backend": native_settings["gdn_prefill_backend"]
             }
@@ -269,6 +286,9 @@ def run_request(request):
                 "actor_rollout_ref.actor.fsdp_config.mixed_precision",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.attention_backend",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.block_size",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.limit_mm_per_prompt",
             },
         )
     OmegaConf.resolve(config)
@@ -286,6 +306,7 @@ def run_request(request):
         # 0.00024 with FLEX. Keep the independent per-round likelihood gate too.
         env["env_vars"]["VLLM_ATTENTION_BACKEND"] = "FLEX_ATTENTION"
         env["env_vars"]["NVIDIA_TF32_OVERRIDE"] = "0"
+        env["env_vars"]["TRITON_F32_DEFAULT"] = "ieee"
     # Ray's Unix socket names exceed AF_UNIX limits under long experiment paths.
     # Honor TMPDIR so the caller can select a short path with adequate space.
     ray_directory = tempfile.mkdtemp(prefix="hebe-ray-")

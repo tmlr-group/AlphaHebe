@@ -195,3 +195,32 @@ def test_launch_failure_closes_owned_log(settings, monkeypatch):
         server.start()
     assert server.log is None
     assert not calls.commands
+
+
+def test_torch_gdn_selects_verified_fp32_worker(settings, monkeypatch):
+    checkpoint, calls = _runtime(monkeypatch, "0.19.1")
+    settings.update(vllm_version="0.19.1", inference_dtype="float32", gdn_prefill_backend="torch")
+    server = vllm_server.CheckpointServer(checkpoint, settings)
+    server.start()
+    try:
+        command, kwargs = calls.commands[0]
+        assert command[command.index("--gdn-prefill-backend") + 1] == "triton"
+        assert command[command.index("--worker-cls") + 1].endswith(".FP32GDNWorker")
+        assert command[command.index("--block-size") + 1] == "512"
+        assert kwargs["env"]["TRITON_F32_DEFAULT"] == "ieee"
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("profile,dtype", [("0.19.0", "float32"), ("0.19.1", "bfloat16")])
+def test_torch_gdn_rejects_unverified_profiles(settings, profile, dtype):
+    with pytest.raises(ValueError, match="Torch GDN"):
+        vllm_server.CheckpointServer(
+            None,
+            {
+                **settings,
+                "vllm_version": profile,
+                "inference_dtype": dtype,
+                "gdn_prefill_backend": "torch",
+            },
+        )
