@@ -51,16 +51,23 @@ def validate_settings(settings):
     dtype = settings.get("inference_dtype", "bfloat16")
     if not isinstance(dtype, str) or dtype not in {"bfloat16", "float32"}:
         raise ValueError("inference_dtype must be bfloat16 or float32")
-    if settings.get("inference_dtype") == "float32" and "gdn_prefill_backend" in settings:
+    if settings.get("inference_dtype") == "float32" and settings.get("gdn_prefill_backend") in {
+        "triton",
+        "flashinfer",
+    }:
         raise ValueError("Gated DeltaNet native serving requires bfloat16")
     vllm_api_modules(
         settings.get("vllm_version", "0.12.0"), settings.get("tool_call_parser", "hermes")
     )
     if "gdn_prefill_backend" in settings and (
         settings.get("vllm_version") not in {"0.19.0", "0.19.1"}
-        or settings["gdn_prefill_backend"] not in {"triton", "flashinfer"}
+        or settings["gdn_prefill_backend"] not in {"triton", "flashinfer", "torch"}
     ):
         raise ValueError("gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer")
+    if settings.get("gdn_prefill_backend") == "torch" and (
+        settings.get("inference_dtype") != "float32" or settings.get("vllm_version") != "0.19.1"
+    ):
+        raise ValueError("Torch GDN requires explicit FP32 and vLLM 0.19.1")
     if "inference_library_path" in settings and (
         not isinstance(settings["inference_library_path"], str)
         or not settings["inference_library_path"]
