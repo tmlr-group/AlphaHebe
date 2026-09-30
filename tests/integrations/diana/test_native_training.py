@@ -58,15 +58,21 @@ def test_image_must_be_immutable(value):
 def test_finalization_is_explicit_and_defaults_off(value):
     config = {"image": "sha256:" + "d" * 64, "inference_python": sys.executable}
     assert checkpoint_settings(config)["finalize_at_budget"] is False
-    assert checkpoint_settings({**config, "finalize_at_budget": value})["finalize_at_budget"] is value
+    assert (
+        checkpoint_settings({**config, "finalize_at_budget": value})["finalize_at_budget"] is value
+    )
 
 
 @pytest.mark.parametrize("value", [1, "true", None])
 def test_invalid_finalization_rejected_before_execution(value):
     with pytest.raises(ValueError, match="finalize_at_budget"):
-        checkpoint_settings({"image": "sha256:" + "d" * 64,
-                             "inference_python": sys.executable,
-                             "finalize_at_budget": value})
+        checkpoint_settings(
+            {
+                "image": "sha256:" + "d" * 64,
+                "inference_python": sys.executable,
+                "finalize_at_budget": value,
+            }
+        )
 
 
 def test_public_boundary_and_dispatch_checked_before_services(plan, settings):
