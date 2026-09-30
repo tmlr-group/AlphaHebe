@@ -241,6 +241,13 @@ def run_request(request):
         # its sharded weights do not overlap the full rollout replica on GPU.
         overrides["actor_rollout_ref.actor.fsdp_config.param_offload"] = True
         if lora is not None:
+            # FP32 model shards and a colocated rollout cannot fit together on
+            # two 80 GB GPUs during the first adapter sync. FSDP2's CPU offload
+            # policy keeps the authoritative FP32 shards off GPU, while its
+            # layered adapter gather transfers only the small trainable LoRA
+            # tensors. This preserves the model/RoPE precision contract.
+            overrides["actor_rollout_ref.actor.strategy"] = "fsdp2"
+            overrides["actor_rollout_ref.actor.fsdp_config.offload_policy"] = True
             # Load the verified baseline directly in vLLM and synchronize only
             # the adapter. Dummy loading would trigger a full-model base sync;
             # a full FSDP summon overlaps vLLM's weights and exceeds 80 GB.
