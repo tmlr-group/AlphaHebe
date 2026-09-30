@@ -317,7 +317,7 @@ def run_request(request):
         # address='local' must never attach this job to an existing user cluster.
         ray.init(
             address="local",
-            num_cpus=8,
+            num_cpus=max(8, 3 * gpu_count + 1),
             num_gpus=gpu_count,
             include_dashboard=False,
             object_store_memory=256 * 1024 * 1024,
