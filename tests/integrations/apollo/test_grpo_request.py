@@ -199,6 +199,8 @@ def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, 
     assert config.actor_rollout_ref.actor.fsdp_config.param_offload is True
     assert list(config.actor_rollout_ref.actor.checkpoint.save_contents) == ["hf_model"]
     if dtype == "bfloat16":
+        assert config.actor_rollout_ref.actor.strategy == "fsdp2"
+        assert config.actor_rollout_ref.actor.fsdp_config.offload_policy is True
         assert config.actor_rollout_ref.rollout.load_format == "safetensors"
         assert config.actor_rollout_ref.rollout.layered_summon is True
         assert config.actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config == {
