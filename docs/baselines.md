@@ -183,6 +183,20 @@ from a checkout with the pinned AlphaDiana submodule present.
   re-verify byte-identically.
 
 
+### GRPO likelihood tolerance
+
+The Pi and DeepSeek GRPO baseline recipes explicitly set
+`training.max_rollout_logprob_error: 1.0`, the agreed maximum absolute
+rollout/old-policy log-probability difference for these experiments. Runs still
+record the actual difference, the configured limit, and whether the stricter
+`0.05` check passed. Acceptance under `1.0` does not establish parity under
+`0.05`, two-GPU capacity, or benchmark improvement. Native identity, finite-value,
+group completeness and protected evaluation checks are unchanged.
+
+The API fallback remains `0.05` when no limit is specified. Other GRPO recipes
+must set `1.0` explicitly to use the same experiment policy; historical receipts
+and failed runs are not relabeled.
+
 ### DeepSeek native training
 
 Set `harness.name: deepseek_harness` and `training.harness: hebe_deepseek` for
