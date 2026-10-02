@@ -108,6 +108,7 @@ proposer searches an allowlisted extension through Hebe/Diana. It does not
 reproduce the full upstream proposer procedure, Python harness search space or
 original benchmark experiments; see the method guide for the exact boundaries.
 
+- [Optional diagnosis-guided optimization](docs/diagnosis.md)
 - [Architecture and provider integration](docs/integration.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
 - [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)

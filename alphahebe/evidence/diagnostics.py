@@ -151,6 +151,9 @@ class DiagnosisRun:
         if self.taxonomy is not None and not isinstance(self.taxonomy, TaxonomySnapshot):
             raise TypeError("taxonomy must be a TaxonomySnapshot or None")
 
+        if self.taxonomy is not None and self.taxonomy.iteration_id != self.iteration_id:
+            raise ValueError("taxonomy belongs to a different iteration")
+
         diagnoses = tuple(self.diagnoses)
         for index, diagnosis in enumerate(diagnoses):
             if not isinstance(diagnosis, TraceDiagnosis):

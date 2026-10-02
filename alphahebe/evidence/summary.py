@@ -100,8 +100,16 @@ def summarize_diagnosis(
     by_id = {trace.problem_id: trace for trace in traces}
     if len(by_id) != len(traces):
         raise ValueError("summary requires unique trace IDs")
+    supplied = set(by_id)
+    accounted = {item.trace_id for item in report.diagnoses} | set(report.failed_trace_ids)
+    if not accounted <= supplied or (report.status == "complete" and accounted != supplied):
+        raise ValueError("diagnosis coverage differs from supplied traces")
+    if report.diagnoses and report.taxonomy is None:
+        raise ValueError("diagnosed traces require a pinned taxonomy")
     task_ids = {key: sha256(trace.task.encode()).hexdigest() for key, trace in by_id.items()}
     codes = {code["id"]: code for code in taxonomy.get("codes", ())}
+    if len(codes) != len(taxonomy.get("codes", ())):
+        raise ValueError("summary taxonomy contains duplicate codes")
     occurrences: dict[str, dict[str, tuple[str, Mapping[str, Any]]]] = defaultdict(dict)
     for diagnosis in report.diagnoses:
         if diagnosis.trace_id not in by_id:
@@ -116,6 +124,7 @@ def summarize_diagnosis(
                 or type(end) is not int
                 or start < 0
                 or end <= start
+                or end > len(trace.raw_trajectory)
                 or trace.raw_trajectory[start:end] != mode["evidence"]
             ):
                 raise ValueError("summary requires validated trace-backed evidence offsets")

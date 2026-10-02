@@ -59,8 +59,14 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         if config["method"] == "gepa"
         else {"iterations", "objective", "proposer"}
     )
+    option_fields.add("diagnosis")
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
+    diagnosis = None
+    if "diagnosis" in config["optimizer"]:
+        from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
+
+        diagnosis = diagnosis_configuration(config["optimizer"]["diagnosis"])
     envelopes = _envelopes(config)
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
@@ -72,10 +78,12 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("Optimization run is already owned by another process") from exc
-        return _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
+        return _run_locked(
+            config, output, envelopes, budget, resume, reflection, proposer, diagnosis
+        )
 
 
-def _run_locked(config, output, envelopes, budget, resume, reflection, proposer):
+def _run_locked(config, output, envelopes, budget, resume, reflection, proposer, diagnosis):
     private = output / "private"
     private.mkdir(exist_ok=True, mode=0o700)
     access_path = private / "history-access"
@@ -140,6 +148,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         "promotion": executors[1].identity,
         "proposer": proposer_identity,
     }
+    if diagnosis is not None:
+        identity["diagnosis"] = diagnosis[2]
     # Run creation is idempotent only for an exactly matching immutable manifest.
     repository.create_run(run_id, identity)
     if resume:
@@ -182,6 +192,14 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
     feedback = TrainingFeedback(collectors[0], executors[0])
+    if diagnosis is not None:
+        from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
+
+        diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
+        journals.append(diagnosis_journal)
+        feedback = DiagnosisFeedback(
+            feedback, private / "diagnosis", diagnosis_journal, diagnosis[0], diagnosis[1]
+        )
     if run_id == "gepa":
         from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
 
@@ -301,6 +319,11 @@ def main():
     if "workspace" in config.get("artifact", {}):
         config["artifact"]["workspace"] = str(
             (args.config.resolve().parent / config["artifact"]["workspace"]).resolve()
+        )
+    diagnosis = config.get("optimizer", {}).get("diagnosis", {})
+    if diagnosis.get("taxonomy_path"):
+        diagnosis["taxonomy_path"] = str(
+            (args.config.resolve().parent / diagnosis["taxonomy_path"]).resolve()
         )
     print(json.dumps(run(config, args.output, resume=args.resume), indent=2))
 
