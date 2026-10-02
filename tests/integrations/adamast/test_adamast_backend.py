@@ -718,3 +718,14 @@ def test_adaptive_sessions_cannot_silently_choose_another_provider(
         with pytest.raises(ValueError, match="runtime learning would use"):
             AdaMastBackendConfig(**options)
     assert AdaMastBackendConfig(**options, freeze=True).provider == provider
+
+
+def test_long_metadata_cannot_silently_truncate_the_judged_trajectory(tmp_path, monkeypatch):
+    api = _Api()
+    monkeypatch.setattr(adapter_module, "_load_adamast_api", lambda: api)
+    trace = replace(_trace("one"), metadata={"mas_name": "x" * 6000})
+    result = AdaMastDiagnosisBackend(tmp_path, _enabled()).run_iteration("one", [trace])
+    assert result.status == "partial"
+    assert not result.diagnoses
+    assert result.failed_trace_ids == ("one",)
+    assert "max_trace_chars" in result.backend_metadata["errors"]["trace:one"]

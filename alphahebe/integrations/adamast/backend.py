@@ -337,7 +337,11 @@ class AdaMastIteration:
                     len(trace.raw_trajectory)
                     + min(len(trace.task), 400)
                     + len(trace.problem_id)
-                    + 100
+                    # The pinned formatter also emits MAS/LLM metadata before
+                    # assigning the remaining character budget to the trajectory.
+                    + len(str(trace.metadata.get("mas_name") or ""))
+                    + len(str(trace.metadata.get("llm_name") or ""))
+                    + 150
                 )
                 if required_chars > self.backend._config.max_trace_chars:
                     raise ValueError("trace exceeds max_trace_chars; increase the explicit budget")
