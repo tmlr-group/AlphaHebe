@@ -14,6 +14,7 @@ from dataclasses import asdict
 from alphahebe._internal.json_file import digest
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.evidence.changes import align_diagnosis, compare_execution_steps, component_mapping
 from alphahebe.evidence.diagnosis import Diagnosis
 from alphahebe.evidence.repair import assess_checks, bind_checks
 from alphahebe.optimizer.contracts import OptimizerTool
@@ -89,6 +90,7 @@ class AgentWorkflowOptimizer:
         termination_mode="agent",
         controller_session_rollover=False,
         max_repair_attempts=0,
+        component_map=None,
     ):
         if method not in {"gepa", "meta-harness", "auto"}:
             raise ValueError("Agent method must be gepa, meta-harness or auto")
@@ -128,6 +130,7 @@ class AgentWorkflowOptimizer:
         if type(max_repair_attempts) is not int or max_repair_attempts < 0:
             raise ValueError("max_repair_attempts must be a nonnegative integer")
         self.max_repair_attempts = max_repair_attempts
+        self.component_map = component_mapping(component_map)
         self.termination_mode = termination_mode
         self.controller_session_rollover = controller_session_rollover
         if read_only_context is not None and (
@@ -155,6 +158,9 @@ class AgentWorkflowOptimizer:
             )
 
     def optimize(self, incumbent, *, budget, run_trial):
+        mutable = set(self.adapter.files(incumbent))
+        if any(set(entry["files"]) - mutable for entry in self.component_map.values()):
+            raise ValueError("component_map references files outside the mutable artifact")
         minimum = 4 if self.gepa_config is not None else 2
         if budget.max_trials - run_trial.trials_used < minimum:
             raise ValueError(
@@ -188,6 +194,8 @@ class AgentWorkflowOptimizer:
             "read_only_context_sha256": digest(self.read_only_context),
             "repair_acceptance_protocol": "training-output-checks-v1",
             "max_repair_attempts": self.max_repair_attempts,
+            "component_map": self.component_map,
+            "diagnosed_change_protocol": "component-and-training-comparison-v1",
         }
         if self.gepa_config is not None:
             from alphahebe.methods.gepa.provenance import backend_identity
@@ -419,6 +427,8 @@ class _ToolState:
         self.feedback = {}
         self.diagnoses = {}
         self.repair_observations = {}
+        self.diagnosis_observations = {}
+        self.repair_parent_observations = {}
         self.evaluation_order = []
         self.events = []
         self.calls = 0
@@ -473,6 +483,7 @@ class _ToolState:
                 "tool_calls_remaining": self.owner.max_tool_calls - self.calls,
             },
             "diagnoses": self.diagnoses,
+            "component_map": copy.deepcopy(self.owner.component_map),
             "repair_feedback": {
                 name: copy.deepcopy(row["repair_acceptance"])
                 for name, row in self.rows.items()
@@ -543,7 +554,79 @@ class _ToolState:
             },
         )
         self.diagnoses[diagnosis.diagnosis_id] = diagnosis.to_record()
+        self.diagnosis_observations[diagnosis.diagnosis_id] = copy.deepcopy(
+            self.feedback[name].get("examples", [])
+        )
         return {"diagnosis_id": diagnosis.diagnosis_id}
+
+    def _diagnose_targets(self, args):
+        diagnosis = self.diagnoses.get(args["diagnosis_id"])
+        if diagnosis is None:
+            raise ValueError("Unknown diagnosis")
+        if any(row.get("diagnosis_id") == args["diagnosis_id"] for row in self.rows.values()):
+            raise ValueError("Diagnosis targets are fixed after proposing")
+        targets = args["component_ids"]
+        if (
+            not isinstance(targets, list)
+            or not targets
+            or any(
+                not isinstance(name, str) or name not in self.owner.component_map
+                for name in targets
+            )
+            or len(set(targets)) != len(targets)
+            or not isinstance(args["indirect_change_reason"], str)
+        ):
+            raise ValueError("Choose unique declared component IDs and an explicit indirect reason")
+        diagnosis.update(
+            component_ids=list(targets),
+            indirect_change_reason=args["indirect_change_reason"],
+        )
+        return {"diagnosis_id": args["diagnosis_id"], "component_ids": list(targets)}
+
+    def _alignment(self, diagnosis_id, parent, files, *, revision_reason=None):
+        diagnosis = copy.deepcopy(self.diagnoses[diagnosis_id])
+        if revision_reason is not None:
+            diagnosis["indirect_change_reason"] = revision_reason
+        return align_diagnosis(
+            self.owner.component_map,
+            diagnosis,
+            self.rows[parent]["files"],
+            files,
+        )
+
+    def _change_comparison(self, args):
+        name, index = args["candidate_id"], args["occurrence_index"]
+        if type(index) is not int or index < 0:
+            raise ValueError("Unknown comparison occurrence index")
+        if args["source"] == "preservation":
+            pairs = getattr(self, "preservation_observations", {}).get(name, [])
+            if index >= len(pairs):
+                raise ValueError("No authorized paired preservation occurrence")
+            before, after = pairs[index]["before"], pairs[index]["after"]
+        elif args["source"] == "repair":
+            observations = self.repair_observations.get(name, [])
+            if index >= len(observations):
+                raise ValueError("No authorized measured repair occurrence")
+            after = observations[index]
+            occurrence = sum(
+                row.get("task_id") == after.get("task_id") for row in observations[:index]
+            )
+            matching = [
+                row
+                for row in self.repair_parent_observations[name]
+                if row.get("task_id") == after.get("task_id")
+            ]
+            if occurrence >= len(matching):
+                raise ValueError("No matching original diagnosis occurrence")
+            before = matching[occurrence]
+        else:
+            raise ValueError("Comparison source must be repair or preservation")
+        return {
+            **compare_execution_steps(before, after, self.owner.component_map),
+            "candidate_id": name,
+            "parent_id": self.rows[name]["parent"],
+            "alignment": copy.deepcopy(self.rows[name].get("diagnosis_alignment")),
+        }
 
     def _repair_checks(self, args):
         diagnosis = self.diagnoses.get(args["diagnosis_id"])
@@ -580,6 +663,9 @@ class _ToolState:
                 for example in evidence.get("examples", [])
                 if example.get("task_id") in {c["task_id"] for c in result["checks"]}
             ]
+        )
+        self.repair_parent_observations[name] = copy.deepcopy(
+            self.diagnosis_observations.get(row["diagnosis_id"], [])
         )
         return result
 
@@ -634,7 +720,14 @@ class _ToolState:
         fingerprint = self.owner.adapter.candidate_digest(candidate)
         if fingerprint in {r["artifact_digest"] for r in self.rows.values()}:
             raise ValueError("Revision must be a genuinely new artifact")
+        alignment = self._alignment(
+            row["diagnosis_id"],
+            row["parent"],
+            self.owner.adapter.files(candidate),
+            revision_reason=args["rationale"],
+        )
         name = self._store_revision(source, candidate, args["rationale"])
+        self.rows[name]["diagnosis_alignment"] = alignment
         self.rows[name].update(repair_of=source, repair_attempt=row.get("repair_attempt", 0) + 1)
         row["hebe_acceptance"]["status"] = "superseded"
         row["status"] = "superseded"
@@ -673,6 +766,9 @@ class _ToolState:
         if not isinstance(args["rationale"], str) or not args["rationale"].strip():
             raise ValueError("Proposal rationale must be nonempty")
         candidate = self.owner.adapter.rebuild(self.candidates[parent], args["files"])
+        alignment = self._alignment(
+            args["diagnosis_id"], parent, self.owner.adapter.files(candidate)
+        )
         fingerprint = self.owner.adapter.candidate_digest(candidate)
         if fingerprint in {row["artifact_digest"] for row in self.rows.values()}:
             raise ValueError("Candidate duplicates an existing artifact")
@@ -685,6 +781,7 @@ class _ToolState:
             "status": "proposed",
             "diagnosis_id": args["diagnosis_id"],
             "rationale": args["rationale"],
+            "diagnosis_alignment": alignment,
         }
         if self.owner.method == "auto":
             self.rows[name]["method"] = self.active_method
@@ -948,6 +1045,32 @@ class _ToolState:
                     self._finish,
                 ),
             )
+        if self.owner.component_map:
+            definitions += (
+                (
+                    "record_diagnosis_targets",
+                    "Bind a diagnosis to declared components before proposing. Explain any "
+                    "indirect repair instead of claiming an unchanged component was edited.",
+                    {
+                        "diagnosis_id": _TEXT,
+                        "component_ids": {"type": "array", "items": _TEXT, "minItems": 1},
+                        "indirect_change_reason": {"type": "string"},
+                    },
+                    self._diagnose_targets,
+                ),
+                (
+                    "read_change_comparison",
+                    "Read original-parent and candidate training inputs, intermediate responses "
+                    "and final outputs for one repair or paired preservation occurrence. "
+                    "Never reads selection/validation evidence or invokes models.",
+                    {
+                        "candidate_id": _TEXT,
+                        "source": {"type": "string", "enum": ["repair", "preservation"]},
+                        "occurrence_index": {"type": "integer", "minimum": 0},
+                    },
+                    self._change_comparison,
+                ),
+            )
         if self.owner.method == "auto":
             definitions += (
                 (
@@ -1012,6 +1135,8 @@ class _ToolState:
             "candidates": self.rows,
             "diagnoses": self.diagnoses,
             "repair_observations": self.repair_observations,
+            "diagnosis_observations": self.diagnosis_observations,
+            "repair_parent_observations": self.repair_parent_observations,
             "feedback": self.feedback,
             "evaluation_order": self.evaluation_order,
             "selected": self.selected,

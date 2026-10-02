@@ -138,6 +138,7 @@ for setup, runtime identity, limitations, and both method commands.
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
 - [Training-output repair checks and extra audits](docs/alphahebe/repair-acceptance.md)
 - [Shared bounded candidate revision](docs/alphahebe/unified-candidate-acceptance.md)
+- [Diagnosed components and execution comparisons](docs/alphahebe/diagnosed-changes.md)
 - [Repeated classification and held-out validation](docs/alphahebe/repeated-classification.md)
 - [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)

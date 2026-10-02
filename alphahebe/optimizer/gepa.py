@@ -502,7 +502,9 @@ class GEPAToolState(_ToolState):
             raise ValueError("Mutation changed an unselected component")
         if not isinstance(args["rationale"], str) or not args["rationale"].strip():
             raise ValueError("Proposal requires a rationale")
+        alignment = self._alignment(args["diagnosis_id"], args["parent_id"], files)
         name = self._store(args["parent_id"], files, args["rationale"], args["diagnosis_id"])
+        self.rows[name]["diagnosis_alignment"] = alignment
         return {
             "candidate_id": name,
             "artifact_digest": self.rows[name]["artifact_digest"],
