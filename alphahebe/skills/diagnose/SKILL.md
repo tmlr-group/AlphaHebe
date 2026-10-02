@@ -57,8 +57,60 @@ and the next search action. Diagnosis does not enlarge its case set, change the
 objective, impose a local-edit requirement, or grant new mutation permissions.
 
 After an independently evaluated repair, compare affected cases and regressions.
+Before proposing, call `record_repair_checks` for the recorded diagnosis. Each
+check cites a diagnosed training `evidence_id`, a `kind` (`repair` or `preserve`),
+a string-list `path` into its observed output and an `expected` JSON value.
+For example, a classification adapter exposing `agreement` can check
+`path: ["agreement"], expected: 1.0`; or check a structured output under
+`["executions", "0", "prediction"]`. Use only fields actually exposed by the
+authorized evidence. Do not check inputs, labels or training notes themselves.
+Preservation expectations must match the parent's actual observation.
+
+Read `repair_acceptance` returned by evaluation and `repair_feedback` in state.
+Use `read_repair_evidence` with the candidate ID and a zero-based
+`occurrence_index` to inspect one retained authorized training observation,
+including the actual reasons and outputs of a rejected proposal. This inspection
+does not rerun the candidate or consume an evaluator trial.
+An unmet promise, regression or unverified check goes back to diagnosis: inspect
+the actual expected/before/after evidence, revise the hypothesis if necessary,
+and propose a new artifact under the existing method and budgets. Preserve
+successful fixes where appropriate. Do not call the same candidate again or loop
+outside the budget. This feedback is independent of GEPA admission and selection;
+it does not force a different parent or grant access to extra cases. If the next
+authorized batch does not contain the case, leave it unresolved rather than
+fetching selection or held-out evidence. No declared checks means unverified,
+not a successful repair. Passing one measurement does not establish stability.
+
 Update the hypothesis with the actual evidence, including unsuccessful repairs.
+When configured, evaluation also returns `preservation_audit`: extra training
+tasks outside the reflection batch, independently executed for both parent and
+proposal. Read `preservation_feedback` in state and use
+`read_preservation_evidence(candidate_id, occurrence_index)` for the paired
+outputs, reasons and authorized training guidance. Review worse and unverified
+cases before the next proposal, including rejected candidates. These scores are
+not admission or selection scores. Do not force a different parent or silently
+repeat an execution. A worse single execution does not prove the edit caused it.
+
+Before proposing, compare the parent and proposed rules: explain in the proposal
+rationale which substantive rules were changed or removed and why. Redundant
+wording can be shortened; deleting a judgment standard requires justification.
+Use the paired audit to investigate lost behavior, not to insert names, task IDs
+or answers into deployed rules. Missing coverage is not proof that a removed rule
+was unnecessary. The framework measures outputs; it does not automatically prove
+that two differently worded rules have identical meaning.
+
 When outputs are stochastic, one favorable execution is evidence of that outcome,
 not proof of stable improvement. Request repetitions only within the declared
 policy and budget. Do not retry an operation of unknown completion as if it never
 ran.
+
+If evaluation returns `hebe_acceptance.status=repair_required`, Hebe has deferred
+admission irrespective of the method score. Read the failed repair observations
+and any worse/non-comparable preservation observations, explain the cause, then
+use `revise_candidate` to submit new allowlisted files and a repair rationale.
+Do not switch methods, start another iteration, select the old artifact, redefine
+the original promises, or pretend a repeated old score measures changed code.
+Evaluate the returned new candidate independently. The original checks, parent,
+batch and allowed component range remain fixed. After the configured allowance is
+exhausted, Hebe releases the candidate to the method's score rule while preserving
+unresolved problems in the history; release is not a claim that every repair worked.

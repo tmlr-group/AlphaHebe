@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("gepa")
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.evidence import SearchTrialFeedback, training_rationale
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
@@ -80,6 +80,273 @@ class Session:
         return OptimizerSessionResult("done", {}, (), self.identity)
 
 
+@pytest.mark.parametrize("method", ["gepa", "meta-harness"])
+@pytest.mark.parametrize("repair_succeeds", [True, False])
+@pytest.mark.parametrize("termination_mode", ["agent", "controller"])
+@pytest.mark.parametrize("page_size", [None, 1])
+def test_hebe_requires_fresh_revision_before_method_admission(
+    method, repair_succeeds, termination_mode, page_size
+):
+    class Observed(BatchTrials):
+        def run(self, candidate, **kwargs):
+            result = super().run(candidate, **kwargs)
+            data = copy.deepcopy(dict(result.diagnostics))
+            for e in data["examples"]:
+                e.update(
+                    public_input={"text": "frozen"},
+                    output="fixed" if candidate["a"] == "revised" and repair_succeeds else "wrong",
+                )
+            return replace(result, diagnostics=data)
+
+    runner = Observed(lambda c, t: 0.0 if c["a"] == "seed" else 1.0)
+    waiting = []
+
+    def script(tools):
+        if waiting:
+            finish_revision(tools, waiting.pop())
+            return
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        if method == "meta-harness":
+            tools["select_method"]({"method": method, "reason": "Exercise shared gate"})
+            step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        else:
+            step = tools["begin_iteration"]({})
+        diagnosis = tools["record_diagnosis"](
+            {
+                "candidate_id": step["parent"],
+                "evidence_ids": step["evidence"]["evidence_ids"],
+                "finding": "Wrong output",
+                "hypothesis": "Change the instruction",
+                "proposed_change": "Revise allowed component",
+                "validation_plan": "Check fresh output",
+            }
+        )["diagnosis_id"]
+        checks = tools["record_repair_checks"](
+            {
+                "diagnosis_id": diagnosis,
+                "checks": [
+                    {
+                        "evidence_id": step["evidence"]["evidence_ids"][0],
+                        "kind": "repair",
+                        "path": ["output"],
+                        "expected": "fixed",
+                    }
+                ],
+            }
+        )
+        assert "checks" in checks
+        source = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "files": {"a": "improved", "b": "seed"},
+                "diagnosis_id": diagnosis,
+                "rationale": "Try repair",
+            }
+        )["candidate_id"]
+        first = tools["evaluate_candidate"]({"candidate_id": source})
+        assert first["status"] == "repair_required"
+        assert not first["admission"]["accepted"]
+        assert first["admission"]["method_would_accept"]
+        assert tools["begin_iteration"]({})["status"] == "rejected"
+        if termination_mode == "agent":
+            assert (
+                tools["finish"]({"candidate_id": "baseline", "reason": "Bypass"})["status"]
+                == "rejected"
+            )
+        else:
+            assert "finish" not in tools
+            waiting.append(source)
+            return
+        finish_revision(tools, source)
+
+    def finish_revision(tools, source):
+        revised = tools["revise_candidate"](
+            {
+                "candidate_id": source,
+                "files": {"a": "revised", "b": "seed"},
+                "rationale": "Address observed failure without case-specific answers",
+            }
+        )["candidate_id"]
+        final = tools["evaluate_candidate"]({"candidate_id": revised})
+        assert final["admission"]["accepted"]
+        assert final["hebe_acceptance"]["status"] == "released"
+        assert final["hebe_acceptance"]["unresolved"] is not repair_succeeds
+        assert (
+            tools["revise_candidate"](
+                {
+                    "candidate_id": source,
+                    "files": {"a": "third", "b": "seed"},
+                    "rationale": "Duplicate",
+                }
+            )["status"]
+            == "rejected"
+        )
+        if termination_mode == "agent":
+            tools["finish"]({"candidate_id": revised, "reason": "Freshly measured best"})
+        else:
+            exhausted = tools["begin_iteration"]({})
+            assert exhausted["reason"] == "max_iterations"
+
+    result = AgentWorkflowOptimizer(
+        method="auto" if method == "meta-harness" else "gepa",
+        session=Session(script),
+        artifact_adapter=Components(),
+        objective="Test common Hebe acceptance",
+        gepa_config=GEPASearchConfig(
+            ("train",),
+            ("held",),
+            1,
+            module_selector="all",
+            use_merge=False,
+            max_iterations=1,
+            reflection_evidence_page_size=page_size,
+        ),
+        max_repair_attempts=1,
+        termination_mode=termination_mode,
+        controller_session_rollover=termination_mode == "controller",
+    ).optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(10), run_trial=runner)
+    record = result.search_record
+    assert len(record["sessions"]) == (2 if termination_mode == "controller" else 1)
+    assert record["selected"] == "candidate-0002"
+    assert record["candidates"]["candidate-0001"]["status"] == "superseded"
+    assert len(record["iterations"]) == 1
+    assert len(runner.calls) == 5
+    assert runner.calls[2][1] == runner.calls[3][1]
+
+
+@pytest.mark.parametrize("admit", [True, False])
+@pytest.mark.parametrize("changed_input", [True, False])
+@pytest.mark.parametrize("method", ["gepa", "meta-harness"])
+def test_extra_training_audit_detects_losses_without_changing_admission(
+    admit, changed_input, method
+):
+    class ObservedTrials(BatchTrials):
+        def run(self, candidate, **kwargs):
+            measured = super().run(candidate, **kwargs)
+            details = copy.deepcopy(dict(measured.diagnostics))
+            for e, value in zip(details["examples"], details["scores"], strict=True):
+                e.update(
+                    public_input={
+                        "text": "changed"
+                        if changed_input and candidate["a"] == "improved"
+                        else "frozen"
+                    },
+                    agreement=value,
+                    output="new" if candidate["a"] == "improved" else "old",
+                    reason="actual execution reason",
+                )
+            return replace(measured, diagnostics=details)
+
+    chosen = []
+
+    def scoring(candidate, task):
+        changed = candidate["a"] == "improved"
+        if task == "held":
+            return float(changed if admit else not changed)
+        if not chosen:
+            chosen.append(task)
+        if task == chosen[0]:
+            return float(changed if admit else not changed)
+        return float(not changed)
+
+    runner = ObservedTrials(scoring)
+
+    # Baseline selection does not reference chosen; extra IDs are training-only.
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        if method == "meta-harness":
+            tools["select_method"]({"method": method, "reason": "Test extra audit"})
+            step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        else:
+            step = tools["begin_iteration"]({})
+        assert chosen == [step["batch"][0]]
+        name = propose(tools, step)
+        result = tools["evaluate_candidate"]({"candidate_id": name})
+        assert result["admission"]["accepted"] == (admit or method == "meta-harness")
+        audit = result["preservation_audit"]
+        assert set(audit["example_ids"]) == {"t0", "t1", "t2"} - set(step["batch"])
+        assert audit["counts"]["unverified" if changed_input else "worse"] == 2
+        assert audit["correct_to_incorrect"] == (0 if changed_input else 2)
+        pair = tools["read_preservation_evidence"]({"candidate_id": name, "occurrence_index": 0})
+        assert pair["before"]["output"] == "old"
+        assert pair["after"]["output"] == "new"
+        assert pair["before"]["target"] == "train-only-target"
+        assert (
+            tools["read_preservation_evidence"](
+                {"candidate_id": "baseline", "occurrence_index": 0}
+            )["status"]
+            == "rejected"
+        )
+        state = tools["read_state"]({})
+        assert state["preservation_feedback"][name] == audit
+        tools["finish"]({"candidate_id": name if admit else "baseline", "reason": "Gate unchanged"})
+
+    result, _ = run(
+        script,
+        runner=runner,
+        config=GEPASearchConfig(
+            ("t0", "t1", "t2"), ("held",), 1, use_merge=False, preservation_batch_size=12
+        ),
+        method="auto" if method == "meta-harness" else "gepa",
+    )
+    record = result.search_record
+    assert len(record["preservation_observations"]["candidate-0001"]) == 2
+    assert [m["phase"] for m in record["measurements"]].count("preservation_parent") == 1
+    assert runner.trials_used == (6 if admit or method == "meta-harness" else 5)
+
+
+def test_extra_training_audit_reserves_budget_before_parent_execution():
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        assert tools["begin_iteration"]({})["status"] == "budget_exhausted"
+
+    optimizer = AgentWorkflowOptimizer(
+        method="gepa",
+        session=Session(script),
+        artifact_adapter=Components(),
+        objective="Budget check",
+        gepa_config=GEPASearchConfig(("train",), ("held",), 1, preservation_batch_size=12),
+    )
+    runner = BatchTrials()
+    with pytest.raises(RuntimeError, match="finish"):
+        optimizer.optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(5), run_trial=runner)
+    assert runner.trials_used == 1
+
+
+def test_extra_audit_does_not_change_native_parent_or_batch_random_draws():
+    def collect(size):
+        steps = []
+
+        def script(tools):
+            tools["evaluate_candidate"]({"candidate_id": "baseline"})
+            for value in ("improved", "bad"):
+                step = tools["begin_iteration"]({})
+                steps.append((step["parent"], step["batch"], step["components"]))
+                name = propose(tools, step, value)
+                tools["evaluate_candidate"]({"candidate_id": name})
+            state = tools["read_state"]({})
+            best = max(
+                (name for name, row in state["candidates"].items() if "score" in row),
+                key=lambda name: state["candidates"][name]["score"],
+            )
+            tools["finish"]({"candidate_id": best, "reason": "Best measured candidate"})
+
+        run(
+            script,
+            runner=BatchTrials(lambda c, t: 0.5 if t == "held" else float(c["a"] == "improved")),
+            config=GEPASearchConfig(
+                tuple(f"t{i}" for i in range(6)),
+                ("held",),
+                1,
+                use_merge=False,
+                preservation_batch_size=size,
+            ),
+        )
+        return steps
+
+    assert collect(0) == collect(12)
+
+
 def propose(tools, step, value="improved"):
     parent = step["parent"]
     diagnosis = tools["record_diagnosis"](
@@ -108,11 +375,11 @@ def propose(tools, step, value="improved"):
     return result["candidate_id"]
 
 
-def run(script, *, runner=None, config=None, journal=None):
+def run(script, *, runner=None, config=None, journal=None, method="gepa"):
     runner = runner or BatchTrials()
     config = config or GEPASearchConfig(("train",), tuple(map(str, range(6))), 1)
     optimizer = AgentWorkflowOptimizer(
-        method="gepa",
+        method=method,
         session=Session(script),
         artifact_adapter=Components(),
         objective="Improve the declared tasks",
@@ -143,6 +410,161 @@ def three_steps(tools):
     tools["finish"](
         {"candidate_id": merge["candidate_id"], "reason": "Best measured selection score"}
     )
+
+
+@pytest.mark.parametrize("admit", [True, False])
+def test_repair_acceptance_does_not_change_gepa_gate_or_read_selection(admit):
+    class ObservedTrials(BatchTrials):
+        def run(self, candidate, **kwargs):
+            measured = super().run(candidate, **kwargs)
+            details = copy.deepcopy(dict(measured.diagnostics))
+            for example in details["examples"]:
+                example.update(
+                    public_input={"text": "frozen"},
+                    output="still-wrong",
+                    reason="actual execution reason",
+                )
+            return replace(measured, diagnostics=details)
+
+    def scoring(candidate, task):
+        changed = candidate["a"] == "improved"
+        return float(changed if admit else not changed)
+
+    runner = ObservedTrials(scoring)
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        step = tools["begin_iteration"]({})
+        parent = step["parent"]
+        d = tools["record_diagnosis"](
+            {
+                "candidate_id": parent,
+                "evidence_ids": step["evidence"]["evidence_ids"],
+                "finding": "Output wrong",
+                "hypothesis": "Can fix output",
+                "proposed_change": "Update component",
+                "validation_plan": "Expected correct output",
+            }
+        )["diagnosis_id"]
+        tools["record_repair_checks"](
+            {
+                "diagnosis_id": d,
+                "checks": [
+                    {
+                        "evidence_id": step["evidence"]["evidence_ids"][0],
+                        "kind": "repair",
+                        "path": ["output"],
+                        "expected": "fixed",
+                    }
+                ],
+            }
+        )
+        files = tools["read_candidate"]({"candidate_id": parent})["files"]
+        files["a"] = "improved"
+        name = tools["propose_candidate"](
+            {
+                "parent_id": parent,
+                "files": files,
+                "diagnosis_id": d,
+                "rationale": "Test promised fix",
+            }
+        )["candidate_id"]
+        result = tools["evaluate_candidate"]({"candidate_id": name})
+        assert result["admission"]["accepted"] == admit
+        assert result["repair_acceptance"]["status"] == "unfulfilled"
+        assert (
+            tools["read_repair_evidence"]({"candidate_id": name, "occurrence_index": 0})["example"][
+                "task_id"
+            ]
+            == "train"
+        )
+        assert (
+            tools["read_repair_evidence"]({"candidate_id": "baseline", "occurrence_index": 0})[
+                "status"
+            ]
+            == "rejected"
+        )
+        assert runner.trials_used == (4 if admit else 3)
+        tools["finish"](
+            {"candidate_id": name if admit else "baseline", "reason": "Native gate unchanged"}
+        )
+
+    result, _ = run(
+        script, runner=runner, config=GEPASearchConfig(("train",), ("held",), 1, use_merge=False)
+    )
+    retained = result.search_record["repair_observations"]["candidate-0001"]
+    assert {e["task_id"] for e in retained} == {"train"}
+
+
+def test_iteration_limit_stops_before_another_measurement():
+    runner = BatchTrials()
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        step = tools["begin_iteration"]({})
+        name = propose(tools, step)
+        tools["evaluate_candidate"]({"candidate_id": name})
+        used = runner.trials_used
+        assert tools["begin_iteration"]({}) == {
+            "status": "budget_exhausted",
+            "reason": "max_iterations",
+        }
+        assert runner.trials_used == used
+        tools["finish"]({"candidate_id": name, "reason": "Iteration cap reached"})
+
+    run(
+        script,
+        runner=runner,
+        config=GEPASearchConfig(("train",), tuple(map(str, range(6))), 1, max_iterations=1),
+    )
+
+
+@pytest.mark.parametrize("method", ["gepa", "meta-harness"])
+def test_human_rationale_reaches_diagnosis_but_not_selection_or_candidate(method):
+    note = "SYNTHETIC-HUMAN-NOTE: compare completeness, not verbosity."
+
+    class AnnotatedTrials(BatchTrials):
+        def run(self, candidate, **kwargs):
+            assert note not in str(candidate)
+            result = super().run(candidate, **kwargs)
+            for example in result.diagnostics["examples"]:
+                example["human_rationale"] = training_rationale(
+                    {"explanation": note},
+                    field="explanation",
+                    source="synthetic:v1",
+                    record_id=example["task_id"],
+                )
+            return result
+
+    def script(tools):
+        baseline = tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        assert note not in str(baseline)
+        tools["select_method"]({"method": method, "reason": "Test annotation transport"})
+        step = (
+            tools["begin_iteration"]({})
+            if method == "gepa"
+            else tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        )
+        annotation = step["evidence"]["examples"][0]["human_rationale"]
+        assert annotation["text"] == note
+        assert annotation["record_id"] == "train"
+        evidence = tools["read_evidence"]({"candidate_id": step["parent"]})
+        assert note in str(evidence)
+        candidate = propose(tools, step)
+        measured = tools["evaluate_candidate"]({"candidate_id": candidate})
+        assert measured["admission"]["accepted"]
+        tools["finish"]({"candidate_id": candidate, "reason": "Measured candidate"})
+
+    result = AgentWorkflowOptimizer(
+        method="auto",
+        session=Session(script),
+        artifact_adapter=Components(),
+        objective="Test training annotation isolation",
+        gepa_config=GEPASearchConfig(("train",), tuple(map(str, range(6))), 1),
+    ).optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(20), run_trial=AnnotatedTrials())
+    for measurement in result.search_record["measurements"]:
+        if measurement["batch"]["split"] == "selection":
+            assert note not in str(measurement["feedback"])
 
 
 def test_resume_rejects_changed_ordered_scores_even_when_mean_matches(tmp_path):

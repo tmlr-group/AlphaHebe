@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 
 from alphahebe._internal.json_file import digest
+from alphahebe.evidence.repair import compare_training_outputs
 from alphahebe.methods.gepa.provenance import PIN as GEPA_REVISION
 from alphahebe.optimizer.contracts import OptimizerTool
 from alphahebe.optimizer.workflow import _finite, _object, _ToolState
@@ -28,8 +29,22 @@ class GEPASearchConfig:
     merge_val_overlap_floor: int = 5
     perfect_score: float | None = None
     skip_perfect_score: bool = False
+    max_iterations: int | None = None
+    reflection_evidence_page_size: int | None = None
+    preservation_batch_size: int = 0
 
     def __post_init__(self):
+        if type(self.preservation_batch_size) is not int or self.preservation_batch_size < 0:
+            raise ValueError("preservation_batch_size must be a nonnegative integer")
+        if self.max_iterations is not None and (
+            type(self.max_iterations) is not int or self.max_iterations < 1
+        ):
+            raise ValueError("max_iterations must be a positive integer or None")
+        if self.reflection_evidence_page_size is not None and (
+            type(self.reflection_evidence_page_size) is not int
+            or self.reflection_evidence_page_size < 1
+        ):
+            raise ValueError("reflection_evidence_page_size must be a positive integer or None")
         for name in ("train_ids", "selection_ids"):
             values = getattr(self, name)
             if (
@@ -97,6 +112,8 @@ class GEPAToolState(_ToolState):
         self.merges_due = 0
         self.merges_tested = 0
         self.last_improved = False
+        self.termination_reason = None
+        self.preservation_observations = {}
         self.rows["baseline"]["parents"] = []
 
     def _eligible(self):
@@ -130,6 +147,11 @@ class GEPAToolState(_ToolState):
             pending=copy.deepcopy(self.pending),
             iteration=self.iteration,
             metric_calls=sum(len(m["batch"]["example_ids"]) for m in self.measurements),
+            preservation_feedback={
+                name: copy.deepcopy(row["preservation_audit"])
+                for name, row in self.rows.items()
+                if "preservation_audit" in row
+            },
         )
         return result
 
@@ -177,7 +199,11 @@ class GEPAToolState(_ToolState):
             ):
                 raise ValueError("Each batch occurrence requires an evidence reference")
             if split == "selection":
-                projected = {"batch": asdict(batch), "scores": scores, "evidence_ids": refs}
+                projected = {
+                    "batch": asdict(batch),
+                    "scores": scores,
+                    "evidence_ids": refs,
+                }
             else:
                 examples = projected.get("examples")
                 if (
@@ -229,6 +255,12 @@ class GEPAToolState(_ToolState):
             raise ValueError("Evaluate the baseline/outstanding candidate before beginning a step")
         if self.active_method is None:
             raise ValueError("Select a method first")
+        if (
+            self.config.max_iterations is not None
+            and self.iteration + 1 >= self.config.max_iterations
+        ):
+            self.termination_reason = "max_iterations"
+            return {"status": "budget_exhausted", "reason": "max_iterations"}
         chosen_parent = args.get("parent_id")
         if self.active_method == "meta-harness":
             if chosen_parent not in self.accepted:
@@ -237,8 +269,13 @@ class GEPAToolState(_ToolState):
             raise ValueError("GEPA selects its parent; use begin_iteration")
         # Reserve enough batch calls for parent, proposal and selection. Merge
         # needs only two, but this conservative check precedes the random draw.
-        if self.budget.max_trials - self.runner.trials_used < 3:
-            return {"status": "budget_exhausted"}
+        reserved = 3 + (2 if self.config.preservation_batch_size else 0)
+        reserved += self.owner.max_repair_attempts * (
+            1 + (2 if self.config.preservation_batch_size else 0)
+        )
+        if self.budget.max_trials - self.runner.trials_used < reserved:
+            self.termination_reason = "trial_budget"
+            return {"status": "budget_exhausted", "reason": "trial_budget"}
         self.iteration += 1
         if (
             self.active_method == "gepa"
@@ -268,7 +305,12 @@ class GEPAToolState(_ToolState):
             x >= self.config.perfect_score for x in evidence["scores"]
         ):
             self.iterations.append(
-                {"iteration": self.iteration, "kind": "perfect", "parent": parent, "batch": ids}
+                {
+                    "iteration": self.iteration,
+                    "kind": "perfect",
+                    "parent": parent,
+                    "batch": ids,
+                }
             )
             return {"status": "perfect_batch", "parent": parent}
         cursor = self.component_cursor[parent]
@@ -290,7 +332,87 @@ class GEPAToolState(_ToolState):
             "before": [sum(evidence["scores"])],
             "method": self.active_method,
         }
-        return {**copy.deepcopy(self.pending), "evidence": evidence}
+        extra_ids = [task for task in self.config.train_ids if task not in set(ids)]
+        random.Random(f"{self.owner.seed}:preservation:{self.iteration}").shuffle(extra_ids)
+        self.pending["preservation_ids"] = extra_ids[: self.config.preservation_batch_size]
+        return {
+            **copy.deepcopy(self.pending),
+            "evidence": self._reflection_view(evidence),
+        }
+
+    def _audit_preservation(self, name, step):
+        ids = step.get("preservation_ids", [])
+        if not ids:
+            result = {
+                "status": "not_run",
+                "reason": "Disabled or no extra training tasks",
+            }
+        else:
+            before = self._measure(step["parent"], "train", ids, "preservation_parent")
+            after = self._measure(name, "train", ids, "preservation_candidate")
+            observations = compare_training_outputs(before, after)
+            self.preservation_observations[name] = observations
+            result = {
+                "status": "measured",
+                "example_ids": list(ids),
+                "counts": {
+                    status: sum(row["status"] == status for row in observations)
+                    for status in ("worse", "better", "unchanged", "unverified")
+                },
+                "correct_to_incorrect": sum(row["correct_to_incorrect"] for row in observations),
+                "cases": [
+                    {key: value for key, value in row.items() if key not in {"before", "after"}}
+                    for row in observations
+                ],
+                "next_action": "Inspect worse/unverified cases and changed rules before the next "
+                "repair. This audit does not change admission, selection or parent sampling.",
+            }
+        self.rows[name]["preservation_audit"] = copy.deepcopy(result)
+        return result
+
+    def _preservation_evidence(self, args):
+        observations = self.preservation_observations.get(args["candidate_id"], [])
+        index = args["occurrence_index"]
+        if type(index) is not int or not 0 <= index < len(observations):
+            raise ValueError("Unknown preservation observation index")
+        return copy.deepcopy(observations[index])
+
+    def _reflection_view(self, evidence):
+        if self.config.reflection_evidence_page_size is None:
+            return copy.deepcopy(evidence)
+        examples = evidence["examples"]
+        return {
+            key: copy.deepcopy(value) for key, value in evidence.items() if key != "examples"
+        } | {
+            "example_count": len(examples),
+            "example_summaries": [
+                copy.deepcopy(row.get("summary", {"task_id": row["task_id"]})) for row in examples
+            ],
+            "detail_access": "read_evidence_page",
+            "page_size": self.config.reflection_evidence_page_size,
+        }
+
+    def _evidence_page(self, args):
+        if (
+            not self.pending
+            or self.pending["kind"] != "reflection"
+            or args["candidate_id"] != self.pending["parent"]
+        ):
+            raise ValueError("Read pages only for the current reflection parent")
+        if self.config.reflection_evidence_page_size is None:
+            raise ValueError("Evidence paging is not configured")
+        examples = self.feedback[args["candidate_id"]]["examples"]
+        start = args["start"]
+        if type(start) is not int or start < 0 or start >= len(examples):
+            raise ValueError("start must identify an available evidence example")
+        end = min(start + self.config.reflection_evidence_page_size, len(examples))
+        return {
+            "candidate_id": args["candidate_id"],
+            "start": start,
+            "end": end,
+            "next_start": end if end < len(examples) else None,
+            "examples": copy.deepcopy(examples[start:end]),
+        }
 
     def _merge_step(self):
         front, scores = self._population()
@@ -381,7 +503,10 @@ class GEPAToolState(_ToolState):
         if not isinstance(args["rationale"], str) or not args["rationale"].strip():
             raise ValueError("Proposal requires a rationale")
         name = self._store(args["parent_id"], files, args["rationale"], args["diagnosis_id"])
-        return {"candidate_id": name, "artifact_digest": self.rows[name]["artifact_digest"]}
+        return {
+            "candidate_id": name,
+            "artifact_digest": self.rows[name]["artifact_digest"],
+        }
 
     def _diagnose(self, args):
         if (
@@ -394,6 +519,19 @@ class GEPAToolState(_ToolState):
         self.diagnoses[result["diagnosis_id"]]["iteration"] = self.iteration
         return result
 
+    def _store_revision(self, source, candidate, rationale):
+        if not self.pending or self.pending.get("candidate_id") != source:
+            raise ValueError("Revision must belong to the outstanding comparison")
+        files = self.owner.adapter.files(candidate)
+        original = self.rows[self.pending["parent"]]["files"]
+        if set(files) != set(original) or any(
+            files[k] != original[k] for k in original if k not in self.pending["components"]
+        ):
+            raise ValueError("Revision changed an unselected component")
+        return self._store(
+            self.pending["parent"], files, rationale, self.rows[source]["diagnosis_id"]
+        )
+
     def _evidence(self, args):
         if (
             not self.pending
@@ -401,7 +539,8 @@ class GEPAToolState(_ToolState):
             or args["candidate_id"] != self.pending["parent"]
         ):
             raise ValueError("begin_iteration exposes only the current authorized reflection batch")
-        return super()._evidence(args)
+        evidence = super()._evidence(args)
+        return self._reflection_view(evidence)
 
     def _evaluate(self, args):
         name = args["candidate_id"]
@@ -417,6 +556,22 @@ class GEPAToolState(_ToolState):
             admitted = True
         row = self.rows[name]
         row["admission"] = {"before": step["before"], "after": after, "accepted": admitted}
+        # Only the paired training observation can accept a diagnostic promise.
+        # Selection/merge scores must never expose held-out examples to this step.
+        acceptance = self._assess_repair(name, evidence) if step["split"] == "train" else None
+        audit = self._audit_preservation(name, step) if step["split"] == "train" else None
+        gate = self._acceptance_gate(name, acceptance, audit)
+        if gate["status"] == "repair_required":
+            row["status"] = "repair_required"
+            row["admission"].update(accepted=False, method_would_accept=admitted)
+            return {
+                "candidate_id": name,
+                "status": "repair_required",
+                "admission": copy.deepcopy(row["admission"]),
+                "hebe_acceptance": gate,
+                "repair_acceptance": acceptance,
+                "preservation_audit": audit,
+            }
         if admitted:
             self._full(name)
             self.last_improved = step["kind"] == "reflection"
@@ -434,6 +589,9 @@ class GEPAToolState(_ToolState):
             "status": row["status"],
             "admission": row["admission"],
             "selection_score": row.get("score"),
+            "hebe_acceptance": gate,
+            **({"repair_acceptance": acceptance} if acceptance is not None else {}),
+            **({"preservation_audit": audit} if audit is not None else {}),
         }
 
     def _compare(self, args):
@@ -464,7 +622,32 @@ class GEPAToolState(_ToolState):
         if not isinstance(args["reason"], str) or not args["reason"].strip():
             raise ValueError("Finish requires a reason")
         self.selected, self.reason = name, args["reason"]
-        return {"selected": name, "status": "search_complete", "promotion": "not_yet_evaluated"}
+        return {
+            "selected": name,
+            "status": "search_complete",
+            "promotion": "not_yet_evaluated",
+        }
+
+    def controller_finish(self):
+        if self.pending:
+            raise RuntimeError("Optimizer stopped with an unfinished iteration")
+        if self.termination_reason is None:
+            raise RuntimeError("Optimizer stopped before controller termination")
+        if not any(m["phase"] == "paired_comparison" for m in self.measurements) and not any(
+            step["kind"] == "perfect" for step in self.iterations
+        ):
+            raise RuntimeError("No changed candidate has been independently evaluated")
+        if not self.accepted:
+            raise RuntimeError("No eligible fully evaluated candidate")
+        order = {name: index for index, name in enumerate(self.accepted)}
+        name = max(self.accepted, key=lambda item: (self.rows[item]["score"], -order[item]))
+        self.selected = name
+        self.reason = f"controller_termination:{self.termination_reason}"
+        return {
+            "selected": name,
+            "status": "search_complete",
+            "promotion": "not_yet_evaluated",
+        }
 
     def tools(self):
         descriptions = {
@@ -473,7 +656,7 @@ class GEPAToolState(_ToolState):
             "read_evidence": "Read only the current reflection parent's training batch evidence.",
             "compare_candidates": "Read the recorded paired admission result; no new execution.",
         }
-        return (
+        tools = (
             *(
                 replace(t, description=descriptions.get(t.name, t.description))
                 for t in super().tools()
@@ -491,6 +674,44 @@ class GEPAToolState(_ToolState):
                 self._guard("begin_meta_iteration", {"parent_id": {}}, self._begin),
             ),
         )
+        tools += (
+            OptimizerTool(
+                "read_preservation_evidence",
+                "Read paired before/after outputs on extra authorized training tasks; "
+                "never reads selection or validation evidence and does not rerun execution.",
+                _object(
+                    {
+                        "candidate_id": {"type": "string"},
+                        "occurrence_index": {"type": "integer"},
+                    }
+                ),
+                self._guard(
+                    "read_preservation_evidence",
+                    {"candidate_id": {}, "occurrence_index": {}},
+                    self._preservation_evidence,
+                ),
+            ),
+        )
+        if self.config.reflection_evidence_page_size is not None:
+            tools += (
+                OptimizerTool(
+                    "read_evidence_page",
+                    "Read one bounded page of full training evidence for the current "
+                    "reflection batch.",
+                    _object(
+                        {
+                            "candidate_id": {"type": "string"},
+                            "start": {"type": "integer"},
+                        }
+                    ),
+                    self._guard(
+                        "read_evidence_page",
+                        {"candidate_id": {}, "start": {}},
+                        self._evidence_page,
+                    ),
+                ),
+            )
+        return tools
 
     def record(self):
         return {
@@ -499,8 +720,10 @@ class GEPAToolState(_ToolState):
             "measurements": self.measurements,
             "iterations": self.iterations,
             "accepted": self.accepted,
+            "termination_reason": self.termination_reason,
             "gepa_reference": GEPA_REVISION,
             "gepa_config": asdict(self.config),
+            "preservation_observations": self.preservation_observations,
         }
 
 

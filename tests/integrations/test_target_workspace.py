@@ -68,3 +68,21 @@ def test_workspace_fails_before_runtime_for_missing_or_overlapping_paths():
         scope(read_only=("workflow.py", "main.py"))
     with pytest.raises(ValueError, match="missing"):
         scope().snapshot(SourceTree("a" * 40, {"main.py": b""}))
+
+
+def test_candidate_validator_applies_to_seed_and_new_artifact_before_execution():
+    from dataclasses import replace
+
+    calls = []
+
+    def validate(candidate):
+        calls.append(candidate)
+        if b"forbidden" in candidate.files["workflow.py"]:
+            raise ValueError("Invalid candidate contract")
+
+    workspace = replace(scope(), candidate_validator=validate)
+    seed = workspace.snapshot(tree())
+    assert len(calls) == 1
+    with pytest.raises(CandidateValidationError, match="contract"):
+        workspace.adapter().rebuild(seed, {"workflow.py": "forbidden"})
+    assert len(calls) == 2
