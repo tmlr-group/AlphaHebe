@@ -68,3 +68,24 @@ def test_optimization_context_rejects_protected_execution_evidence():
     summary = summarize_diagnosis(*inputs(["one", "two"]))
     with pytest.raises(TypeError, match="SearchTrialFeedback"):
         OptimizationContext(summary, ExecutionEvidence("protected", "complete", score=1))
+
+
+@pytest.mark.parametrize("change", ["missing", "unknown_failed", "overflow"])
+def test_summary_rejects_unaccounted_or_out_of_bounds_evidence(change):
+    report, traces, taxonomy = inputs(["one", "two"])
+    if change == "missing":
+        report = replace(report, diagnoses=report.diagnoses[:1])
+    elif change == "unknown_failed":
+        report = replace(report, status="partial", failed_trace_ids=("unknown",))
+    else:
+        mode = dict(report.diagnoses[0].failure_modes[0])
+        mode["evidence_end"] += 100
+        report = replace(report, diagnoses=(TraceDiagnosis("0", (mode,)), report.diagnoses[1]))
+    with pytest.raises(ValueError, match="coverage|offsets"):
+        summarize_diagnosis(report, traces, taxonomy)
+
+
+def test_taxonomy_must_belong_to_the_diagnosed_iteration():
+    report, _, _ = inputs(["one"])
+    with pytest.raises(ValueError, match="different iteration"):
+        replace(report, iteration_id="another")
