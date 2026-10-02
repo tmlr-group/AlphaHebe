@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe import ArtifactPayload, ExecutionEvidence, RunRepository
+from alphahebe import ArtifactPayload, ExecutionCost, ExecutionEvidence, RunRepository
 from alphahebe.control.recording import RepositoryEvidenceCollector
 
 
@@ -69,3 +69,46 @@ def test_malformed_collector_evidence_is_recorded_as_failed(
     assert execution.status == "failed"
     assert execution.error is not None
     assert execution.protected_evidence_ref is None
+
+
+@pytest.mark.parametrize("authority", ["search", "promotion"])
+def test_evidence_survives_reopening_and_protected_evidence_requires_authority(tmp_path, authority):
+    root = tmp_path / "history"
+    repository = RunRepository(root, protected_access_token="fixture-secret")
+    version = _seed(repository)
+    evidence = ExecutionEvidence(
+        "candidate",
+        "complete",
+        artifact_digest=version.artifact_digest,
+        score=0.75,
+        rewards=(0.5, 1.0),
+        successes=(False, True),
+        trajectory_refs=("trace://one",),
+        cost=ExecutionCost(model_calls=2),
+        evaluator_digest="golden-v1",
+    )
+
+    class Collector:
+        def collect(self, version, candidate_id):
+            return evidence
+
+    collector = RepositoryEvidenceCollector(
+        Collector(), repository, run_id="run-1", authority=authority, envelope={}
+    )
+    assert collector.collect(version, "candidate") == evidence
+    execution_id = collector.execution_id_for("candidate")
+    reopened = RunRepository(root, protected_access_token="fixture-secret")
+    if authority == "promotion":
+        assert reopened.get_execution(execution_id).protected_evidence_ref is None
+        for token in (None, "wrong"):
+            with pytest.raises(PermissionError):
+                reopened.load_execution_evidence(execution_id, access_token=token)
+        assert not (root / "evidence").exists()
+    record = reopened.load_execution_evidence(
+        execution_id, access_token="fixture-secret" if authority == "promotion" else None
+    )
+    assert record["score"] == 0.75
+    assert record["rewards"] == [0.5, 1.0]
+    assert record["successes"] == [False, True]
+    assert record["cost"]["model_calls"] == 2
+    assert record["evaluator_digest"] == "golden-v1"
