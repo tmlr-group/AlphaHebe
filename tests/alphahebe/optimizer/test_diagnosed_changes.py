@@ -108,6 +108,8 @@ class Session:
 @pytest.mark.parametrize("ordered", [False, True])
 @pytest.mark.parametrize("method", ["gepa", "meta-harness"])
 def test_diagnosis_alignment_and_actual_repair_comparison(ordered, method):
+    if ordered:
+        pytest.importorskip("gepa")
     runner = Trials()
 
     def script(tools):
