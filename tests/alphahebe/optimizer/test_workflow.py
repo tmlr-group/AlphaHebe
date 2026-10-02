@@ -116,6 +116,63 @@ def optimize(script, *, method="gepa", trials=None, journal=None, **options):
     return result, session, runner
 
 
+@pytest.mark.parametrize("method", ["gepa", "meta-harness"])
+def test_complete_envelope_also_requires_hebe_revision(method):
+    class ObservedTrials(Trials):
+        def run(self, candidate, **kwargs):
+            from dataclasses import replace
+
+            result = super().run(candidate, **kwargs)
+            data = copy.deepcopy(dict(result.diagnostics))
+            data["examples"][0].update(public_input="fixed input", output="bad")
+            return replace(result, diagnostics=data)
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        diag = diagnosis(tools)
+        tools["record_repair_checks"](
+            {
+                "diagnosis_id": diag,
+                "checks": [
+                    {
+                        "evidence_id": "execution:baseline",
+                        "kind": "repair",
+                        "path": ["output"],
+                        "expected": "good",
+                    }
+                ],
+            }
+        )
+        source = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "files": {"prompt.txt": "improved"},
+                "diagnosis_id": diag,
+                "rationale": "Try repair",
+            }
+        )["candidate_id"]
+        first = tools["evaluate_candidate"]({"candidate_id": source})
+        assert first["hebe_acceptance"]["status"] == "repair_required"
+        assert tools["finish"]({"candidate_id": source, "reason": "Bypass"})["status"] == "rejected"
+        revision = tools["revise_candidate"](
+            {
+                "candidate_id": source,
+                "files": {"prompt.txt": "tie"},
+                "rationale": "Try another instruction",
+            }
+        )["candidate_id"]
+        second = tools["evaluate_candidate"]({"candidate_id": revision})
+        assert second["hebe_acceptance"]["status"] == "released"
+        assert second["hebe_acceptance"]["unresolved"]
+        tools["finish"]({"candidate_id": "baseline", "reason": "Revision did not improve"})
+
+    result, _, runner = optimize(
+        script, method=method, trials=ObservedTrials(), max_trials=3, max_repair_attempts=1
+    )
+    assert result.search_record["selected"] == "baseline"
+    assert len(runner.calls) == 3
+
+
 def complete(tools, *, text="improved"):
     assert tools["read_state"]({})["candidates"]["baseline"]["status"] == "proposed"
     tools["evaluate_candidate"]({"candidate_id": "baseline"})
@@ -155,6 +212,117 @@ def test_gepa_rejects_tied_candidate_but_zero_is_a_real_measurement():
     assert result.search_record["selected"] == "baseline"
     assert result.search_record["candidates"]["candidate-0001"]["status"] == "evaluated"
     assert result.search_record["frontier"]["members"] == ["baseline"]
+
+
+def test_unfulfilled_repair_returns_to_diagnosis_with_new_budgeted_candidate(tmp_path):
+    class RepairTrials:
+        def __init__(self):
+            self.calls = []
+
+        @property
+        def trials_used(self):
+            return len(self.calls)
+
+        def run(self, candidate, *, candidate_id, parent_id, timeout_s):
+            values = {
+                "baseline": [0.0, 0.0, 1.0],
+                "partial": [0.0, 1.0, 1.0],
+                "repaired": [1.0, 1.0, 1.0],
+            }[candidate["prompt.txt"]]
+            self.calls.append(candidate_id)
+            return SearchTrialFeedback(
+                candidate_id,
+                digest(candidate),
+                sum(values) / 3,
+                diagnostics={
+                    "per_task": {str(i): v for i, v in enumerate(values)},
+                    "evidence_ids": [f"{candidate_id}/{i}" for i in range(3)],
+                    "examples": [
+                        {
+                            "task_id": str(i),
+                            "public_input": {"text": str(i)},
+                            "score": v,
+                            "reason": "actual executor observation",
+                        }
+                        for i, v in enumerate(values)
+                    ],
+                },
+            )
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        parent = "baseline"
+        for text, expected_status in [("partial", "unfulfilled"), ("repaired", "passed")]:
+            d = diagnosis(tools, parent)
+            refs = tools["read_evidence"]({"candidate_id": parent})["evidence_ids"]
+            result = tools["record_repair_checks"](
+                {
+                    "diagnosis_id": d,
+                    "checks": [
+                        {
+                            "evidence_id": refs[0],
+                            "kind": "repair",
+                            "path": ["score"],
+                            "expected": 1.0,
+                        },
+                        {
+                            "evidence_id": refs[2],
+                            "kind": "preserve",
+                            "path": ["score"],
+                            "expected": 1.0,
+                        },
+                    ],
+                }
+            )
+            assert "checks" in result
+            name = tools["propose_candidate"](
+                {
+                    "parent_id": parent,
+                    "diagnosis_id": d,
+                    "rationale": "Revise the unmet hypothesis",
+                    "files": {"prompt.txt": text},
+                }
+            )["candidate_id"]
+            assert (
+                tools["record_repair_checks"]({"diagnosis_id": d, "checks": []})["status"]
+                == "rejected"
+            )
+            measured = tools["evaluate_candidate"]({"candidate_id": name})
+            assert measured["repair_acceptance"]["status"] == expected_status
+            state = tools["read_state"]({})
+            assert state["repair_feedback"][name]["status"] == expected_status
+            observed = tools["read_repair_evidence"]({"candidate_id": name, "occurrence_index": 0})
+            assert observed["example"]["score"] == (0.0 if text == "partial" else 1.0)
+            assert observed["example"]["reason"] == "actual executor observation"
+            parent = name
+        tools["finish"]({"candidate_id": parent, "reason": "Measured repair achieved"})
+
+    result, _, runner = optimize(
+        script,
+        method="meta-harness",
+        trials=RepairTrials(),
+        max_trials=3,
+        journal=SearchJournal(tmp_path / "repair.json", {"test": "repair-v1"}),
+    )
+    assert runner.trials_used == 3
+    assert result.search_record["selected"] == "candidate-0002"
+    assert result.search_record["candidates"]["candidate-0002"]["parent"] == "candidate-0001"
+    replay, session, restored = optimize(
+        script,
+        method="meta-harness",
+        trials=RepairTrials(),
+        max_trials=3,
+        journal=SearchJournal(tmp_path / "repair.json", {"test": "repair-v1"}, resume=True),
+    )
+    assert session.calls == 0
+    assert restored.trials_used == 3
+    assert (
+        replay.search_record["repair_observations"] == result.search_record["repair_observations"]
+    )
+    assert (
+        replay.search_record["candidates"]["candidate-0001"]["repair_acceptance"]["status"]
+        == "unfulfilled"
+    )
 
 
 def test_auto_switches_methods_without_resetting_population_or_budget():

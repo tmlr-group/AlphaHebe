@@ -83,7 +83,8 @@ def test_invalid_configuration_fails_early(field, value):
         NamespaceProgramConfig(**{"runtime": "/authorized/runtime", field: value})
 
 
-def test_runtime_identity_detects_changed_software(tmp_path):
+@pytest.mark.parametrize("unchanged_metadata", [False, True])
+def test_runtime_identity_detects_changed_software(tmp_path, monkeypatch, unchanged_metadata):
     runtime = tmp_path / "runtime"
     (runtime / "bin").mkdir(parents=True)
     (runtime / "lib").mkdir()
@@ -94,6 +95,10 @@ def test_runtime_identity_detects_changed_software(tmp_path):
     system_lib.mkdir()
     runner = NamespacePythonRunner(NamespaceProgramConfig(str(runtime), str(system_lib)))
     assert len(runner.identity["software_sha256"]) == 64
+    if unchanged_metadata:
+        # Simulate coarse filesystem timestamps without relying on clock timing.
+        inventory = runner._inventory()
+        monkeypatch.setattr(runner, "_inventory", lambda: inventory)
     library.write_text("version = 2")
     with pytest.raises(RuntimeError, match="software changed"):
         _ = runner.identity

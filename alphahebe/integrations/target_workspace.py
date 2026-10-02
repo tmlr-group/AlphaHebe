@@ -5,6 +5,7 @@ isolation remains the runner's responsibility. Unlisted files never enter the
 candidate artifact or optimizer context.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from alphahebe.integrations.source import (
@@ -23,6 +24,7 @@ class TargetWorkspace:
     read_only: tuple[str, ...]
     entrypoint: str
     function: str = "run"
+    candidate_validator: Callable[[SourceTree], None] | None = None
 
     def __post_init__(self):
         for group in (self.mutable, self.read_only):
@@ -43,6 +45,8 @@ class TargetWorkspace:
             raise ValueError("Entrypoint must be explicitly exposed")
         if not self.entrypoint.endswith(".py") or not self.function.isidentifier():
             raise ValueError("Python workspace requires a Python entrypoint and function")
+        if self.candidate_validator is not None and not callable(self.candidate_validator):
+            raise TypeError("candidate_validator must be callable")
 
     def materializer(self):
         return SourceWorkspaceMaterializer(
@@ -68,6 +72,8 @@ class TargetWorkspace:
         # Reject binary optimizer inputs before the first paid model call.
         for content in selected.files.values():
             content.decode("utf-8")
+        if self.candidate_validator is not None:
+            self.candidate_validator(selected)
         return selected
 
     def context(self, tree: SourceTree) -> dict[str, str]:
@@ -75,7 +81,7 @@ class TargetWorkspace:
         return {path: tree.files[path].decode("utf-8") for path in self.read_only}
 
     def adapter(self) -> SourceFileAdapter:
-        return SourceFileAdapter(self.materializer())
+        return SourceFileAdapter(self.materializer(), self.candidate_validator)
 
     def execute(self, runner, tree: SourceTree, *, public_input, owner=None):
         tree = self.snapshot(tree)

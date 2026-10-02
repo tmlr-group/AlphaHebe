@@ -161,8 +161,8 @@ class PiOptimizerSession:
         for skill in skills:
             if hashlib.sha256(skill.instructions.encode()).hexdigest() != skill.sha256:
                 raise ValueError(f"Skill digest mismatch: {skill.name}")
-        sdk = self._sdk_path()
         node = self._node_path()
+        sdk = self._sdk_path()
         credential = self._credential()
         events: list[dict] = []
 

@@ -226,7 +226,9 @@ def test_failed_execution_preserves_failure_evidence_and_is_not_repeated(tmp_pat
     assert len(calls) == 1
     evidence = calls[0]["result"]
     assert evidence["status"] == "failed"
-    assert "TimeoutExpired" in evidence["error"]
+    # The worker or its supervisor may reach the same deadline first.
+    # Both must remain failed executions, never successful zero scores.
+    assert any(kind in evidence["error"] for kind in ("TimeoutExpired", "TimeoutError"))
     repository = RunRepository(output / "history")
     executions = repository.list_executions("gepa")
     assert len(executions) == 1 and executions[0].status == "failed"

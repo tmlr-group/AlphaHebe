@@ -193,7 +193,7 @@ class NamespacePythonRunner:
         if self._software_signature is not None:
             if signature != self._software_signature:
                 raise RuntimeError("Namespace software changed after identity was recorded")
-            return
+        # Metadata alone can miss a same-size write within one filesystem tick.
         digest = hashlib.sha256()
         for path in files:
             content_digest = hashlib.sha256()
@@ -206,6 +206,8 @@ class NamespacePythonRunner:
             digest.update(json.dumps([str(path), content_digest.hexdigest()]).encode())
         if self._inventory()[1] != signature:
             raise RuntimeError("Namespace software changed during fingerprinting")
+        if self._software_digest is not None and digest.hexdigest() != self._software_digest:
+            raise RuntimeError("Namespace software changed after identity was recorded")
         self._software_signature = signature
         self._software_digest = digest.hexdigest()
 
