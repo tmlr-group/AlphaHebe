@@ -60,6 +60,13 @@ def output_at(example, path):
         key in {"task_id", "target", "training_guidance", "public_input", "input"} for key in path
     ):
         raise ValueError("Repair checks must inspect outputs, not inputs or supervision")
+    if (
+        len(path) >= 6
+        and path[0] == "executions"
+        and path[2:4] == ["evidence", "calls"]
+        and path[5] == "request"
+    ):
+        raise ValueError("Repair checks must inspect outputs, not retained call inputs")
     value = example
     for key in path:
         if isinstance(value, list):

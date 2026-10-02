@@ -51,6 +51,22 @@ modify the consumer project to add collection.
 
 ## Hand the finding back to the method
 
+If the run declares a component map, call `record_diagnosis_targets` after
+recording the diagnosis and before proposing. Name the components actually
+implicated by the authorized evidence. Hebe compares their mapped files with
+the original parent. When a diagnosed component is unchanged, explain why a
+change elsewhere could address it with `indirect_change_reason`; a textual
+explanation is a hypothesis, not proof. Targets remain fixed after proposing.
+During a revision, its rationale must explain any indirect repair.
+
+Use `read_change_comparison(candidate_id, source, occurrence_index)` with
+`source=repair` or `preservation` before revising an unsuccessful candidate.
+It shows actual intermediate steps of the original parent and candidate,
+public inputs, predictions and final outputs. Match service-call indexes rather
+than assuming both workflows call each component once. If an input was not
+retained or executions are not comparable, say so; do not reconstruct a request
+from a guessed template. Different outputs alone are not evidence of causation.
+
 Persist the diagnosis through the supplied record tool before associating it
 with a candidate. The method Skill decides parent selection, sampling, acceptance,
 and the next search action. Diagnosis does not enlarge its case set, change the

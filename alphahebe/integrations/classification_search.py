@@ -17,7 +17,7 @@ from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 
 
-def compact_classification_feedback(measured):
+def compact_classification_feedback(measured, *, retain_call_inputs=False):
     """Keep complete decision evidence without duplicating rendered transports.
 
     The execution log remains the authoritative record of exact messages and
@@ -27,6 +27,8 @@ def compact_classification_feedback(measured):
     callers should bind this projection with an explicit identity.
     """
 
+    if type(retain_call_inputs) is not bool:
+        raise ValueError("retain_call_inputs must be a boolean")
     diagnostics = copy.deepcopy(dict(measured.diagnostics))
     examples = []
     for example in diagnostics.get("examples", []):
@@ -45,6 +47,14 @@ def compact_classification_feedback(measured):
             calls = []
             for call in row["evidence"]["calls"]:
                 compact = {"service": call["service"], "status": call["status"]}
+                if retain_call_inputs:
+                    supplied = {
+                        key: copy.deepcopy(call[key])
+                        for key in ("messages", "request", "input", "payload")
+                        if key in call
+                    }
+                    if supplied:
+                        compact["request"] = supplied
                 for source, destination in (
                     ("result", "response"),
                     ("raw_output", "raw_output"),
