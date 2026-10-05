@@ -168,8 +168,8 @@ def test_hebe_requires_fresh_revision_before_method_admission(
             }
         )["candidate_id"]
         final = tools["evaluate_candidate"]({"candidate_id": revised})
-        assert final["admission"]["accepted"]
-        assert final["hebe_acceptance"]["status"] == "released"
+        assert final["admission"]["accepted"] is repair_succeeds
+        assert final["hebe_acceptance"]["status"] == ("released" if repair_succeeds else "rejected")
         assert final["hebe_acceptance"]["unresolved"] is not repair_succeeds
         assert (
             tools["revise_candidate"](
@@ -182,7 +182,17 @@ def test_hebe_requires_fresh_revision_before_method_admission(
             == "rejected"
         )
         if termination_mode == "agent":
-            tools["finish"]({"candidate_id": revised, "reason": "Freshly measured best"})
+            if not repair_succeeds:
+                assert (
+                    tools["finish"]({"candidate_id": revised, "reason": "Bypass"})["status"]
+                    == "rejected"
+                )
+            tools["finish"](
+                {
+                    "candidate_id": revised if repair_succeeds else "baseline",
+                    "reason": "Freshly measured best",
+                }
+            )
         else:
             exhausted = tools["begin_iteration"]({})
             assert exhausted["reason"] == "max_iterations"
@@ -207,10 +217,10 @@ def test_hebe_requires_fresh_revision_before_method_admission(
     ).optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(10), run_trial=runner)
     record = result.search_record
     assert len(record["sessions"]) == (2 if termination_mode == "controller" else 1)
-    assert record["selected"] == "candidate-0002"
+    assert record["selected"] == ("candidate-0002" if repair_succeeds else "baseline")
     assert record["candidates"]["candidate-0001"]["status"] == "superseded"
     assert len(record["iterations"]) == 1
-    assert len(runner.calls) == 5
+    assert len(runner.calls) == (5 if repair_succeeds else 4)
     assert runner.calls[2][1] == runner.calls[3][1]
 
 

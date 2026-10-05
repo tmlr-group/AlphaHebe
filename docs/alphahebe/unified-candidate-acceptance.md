@@ -20,8 +20,10 @@ and must not claim this guarantee.
    the original comparison parent, selected component scope, checks and training
    batch. The original artifact remains recorded but cannot be selected.
 7. Execute the new artifact independently. Never attach old scores to changed code.
-8. Once the bounded revision allowance is exhausted, release the artifact to the
-   method's score rule, recording unresolved checks rather than claiming success.
+8. Once the bounded revision allowance is exhausted, reject an artifact with
+   unresolved checks or preservation losses, even if the method score improves.
+   Retain its measured results and failure evidence for later diagnosis. Only an
+   artifact whose checks pass is released to the method score rule.
 9. Select on the authorized selection population, freeze the artifact and perform
    final validation. Validation targets and rationale never enter repair feedback.
 
@@ -31,7 +33,10 @@ Full selection executes only after release and method admission. Budget exhausti
 must not silently release a candidate that still requires a revision. Extra audits
 compare with the original parent, not the failed intermediate candidate.
 
-Enabling this policy changes experiment identity. Old feedback-only runs cannot be
-resumed with it. Historical reports and failed artifacts remain untouched. These
+The strict policy uses `training-output-checks-v2-strict` in experiment identity.
+Old journals cannot resume under it. The explicit default `max_repair_attempts=0`
+remains feedback-only; a positive allowance enables both bounded revision and
+rejection on exhaustion. An undeclared check is not an unmet repair promise.
+Historical reports and failed artifacts remain untouched. These
 checks are measured outcomes, not guarantees against execution variability or
 overfitting; require general-rule revisions rather than task-specific answers.

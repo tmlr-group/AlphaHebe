@@ -86,6 +86,9 @@ extra full task executions with one execution per task). Budget is reserved
 before starting a step. With the default revision allowance of zero, these are
 **feedback only**. With bounded revision enabled, confirmed losses or unverified
 observations defer admission until the allowed revision is independently evaluated.
+When that allowance is exhausted and checks remain unmet, Hebe rejects the
+candidate regardless of its method score. Feedback-only mode remains explicit
+through `max_repair_attempts=0`.
 They never alter selection scores or replace the algorithm-selected parent. Ordinary
 execution failures stop the controlled run rather than appearing as successful
 measurements. The diagnosis Skill requires reviewing losses and explaining
