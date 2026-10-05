@@ -128,5 +128,6 @@ Do not switch methods, start another iteration, select the old artifact, redefin
 the original promises, or pretend a repeated old score measures changed code.
 Evaluate the returned new candidate independently. The original checks, parent,
 batch and allowed component range remain fixed. After the configured allowance is
-exhausted, Hebe releases the candidate to the method's score rule while preserving
-unresolved problems in the history; release is not a claim that every repair worked.
+exhausted and checks remain unmet, Hebe rejects the candidate regardless of method
+score. Keep its failure evidence for the next iteration; do not select it or report
+the repair as successful. The explicit zero allowance remains feedback-only.

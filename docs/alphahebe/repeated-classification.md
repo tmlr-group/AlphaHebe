@@ -35,3 +35,39 @@ These APIs are building blocks, not a complete deployed experiment launcher.
 Readiness additionally requires validated split identities, complete frozen
 public inputs, unchanged model/provider conditions, candidate-effect smoke tests,
 durable final artifact/report output and verified held-out data isolation.
+
+## Reuse identical frozen final evaluations
+
+Training `run()` and `measure()` remain independent executions. After freezing a
+candidate, use `measure_frozen(..., cache=cache)` for final evaluation only:
+
+```python
+from alphahebe.runs.frozen_evaluation import FrozenEvaluationCache
+
+cache = FrozenEvaluationCache(
+    private_cache_dir,
+    runtime_identity={"model": model_config, "execution_code": execution_commit},
+    evaluator_identity={"scorer_code": scorer_commit},
+)
+result = final_evaluator.measure_frozen(
+    frozen_candidate, final_task_ids, cache=cache,
+    execution_id="final-baseline", timeout_s=1800,
+)
+measurement = result["result"]["measurement"]
+```
+
+Identity includes the complete artifact, supplied runtime/evaluator identities,
+ordered cases, inputs, labels, human guidance, classes/weights, repeat count,
+workers and timeout. Callers must pin all result-affecting execution/scoring
+configuration; model name alone is insufficient. Any changed identity gets a
+different record. Reuse records `reused=True` and the original `execution_id`;
+reports must not count shared results as additional independent model calls.
+
+Only explicitly complete results are reusable. Pending/failed records are
+preserved and refuse automatic retries; changed/corrupt results fail loudly.
+Unix controllers sharing a per-key lock cannot dispatch duplicate evaluations.
+Keep the cache directory private and inaccessible to optimization models.
+
+To measure variability deliberately, pass `independent=True` and a fresh
+execution ID. This creates a separate evaluation and never reuses a result.
+The cache is not wired into training feedback or GEPA admission.

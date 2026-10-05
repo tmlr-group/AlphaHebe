@@ -192,7 +192,7 @@ class AgentWorkflowOptimizer:
             "feedback_projection": self.feedback_identity,
             "mutable_files": sorted(self.adapter.files(incumbent)),
             "read_only_context_sha256": digest(self.read_only_context),
-            "repair_acceptance_protocol": "training-output-checks-v1",
+            "repair_acceptance_protocol": "training-output-checks-v2-strict",
             "max_repair_attempts": self.max_repair_attempts,
             "component_map": self.component_map,
             "diagnosed_change_protocol": "component-and-training-comparison-v1",
@@ -452,7 +452,7 @@ class _ToolState:
         for name, row in self.rows.items():
             if row["status"] != "evaluated":
                 continue
-            if row.get("hebe_acceptance", {}).get("status") == "repair_required":
+            if row.get("hebe_acceptance", {}).get("status") in {"repair_required", "rejected"}:
                 continue
             parent = row["parent"]
             method = row.get("method", self.owner.method)
@@ -687,7 +687,9 @@ class _ToolState:
     def _acceptance_gate(self, name, acceptance, audit=None):
         """Hebe-owned revision requirement, independent of method score rules."""
         row = self.rows[name]
-        needs_repair = bool(acceptance and acceptance.get("requires_repair")) or bool(
+        needs_repair = bool(
+            acceptance and acceptance.get("checks") and acceptance.get("requires_repair")
+        ) or bool(
             audit
             and (
                 audit.get("correct_to_incorrect", 0) or audit.get("counts", {}).get("unverified", 0)
@@ -695,14 +697,28 @@ class _ToolState:
         )
         attempt = row.get("repair_attempt", 0)
         required = needs_repair and attempt < self.owner.max_repair_attempts
+        rejected = needs_repair and self.owner.max_repair_attempts > 0 and not required
+        if required:
+            status = "repair_required"
+            next_action = "Read failure evidence and call revise_candidate before continuing."
+        elif rejected:
+            status = "rejected"
+            next_action = (
+                "Reject this candidate; preserve unresolved evidence for the next iteration."
+            )
+        else:
+            status = "released"
+            next_action = (
+                "Feedback-only mode; unresolved checks do not grant repair success."
+                if needs_repair
+                else "Apply the method score rule; no unresolved declared checks."
+            )
         decision = {
-            "status": "repair_required" if required else "released",
+            "status": status,
             "attempt": attempt,
             "max_attempts": self.owner.max_repair_attempts,
             "unresolved": needs_repair,
-            "next_action": "Read failure evidence and call revise_candidate before continuing."
-            if required
-            else "Apply the method's score rule; unresolved checks remain recorded.",
+            "next_action": next_action,
         }
         row["hebe_acceptance"] = decision
         return copy.deepcopy(decision)

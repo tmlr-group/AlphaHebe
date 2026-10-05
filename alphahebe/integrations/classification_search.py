@@ -233,3 +233,36 @@ class RepeatedClassificationTrials:
             sum(report["scores"]) / len(report["scores"]),
             diagnostics=diagnostics,
         )
+
+    def measure_frozen(
+        self, candidate, task_ids, *, cache, execution_id, timeout_s, independent=False
+    ):
+        """Final-only reuse; run()/measure() deliberately remain fresh training measurements."""
+        ids = tuple(task_ids)
+        if not ids or any(task not in self.examples for task in ids):
+            raise ValueError("Unknown or empty evaluation batch")
+        artifact = self.candidate_digest(candidate)
+        result = cache.evaluate(
+            artifact_digest=artifact,
+            dataset_identity={
+                "examples": [self.examples[task].__dict__ for task in ids],
+                "classes": self.classes,
+                "weights": self.weights,
+            },
+            sampling_identity={
+                "repeats": self.repeats,
+                "workers": self.workers,
+                "timeout_s": timeout_s,
+            },
+            execution_id=execution_id,
+            independent=independent,
+            execute=lambda: {
+                "status": "complete",
+                "measurement": self.measure(
+                    candidate, ids, execution_id=execution_id, timeout_s=timeout_s
+                ),
+            },
+        )
+        if self.candidate_digest(candidate) != artifact:
+            raise ValueError("Candidate changed during frozen evaluation")
+        return result

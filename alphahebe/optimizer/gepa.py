@@ -574,6 +574,9 @@ class GEPAToolState(_ToolState):
                 "repair_acceptance": acceptance,
                 "preservation_audit": audit,
             }
+        if gate["status"] == "rejected":
+            row["admission"].update(accepted=False, method_would_accept=admitted)
+            admitted = False
         if admitted:
             self._full(name)
             self.last_improved = step["kind"] == "reflection"

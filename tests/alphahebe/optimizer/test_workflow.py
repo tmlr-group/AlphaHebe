@@ -43,7 +43,9 @@ class Trials:
         self.calls.append((candidate_id, parent_id, copy.deepcopy(candidate), timeout_s))
         if self.fail:
             raise RuntimeError("evaluator unavailable")
-        value = {"baseline": 0.0, "improved": 1.0, "tie": 0.0}[candidate["prompt.txt"]]
+        value = {"baseline": 0.0, "improved": 1.0, "tie": 0.0, "revised": 2.0}[
+            candidate["prompt.txt"]
+        ]
         task = "wrong-task" if self.changed_tasks and parent_id else "train-1"
         return SearchTrialFeedback(
             candidate_id,
@@ -157,19 +159,23 @@ def test_complete_envelope_also_requires_hebe_revision(method):
         revision = tools["revise_candidate"](
             {
                 "candidate_id": source,
-                "files": {"prompt.txt": "tie"},
+                "files": {"prompt.txt": "revised"},
                 "rationale": "Try another instruction",
             }
         )["candidate_id"]
         second = tools["evaluate_candidate"]({"candidate_id": revision})
-        assert second["hebe_acceptance"]["status"] == "released"
+        assert second["hebe_acceptance"]["status"] == "rejected"
         assert second["hebe_acceptance"]["unresolved"]
+        assert (
+            tools["finish"]({"candidate_id": revision, "reason": "Bypass"})["status"] == "rejected"
+        )
         tools["finish"]({"candidate_id": "baseline", "reason": "Revision did not improve"})
 
     result, _, runner = optimize(
         script, method=method, trials=ObservedTrials(), max_trials=3, max_repair_attempts=1
     )
     assert result.search_record["selected"] == "baseline"
+    assert result.search_record["candidates"]["candidate-0002"]["score"] == 2.0
     assert len(runner.calls) == 3
 
 
