@@ -49,8 +49,8 @@ class FrozenEvaluationCache:
         identity = {
             "schema": "alphahebe.frozen-evaluation.v1",
             "artifact_digest": artifact_digest,
-            "runtime": self.runtime,
-            "evaluator": self.evaluator,
+            "runtime": copy.deepcopy(self.runtime),
+            "evaluator": copy.deepcopy(self.evaluator),
             "dataset": _identity(dataset_identity, "dataset_identity"),
             "sampling": _identity(sampling_identity, "sampling_identity"),
             "independent_nonce": str(uuid.uuid4()) if independent else None,
