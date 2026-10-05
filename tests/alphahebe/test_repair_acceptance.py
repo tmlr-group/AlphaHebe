@@ -21,9 +21,9 @@ def test_shared_hebe_gate_handles_extra_audit_without_repair_promises(audit):
     state.owner = SimpleNamespace(max_repair_attempts=1)
     state.rows = {"first": {}, "revision": {"repair_attempt": 1}}
     assert state._acceptance_gate("first", None, audit)["status"] == "repair_required"
-    released = state._acceptance_gate("revision", None, audit)
-    assert released["status"] == "released"
-    assert released["unresolved"]
+    rejected = state._acceptance_gate("revision", None, audit)
+    assert rejected["status"] == "rejected"
+    assert rejected["unresolved"]
 
 
 @pytest.mark.parametrize("mode", ["complete", "failed", "missing_input", "changed_input"])
