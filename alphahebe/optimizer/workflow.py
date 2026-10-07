@@ -17,7 +17,7 @@ from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.changes import align_diagnosis, compare_execution_steps, component_mapping
 from alphahebe.evidence.diagnosis import Diagnosis
 from alphahebe.evidence.repair import assess_checks, bind_checks
-from alphahebe.optimizer.contracts import OptimizerTool
+from alphahebe.optimizer.contracts import OptimizerSessionResult, OptimizerTool
 from alphahebe.optimizer.frontier import coverage_frontier
 from alphahebe.runs.agent_events import AgentEventLog
 from alphahebe.skills import load_skill
@@ -63,6 +63,41 @@ def _controller_progress_marker(state):
     )
 
 
+def _segment_transition(owner, state, progress_before, progress_after):
+    """Decide the original termination rule before sealing a completed segment."""
+    if state.fatal is not None:
+        return {"action": "controlled_failure"}
+    if owner.termination_mode != "controller":
+        return {"action": "finish"}
+    if (
+        owner.controller_session_rollover
+        and state.termination_reason is None
+        and getattr(state, "iteration", -1) >= 0
+        and digest(progress_after) != digest(progress_before)
+    ):
+        return {"action": "continue"}
+    return {"action": "controller_finish"}
+
+
+def _apply_segment_transition(state, transition):
+    """Reapply the sealed decision; returning True permits exactly one next segment."""
+    if not isinstance(transition, dict) or set(transition) != {"action"}:
+        raise ValueError("Malformed optimizer segment transition")
+    action = transition["action"]
+    if action == "continue":
+        return True
+    if action == "controlled_failure":
+        raise RuntimeError("A controlled tool operation failed; no success result") from state.fatal
+    if action == "finish":
+        if state.selected is None:
+            raise RuntimeError("Optimizer stopped without a valid finish request")
+    elif action == "controller_finish":
+        state.controller_finish()
+    else:
+        raise ValueError("Unknown optimizer segment transition")
+    return False
+
+
 class AgentWorkflowOptimizer:
     """A bounded method session; final promotion remains in WorkflowController.
 
@@ -91,6 +126,7 @@ class AgentWorkflowOptimizer:
         controller_session_rollover=False,
         max_repair_attempts=0,
         component_map=None,
+        session_retry_limit=3,
     ):
         if method not in {"gepa", "meta-harness", "auto"}:
             raise ValueError("Agent method must be gepa, meta-harness or auto")
@@ -130,6 +166,9 @@ class AgentWorkflowOptimizer:
         if type(max_repair_attempts) is not int or max_repair_attempts < 0:
             raise ValueError("max_repair_attempts must be a nonnegative integer")
         self.max_repair_attempts = max_repair_attempts
+        if type(session_retry_limit) is not int or session_retry_limit < 0:
+            raise ValueError("session_retry_limit must be a nonnegative integer")
+        self.session_retry_limit = session_retry_limit
         self.component_map = component_mapping(component_map)
         self.termination_mode = termination_mode
         self.controller_session_rollover = controller_session_rollover
@@ -196,6 +235,8 @@ class AgentWorkflowOptimizer:
             "max_repair_attempts": self.max_repair_attempts,
             "component_map": self.component_map,
             "diagnosed_change_protocol": "component-and-training-comparison-v1",
+            "durable_controller_protocol": "tool-receipts-v1",
+            "session_retry_limit": self.session_retry_limit,
         }
         if self.gepa_config is not None:
             from alphahebe.methods.gepa.provenance import backend_identity
@@ -209,17 +250,34 @@ class AgentWorkflowOptimizer:
             )
         executed = False
 
-        def execute():
+        def execute(*, require_checkpoint=False):
             nonlocal executed
             executed = True
+            recovery = None
+            runner = run_trial
+            if self.journal:
+                from alphahebe.optimizer.recovery import JournaledTrials, OptimizerRecovery
+
+                recovery = OptimizerRecovery(
+                    self.journal,
+                    identity,
+                    require_existing=require_checkpoint,
+                    session_retry_limit=self.session_retry_limit,
+                )
+                runner = JournaledTrials(run_trial, self.adapter, recovery.trials)
             if self.gepa_config is None:
-                state = _ToolState(self, incumbent, budget, run_trial)
+                state = _ToolState(self, incumbent, budget, runner)
             else:
                 from alphahebe.optimizer.gepa import GEPAToolState
 
-                state = GEPAToolState(self, incumbent, budget, run_trial)
+                state = GEPAToolState(self, incumbent, budget, runner)
+            if recovery:
+                recovery.restore(state)
             log = (
-                AgentEventLog(self.journal.path.with_suffix(".events.jsonl"))
+                AgentEventLog(
+                    self.journal.path.with_suffix(".events.jsonl"),
+                    resume=require_checkpoint,
+                )
                 if self.journal
                 else None
             )
@@ -268,10 +326,35 @@ class AgentWorkflowOptimizer:
                         else ""
                     )
                 )
-                results = []
-                segment = 0
-                while True:
-                    progress_before = _controller_progress_marker(state)
+                results = (
+                    [
+                        OptimizerSessionResult(**row["result"])
+                        for row in recovery.checkpoint.completed_segments
+                    ]
+                    if recovery
+                    else []
+                )
+                segment = recovery.checkpoint.segment_number if recovery else 0
+                if results:
+                    transition = recovery.checkpoint.completed_segments[-1]["transition"]
+                    if transition is None:
+                        raise RuntimeError("Completed optimizer segment has no saved transition")
+                    if not _apply_segment_transition(state, transition):
+                        segment = None
+                while segment is not None:
+                    progress_before = list(_controller_progress_marker(state))
+                    if recovery:
+                        metadata = recovery.checkpoint.get_segment_metadata()
+                        if metadata is None:
+                            metadata = {"progress_before": progress_before}
+                            recovery.checkpoint.begin_segment(metadata)
+                        if (
+                            set(metadata) != {"progress_before"}
+                            or not isinstance(metadata["progress_before"], list)
+                            or len(metadata["progress_before"]) != len(progress_before)
+                        ):
+                            raise ValueError("Malformed optimizer segment progress marker")
+                        progress_before = metadata["progress_before"]
                     prompt = self.objective
                     if segment:
                         prompt += (
@@ -283,16 +366,29 @@ class AgentWorkflowOptimizer:
                             "Do not re-evaluate the baseline or discard the existing population."
                         )
                     state.event_sink({"kind": "agent_session_segment_start", "segment": segment})
-                    result = self.session.run(
-                        prompt,
-                        system_prompt=system_prompt,
-                        skills=skills,
-                        tools=state.tools(),
-                        on_event=state.event_sink,
-                    )
+                    if recovery:
+                        result = recovery.run_session(
+                            self.session,
+                            prompt,
+                            system_prompt=system_prompt,
+                            skills=skills,
+                            state=state,
+                            on_event=state.event_sink,
+                        )
+                    else:
+                        result = self.session.run(
+                            prompt,
+                            system_prompt=system_prompt,
+                            skills=skills,
+                            tools=state.tools(),
+                            on_event=state.event_sink,
+                        )
                     results.append(result)
                     total_tokens = _total_tokens(result.usage)
                     progress_after = _controller_progress_marker(state)
+                    transition = _segment_transition(self, state, progress_before, progress_after)
+                    if recovery:
+                        recovery.complete_segment(result, transition=transition)
                     state.event_sink(
                         {
                             "kind": "agent_session_segment_complete",
@@ -301,25 +397,18 @@ class AgentWorkflowOptimizer:
                             "pending": bool(getattr(state, "pending", None)),
                         }
                     )
-                    if state.fatal is not None:
-                        raise RuntimeError(
-                            "A controlled tool operation failed; no success result"
-                        ) from state.fatal
-                    if self.termination_mode != "controller":
-                        if state.selected is None:
-                            raise RuntimeError("Optimizer stopped without a valid finish request")
-                        break
-                    if (
-                        self.controller_session_rollover
-                        and state.termination_reason is None
-                        and getattr(state, "iteration", -1) >= 0
-                        and progress_after != progress_before
-                    ):
+                    if _apply_segment_transition(state, transition):
                         segment += 1
                         continue
-                    state.controller_finish()
                     break
+                if recovery:
+                    recovery.trials.finish()
                 record = state.record()
+                if recovery:
+                    record["session_restarts"] = {
+                        "count": recovery.session_restarts,
+                        "scope": "current_controller_invocation",
+                    }
                 record.update(
                     session=asdict(results[-1]),
                     sessions=[asdict(item) for item in results],
@@ -334,8 +423,15 @@ class AgentWorkflowOptimizer:
                 if log:
                     log.close()
 
+        def reconcile(request):
+            return {"request": request, "result": execute(require_checkpoint=True)}
+
         raw = (
-            self.journal.call({"kind": "agent_session", "identity": identity}, execute)
+            self.journal.call(
+                {"kind": "agent_session", "identity": identity},
+                execute,
+                reconcile=reconcile,
+            )
             if self.journal
             else execute()
         )
@@ -347,13 +443,22 @@ class AgentWorkflowOptimizer:
                     raise ValueError("Recorded candidate content no longer matches its digest")
                 candidates[name] = candidate
         if not executed:
+            from alphahebe.optimizer.recovery import JournaledTrials
+            from alphahebe.runs.search_journal import SearchJournal
+
+            replay_trials = JournaledTrials(
+                run_trial,
+                self.adapter,
+                SearchJournal(self.journal.path.with_suffix(".trials.json"), identity, resume=True),
+                replay_only=True,
+            )
             # Reconsume the controller's completed evaluation journals, restoring
             # trial counts and lineage without rerunning a model or external job.
             for measurement in raw.get("measurements", []):
                 from alphahebe.search.batches import SearchBatch
 
                 requested = measurement["batch"]
-                measured = run_trial.run(
+                measured = replay_trials.run(
                     candidates[measurement["name"]],
                     candidate_id=measurement["label"],
                     parent_id=measurement["parent_label"],
@@ -370,7 +475,7 @@ class AgentWorkflowOptimizer:
                     raise ValueError("Recorded batch measurement changed during replay")
             for name in raw["evaluation_order"] if self.gepa_config is None else []:
                 row = raw["candidates"][name]
-                measured = run_trial.run(
+                measured = replay_trials.run(
                     candidates[name],
                     candidate_id=name,
                     parent_id=row["parent"],
@@ -390,6 +495,7 @@ class AgentWorkflowOptimizer:
                 )
                 if digest(projected) != digest(raw["feedback"][name]):
                     raise ValueError("Training feedback changed during replay")
+            replay_trials.journal.finish()
         if self.journal:
             self.journal.finish()
         selected = raw["selected"]

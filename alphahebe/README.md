@@ -15,6 +15,8 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `evidence/`: immutable search feedback and complete execution evidence.
 - `evidence/diagnosis.py`: evidence-linked observations and testable search hypotheses.
 - `optimizer/`: provider-neutral Agent sessions, bounded tools, and candidate search state.
+- `optimizer/recovery.py`: tool/measurement receipt replay and runtime-context continuation;
+  see [recovery contracts](optimizer/README.md).
 - `skills/`: packaged GEPA, Meta-Harness, and shared diagnosis runtime instructions.
 - `integrations/pi/`: pinned Pi SDK bridge; no ambient tools or project discovery.
 - `integrations/pi/target.py`: declarative target stages and trusted answer submission,
@@ -35,6 +37,7 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `runs/_storage/`: private SQLite and content-addressed blob implementation.
 - `runs/operations.py`: redacted inspection, portable export, and linked replay.
 - `runs/agent_events.py`: controller-owned, append-only optimizer event traces.
+- `runs/optimizer_checkpoint.py`: atomic private tool receipts and model-context checkpoints.
 - `search/`: artifact-neutral model transport, compute budgets, and bounded trial
   contracts.
 - `search/prompt/`: prompt-specific metering, sampling, scoring, identity, and recipe runtime.

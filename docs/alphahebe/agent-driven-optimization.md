@@ -114,13 +114,17 @@ config = GEPASearchConfig(
 The wrapper records ordered batch IDs, per-occurrence scores and evidence
 references. Repeated IDs cause repeated execution. Resume checks ordered scores,
 not merely an equal mean. A complete method journal can replay completed batch
-records; an interrupted session remains subject to the existing fail-closed
-journal recovery rules. Do not silently rerun unknown-completion operations.
+records. Agent-controlled search now saves each tool and measurement separately;
+interrupted sessions reconstruct the committed search state and, with a
+checkpointed runtime, continue the saved conversation. A measurement with unknown
+completion still requires a verified execution receipt, not an automatic rerun.
+See [the recovery contracts](../../alphahebe/optimizer/README.md).
 
 Feedback projections may enrich diagnostics, but cannot replace canonical batch
 IDs, scores or evidence references, even when the aggregate mean is unchanged.
-The classic workflow identity is now `alphahebe.agent-workflow.v4`; earlier
-sessions must not be resumed under the stronger observation-integrity contract.
+The classic workflow identity is `alphahebe.agent-workflow.v6`, additionally bound
+to `durable_controller_protocol=tool-receipts-v1`. Earlier whole-session journals
+cannot be resumed by silently inventing missing controller checkpoints.
 
 ## Target neutrality and implementation-source acceptance
 

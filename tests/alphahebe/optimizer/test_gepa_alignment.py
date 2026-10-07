@@ -67,6 +67,21 @@ class BatchTrials:
             },
         )
 
+    def restore_trial(self, candidate, *, feedback, candidate_id, parent_id, timeout_s, batch):
+        if (
+            feedback.candidate_id != candidate_id
+            or feedback.artifact_digest != digest(candidate)
+            or digest(feedback.diagnostics["batch"]) != digest(asdict(batch))
+        ):
+            raise ValueError("Recorded batch measurement identity changed during replay")
+        scores = [self.scoring(candidate, task) for task in batch.example_ids]
+        if digest(feedback.diagnostics["scores"]) != digest(scores) or feedback.score != sum(
+            scores
+        ) / len(scores):
+            raise ValueError("Recorded batch measurement changed during replay")
+        self.calls.append((copy.deepcopy(candidate), batch, candidate_id, parent_id))
+        return feedback
+
 
 class Session:
     identity = {"backend": "constructed-gepa-protocol-test"}
