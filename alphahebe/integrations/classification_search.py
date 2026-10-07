@@ -10,11 +10,13 @@ from __future__ import annotations
 import copy
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.runs.search_journal import SearchJournal
 
 
 def compact_classification_feedback(measured, *, retain_call_inputs=False):
@@ -103,9 +105,23 @@ class RepeatedClassificationTrials:
     ``{"prediction": <class string>, "evidence": <JSON data>}``. The callback
     must enforce transport deadlines and raise on parsing/execution failures.
     It receives no label or human rationale. Batches may repeat task IDs.
+    Opt-in receipt storage binds an explicit executor/runtime identity and enables
+    recovery without invoking the executor. The caller holds the exclusive run
+    lock; receipts are private and must not enter the target workspace.
     """
 
-    def __init__(self, examples, *, classes, execute, candidate_digest, repeats=3, workers=2):
+    def __init__(
+        self,
+        examples,
+        *,
+        classes,
+        execute,
+        candidate_digest,
+        repeats=3,
+        workers=2,
+        receipt_directory=None,
+        execution_identity=None,
+    ):
         if type(repeats) is not int or repeats < 1 or type(workers) is not int or workers < 1:
             raise ValueError("repeats and workers must be positive integers")
         if not classes or any(not isinstance(c, str) or not c for c in classes):
@@ -130,6 +146,23 @@ class RepeatedClassificationTrials:
         self.repeats, self.workers = repeats, workers
         self.trials_used = 0
         self.reports = []
+        if (receipt_directory is None) != (execution_identity is None):
+            raise ValueError("receipt_directory and execution_identity must be supplied together")
+        if execution_identity is not None and (
+            not isinstance(execution_identity, dict) or not execution_identity
+        ):
+            raise ValueError("execution_identity must be a nonempty explicit runtime identity")
+        self.receipt_directory = Path(receipt_directory) if receipt_directory is not None else None
+        self.receipt_identity = {
+            "protocol": "alphahebe.classification-trials.v1",
+            "execution": copy.deepcopy(execution_identity),
+            "population": [row.__dict__ for row in self.examples.values()],
+            "classes": self.classes,
+            "repeats": repeats,
+            "workers": workers,
+        }
+        digest(self.receipt_identity)
+        self._consumed_receipts = set()
 
     def measure(self, candidate, task_ids, *, execution_id, timeout_s):
         ids = tuple(task_ids)
@@ -162,6 +195,10 @@ class RepeatedClassificationTrials:
             outcomes = list(pool.map(run, jobs))
         if self.candidate_digest(candidate) != artifact_digest:
             raise ValueError("Candidate changed during measurement")
+        return self._report(artifact_digest, ids, outcomes)
+
+    def _report(self, artifact_digest, ids, outcomes):
+        """Score complete observations identically during execution and recovery."""
         examples, weighted = [], []
         correct_by_class = Counter()
         total_by_class = Counter()
@@ -213,11 +250,28 @@ class RepeatedClassificationTrials:
     def run(self, candidate, *, candidate_id, parent_id, timeout_s, batch):
         if batch.split not in {"train", "selection"}:
             raise ValueError("Validation is not an optimization batch")
+        request = self._request(candidate, candidate_id, parent_id, timeout_s, batch)
+        journal = self._receipt_journal(request, resume=False)
         self.trials_used += 1
-        report = self.measure(
-            candidate, batch.example_ids, execution_id=candidate_id, timeout_s=timeout_s
-        )
+
+        def measure():
+            report = self.measure(
+                candidate, batch.example_ids, execution_id=candidate_id, timeout_s=timeout_s
+            )
+            return {
+                "report": report,
+                "feedback": asdict(self._feedback(candidate_id, batch, report)),
+            }
+
+        result = journal.call(request, measure) if journal is not None else measure()
+        if journal is not None:
+            journal.finish()
+        report = result["report"]
         self.reports.append({"candidate_id": candidate_id, "split": batch.split, **report})
+        self._consumed_receipts.add(digest(request))
+        return self._feedback(candidate_id, batch, report)
+
+    def _feedback(self, candidate_id, batch, report):
         diagnostics = {
             "batch": {"split": batch.split, "example_ids": batch.example_ids},
             "scores": report["scores"],
@@ -233,6 +287,92 @@ class RepeatedClassificationTrials:
             sum(report["scores"]) / len(report["scores"]),
             diagnostics=diagnostics,
         )
+
+    def _request(self, candidate, candidate_id, parent_id, timeout_s, batch):
+        if batch.split not in {"train", "selection"}:
+            raise ValueError("Validation is not an optimization batch")
+        return {
+            "artifact_digest": self.candidate_digest(candidate),
+            "candidate_id": candidate_id,
+            "parent_id": parent_id,
+            "timeout_s": timeout_s,
+            "batch": asdict(batch),
+        }
+
+    def _receipt_journal(self, request, *, resume):
+        if self.receipt_directory is None:
+            return None
+        path = self.receipt_directory / (digest(request) + ".json")
+        if resume and not path.exists():
+            return None
+        return SearchJournal(path, self.receipt_identity, resume=resume)
+
+    def _completed_receipt(self, candidate, candidate_id, parent_id, timeout_s, batch):
+        request = self._request(candidate, candidate_id, parent_id, timeout_s, batch)
+        journal = self._receipt_journal(request, resume=True)
+        if journal is None:
+            return None
+        if digest(journal.state["identity"]) != digest(self.receipt_identity):
+            raise ValueError("Classification receipt runtime identity mismatch")
+        calls = journal.state["calls"]
+        if len(calls) != 1 or digest(calls[0]["request"]) != digest(request):
+            raise ValueError("Classification receipt request mismatch")
+        if calls[0]["status"] != "complete":
+            return None
+        raw = calls[0]["result"]
+        report = raw["report"]
+        ids = tuple(batch.example_ids)
+        if len(report["examples"]) != len(ids):
+            raise ValueError("Classification receipt batch mismatch")
+        outcomes = []
+        for task, row in zip(ids, report["examples"], strict=True):
+            expected = self.examples[task]
+            if (
+                row["task_id"] != task
+                or row["target"] != expected.label
+                or digest(row["public_input"]) != digest(expected.public_input)
+                or digest(row["training_guidance"]) != digest(expected.training_guidance)
+                or len(row["executions"]) != self.repeats
+            ):
+                raise ValueError("Classification receipt example identity mismatch")
+            for outcome in row["executions"]:
+                if (
+                    not isinstance(outcome, dict)
+                    or outcome.get("prediction") not in self.classes
+                    or "evidence" not in outcome
+                    or outcome.get("error")
+                    or outcome.get("status", "complete") != "complete"
+                ):
+                    raise ValueError("Classification receipt contains incomplete execution")
+                outcomes.append(outcome)
+        rebuilt = self._report(request["artifact_digest"], ids, outcomes)
+        feedback = self._feedback(candidate_id, batch, rebuilt)
+        if digest(report) != digest(rebuilt) or digest(raw["feedback"]) != digest(asdict(feedback)):
+            raise ValueError("Classification receipt score differs from complete observations")
+        return request, rebuilt, feedback
+
+    def reconcile_trial(self, candidate, *, candidate_id, parent_id, timeout_s, batch):
+        """Inspect the owner's completed measurement; never call the executor."""
+        saved = self._completed_receipt(candidate, candidate_id, parent_id, timeout_s, batch)
+        return saved[2] if saved is not None else None
+
+    def restore_trial(self, candidate, *, feedback, candidate_id, parent_id, timeout_s, batch):
+        """Restore counters and reports only from matching complete owner receipts."""
+        saved = self._completed_receipt(candidate, candidate_id, parent_id, timeout_s, batch)
+        if saved is None:
+            raise RuntimeError("Classification recovery requires a complete owner receipt")
+        request, report, restored = saved
+        key = digest(request)
+        if key in self._consumed_receipts:
+            raise ValueError("Classification measurement already restored")
+        if digest(asdict(feedback)) != digest(asdict(restored)):
+            raise ValueError("Classification feedback differs from its owner receipt")
+        self.trials_used += 1
+        self.reports.append(
+            {"candidate_id": candidate_id, "split": batch.split, **copy.deepcopy(report)}
+        )
+        self._consumed_receipts.add(key)
+        return restored
 
     def measure_frozen(
         self, candidate, task_ids, *, cache, execution_id, timeout_s, independent=False

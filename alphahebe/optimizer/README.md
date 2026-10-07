@@ -29,6 +29,16 @@ the executor. The built-in workflow controller implements this contract.
 Custom trial runners must implement it before interrupted search can resume;
 missing support fails rather than repeating successful evaluations.
 
+`RepeatedClassificationTrials` implements this owner contract when callers
+provide a private `receipt_directory` and explicit `execution_identity` covering
+the executor and target runtime. Its owner receipt saves complete observations
+and metrics separately from model feedback, including selection measurements.
+Recovery checks the population, labels, guidance, candidate, parent, batch,
+deadline, repeats and runtime, then recomputes scores without invoking the
+executor. Only verified receipts restore counters and reporting; an incomplete
+measurement remains unresolved. Receipt storage does not make training reuse
+automatic: fresh training requests still execute, and duplicate dispatches fail.
+
 A runtime with `run_durable` saves finalized messages and tool acknowledgements
 through a synchronous checkpoint callback. The controller's delivery cursor can
 lag behind completed tools: after a crash, the missing acknowledgement receives
