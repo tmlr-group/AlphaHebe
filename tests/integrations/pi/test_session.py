@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -16,8 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession, PiSessionError
-from alphahebe.optimizer.contracts import OptimizerTool
+from alphahebe.integrations.pi import (
+    PiOptimizerConfig,
+    PiOptimizerSession,
+    PiSessionError,
+    PiSessionInterrupted,
+)
+from alphahebe.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.skills import SkillBundle, load_skill
 
@@ -216,11 +222,23 @@ def model_server():
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(request)
-            if control["mode"] == "error":
-                self.send_response(401)
+            if control["mode"] in {"error", "transient_error", "configuration_error"}:
+                self.send_response(
+                    {"error": 401, "transient_error": 503, "configuration_error": 400}[
+                        control["mode"]
+                    ]
+                )
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(b'{"error":{"message":"denied synthetic-secret"}}')
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "error": {
+                                "message": control.get("error_message", "denied synthetic-secret")
+                            }
+                        }
+                    ).encode()
+                )
                 return
             if control["mode"] == "stall":
                 time.sleep(2)
@@ -241,11 +259,25 @@ def model_server():
                             "type": "function",
                             "function": {
                                 "name": "read_evidence",
-                                "arguments": '{"candidate":"c0"}',
+                                "arguments": json.dumps(
+                                    control.get("arguments", {"candidate": "c0"})
+                                ),
                             },
                         }
                     ]
                 }
+                if control["mode"] == "two_tools":
+                    delta["tool_calls"].append(
+                        {
+                            "index": 1,
+                            "id": "call_test_2",
+                            "type": "function",
+                            "function": {
+                                "name": "read_evidence",
+                                "arguments": '{"candidate":"c1"}',
+                            },
+                        }
+                    )
                 reason = "tool_calls"
             chunk = {
                 "id": "synthetic",
@@ -424,3 +456,508 @@ def test_session_deadline_terminates_sdk_process(real_pi, model_server, monkeypa
         session.run("Reply", system_prompt="Test", skills=[], tools=[])
     assert len(processes) == 1
     assert processes[0].poll() is not None
+
+
+def _durable_fixture_session(real_pi, url, **options):
+    node, sdk = real_pi
+    return PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=None,
+            **options,
+        )
+    )
+
+
+@pytest.mark.parametrize("boundary", ["intent", "receipt", "message"])
+def test_real_pi_resumes_interrupted_tool_round_without_repeating_completed_tool(
+    boundary,
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+
+    def interrupt(snapshot):
+        snapshot["controller_cursor"] = len(executions)
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        messages, receipts = snapshot["messages"], snapshot["tool_receipts"]
+        at_boundary = (
+            boundary == "intent"
+            and any(m["role"] == "assistant" for m in messages)
+            or boundary == "receipt"
+            and any("result" in r for r in receipts)
+            or boundary == "message"
+            and any(m["role"] == "toolResult" for m in messages)
+        )
+        if at_boundary:
+            raise RuntimeError("Synthetic interruption")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=interrupt,
+        )
+    checkpoint = snapshots[-1]
+    if boundary != "message":
+        assert len(requests) == 1
+    else:
+        assert len(requests) >= 1
+    assert len(executions) == (0 if boundary == "intent" else 1)
+    result = session.run_durable(
+        "Inspect evidence.",
+        system_prompt="Only controller tools.",
+        skills=[],
+        tools=[tool],
+        checkpoint=checkpoint,
+        on_checkpoint=lambda state: snapshots.append(state),
+    )
+    assert "Controller evidence" in result.text
+    assert executions == [{"candidate": "c0"}]
+    resumed_request = requests[-1]
+    assert resumed_request["messages"][0] == requests[0]["messages"][0]
+    assert sum(m["role"] == "user" for m in resumed_request["messages"]) == 1
+    assert any(m.get("tool_call_id") == "call_test_1" for m in resumed_request["messages"])
+    assert snapshots[-1]["phase"] == "completed"
+    assert snapshots[-1]["controller_cursor"] == checkpoint["controller_cursor"]
+    assert "synthetic-secret" not in json.dumps(snapshots)
+
+
+def test_real_pi_completed_snapshot_returns_saved_answer_without_model_or_tool_call(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 1},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
+    first = session.run_durable("Inspect evidence.", **kwargs)
+    request_count = len(requests)
+    monkeypatch.delenv("HEBE_TEST_KEY")
+    monkeypatch.setattr(session, "_node_path", lambda: pytest.fail("No Node runtime needed"))
+    monkeypatch.setattr(session, "_sdk_path", lambda: pytest.fail("No SDK launch needed"))
+    second = session.run_durable("Inspect evidence.", checkpoint=snapshots[-1], **kwargs)
+    assert second.text == first.text
+    assert second.usage == first.usage
+    assert len(requests) == request_count
+    assert len(executions) == 1
+    with pytest.raises(ValueError, match="checkpoint identity"):
+        session.run_durable("Changed task.", checkpoint=snapshots[-1], **kwargs)
+    assert len(requests) == request_count
+    damaged = json.loads(json.dumps(snapshots[-1]))
+    native_result = next(m for m in damaged["messages"] if m["role"] == "toolResult")
+    native_result["content"][0]["text"] = json.dumps({"score": True})
+    with pytest.raises(ValueError, match="feedback differs"):
+        session.run_durable("Inspect evidence.", checkpoint=damaged, **kwargs)
+    assert len(requests) == request_count
+    damaged = json.loads(json.dumps(snapshots[-1]))
+    damaged["binding"]["identity"]["isolate_process_group"] = 1
+    with pytest.raises(ValueError, match="checkpoint identity"):
+        session.run_durable("Inspect evidence.", checkpoint=damaged, **kwargs)
+    assert len(requests) == request_count
+
+
+def test_real_pi_request_failure_remains_counted_after_durable_resume(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["mode"] = "stall"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, request_timeout_seconds=0.2)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
+    with pytest.raises(PiSessionInterrupted, match="model session failed"):
+        session.run_durable("Inspect", **kwargs)
+    assert len(requests) == 1
+    failed = snapshots[-1]
+    assert failed["messages"][-1]["stopReason"] == "error"
+    control["mode"] = "success"
+    result = session.run_durable("Inspect", checkpoint=failed, **kwargs)
+    assert len(requests) == result.usage["model_calls"] == 3
+    assert executions == [{"candidate": "c0"}]
+    assert requests[0]["messages"][0] == requests[1]["messages"][0]
+    assert [m["role"] for m in requests[1]["messages"]] == ["system", "user"]
+    assert sum(m["role"] == "assistant" for m in snapshots[-1]["messages"]) == 3
+
+
+def test_real_pi_request_timeout_fails_without_whole_session_deadline_or_retry(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["mode"] = "stall"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, request_timeout_seconds=0.2)
+    events = []
+    with pytest.raises(PiSessionInterrupted, match="model session failed"):
+        session.run("Reply", system_prompt="System", skills=[], tools=[], on_event=events.append)
+    assert len(requests) == 1
+    assert not any(e["type"] == "result" for e in events)
+
+
+@pytest.mark.parametrize(
+    "mode,error_message,retryable",
+    [
+        ("error", "denied synthetic-secret", False),
+        ("transient_error", "denied synthetic-secret", True),
+        ("configuration_error", "This model allows at most 500 tokens; reduce max_tokens.", False),
+        ("configuration_error", "Invalid request timeout parameter.", False),
+        ("error", "Credential refused: timeout is not an authorization bypass.", False),
+        ("transient_error", "Invalid request parameter reported by a temporary proxy.", True),
+    ],
+)
+def test_real_pi_only_transient_provider_failure_allows_controller_retry(
+    mode,
+    error_message,
+    retryable,
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["mode"] = mode
+    control["error_message"] = error_message
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    with pytest.raises(PiSessionError) as failure:
+        session.run_durable(
+            "Reply", system_prompt="System", skills=[], tools=[], on_checkpoint=lambda _state: None
+        )
+    assert isinstance(failure.value, OptimizerSessionInterrupted) is retryable
+    assert len(requests) == 1
+
+
+def test_real_pi_sigkill_with_saved_receipt_is_retryable_and_does_not_repeat_tool(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    original_popen = runtime.subprocess.Popen
+    processes, snapshots, executions = [], [], []
+
+    def capture(argv, **kwargs):
+        process = original_popen(argv, **kwargs)
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            processes.append(process)
+        return process
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+
+    def kill_after_receipt(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            os.killpg(processes[-1].pid, signal.SIGKILL)
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool])
+    with pytest.raises(PiSessionInterrupted):
+        session.run_durable("Inspect", on_checkpoint=kill_after_receipt, **kwargs)
+    assert processes[0].poll() is not None
+    assert executions == [{"candidate": "c0"}]
+    result = session.run_durable(
+        "Inspect", checkpoint=snapshots[-1], on_checkpoint=snapshots.append, **kwargs
+    )
+    assert "Controller evidence" in result.text
+    assert executions == [{"candidate": "c0"}]
+    assert len(requests) == 2
+
+
+def test_real_pi_long_controller_tool_is_not_bound_by_model_request_timeout(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, _, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, request_timeout_seconds=0.2)
+
+    def slow_evidence(_args):
+        time.sleep(0.4)
+        return {"score": 0.5}
+
+    result = session.run(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[OptimizerTool("read_evidence", "Evidence", {"type": "object"}, slow_evidence)],
+    )
+    assert "Controller evidence" in result.text
+
+
+def test_real_pi_sigkill_after_receipt_replays_multiple_tools_in_original_order(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, control = model_server
+    control["mode"] = "two_tools"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    original_popen = runtime.subprocess.Popen
+    processes, snapshots, executions = [], [], []
+
+    def capture(argv, **kwargs):
+        process = original_popen(argv, **kwargs)
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            processes.append(process)
+        return process
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+
+    def kill_bridge(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            os.killpg(processes[-1].pid, signal.SIGKILL)
+            raise RuntimeError("Synthetic SIGKILL after stored result")
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args["candidate"]) or {"candidate": args["candidate"]},
+    )
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect", system_prompt="System", skills=[], tools=[tool], on_checkpoint=kill_bridge
+        )
+    assert processes[0].poll() is not None
+    assert executions == ["c0"]
+    assert len(requests) == 1
+    result = session.run_durable(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[tool],
+        checkpoint=snapshots[-1],
+        on_checkpoint=snapshots.append,
+    )
+    assert "Controller evidence" in result.text
+    assert executions == ["c0", "c1"]
+    delivered = [m["tool_call_id"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert delivered == ["call_test_1", "call_test_2"]
+
+
+def test_real_pi_controller_reconciles_side_effect_when_receipt_save_fails(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, handler_calls, operation_receipts = [], [], {}
+
+    def reconcile(args):
+        handler_calls.append(args)
+        # This represents the controller's separate durable operation store.
+        key = args["candidate"]
+        if key not in operation_receipts:
+            operation_receipts[key] = {"score": 0.5, "execution_id": "already-evaluated"}
+        return operation_receipts[key]
+
+    tool = OptimizerTool("read_evidence", "Evidence", {"type": "object"}, reconcile)
+
+    def refuse_result(snapshot):
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            raise RuntimeError("Synthetic storage failure before result commit")
+        snapshots.append(json.loads(json.dumps(snapshot)))
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect", system_prompt="System", skills=[], tools=[tool], on_checkpoint=refuse_result
+        )
+    assert len(operation_receipts) == 1
+    assert "result" not in snapshots[-1]["tool_receipts"][0]
+    session.run_durable(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[tool],
+        checkpoint=snapshots[-1],
+        on_checkpoint=snapshots.append,
+    )
+    assert len(handler_calls) == 2
+    assert len(operation_receipts) == 1
+    assert len(requests) == 2
+
+
+def test_real_pi_sigkill_after_final_result_does_not_repeat_model_turn(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    original_popen = runtime.subprocess.Popen
+    processes, snapshots, executions = [], [], []
+
+    def capture(argv, **kwargs):
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            if not processes:
+                # Keep the real bridge alive only for this exact exit boundary.
+                script = (
+                    "setInterval(() => {}, 1000); await import("
+                    + json.dumps(Path(argv[1]).as_uri())
+                    + ");"
+                )
+                argv = [argv[0], "--input-type=module", "-e", script]
+            process = original_popen(argv, **kwargs)
+            processes.append(process)
+            return process
+        return original_popen(argv, **kwargs)
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+
+    def kill_final(event):
+        if event["type"] == "result":
+            os.killpg(processes[-1].pid, signal.SIGKILL)
+            processes[-1].wait(timeout=5)
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
+    with pytest.raises(PiSessionInterrupted, match="after producing"):
+        session.run_durable("Inspect", on_event=kill_final, **kwargs)
+    assert snapshots[-1]["phase"] == "running"
+    assert snapshots[-1]["messages"][-1]["role"] == "assistant"
+    assert len(requests) == 2
+    result = session.run_durable("Inspect", checkpoint=snapshots[-1], **kwargs)
+    assert "Controller evidence" in result.text
+    assert snapshots[-1]["phase"] == "completed"
+    assert executions == [{"candidate": "c0"}]
+    assert len(requests) == result.usage["model_calls"] == 2
+
+
+def test_real_pi_restores_sdk_coerced_arguments_and_refuses_mismatched_receipt(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["arguments"] = {"candidate": 3}
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {
+            "type": "object",
+            "properties": {"candidate": {"type": "string"}},
+            "required": ["candidate"],
+        },
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+
+    def interrupt(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            raise RuntimeError("Synthetic interruption")
+
+    with pytest.raises(PiSessionError):
+        session.run_durable(
+            "Inspect", system_prompt="System", skills=[], tools=[tool], on_checkpoint=interrupt
+        )
+    checkpoint = snapshots[-1]
+    receipt = checkpoint["tool_receipts"][0]
+    assert receipt["model_arguments"] == {"candidate": 3}
+    assert receipt["arguments"] == {"candidate": "3"}
+    damaged = json.loads(json.dumps(checkpoint))
+    damaged["tool_receipts"][0]["model_arguments"] = {"candidate": 4}
+    with pytest.raises(ValueError, match="receipt does not match"):
+        session.run_durable(
+            "Inspect",
+            system_prompt="System",
+            skills=[],
+            tools=[tool],
+            checkpoint=damaged,
+            on_checkpoint=snapshots.append,
+        )
+    assert len(requests) == 1
+    session.run_durable(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[tool],
+        checkpoint=checkpoint,
+        on_checkpoint=snapshots.append,
+    )
+    assert executions == [{"candidate": "3"}]
+    assert len(requests) == 2
+    assert snapshots[-1]["session_id"] == checkpoint["session_id"]
+
+
+def test_new_timeout_setting_preserves_existing_positional_config_arguments():
+    config = PiOptimizerConfig(
+        "custom",
+        "fixture",
+        "node",
+        None,
+        "HEBE_TEST_KEY",
+        None,
+        "http://localhost/v1",
+        "openai-completions",
+        "off",
+        123,
+        2048,
+        512,
+        False,
+    )
+    assert config.timeout_seconds == 123
+    assert config.context_window == 2048
+    assert config.max_tokens == 512
+    assert config.isolate_process_group is False
+    assert config.request_timeout_seconds == 300

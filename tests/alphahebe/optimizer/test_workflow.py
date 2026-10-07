@@ -58,6 +58,12 @@ class Trials:
             },
         )
 
+    def restore_trial(self, candidate, *, feedback, candidate_id, parent_id, timeout_s):
+        assert digest(candidate) == feedback.artifact_digest
+        assert candidate_id == feedback.candidate_id
+        self.calls.append((candidate_id, parent_id, copy.deepcopy(candidate), timeout_s))
+        return feedback
+
 
 @dataclass
 class ScriptedSession:
@@ -228,6 +234,12 @@ def test_unfulfilled_repair_returns_to_diagnosis_with_new_budgeted_candidate(tmp
         @property
         def trials_used(self):
             return len(self.calls)
+
+        def restore_trial(self, candidate, *, feedback, candidate_id, parent_id, timeout_s):
+            assert digest(candidate) == feedback.artifact_digest
+            assert candidate_id == feedback.candidate_id
+            self.calls.append(candidate_id)
+            return feedback
 
         def run(self, candidate, *, candidate_id, parent_id, timeout_s):
             values = {
@@ -558,10 +570,15 @@ def test_completed_session_replays_candidates_and_measurements_without_a_model(t
     assert (tmp_path / "method.events.jsonl").read_text().count('"kind":"tool_request"') > 0
 
 
-def test_interrupted_session_is_not_automatically_repeated(tmp_path):
+def test_interrupted_session_without_completed_tools_can_resume(tmp_path):
     path = tmp_path / "method.json"
     identity = {"test": 1}
-    with pytest.raises(RuntimeError):
-        optimize(lambda tools: None, journal=SearchJournal(path, identity))
-    with pytest.raises(RuntimeError, match="unresolved"):
-        optimize(complete, journal=SearchJournal(path, identity, resume=True))
+
+    def interrupted(tools):
+        raise TimeoutError("Constructed connection interruption before any tool")
+
+    with pytest.raises(TimeoutError):
+        optimize(interrupted, journal=SearchJournal(path, identity))
+    result, _, runner = optimize(complete, journal=SearchJournal(path, identity, resume=True))
+    assert result.candidate_config == {"prompt.txt": "improved"}
+    assert runner.trials_used == 2

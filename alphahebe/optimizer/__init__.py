@@ -1,5 +1,17 @@
 """Agent-driven artifact search behind Hebe's existing evaluation controller."""
 
-from .contracts import OptimizerSession, OptimizerSessionResult, OptimizerTool
+from .contracts import (
+    CheckpointedOptimizerSession,
+    OptimizerSession,
+    OptimizerSessionInterrupted,
+    OptimizerSessionResult,
+    OptimizerTool,
+)
 
-__all__ = ["OptimizerSession", "OptimizerSessionResult", "OptimizerTool"]
+__all__ = [
+    "CheckpointedOptimizerSession",
+    "OptimizerSession",
+    "OptimizerSessionInterrupted",
+    "OptimizerSessionResult",
+    "OptimizerTool",
+]

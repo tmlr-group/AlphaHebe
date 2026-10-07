@@ -143,6 +143,7 @@ for setup, runtime identity, limitations, and both method commands.
 - [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
+- [Agent search interruption and recovery](alphahebe/optimizer/README.md)
 - [Development rules](AGENTS.md)
 
 - [Native Pi and DeepSeek Harness optimization](docs/native-harness.md)

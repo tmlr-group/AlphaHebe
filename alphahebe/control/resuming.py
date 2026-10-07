@@ -1,10 +1,11 @@
 """Opt-in, evidence-bound restart of the fixed optimization lifecycle."""
 
+import json
 from copy import deepcopy
 from dataclasses import asdict
 
 from alphahebe._internal.deadline import Deadline
-from alphahebe._internal.json_file import digest
+from alphahebe._internal.json_file import digest, write_json
 from alphahebe.control.recording import _evidence_digest, _validate_evidence_identity
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
 
@@ -13,7 +14,8 @@ class JournalEvidenceCollector:
     """Cache completed evidence without replaying or rewriting an execution.
 
     The wrapped collector remains responsible for durable execution reservations.
-    Missing/in-flight records are deliberately not retried automatically.
+    An identity-bound receipt covers a returned result whose outer journal save
+    was interrupted. Missing/in-flight records are not retried automatically.
     """
 
     def __init__(self, collector, journal, repository, run_id, authority, access_token=None):
@@ -32,26 +34,136 @@ class JournalEvidenceCollector:
 
     def _collect(self, version, candidate_id, *, batch=None, timeout_s=None):
         deadline = Deadline(timeout_s)
-        raw = self.journal.call(
-            {
-                "version": version.version_id,
-                "digest": version.artifact_digest,
-                "candidate_id": candidate_id,
-                "authority": self.authority,
-                **({"batch": asdict(batch)} if batch is not None else {}),
-            },
-            lambda: asdict(
+        request = self._request(version, candidate_id, batch)
+
+        def execute():
+            evidence = (
                 self.collector.collect(version, candidate_id, **deadline.kwargs())
                 if batch is None
                 else self.collector.collect_batch(
                     version, candidate_id, batch=batch, **deadline.kwargs()
                 )
+            )
+            self._validate_execution(evidence, version, candidate_id, batch)
+            raw = asdict(evidence)
+            state = {
+                "schema": "alphahebe.execution-receipt.v1",
+                "owner": self._receipt_owner(),
+                "request": request,
+                "result": raw,
+            }
+            write_json(self._receipt_path(request), {"state": state, "digest": digest(state)})
+            return raw
+
+        raw = self.journal.call(
+            request,
+            execute,
+            reconcile=lambda recorded: self._reconciled_result(
+                recorded, version, candidate_id, batch
             ),
         )
+        evidence = self._decode_evidence(raw)
+        self._validate_execution(evidence, version, candidate_id, batch)
+        self.evidence[candidate_id] = evidence
+        return evidence
+
+    def reconcile(
+        self, version, candidate_id, *, batch=None, consume=True
+    ) -> ExecutionEvidence | None:
+        """Consume only an existing call result; never dispatch an evaluation.
+
+        Returns None without advancing the journal when the pending dispatch has
+        no successful canonical receipt. With consume=False it only inspects the
+        recorded result, leaving the cursor and pending call unchanged. The
+        controller must reapply its current authorized training-feedback
+        projection to returned evidence.
+        """
+        if type(consume) is not bool:
+            raise TypeError("consume must be a boolean")
+        if batch is not None and self.authority != "search":
+            raise ValueError("Batch selection is available only to search")
+        request = self._request(version, candidate_id, batch)
+        calls = self.journal.state["calls"]
+        if self.journal.cursor == len(calls):
+            return None
+        record = calls[self.journal.cursor]
+        if digest(record["request"]) != digest(request):
+            raise ValueError("Search replay call differs from its recorded identity")
+        recovered = None
+        if record["status"] == "pending":
+            recovered = self._reconciled_result(request, version, candidate_id, batch)
+            if recovered is None:
+                return None
+            raw = recovered["result"]
+        elif record["status"] == "complete":
+            raw = record["result"]
+        else:
+            raise RuntimeError("Search dispatch is unresolved; refusing to repeat it")
+        evidence = self._decode_evidence(raw)
+        self._validate_execution(evidence, version, candidate_id, batch)
+        if not consume:
+            return evidence
+
+        def refuse_dispatch():
+            raise RuntimeError("Execution reconciliation cannot dispatch an evaluation")
+
+        self.journal.call(request, refuse_dispatch, reconcile=lambda _: recovered)
+        self.evidence[candidate_id] = evidence
+        return evidence
+
+    def _request(self, version, candidate_id, batch):
+        request = {
+            "version": version.version_id,
+            "digest": version.artifact_digest,
+            "candidate_id": candidate_id,
+            "authority": self.authority,
+            **({"batch": asdict(batch)} if batch is not None else {}),
+        }
+        return json.loads(json.dumps(request, allow_nan=False))
+
+    def _receipt_owner(self):
+        return {
+            "run_id": self.run_id,
+            "authority": self.authority,
+            "journal_identity": digest(self.journal.state["identity"]),
+        }
+
+    def _receipt_path(self, request):
+        return (
+            self.journal.path.parent
+            / f"{self.journal.path.stem}-receipts"
+            / f"{digest(request)}.json"
+        )
+
+    def _reconciled_result(self, request, version, candidate_id, batch):
+        path = self._receipt_path(request)
+        if not path.exists():
+            return None
+        saved = json.loads(path.read_text())
+        state = saved["state"]
+        if digest(state) != saved["digest"]:
+            raise ValueError("Execution receipt digest mismatch")
+        if (
+            state["schema"] != "alphahebe.execution-receipt.v1"
+            or digest(state["owner"]) != digest(self._receipt_owner())
+            or digest(state["request"]) != digest(request)
+        ):
+            raise ValueError("Execution receipt identity mismatch")
+        evidence = self._decode_evidence(state["result"])
+        self._validate_execution(evidence, version, candidate_id, batch)
+        if evidence.status != "complete":
+            return None
+        return {"request": request, "result": state["result"]}
+
+    @staticmethod
+    def _decode_evidence(raw):
+        raw = deepcopy(raw)
         raw["cost"] = ExecutionCost(**raw["cost"])
         for key in ("rewards", "successes", "trajectory_refs"):
             raw[key] = tuple(raw[key])
-        evidence = ExecutionEvidence(**raw)
+        return ExecutionEvidence(**raw)
+
+    def _validate_execution(self, evidence, version, candidate_id, batch):
         _validate_evidence_identity(evidence, version, candidate_id)
         execution = self._execution(candidate_id)
         if self.authority == "promotion":
@@ -73,8 +185,6 @@ class JournalEvidenceCollector:
             raise ValueError("Cached evidence requires a matching terminal execution")
         if not recorded or recorded.rsplit("/", 1)[-1] != _evidence_digest(evidence):
             raise ValueError("Cached evidence differs from durable execution")
-        self.evidence[candidate_id] = evidence
-        return evidence
 
     def _execution(self, candidate_id):
         matches = [
