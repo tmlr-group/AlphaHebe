@@ -177,6 +177,20 @@ def test_receipt_configuration_is_explicit(tmp_path):
         )
 
 
+def test_default_measurement_does_not_add_receipt_serialization_requirements():
+    owner = RepeatedClassificationTrials(
+        [LabeledExample("a", object(), "a")],
+        classes=("a",),
+        execute=lambda *a, **k: {"prediction": "a", "evidence": {}},
+        candidate_digest=digest,
+        repeats=1,
+    )
+    feedback = owner.run(
+        {}, candidate_id="c", parent_id=None, timeout_s=1, batch=SearchBatch("train", ("a",))
+    )
+    assert feedback.score == 1 and owner.trials_used == 1
+
+
 def test_real_optimizer_restores_classification_owner_after_interruption(tmp_path):
     from alphahebe.optimizer.gepa import GEPASearchConfig
     from alphahebe.optimizer.workflow import AgentWorkflowOptimizer

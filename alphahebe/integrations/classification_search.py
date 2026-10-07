@@ -161,7 +161,8 @@ class RepeatedClassificationTrials:
             "repeats": repeats,
             "workers": workers,
         }
-        digest(self.receipt_identity)
+        if self.receipt_directory is not None:
+            digest(self.receipt_identity)
         self._consumed_receipts = set()
 
     def measure(self, candidate, task_ids, *, execution_id, timeout_s):
@@ -250,8 +251,12 @@ class RepeatedClassificationTrials:
     def run(self, candidate, *, candidate_id, parent_id, timeout_s, batch):
         if batch.split not in {"train", "selection"}:
             raise ValueError("Validation is not an optimization batch")
-        request = self._request(candidate, candidate_id, parent_id, timeout_s, batch)
-        journal = self._receipt_journal(request, resume=False)
+        request = (
+            self._request(candidate, candidate_id, parent_id, timeout_s, batch)
+            if self.receipt_directory is not None
+            else None
+        )
+        journal = self._receipt_journal(request, resume=False) if request is not None else None
         self.trials_used += 1
 
         def measure():
@@ -268,7 +273,8 @@ class RepeatedClassificationTrials:
             journal.finish()
         report = result["report"]
         self.reports.append({"candidate_id": candidate_id, "split": batch.split, **report})
-        self._consumed_receipts.add(digest(request))
+        if request is not None:
+            self._consumed_receipts.add(digest(request))
         return self._feedback(candidate_id, batch, report)
 
     def _feedback(self, candidate_id, batch, report):
