@@ -147,3 +147,59 @@ def test_training_execution_cannot_be_replayed_as_protected_evaluation(evaluator
     with pytest.raises(ValueError, match="original protected"):
         evaluator.replay(original.execution_id, idempotency_key="not-allowed")
     assert len(repository.list_executions("run")) == 1
+
+
+def test_search_projection_is_explicit_detached_and_identity_bound(evaluator_fixture, tmp_path):
+    repository, version, evaluator = evaluator_fixture
+    observed = []
+
+    def project(records):
+        observed.append(records)
+        return {
+            "examples": [
+                {
+                    "task_id": "private-heldout-id",
+                    "public_input": "authorized-fixture",
+                    "output": "measured",
+                }
+            ],
+            "evidence_ids": ["authorized/0"],
+        }
+
+    search = model_evaluation.DianaModelSearchEvaluator(
+        repository,
+        tmp_path / "search",
+        evaluator.envelope,
+        project=project,
+        projection_identity={"fixture": "authorized-only"},
+        task_ids=evaluator.task_ids,
+        max_new_tokens=4,
+    )
+    evidence = search.collect(version, "candidate")
+    assert observed[0][0]["metadata"]["hebe_training"]["tokens_native"] is True
+    projected = search.feedback(evidence)
+    assert set(projected) == {"examples", "evidence_ids"}
+    assert "metadata" not in projected["examples"][0]
+    projected["examples"][0]["output"] = "mutated"
+    assert search.feedback(evidence)["examples"][0]["output"] == "measured"
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="differs"):
+        search.feedback(replace(evidence, score=0))
+    assert search.public_identity["authority"] == "search"
+    assert search.public_identity["projection"] == {"fixture": "authorized-only"}
+    assert not hasattr(evaluator, "feedback")  # Protected evaluator gains no feedback API.
+
+
+def test_model_search_projection_requires_authorization_identity(evaluator_fixture, tmp_path):
+    repository, _, evaluator = evaluator_fixture
+    with pytest.raises(ValueError, match="authorized projection"):
+        model_evaluation.DianaModelSearchEvaluator(
+            repository,
+            tmp_path / "search",
+            evaluator.envelope,
+            project=lambda records: {},
+            projection_identity={},
+            task_ids=evaluator.task_ids,
+            max_new_tokens=4,
+        )
