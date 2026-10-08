@@ -118,11 +118,17 @@ def test_native_compaction_is_restored_without_repeating_tools(
         compaction_keep_recent_tokens=1000,
     )
     executed, snapshots, events = [], [], []
+
+    def read_evidence(args):
+        executed.append(args)
+        control["completed_tools"] = len(executed)
+        return {"evidence": "synthetic-data-" * 860}
+
     tool = OptimizerTool(
         "read_evidence",
         "Read evidence",
         {"type": "object"},
-        lambda args: executed.append(args) or {"evidence": "synthetic-data-" * 860},
+        read_evidence,
     )
 
     def save(snapshot):
@@ -190,11 +196,17 @@ def test_legacy_long_context_compacts_after_restore(
         compaction_keep_recent_tokens=1000,
     )
     snapshots, executed, events = [], [], []
+
+    def read_evidence(args):
+        executed.append(args)
+        control["completed_tools"] = len(executed)
+        return {"evidence": "synthetic-data-" * 860}
+
     tool = OptimizerTool(
         "read_evidence",
         "Read evidence",
         {"type": "object"},
-        lambda args: executed.append(args) or {"evidence": "synthetic-data-" * 860},
+        read_evidence,
     )
 
     def save(snapshot):
@@ -446,10 +458,12 @@ def model_server():
             self.end_headers()
             has_result = any(message.get("role") == "tool" for message in request["messages"])
             if control["mode"] == "compaction":
-                regular = [r for r in requests if r.get("tools")]
-                has_result = not request.get("tools") or len(regular) > control.get(
-                    "tool_rounds", 3
-                )
+                # A request can arrive just before checkpoint interruption and
+                # never yield a committed tool call. Count actual tool effects,
+                # not HTTP requests, when deciding this synthetic task is done.
+                has_result = not request.get("tools") or control.get(
+                    "completed_tools", 0
+                ) >= control.get("tool_rounds", 3)
             if has_result:
                 delta = {"content": "Controller evidence confirms the candidate was evaluated."}
                 if control["mode"] == "compaction" and not request.get("tools"):
