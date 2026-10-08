@@ -186,7 +186,12 @@ try {
       return replacement;
     },
   });
+  let completedAssistantTurns = 0;
   session.subscribe((event) => {
+    if (event.type === "message_end" && event.message?.role === "assistant" &&
+        !["error", "aborted", "length"].includes(event.message.stopReason)) {
+      completedAssistantTurns += 1;
+    }
     // Finalized messages capture reasoning, usage, tool arguments and failures.
     // Skip token deltas: they duplicate content and can grow without bound.
     if (["message_end", "agent_start", "agent_end", "auto_retry_start", "auto_retry_end"].includes(event.type)) {
@@ -226,20 +231,27 @@ try {
     }
     const tail = session.messages.at(-1);
     if (tail.role !== "assistant") {
-      await session.agent.continue();
-      const stopped = session.messages.at(-1);
       // The pinned SDK's public prompt() owns overflow recovery, but it has no
       // public resume API for an existing tool-result tail. Use its public
-      // native compactor only after the continued agent has settled, then retry
-      // this local pre-transport guard once. Never abort an active tool round or
-      // add a fake user prompt to invoke the prompt-only recovery loop.
-      if (config.auto_compaction && stopped?.stopReason === "error" &&
-          stopped.errorMessage === "maximum context length exceeded: AlphaHebe request byte budget") {
+      // native compactor only after the continued agent has settled. Long runs
+      // can overflow again after more work; permit another recovery only after
+      // a successful assistant turn. An irreducible input fails after one retry,
+      // rather than compacting forever. Never abort an active tool round or add
+      // a fake user prompt to invoke the prompt-only recovery loop.
+      let recoveredAtTurns = -1;
+      let recoveries = 0;
+      while (true) {
+        await session.agent.continue();
+        const stopped = session.messages.at(-1);
+        if (!config.auto_compaction || stopped?.stopReason !== "error" ||
+            stopped.errorMessage !== "maximum context length exceeded: AlphaHebe request byte budget" ||
+            recoveredAtTurns === completedAssistantTurns) break;
+        recoveredAtTurns = completedAssistantTurns;
         await session.compact();
         session.agent.state.messages = session.messages.filter((message) =>
           !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)));
-        emit({ type: "context_recovery", source: "restored-turn-byte-guard", retries: 1 });
-        await session.agent.continue();
+        emit({ type: "context_recovery", source: "restored-turn-byte-guard",
+          retries: ++recoveries, completed_assistant_turns: completedAssistantTurns });
       }
     }
   } else {
