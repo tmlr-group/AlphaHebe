@@ -275,3 +275,79 @@ def test_completed_failed_evidence_cannot_restore_a_fabricated_zero_score(lifecy
     assert resumed.trials_used == 0
     assert collector.journal.cursor == 0
     assert len(lifecycle.leaf.calls) == 1
+
+
+@pytest.mark.parametrize("split", ["train", "selection"])
+@pytest.mark.parametrize("missing_tail", [False, True])
+def test_task_batch_restore_rebuilds_feedback_and_consumes_leaf_receipts(
+    lifecycle, split, missing_tail
+):
+    from alphahebe.control.batching import TaskBatchCollector
+
+    projections = []
+
+    def batch_trials(resume=False):
+        runner, collector = lifecycle.trials(resume=resume)
+
+        def project(evidence):
+            # Real training projections read the reconciled owner's evidence cache.
+            assert collector.evidence[evidence.candidate_id] == evidence
+            projections.append(evidence.candidate_id)
+            return {"target": "training-only", "public_input": "constructed"}
+
+        batches = TaskBatchCollector(
+            {s: {"a": (collector, project)} for s in ("train", "selection")},
+            identity={"fixture": "durable-batches"},
+        )
+        runner._search_collector = batches
+        return runner, batches, collector
+
+    batch = SearchBatch(split, ("a", "a"))
+    first, batches, original = batch_trials()
+    measured = first.run(lifecycle.config, candidate_id="baseline", batch=batch)
+    expected = batches.feedback(measured)
+    calls = list(lifecycle.leaf.calls)
+    if missing_tail:
+        # Simulate an interrupted second occurrence without a canonical result.
+        tail = original.journal.state["calls"][-1]
+        tail["status"] = "pending"
+        del tail["result"]
+        original._receipt_path(tail["request"]).unlink()
+        original.journal._save()
+    resumed, restored, collector = batch_trials(True)
+    journal_bytes = collector.journal.path.read_bytes()
+    recovered = resumed.reconcile_trial(lifecycle.config, candidate_id="baseline", batch=batch)
+    assert collector.journal.cursor == resumed.trials_used == 0
+    assert collector.journal.path.read_bytes() == journal_bytes
+    assert len(projections) == (2 if split == "train" else 0)
+    if missing_tail:
+        assert recovered is None
+        with pytest.raises(ValueError, match="persisted execution evidence"):
+            resumed.restore_trial(
+                lifecycle.config, feedback=measured, candidate_id="baseline", batch=batch
+            )
+        assert collector.journal.cursor == resumed.trials_used == 0
+        assert collector.journal.path.read_bytes() == journal_bytes
+        assert lifecycle.leaf.calls == calls
+        assert not restored._feedback
+        return
+    assert recovered == measured
+    with pytest.raises(ValueError, match="persisted execution evidence"):
+        resumed.restore_trial(
+            lifecycle.config,
+            feedback=replace(measured, score=1),
+            candidate_id="baseline",
+            batch=batch,
+        )
+    assert collector.journal.cursor == resumed.trials_used == 0
+    assert collector.journal.path.read_bytes() == journal_bytes
+    resumed.restore_trial(lifecycle.config, feedback=measured, candidate_id="baseline", batch=batch)
+    assert restored.feedback(measured) == expected
+    assert collector.journal.cursor == 2
+    assert resumed.trials_used == 1
+    assert lifecycle.leaf.calls == calls
+    assert len(projections) == (4 if split == "train" else 0)
+    # The next fresh dispatch must follow the restored prefix rather than replay it.
+    resumed.run(lifecycle.config, candidate_id="next", parent_id="baseline", batch=batch)
+    assert len(lifecycle.leaf.calls) == 4
+    collector.journal.finish()

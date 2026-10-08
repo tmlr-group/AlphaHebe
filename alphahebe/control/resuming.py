@@ -68,7 +68,7 @@ class JournalEvidenceCollector:
         return evidence
 
     def reconcile(
-        self, version, candidate_id, *, batch=None, consume=True
+        self, version, candidate_id, *, batch=None, consume=True, offset=0
     ) -> ExecutionEvidence | None:
         """Consume only an existing call result; never dispatch an evaluation.
 
@@ -77,16 +77,22 @@ class JournalEvidenceCollector:
         recorded result, leaving the cursor and pending call unchanged. The
         controller must reapply its current authorized training-feedback
         projection to returned evidence.
+
+        A composite batch may peek at later occurrences with ``offset`` before
+        consuming any of them. Offsets never permit dispatch or skip consumption.
         """
         if type(consume) is not bool:
             raise TypeError("consume must be a boolean")
+        if type(offset) is not int or offset < 0 or consume and offset:
+            raise ValueError("offset must be nonnegative and is available only for peeking")
         if batch is not None and self.authority != "search":
             raise ValueError("Batch selection is available only to search")
         request = self._request(version, candidate_id, batch)
         calls = self.journal.state["calls"]
-        if self.journal.cursor == len(calls):
+        index = self.journal.cursor + offset
+        if index >= len(calls):
             return None
-        record = calls[self.journal.cursor]
+        record = calls[index]
         if digest(record["request"]) != digest(request):
             raise ValueError("Search replay call differs from its recorded identity")
         recovered = None
