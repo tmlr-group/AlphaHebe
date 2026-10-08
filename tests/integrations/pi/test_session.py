@@ -103,7 +103,10 @@ def test_request_byte_guard_blocks_transport(real_pi, model_server, monkeypatch)
     assert snapshots[-1]["phase"] == "running"
 
 
-def test_native_compaction_is_restored_without_repeating_tools(real_pi, model_server, monkeypatch):
+@pytest.mark.parametrize("rounds", [3, 9])
+def test_native_compaction_is_restored_without_repeating_tools(
+    real_pi, model_server, monkeypatch, rounds
+):
     url, requests, control = model_server
     control["mode"] = "compaction"
     monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
@@ -144,6 +147,7 @@ def test_native_compaction_is_restored_without_repeating_tools(real_pi, model_se
     assert context_events and all("entries" not in e for e in context_events)
     assert all(e["entry_count"] > 0 and len(e["sha256"]) == 64 for e in context_events)
     before = len(requests)
+    control["tool_rounds"] = rounds
     try:
         result = session.run_durable(
             "Inspect evidence.",
@@ -157,17 +161,26 @@ def test_native_compaction_is_restored_without_repeating_tools(real_pi, model_se
     except PiSessionError:
         pytest.fail(str([e for e in events if e["type"] == "error"]))
     assert "Controller evidence" in result.text
-    assert len(executed) == 3
-    assert len(requests) == before + 1
+    assert len(executed) == rounds
+    if rounds == 3:
+        assert len(requests) == before + 1
+    else:
+        assert sum(e["type"] == "context_recovery" for e in events) >= 2
     assert len(json.dumps(requests[-1]).encode()) < 30000
     assert len([m for m in saved["messages"] if m["role"] == "toolResult"]) == 3
     assert len([m for m in requests[-1]["messages"] if m["role"] == "tool"]) < 3
-    assert result.usage["compaction_model_calls"] == 1
+    assert result.usage["compaction_model_calls"] >= (2 if rounds > 3 else 1)
 
 
-def test_legacy_long_context_compacts_after_restore(real_pi, model_server, monkeypatch):
+@pytest.mark.parametrize("rounds,irreducible_summary", [(3, False), (9, False), (3, True)])
+def test_legacy_long_context_compacts_after_restore(
+    real_pi, model_server, monkeypatch, rounds, irreducible_summary
+):
     url, requests, control = model_server
     control["mode"] = "compaction"
+    control["tool_rounds"] = rounds
+    if irreducible_summary:
+        control["summary_text"] = "irreducible-context-" * 2000
     monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
     session = _durable_fixture_session(
         real_pi,
@@ -200,6 +213,20 @@ def test_legacy_long_context_compacts_after_restore(real_pi, model_server, monke
     saved = snapshots[-1]
     saved.pop("pi_entries", None)
     saved.pop("pi_entries_message_count", None)
+    kwargs = dict(
+        system_prompt="Only controller tools.",
+        skills=[],
+        tools=[tool],
+        checkpoint=saved,
+        on_checkpoint=snapshots.append,
+        on_event=events.append,
+    )
+    if irreducible_summary:
+        with pytest.raises(PiSessionError):
+            session.run_durable("Inspect evidence.", **kwargs)
+        assert len(executed) == 3
+        assert sum(e["type"] == "context_recovery" for e in events) == 1
+        return
     result = session.run_durable(
         "Inspect evidence.",
         system_prompt="Only controller tools.",
@@ -210,8 +237,9 @@ def test_legacy_long_context_compacts_after_restore(real_pi, model_server, monke
         on_event=events.append,
     )
     assert "Controller evidence" in result.text
-    assert len(executed) == 3
-    assert result.usage["compaction_model_calls"] == 1
+    assert len(executed) == rounds
+    assert result.usage["compaction_model_calls"] >= (2 if rounds > 3 else 1)
+    assert sum(e["type"] == "context_recovery" for e in events) >= (2 if rounds > 3 else 1)
     assert any(e["type"] == "request_size" and e["bytes"] > 30000 for e in events)
     assert len(json.dumps(requests[-1]).encode()) < 30000
 
@@ -419,9 +447,13 @@ def model_server():
             has_result = any(message.get("role") == "tool" for message in request["messages"])
             if control["mode"] == "compaction":
                 regular = [r for r in requests if r.get("tools")]
-                has_result = not request.get("tools") or len(regular) > 3
+                has_result = not request.get("tools") or len(regular) > control.get(
+                    "tool_rounds", 3
+                )
             if has_result:
                 delta = {"content": "Controller evidence confirms the candidate was evaluated."}
+                if control["mode"] == "compaction" and not request.get("tools"):
+                    delta["content"] = control.get("summary_text", delta["content"])
                 reason = "stop"
             else:
                 delta = {
