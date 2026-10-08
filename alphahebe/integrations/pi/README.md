@@ -112,8 +112,22 @@ in the authorized run location; neither is GitHub material.
 This capability uses the existing `pi-coding-agent@0.85.1` dependency. It does not
 adopt the separate experimental `pi-durable` runtime or upgrade the SDK.
 
-Automatic Pi retries and compaction are disabled so failed calls and discarded
-context cannot silently change the experiment. A custom endpoint without pricing
+Automatic Pi retries remain disabled. Callers can explicitly enable native
+compaction with `auto_compaction=True` and optionally set a positive
+`max_request_bytes`. The byte budget is a caller policy, not a claimed provider
+limit: it checks the actual serialized provider payload before transport and asks
+Pi's native overflow recovery to compact it. If even the summary request or
+irreducible input is too large, the session fails rather than sending it or
+silently dropping evidence. Native token-based compaction stays enabled too.
+
+Durable snapshots preserve the full recorded messages and tool receipts alongside
+Pi's native session entries, including compaction summaries and kept boundaries.
+Restore loads those entries instead of replaying the full transcript into active
+context. Compaction events and summary usage remain auditable. Changing this
+policy changes session identity; an old experiment needs an explicitly verified
+recovery/migration, not a weakened identity check or a fresh baseline run.
+
+A custom endpoint without pricing
 reports `reported_cost: null`, not zero dollars. Builtin prices are SDK catalog
 estimates, not billing receipts. Session events can contain authorized training
 data and must remain in the configured protected run store, never in GitHub.
