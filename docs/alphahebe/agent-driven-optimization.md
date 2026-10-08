@@ -120,6 +120,13 @@ checkpointed runtime, continue the saved conversation. A measurement with unknow
 completion still requires a verified execution receipt, not an automatic rerun.
 See [the recovery contracts](../../alphahebe/optimizer/README.md).
 
+When batch leaves own the durable journals, `TaskBatchCollector.reconcile` peeks
+at every ordered occurrence before consuming any receipt. Repeated occurrences
+on one leaf use its `reconcile(..., consume=False, offset=N)` contract. Consumption
+restores leaf evidence caches and rebuilds the authorized training projection;
+selection projections remain disabled. Leaves without that recovery contract or
+without a complete batch of receipts leave the dispatch unresolved.
+
 Feedback projections may enrich diagnostics, but cannot replace canonical batch
 IDs, scores or evidence references, even when the aggregate mean is unchanged.
 The classic workflow identity is `alphahebe.agent-workflow.v6`, additionally bound
