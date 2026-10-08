@@ -372,6 +372,8 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             f"harness.config must not override frozen inputs {sorted(reserved)}; "
             "set them through harness.image, model.name and model.api_base"
         )
+    if harness.config.get("runtime") == "process" and (harness.image or harness.image_env):
+        raise SpecificationError("process runtime excludes image/image_env")
     if harness.source is not None:
         if not isinstance(harness.source, dict):
             raise SpecificationError("harness.source must be a mapping")

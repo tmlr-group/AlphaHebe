@@ -425,7 +425,7 @@ class DianaExecutor:
 
                 # Persist cleanup authority before launching the worker. A killed
                 # worker must not be able to leave an unidentifiable Pi container.
-                record_execution(destination, execution_id)
+                record_execution(destination, execution_id, settings=material["config"])
             with (destination / "worker.log").open("xb") as log:
                 process = subprocess.Popen(
                     [
@@ -474,7 +474,14 @@ class DianaExecutor:
                         if material["name"] in {"pi", "deepseek_harness"}:
                             from alphadiana.harness._internal.podman_agent import cleanup_execution
 
-                            cleanup_execution(execution_id)
+                            if material["config"].get("runtime") == "process":
+                                from alphadiana.harness._internal.process_runtime import (
+                                    cleanup_execution as cleanup_process,
+                                )
+
+                                cleanup_process(execution_id, material["config"]["process_root"])
+                            else:
+                                cleanup_execution(execution_id)
                         if material["name"] == "hebe_opencode":
                             from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 

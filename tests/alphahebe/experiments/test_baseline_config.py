@@ -1164,3 +1164,23 @@ def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
     config["proposer"].pop("max_tokens")
     result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
     assert "kind" not in result
+
+
+def test_process_material_does_not_require_a_container_image(monkeypatch, tmp_path):
+    from alphahebe.experiments import runner
+
+    config = json.loads(json.dumps(ALE_NONE))
+    config["harness"].pop("image_env")
+    config["harness"]["config"].update(runtime="process", pi_bin=sys.executable, process_root=str(tmp_path))
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:12345/v1")
+    monkeypatch.setattr(runner, "_image_id", lambda spec: pytest.fail("process mode resolved a container image"))
+    material = runner._agent_material(load_spec(config))
+    assert material["config"]["runtime"] == "process"
+    assert "image" not in material["config"]
+
+
+def test_process_spec_rejects_a_second_container_authority():
+    config = json.loads(json.dumps(ALE_NONE))
+    config["harness"]["config"]["runtime"] = "process"
+    with pytest.raises(SpecificationError, match="process runtime excludes"):
+        load_spec(config)

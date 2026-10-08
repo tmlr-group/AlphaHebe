@@ -431,3 +431,26 @@ def test_real_native_episode_through_owned_policy_server(plan, native_name):
     assert capture["harness"] == native_name and capture["policy_attestation"] == "verified"
     assert len(capture["turns"]) == 2
     assert all(t["behavior_log_probs"] == (-0.2, -0.3) for t in capture["turns"])
+
+
+@pytest.mark.parametrize("executable", ["pi_bin", "dsh_python"])
+def test_process_checkpoint_binding_accepts_owned_host_runtime(tmp_path, executable):
+    root = tmp_path / "processes"
+    root.mkdir(mode=0o700)
+    config = {"runtime": "process", executable: sys.executable, "process_root": str(root),
+              "inference_python": sys.executable}
+    resolved = checkpoint_settings(config)
+    assert resolved["runtime"] == "process"
+    assert "image" not in resolved
+    assert resolved[executable] == sys.executable
+
+
+def test_process_cleanup_uses_the_persisted_execution_and_owned_root(tmp_path, monkeypatch):
+    from alphadiana.harness._internal import process_runtime
+
+    calls = []
+    monkeypatch.setattr(process_runtime, "cleanup_execution", lambda ident, root: calls.append((ident, root)))
+    root = str(tmp_path / "processes")
+    native_training.record_execution(tmp_path, "f" * 32, settings={"runtime": "process", "process_root": root})
+    native_training.cleanup_execution(tmp_path)
+    assert calls == [("f" * 32, root)]

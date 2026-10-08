@@ -126,7 +126,7 @@ class DianaCollector:
         if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
             from alphahebe.integrations.diana._internal.native_training import record_execution
 
-            record_execution(round_output, request["execution_id"])
+            record_execution(round_output, request["execution_id"], settings=self.harness.config)
         # A dedicated one-shot process makes the entire Diana round cancellable,
         # including a scorer that hangs after generation. It never updates weights.
         sampling = ray.remote(num_cpus=1, max_calls=1)(sample_with_diana).remote(
