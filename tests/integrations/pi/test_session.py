@@ -23,9 +23,32 @@ from alphahebe.integrations.pi import (
     PiSessionError,
     PiSessionInterrupted,
 )
+from alphahebe.integrations.pi.checkpoint import same_json
 from alphahebe.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.skills import SkillBundle, load_skill
+
+
+@pytest.mark.parametrize(
+    "left,right,expected",
+    [
+        ({"nested": [1.0, 0.0, -2.0]}, {"nested": [1, 0, -2]}, True),
+        ({"nested": [True]}, {"nested": [1]}, False),
+        ({"nested": [False]}, {"nested": [0.0]}, False),
+        ({"score": 1.01}, {"score": 1}, False),
+        ({"score": 9007199254740993}, {"score": 9007199254740992.0}, False),
+        ({"score": "1"}, {"score": 1}, False),
+        ([None], [0], False),
+    ],
+)
+def test_json_number_roundtrip_does_not_hide_changed_feedback(left, right, expected):
+    assert same_json(left, right) is expected
+    assert same_json(right, left) is expected
+
+
+def test_nonfinite_checkpoint_numbers_are_refused():
+    with pytest.raises(ValueError):
+        same_json({"score": float("nan")}, {"score": float("nan")})
 
 
 def test_config_requires_explicit_auth_and_rejects_credential_urls():
@@ -707,10 +730,15 @@ def test_real_pi_completed_snapshot_returns_saved_answer_without_model_or_tool_c
         "read_evidence",
         "Evidence",
         {"type": "object"},
-        lambda args: executions.append(args) or {"score": 1},
+        lambda args: executions.append(args) or {"score": 1.0},
     )
     kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
     first = session.run_durable("Inspect evidence.", **kwargs)
+    # JSON.stringify emits 1 for the Python float 1.0. This must restore without
+    # weakening the distinct true/1 corruption check below.
+    assert type(snapshots[-1]["tool_receipts"][0]["result"]["score"]) is float
+    wire = next(m for m in snapshots[-1]["messages"] if m["role"] == "toolResult")
+    assert type(json.loads(wire["content"][0]["text"])["score"]) is int
     request_count = len(requests)
     monkeypatch.delenv("HEBE_TEST_KEY")
     monkeypatch.setattr(session, "_node_path", lambda: pytest.fail("No Node runtime needed"))
