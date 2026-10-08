@@ -40,18 +40,67 @@ class TaskBatchCollector:
 
     def collect_batch(self, version, candidate_id, *, batch, timeout_s=None):
         deadline = Deadline(timeout_s)
+        available = self._available(batch)
+
+        def evidence():
+            for index, task_id in enumerate(batch.example_ids):
+                collector, _ = available[task_id]
+                label = f"{candidate_id}-item-{index}"
+                yield collector.collect(version, label, **deadline.kwargs())
+
+        return self._assemble(version, candidate_id, batch, evidence(), remember=True)
+
+    def _available(self, batch):
         available = self.splits[batch.split]
         if not set(batch.example_ids) <= set(available):
             raise ValueError("Batch contains an unauthorized search example")
-        observations, scores, refs, costs = [], [], [], []
+        return available
+
+    def reconcile(self, version, candidate_id, *, batch, consume=True):
+        """Rebuild a complete ordered batch only from its leaves' owner receipts.
+
+        Check every occurrence before advancing any leaf. Missing receipts leave
+        the entire batch unresolved; partial execution is never repeated here.
+        Training projections run only after consumption restores owner caches.
+        """
+        if type(consume) is not bool:
+            raise TypeError("consume must be a boolean")
+        available = self._available(batch)
+        offsets, evidence, owners = {}, [], []
         for index, task_id in enumerate(batch.example_ids):
-            collector, project = available[task_id]
+            collector, _ = available[task_id]
+            recover = getattr(collector, "reconcile", None)
+            if not callable(recover):
+                return None
+            offset = offsets.get(id(collector), 0)
             label = f"{candidate_id}-item-{index}"
-            evidence = collector.collect(version, label, **deadline.kwargs())
+            saved = recover(version, label, consume=False, **({"offset": offset} if offset else {}))
+            if saved is None:
+                return None
+            evidence.append(saved)
+            owners.append((recover, label))
+            offsets[id(collector)] = offset + 1
+        result = self._assemble(version, candidate_id, batch, evidence, remember=False)
+        if consume:
+            for (recover, label), expected in zip(owners, evidence, strict=True):
+                restored = recover(version, label)
+                if restored != expected:
+                    raise ValueError("Batch owner receipt changed during reconciliation")
+            self._assemble(version, candidate_id, batch, evidence, remember=True)
+        return result
+
+    def _assemble(self, version, candidate_id, batch, evidence_rows, *, remember):
+        available = self._available(batch)
+        observations, scores, refs, costs = [], [], [], []
+        for index, (task_id, evidence) in enumerate(
+            zip(batch.example_ids, evidence_rows, strict=True)
+        ):
+            _, project = available[task_id]
+            label = f"{candidate_id}-item-{index}"
             _validate_evidence_identity(evidence, version, label)
             if evidence.status != "complete":
                 raise RuntimeError(evidence.error or "Batch example failed")
-            row = project(evidence) if batch.split == "train" else {}
+            row = project(evidence) if remember and batch.split == "train" else {}
             if not isinstance(row, dict) or set(row) & {"task_id", "score", "evidence_id"}:
                 raise ValueError("Projection must not override batch-owned identity or score")
             ref = f"batch-example://{digest(asdict(evidence))}"
@@ -78,7 +127,7 @@ class TaskBatchCollector:
             trajectory_refs=tuple(refs),
             cost=ExecutionCost(**{key: sum(row[key] for row in costs) for key in costs[0]}),
         )
-        self._feedback[candidate_id] = {
+        feedback = {
             "artifact_digest": version.artifact_digest,
             "score": mean,
             "batch": asdict(batch),
@@ -86,6 +135,8 @@ class TaskBatchCollector:
             "examples": observations,
             "evidence_ids": refs,
         }
+        if remember:
+            self._feedback[candidate_id] = feedback
         return result
 
     def feedback(self, trial):

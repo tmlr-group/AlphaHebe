@@ -383,7 +383,18 @@ class PiOptimizerSession:
                 finally:
                     if process.poll() is None:
                         if self.config.isolate_process_group:
-                            os.killpg(process.pid, signal.SIGKILL)
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            except PermissionError as exc:
+                                # Darwin can report EPERM while an already killed
+                                # group leader is exiting. Confirm termination;
+                                # never suppress a permission failure for a live child.
+                                try:
+                                    process.wait(timeout=10)
+                                except subprocess.TimeoutExpired:
+                                    raise exc from None
                         else:
                             # Nested target sessions belong to the evaluator's
                             # group. Its owner kills descendants on hard timeout;

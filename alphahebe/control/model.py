@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Protocol
 
 from alphahebe.artifacts import ArtifactVersion
+from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.control.contracts import EvidenceCollector
 from alphahebe.control.promotion import gate_decision
 from alphahebe.control.recording import RepositoryEvidenceCollector
@@ -30,8 +31,9 @@ class ModelOptimizationResult:
     baseline_version: ArtifactVersion
     candidate_versions: tuple[ArtifactVersion, ...]
     selected_version: ArtifactVersion
-    training_execution_id: str
+    training_execution_id: str | None
     decision: PromotionDecision
+    training_execution_ids: tuple[str, ...] = ()
 
 
 class ModelOptimizationController:
@@ -75,6 +77,30 @@ class ModelOptimizationController:
             payload=request.checkpoint.to_payload(),
             idempotency_key="baseline",
         )
+        versions, execution_id = self._train_candidate(
+            run_id, request, baseline, key="training-job", trainer_binding=trainer_binding
+        )
+        return self._promote(
+            run_id,
+            baseline,
+            versions[-1],
+            versions,
+            execution_id,
+            promotion_binding=promotion_binding,
+        )
+
+    def _train_candidate(
+        self, run_id, request, baseline, *, key, trainer_binding, diagnostics=None
+    ):
+        repository = self.repository
+        request.checkpoint.verify()
+        if (
+            ModelCheckpoint.from_payload(repository.load_payload(baseline.version_id))
+            != request.checkpoint
+        ):
+            raise ValueError("Training checkpoint differs from its committed parent")
+        if _binding(self.trainer.public_identity) != trainer_binding:
+            raise ValueError("trainer binding changed before dispatch")
         reservation = repository.reserve_execution(
             run_id=run_id,
             artifact_version_id=baseline.version_id,
@@ -83,7 +109,7 @@ class ModelOptimizationController:
                 "request_digest": request.digest,
                 "trainer": json.loads(trainer_binding),
             },
-            idempotency_key="training-job",
+            idempotency_key=key,
         )
         if not reservation.created:
             raise RepositoryError(
@@ -96,7 +122,8 @@ class ModelOptimizationController:
             status="proposed",
             parent_version_ids=(baseline.version_id,),
             proposal={"training_execution_id": execution_id, "request_digest": request.digest},
-            idempotency_key="training-request",
+            diagnostics=diagnostics or {},
+            idempotency_key=f"{key}:request",
         )
         versions = []
         try:
@@ -120,7 +147,7 @@ class ModelOptimizationController:
                         "retained_files": [asdict(item) for item in result.retained_files],
                         "provenance": dict(result.provenance),
                     },
-                    idempotency_key=f"checkpoint-{item.step}",
+                    idempotency_key=f"{key}:checkpoint-{item.step}",
                 )
                 parent = repository.commit_artifact(
                     run_id=run_id,
@@ -133,7 +160,7 @@ class ModelOptimizationController:
                         "step": item.step,
                         "training_execution_id": execution_id,
                     },
-                    idempotency_key=f"checkpoint-{item.step}",
+                    idempotency_key=f"{key}:checkpoint-{item.step}",
                 )
                 versions.append(parent)
         except BaseException as exc:
@@ -150,7 +177,7 @@ class ModelOptimizationController:
                 parent_version_ids=(baseline.version_id,),
                 rejection_reason="training_cancelled" if cancelled else "training_failed",
                 diagnostics={"training_execution_id": execution_id},
-                idempotency_key="training-failure",
+                idempotency_key=f"{key}:failure",
             )
             raise
         repository.finish_execution(
@@ -166,6 +193,20 @@ class ModelOptimizationController:
                 )
             ),
         )
+        return tuple(versions), execution_id
+
+    def _promote(
+        self,
+        run_id,
+        baseline,
+        candidate_version,
+        versions,
+        execution_id,
+        *,
+        promotion_binding,
+        training_execution_ids=None,
+    ):
+        repository = self.repository
         collector = RepositoryEvidenceCollector(
             self.promotion,
             repository,
@@ -175,14 +216,30 @@ class ModelOptimizationController:
         )
         if _binding(self.promotion.public_identity) != promotion_binding:
             raise ValueError("protected evaluator changed after training started")
+        baseline_model = ModelCheckpoint.from_payload(repository.load_payload(baseline.version_id))
+        candidate_model = ModelCheckpoint.from_payload(
+            repository.load_payload(candidate_version.version_id)
+        )
+        baseline_model.verify()
+        candidate_model.verify()
         incumbent = collector.collect(baseline, "incumbent")
         if incumbent.status != "complete":
             raise RuntimeError("independent baseline evaluation failed; no promotion is authorized")
-        candidate = collector.collect(versions[-1], "candidate")
+        if _binding(self.promotion.public_identity) != promotion_binding:
+            raise ValueError("protected evaluator changed during baseline evaluation")
+        candidate = collector.collect(candidate_version, "candidate")
         if _binding(self.promotion.public_identity) != promotion_binding:
             raise ValueError("protected evaluator changed during the comparison")
+        baseline_model.verify()
+        candidate_model.verify()
         selected, reason = gate_decision(incumbent, candidate)
-        chosen = versions[-1] if selected == "candidate" else baseline
+        if (
+            candidate.status == "complete"
+            and incumbent.evaluator_digest == candidate.evaluator_digest
+            and baseline_model.policy == candidate_model.policy
+        ):
+            selected, reason = "incumbent", "no_change"
+        chosen = candidate_version if selected == "candidate" else baseline
         decision = repository.record_promotion(
             run_id=run_id,
             incumbent_execution_id=collector.execution_id_for("incumbent"),
@@ -197,8 +254,61 @@ class ModelOptimizationController:
             idempotency_key="model-promotion",
         )
         return ModelOptimizationResult(
-            run_id, baseline, tuple(versions), chosen, execution_id, decision
+            run_id,
+            baseline,
+            tuple(versions),
+            chosen,
+            execution_id,
+            decision,
+            tuple(training_execution_ids)
+            if training_execution_ids is not None
+            else ((execution_id,) if execution_id else ()),
         )
+
+    def optimize(
+        self,
+        run_id,
+        checkpoint,
+        *,
+        optimizer,
+        recipes,
+        search,
+        feedback,
+        feedback_identity,
+        budget,
+        max_repair_attempts=1,
+    ):
+        """Run diagnosed model search; held-out evaluation starts after agent exit.
+
+        The caller owns one run lock and binds complete training recipes, search
+        projections and resource limits. Existing runs cannot be resumed here.
+        """
+        from alphahebe.control.model_search import ModelSearch
+
+        state = ModelSearch(
+            self,
+            run_id,
+            checkpoint,
+            optimizer=optimizer,
+            recipes=recipes,
+            search=search,
+            feedback=feedback,
+            feedback_identity=feedback_identity,
+            budget=budget,
+            max_repair_attempts=max_repair_attempts,
+        )
+        try:
+            optimizer.optimize(state)
+            return state.complete()
+        except BaseException as error:
+            state._audit(
+                "model-pipeline-failed"
+                if isinstance(error, Exception)
+                else "model-pipeline-cancelled",
+                diagnostics={"error_type": type(error).__name__},
+                rejected=True,
+            )
+            raise
 
 
 def _binding(identity) -> str:
