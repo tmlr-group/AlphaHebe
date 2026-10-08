@@ -67,8 +67,24 @@ class PiOptimizerConfig:
     max_tokens: int | None = None
     isolate_process_group: bool = True
     request_timeout_seconds: float = 300
+    auto_compaction: bool = False
+    max_request_bytes: int | None = None
+    compaction_keep_recent_tokens: int = 20000
 
     def __post_init__(self) -> None:
+        if type(self.auto_compaction) is not bool:
+            raise ValueError("auto_compaction must be a boolean")
+        if (
+            type(self.compaction_keep_recent_tokens) is not int
+            or self.compaction_keep_recent_tokens <= 0
+        ):
+            raise ValueError("compaction_keep_recent_tokens must be a positive integer")
+        if self.max_request_bytes is not None and (
+            type(self.max_request_bytes) is not int or self.max_request_bytes <= 0
+        ):
+            raise ValueError("max_request_bytes must be a positive integer or None")
+        if self.max_request_bytes is not None and not self.auto_compaction:
+            raise ValueError("max_request_bytes requires auto_compaction")
         if type(self.isolate_process_group) is not bool:
             raise ValueError("isolate_process_group must be a boolean")
         if not self.provider.strip() or not self.model.strip():
@@ -156,6 +172,9 @@ class PiOptimizerSession:
             "thinking_level": self.config.thinking_level,
             "timeout_seconds": self.config.timeout_seconds,
             "request_timeout_seconds": self.config.request_timeout_seconds,
+            "auto_compaction": self.config.auto_compaction,
+            "max_request_bytes": self.config.max_request_bytes,
+            "compaction_keep_recent_tokens": self.config.compaction_keep_recent_tokens,
             "isolate_process_group": self.config.isolate_process_group,
             "base_url": self.config.base_url,
             "api": self.config.api if self.config.base_url else "builtin",
@@ -275,6 +294,19 @@ class PiOptimizerSession:
 
         def record(event: dict) -> None:
             safe = _redact(event, credential)
+            if state is not None and safe.get("type") == "context_snapshot":
+                state["pi_entries"] = safe["entries"]
+                state["pi_entries_message_count"] = len(state["messages"])
+                save()
+                # The full context belongs in the checkpoint, not duplicated
+                # into every event log and in-memory event collection.
+                safe = {
+                    "type": "context_snapshot",
+                    "entry_count": len(safe["entries"]),
+                    "sha256": hashlib.sha256(
+                        json.dumps(safe["entries"], sort_keys=True).encode()
+                    ).hexdigest(),
+                }
             events.append(safe)
             if state is not None and safe.get("type") == "pi_event":
                 inner = safe["event"]
@@ -319,6 +351,13 @@ class PiOptimizerSession:
                 else None,
                 "request_timeout_ms": max(1, math.ceil(self.config.request_timeout_seconds * 1000)),
                 "messages": state["messages"] if state is not None else [],
+                "pi_entries": state.get("pi_entries") if state is not None else None,
+                "pi_entries_message_count": state.get("pi_entries_message_count", 0)
+                if state is not None
+                else 0,
+                "auto_compaction": self.config.auto_compaction,
+                "max_request_bytes": self.config.max_request_bytes,
+                "compaction_keep_recent_tokens": self.config.compaction_keep_recent_tokens,
             }
             save()
             record({"type": "session_requested", "identity": self.identity})
@@ -518,7 +557,9 @@ class PiOptimizerSession:
                 send({"type": "tool_result", "id": call_id, "result": result})
                 continue
             if kind == "result" and state is not None:
-                event["usage"] = checkpoint_usage(state["messages"], event["usage"])
+                event["usage"] = checkpoint_usage(
+                    state["messages"], event["usage"], state.get("pi_entries", [])
+                )
             record(event)
             if kind == "error":
                 if started and event.get("interrupted") is True:

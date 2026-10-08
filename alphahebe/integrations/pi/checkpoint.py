@@ -113,6 +113,47 @@ def session_checkpoint(checkpoint: dict | None, binding: dict) -> dict:
             raise ValueError("Malformed Pi checkpoint tool result content") from None
         if receipt is None or "result" not in receipt or not same_json(result, receipt["result"]):
             raise ValueError("Pi checkpoint tool feedback differs from its saved result receipt")
+    if "pi_entries" in state:
+        entries = state["pi_entries"]
+        count = state.get("pi_entries_message_count")
+        if (
+            not isinstance(entries, list)
+            or not entries
+            or not isinstance(entries[0], dict)
+            or entries[0].get("type") != "session"
+            or entries[0].get("id") != state["session_id"]
+            or type(count) is not int
+            or not 0 <= count <= len(state["messages"])
+        ):
+            raise ValueError("Malformed Pi native session header")
+        known_messages = {
+            json.dumps(message, sort_keys=True, allow_nan=False)
+            for message in state["messages"][:count]
+        }
+        entry_ids = set()
+        for entry in entries[1:]:
+            if (
+                not isinstance(entry, dict)
+                or entry.get("type")
+                not in {"message", "compaction", "model_change", "thinking_level_change"}
+                or not isinstance(entry.get("id"), str)
+                or entry["id"] in entry_ids
+                or entry.get("parentId") is not None
+                and entry["parentId"] not in entry_ids
+            ):
+                raise ValueError("Malformed Pi native session entry chain")
+            if (
+                entry.get("type") == "message"
+                and json.dumps(entry.get("message"), sort_keys=True, allow_nan=False)
+                not in known_messages
+            ):
+                raise ValueError("Pi native entry differs from the recorded message history")
+            if entry.get("type") == "compaction" and (
+                not isinstance(entry.get("summary"), str)
+                or entry.get("firstKeptEntryId") not in entry_ids | {entry["id"]}
+            ):
+                raise ValueError("Malformed Pi native compaction entry")
+            entry_ids.add(entry["id"])
     if state["phase"] == "completed":
         result = state.get("result")
         if (
@@ -128,7 +169,7 @@ def session_checkpoint(checkpoint: dict | None, binding: dict) -> dict:
     return state
 
 
-def checkpoint_usage(messages: list[dict], usage: dict) -> dict:
+def checkpoint_usage(messages: list[dict], usage: dict, entries: list[dict] | None = None) -> dict:
     """Include finalized failures omitted from the retry's live SDK context."""
     assistants = [message for message in messages if message["role"] == "assistant"]
     measured = [
@@ -136,6 +177,13 @@ def checkpoint_usage(messages: list[dict], usage: dict) -> dict:
         for message in messages
         if message["role"] in {"assistant", "toolResult"} and isinstance(message.get("usage"), dict)
     ]
+    summaries = [
+        entry["usage"]
+        for entry in entries or []
+        if entry.get("type") in {"compaction", "branch_summary"}
+        and isinstance(entry.get("usage"), dict)
+    ]
+    measured.extend(summaries)
     tokens = {
         name: sum(item.get(name, 0) for item in measured)
         for name in ("input", "output", "cacheRead", "cacheWrite")
@@ -145,6 +193,7 @@ def checkpoint_usage(messages: list[dict], usage: dict) -> dict:
         **tokens,
         "total": sum(tokens.values()),
         "model_calls": len(assistants),
+        "compaction_model_calls": len(summaries),
         "tool_calls": sum(
             block.get("type") == "toolCall"
             for message in assistants

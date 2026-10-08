@@ -46,6 +46,102 @@ def test_config_requires_explicit_auth_and_rejects_credential_urls():
         )
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"auto_compaction": 1},
+        {"auto_compaction": True, "max_request_bytes": True},
+        {"auto_compaction": True, "max_request_bytes": 0},
+        {"max_request_bytes": 1000},
+        {"compaction_keep_recent_tokens": False},
+    ],
+)
+def test_invalid_context_policy_is_refused_before_runtime(options):
+    with pytest.raises(ValueError):
+        PiOptimizerConfig(provider="fixture", model="example", api_key_env="KEY", **options)
+
+
+def test_request_byte_guard_blocks_transport(real_pi, model_server, monkeypatch):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, auto_compaction=True, max_request_bytes=100)
+    snapshots, events = [], []
+    with pytest.raises(PiSessionError):
+        session.run_durable(
+            "An input that cannot fit this deliberately tiny policy.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[],
+            on_checkpoint=snapshots.append,
+            on_event=events.append,
+        )
+    assert not requests
+    assert any(e["type"] == "request_size" and e["bytes"] > 100 for e in events)
+    assert snapshots[-1]["phase"] == "running"
+
+
+def test_native_compaction_is_restored_without_repeating_tools(real_pi, model_server, monkeypatch):
+    url, requests, control = model_server
+    control["mode"] = "compaction"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(
+        real_pi,
+        url,
+        auto_compaction=True,
+        max_request_bytes=30000,
+        compaction_keep_recent_tokens=1000,
+    )
+    executed, snapshots, events = [], [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        lambda args: executed.append(args) or {"evidence": "synthetic-data-" * 860},
+    )
+
+    def save(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any(e.get("type") == "compaction" for e in snapshot.get("pi_entries", [])):
+            raise RuntimeError("Interrupt after saving native compaction")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=save,
+            on_event=events.append,
+        )
+    saved = snapshots[-1]
+    assert len(executed) == 3
+    assert any(e.get("type") == "compaction" for e in saved["pi_entries"])
+    assert any(e["type"] == "request_size" and e["bytes"] > 30000 for e in events)
+    context_events = [e for e in events if e["type"] == "context_snapshot"]
+    assert context_events and all("entries" not in e for e in context_events)
+    assert all(e["entry_count"] > 0 and len(e["sha256"]) == 64 for e in context_events)
+    before = len(requests)
+    try:
+        result = session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            checkpoint=saved,
+            on_checkpoint=snapshots.append,
+            on_event=events.append,
+        )
+    except PiSessionError:
+        pytest.fail(str([e for e in events if e["type"] == "error"]))
+    assert "Controller evidence" in result.text
+    assert len(executed) == 3
+    assert len(requests) == before + 1
+    assert len(json.dumps(requests[-1]).encode()) < 30000
+    assert len([m for m in saved["messages"] if m["role"] == "toolResult"]) == 3
+    assert len([m for m in requests[-1]["messages"] if m["role"] == "tool"]) < 3
+    assert result.usage["compaction_model_calls"] == 1
+
+
 def test_codex_token_is_read_only_and_must_cover_deadline(tmp_path):
     claims = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + 5000}).encode()).decode()
     token = f"header.{claims}.signature"
@@ -247,6 +343,9 @@ def model_server():
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             has_result = any(message.get("role") == "tool" for message in request["messages"])
+            if control["mode"] == "compaction":
+                regular = [r for r in requests if r.get("tools")]
+                has_result = not request.get("tools") or len(regular) > 3
             if has_result:
                 delta = {"content": "Controller evidence confirms the candidate was evaluated."}
                 reason = "stop"
@@ -255,7 +354,11 @@ def model_server():
                     "tool_calls": [
                         {
                             "index": 0,
-                            "id": "call_test_1",
+                            "id": (
+                                f"call_test_{len([r for r in requests if r.get('tools')])}"
+                                if control["mode"] == "compaction"
+                                else "call_test_1"
+                            ),
                             "type": "function",
                             "function": {
                                 "name": "read_evidence",

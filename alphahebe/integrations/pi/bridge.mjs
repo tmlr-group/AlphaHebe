@@ -115,13 +115,17 @@ try {
   // all actual process and credential paths remain in the isolated workspace.
   const contextCwd = config.durable ? "/alphahebe-controlled-context" : config.workspace;
   const sessionManager = SessionManager.inMemory(contextCwd,
-    config.durable ? { id: config.session_id } : undefined);
+    config.durable ? { id: config.session_id } : undefined, config.pi_entries || undefined);
   // Failed requests did not run tools. Preserve them in the caller's snapshot,
   // but retry from the preceding finalized input instead of an error response.
   const restored = (config.messages || []).filter((message) =>
     !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason))
   );
-  for (const message of restored) sessionManager.appendMessage(message);
+  const tailMessages = config.pi_entries
+    ? (config.messages || []).slice(config.pi_entries_message_count).filter((message) =>
+      !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)))
+    : restored;
+  for (const message of tailMessages) sessionManager.appendMessage(message);
   ({ session } = await createAgentSession({
     cwd: contextCwd,
     agentDir: config.workspace,
@@ -133,7 +137,8 @@ try {
     customTools,
     sessionManager,
     settingsManager: SettingsManager.inMemory({
-      compaction: { enabled: false },
+      compaction: { enabled: config.auto_compaction === true,
+        keepRecentTokens: config.compaction_keep_recent_tokens },
       httpIdleTimeoutMs: config.request_timeout_ms,
       retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: config.request_timeout_ms } },
       transport: "sse",
@@ -159,18 +164,49 @@ try {
     sdk: manifest.version, node_version: process.version, skill_loading: "explicit-inline",
     system_prompt_sha256: systemPromptDigest,
   });
+  const snapshot = () => {
+    if (config.durable) emit({ type: "context_snapshot",
+      entries: [sessionManager.getHeader(), ...sessionManager.getEntries()] });
+  };
+  // Check the provider's serialized payload, not the IPC envelope or a token estimate.
+  const stream = session.agent.streamFunction;
+  session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
+    ...options,
+    onPayload: async (payload, selectedModel) => {
+      const replacement = await options?.onPayload?.(payload, selectedModel);
+      const effective = replacement ?? payload;
+      const bytes = Buffer.byteLength(JSON.stringify(effective), "utf8");
+      emit({ type: "request_size", bytes, limit: config.max_request_bytes ?? null });
+      snapshot();
+      if (config.max_request_bytes && bytes > config.max_request_bytes) {
+        // The pinned SDK recognizes context overflow and performs one compact/retry.
+        // This guard runs before transport; unrelated provider errors are not retried.
+        throw new Error("maximum context length exceeded: AlphaHebe request byte budget");
+      }
+      return replacement;
+    },
+  });
   session.subscribe((event) => {
     // Finalized messages capture reasoning, usage, tool arguments and failures.
     // Skip token deltas: they duplicate content and can grow without bound.
     if (["message_end", "agent_start", "agent_end", "auto_retry_start", "auto_retry_end"].includes(event.type)) {
       emit({ type: "pi_event", event });
     }
+    if (["compaction_end", "auto_compaction_end"].includes(event.type)) {
+      emit({ type: "pi_event", event });
+      snapshot();
+    }
   });
-  if (restored.length) {
+  // Native entries remain the audit trail, including failed transport attempts.
+  // As with legacy snapshots, retry from the last finalized usable input.
+  session.agent.state.messages = session.messages.filter((message) =>
+    !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)));
+  const activeMessages = session.messages;
+  if (activeMessages.length) {
     // Agent.continue() cannot start from an assistant tool-use message. Complete
     // the interrupted round in transcript order before asking the model again.
-    const answered = new Set(restored.filter((m) => m.role === "toolResult").map((m) => m.toolCallId));
-    for (const message of restored) {
+    const answered = new Set(activeMessages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId));
+    for (const message of activeMessages) {
       if (message.role !== "assistant" || ["error", "aborted", "length"].includes(message.stopReason)) continue;
       for (const call of message.content.filter((item) => item.type === "toolCall")) {
         if (answered.has(call.id)) continue;
@@ -208,6 +244,7 @@ try {
     throw new Error(last.errorMessage || `Pi stopped with ${last.stopReason}`);
   }
   const stats = session.getSessionStats();
+  snapshot();
   emit({
     type: "result",
     text: session.getLastAssistantText() || "",
