@@ -8,7 +8,12 @@ does not change GEPA sampling, admission, merge, scoring, or repair rules.
 - `contracts.py`: provider-neutral tools, sessions and optional checkpointed
   session capability. `OptimizerSessionInterrupted` means a runtime-confirmed
   transient interruption, not a bad candidate or an invalid configuration.
-- `workflow.py`: composes skills and controlled search, owns final selection.
+- `workflow.py`: composes harness skills and controlled search, owns search selection.
+- `model.py`: grants diagnosed SFT/GRPO tools to a bounded optimizer session.
+- `control/model_search.py`: owns model-search budgets, training observations and
+  repair acceptance; `control/model.py` owns training effects and final promotion.
+  See [model pipeline](../../docs/alphahebe/diagnosed-model-optimization.md) for its
+  explicit interruption limits; workflow recovery below does not apply to model search.
 - `gepa.py`: ordered batches and pinned GEPA policy helpers.
 - `recovery.py`: replays committed tool decisions and measurement receipts;
   joins controller progress to the runtime's saved conversation.
