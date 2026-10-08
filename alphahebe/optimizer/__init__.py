@@ -7,8 +7,10 @@ from .contracts import (
     OptimizerSessionResult,
     OptimizerTool,
 )
+from .model import AgentModelOptimizer
 
 __all__ = [
+    "AgentModelOptimizer",
     "CheckpointedOptimizerSession",
     "OptimizerSession",
     "OptimizerSessionInterrupted",

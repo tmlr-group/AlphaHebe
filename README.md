@@ -134,6 +134,7 @@ candidate process and refuses unenforced resource limits. See the
 [agent-driven optimization guide](docs/alphahebe/agent-driven-optimization.md)
 for setup, runtime identity, limitations, and both method commands.
 
+- [Diagnosed agent-controlled SFT/GRPO model optimization](docs/alphahebe/diagnosed-model-optimization.md)
 - [Architecture and provider integration](docs/integration.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
 - [Training-output repair checks and extra audits](docs/alphahebe/repair-acceptance.md)

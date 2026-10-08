@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from importlib.resources import files
 
-SKILL_NAMES = ("diagnose", "gepa", "meta-harness")
+SKILL_NAMES = ("diagnose", "gepa", "meta-harness", "model-training")
 
 
 @dataclass(frozen=True)

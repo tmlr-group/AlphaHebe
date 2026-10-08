@@ -143,7 +143,8 @@ optimization. A new model backend supplies the existing model-learning contracts
 a new harness supplies artifact materialization, execution and authorized
 feedback. Dataset fields, labels, business metrics and component names stay in
 the caller's composition. This does not mean every runtime is supported without
-writing an adapter, nor that SFT/GRPO are already Pi-callable tools.
+writing an adapter. [Diagnosed model optimization](diagnosed-model-optimization.md)
+now exposes bounded SFT/GRPO recipes through a separate model-candidate branch.
 
 Pi preflight validates the selected Node executable against the SDK's minimum
 `22.19.0` requirement before starting a model session. Installing a suitable Node
@@ -581,7 +582,8 @@ digests, resource limits, and independent comparison outcomes.
 
 The declarative target-harness path is narrower than issue #17's proposed
 allowlisted Target Pi extension-source mutation. It does not execute generated
-extensions in a process holding model credentials. Existing SFT/GRPO interfaces
-also remain separate: this Pi optimizer does not yet expose their full Model Tool
-loop or automatically choose between model and harness optimization. These limits
+extensions in a process holding model credentials. The separate `AgentModelOptimizer` exposes diagnosed SFT/GRPO Model Tools and
+independent promotion through `ModelOptimizationController.optimize`. The caller
+still chooses the target branch; the optimizer does not automatically route between
+model and harness optimization. These limits
 must remain explicit; a Circle Packing smoke does not close the whole issue.
