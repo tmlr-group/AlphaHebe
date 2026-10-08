@@ -61,6 +61,52 @@ def check(ref="ref/0", kind="repair", expected="fixed"):
     return {"evidence_id": ref, "kind": kind, "path": ["output"], "expected": expected}
 
 
+@pytest.mark.parametrize(
+    ("actual", "expected", "passed"),
+    [
+        (1.0, 1, True),
+        (1, 1.0, True),
+        ({"values": [0.0, {"score": 1.0}]}, {"values": [0, {"score": 1}]}, True),
+        (True, 1, False),
+        (False, 0.0, False),
+        ("1", 1, False),
+        (1.01, 1, False),
+        (9007199254740993, 9007199254740992.0, False),
+        ({"score": True}, {"score": 1}, False),
+    ],
+)
+def test_repair_checks_compare_exact_json_values(actual, expected, passed):
+    checks = bind_checks([check(expected=expected)], evidence([0]), ["ref/0"])
+    result = assess_checks(checks, evidence([actual]))
+    assert result["status"] == ("passed" if passed else "unfulfilled")
+    assert result["requires_repair"] is not passed
+
+
+def test_preservation_accepts_integer_float_equivalence_but_not_booleans():
+    checks = bind_checks([check(kind="preserve", expected=1)], evidence([1.0]), ["ref/0"])
+    assert assess_checks(checks, evidence([1.0]))["status"] == "passed"
+    assert assess_checks(checks, evidence([True]))["status"] == "regressed"
+    with pytest.raises(ValueError, match="Preservation"):
+        bind_checks([check(kind="preserve", expected=1)], evidence([True]), ["ref/0"])
+
+
+@pytest.mark.parametrize("actual", [float("nan"), float("inf"), object()])
+def test_invalid_json_output_is_not_an_accepted_repair(actual):
+    checks = bind_checks([check(expected=1)], evidence([0]), ["ref/0"])
+    assert assess_checks(checks, evidence([actual]))["status"] == "unverified"
+
+
+def test_numeric_output_equivalence_does_not_relax_input_identity():
+    from alphahebe._internal.json_file import digest
+
+    assert digest(1) != digest(1.0)
+    before, after = evidence([0]), evidence([1.0])
+    before["examples"][0]["public_input"] = {"number": 1}
+    after["examples"][0]["public_input"] = {"number": 1.0}
+    checks = bind_checks([check(expected=1)], before, ["ref/0"])
+    assert assess_checks(checks, after)["status"] == "unverified"
+
+
 def test_repeated_task_occurrences_are_not_confused():
     checks = bind_checks([check("ref/1")], evidence(["wrong", "wrong"]), ["ref/1"])
     result = assess_checks(checks, evidence(["fixed", "wrong"]))

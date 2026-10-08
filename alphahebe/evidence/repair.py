@@ -3,6 +3,7 @@
 import copy
 
 from alphahebe._internal.json_file import digest
+from alphahebe._internal.json_value import same_json
 
 
 def compare_training_outputs(before, after):
@@ -107,7 +108,7 @@ def bind_checks(checks, evidence, allowed_refs):
         if signature in seen:
             raise ValueError("Duplicate repair check")
         seen.add(signature)
-        if check["kind"] == "preserve" and digest(before) != digest(check["expected"]):
+        if check["kind"] == "preserve" and not same_json(before, check["expected"]):
             raise ValueError("Preservation expectation must match the observed parent output")
         bound.append(
             {
@@ -143,7 +144,7 @@ def assess_checks(checks, evidence):
             actual = output_at(example, check["path"])
             result.update(
                 actual=copy.deepcopy(actual),
-                status=("passed" if digest(actual) == digest(check["expected"]) else "failed"),
+                status=("passed" if same_json(actual, check["expected"]) else "failed"),
             )
         except (KeyError, IndexError, TypeError, ValueError):
             result["reason"] = "Missing, incomplete or noncomparable output"
