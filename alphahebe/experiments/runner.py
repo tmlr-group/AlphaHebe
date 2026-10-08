@@ -124,7 +124,11 @@ def _agent_material(spec: BaselineSpec) -> dict:
     config = {
         **spec.harness.config,
         # Frozen specification inputs win over any passthrough harness settings.
-        "image": _image_id(spec),
+        **(
+            {"image": _image_id(spec)}
+            if spec.harness.config.get("runtime", "podman") == "podman"
+            else {}
+        ),
         "model": spec.model.name,
         "api_base": _api_base(spec),
     }

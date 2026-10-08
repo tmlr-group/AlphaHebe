@@ -44,12 +44,15 @@ def validate_task(task, plan, sandbox=None):
         raise ValueError("Native task/sample is outside the authorized sampling plan")
 
 
-def record_execution(directory, execution_id):
+def record_execution(directory, execution_id, *, settings=None):
     """Persist the cleanup authority before dispatch, including failed rounds."""
     if not isinstance(execution_id, str) or not _EXECUTION_ID.fullmatch(execution_id):
         raise ValueError("Native execution identity must contain exactly 32 lowercase hex digits")
     with (Path(directory) / "native-execution.json").open("x") as target:
-        json.dump({"execution_id": execution_id}, target)
+        record = {"execution_id": execution_id}
+        if settings and settings.get("runtime") == "process":
+            record.update(runtime="process", process_root=settings["process_root"])
+        json.dump(record, target)
 
 
 def cleanup_execution(directory):
@@ -61,14 +64,19 @@ def cleanup_execution(directory):
     execution_id = record.get("execution_id") if isinstance(record, dict) else None
     if (
         not isinstance(record, dict)
-        or set(record) != {"execution_id"}
+        or set(record) not in ({"execution_id"}, {"execution_id", "runtime", "process_root"})
         or not isinstance(execution_id, str)
         or not _EXECUTION_ID.fullmatch(execution_id)
     ):
         raise ValueError("invalid native execution cleanup lease")
-    from alphadiana.harness._internal.podman_agent import cleanup_execution as cleanup_native
+    if record.get("runtime") == "process":
+        from alphadiana.harness._internal.process_runtime import cleanup_execution as cleanup_native
 
-    cleanup_native(execution_id)
+        cleanup_native(execution_id, record["process_root"])
+    else:
+        from alphadiana.harness._internal.podman_agent import cleanup_execution as cleanup_native
+
+        cleanup_native(execution_id)
 
 
 def new_native_agent(name):
@@ -92,7 +100,15 @@ def run_episode(
     publication = publication or "checkpoint-" + plan.policy.weights_digest
     with PolicyServer(backend, plan, publication, settings["timeout"], complete=complete) as server:
         config = {
-            "image": settings["image"],
+            **(
+                {"image": settings["image"]}
+                if settings.get("runtime", "podman") == "podman"
+                else {
+                    key: settings[key]
+                    for key in ("runtime", "pi_bin", "dsh_python", "process_root")
+                    if key in settings
+                }
+            ),
             "model": backend.model_name,
             "api_base": server.url + "/v1",
             "api_key": server.key,

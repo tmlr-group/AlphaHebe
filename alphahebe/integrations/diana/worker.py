@@ -82,7 +82,12 @@ def run_request(request: dict) -> dict:
                 "Native execution identity must contain exactly 32 lowercase hex digits"
             )
         lease = Path(request["output_dir"]).parent / "native-execution.json"
-        if json.loads(lease.read_text()) != {"execution_id": execution_id}:
+        expected_lease = {"execution_id": execution_id}
+        if material["config"].get("runtime") == "process":
+            expected_lease.update(
+                runtime="process", process_root=material["config"]["process_root"]
+            )
+        if json.loads(lease.read_text()) != expected_lease:
             raise ValueError("Native cleanup lease differs from the dispatched execution")
     config = ExperimentConfig(
         **native,

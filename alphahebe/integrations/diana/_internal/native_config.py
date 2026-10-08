@@ -85,8 +85,21 @@ def checkpoint_settings(config):
         "startup_timeout": 240,
         "gpu_memory_utilization": 0.35,
     }
-    required = {"inference_python", "image"}
+    runtime = config.get("runtime", "podman")
+    required = (
+        {"inference_python", "image"}
+        if runtime == "podman"
+        else {"inference_python", "process_root"}
+    )
+    if runtime == "process" and not ({"pi_bin", "dsh_python"} & set(config)):
+        raise ValueError("process native settings require pi_bin or dsh_python")
+    if runtime not in {"podman", "process"}:
+        raise ValueError("unsupported native runtime")
     optional = {
+        "runtime",
+        "pi_bin",
+        "dsh_python",
+        "process_root",
         "inference_library_path",
         "system_prompt",
         "tensor_parallel_size",
@@ -101,6 +114,11 @@ def checkpoint_settings(config):
     validate_settings(settings)
     if settings["max_model_calls"] > 1024:
         raise ValueError("Native max_model_calls must be no greater than 1024")
+    if runtime == "process":
+        from alphadiana.harness._internal.process_runtime import validate_process_settings
+
+        validate_process_settings(settings)
+        return settings
     if not isinstance(settings["image"], str) or not re.fullmatch(
         r"(?:sha256:|[^\s]+@sha256:)[0-9a-f]{64}", settings["image"]
     ):
