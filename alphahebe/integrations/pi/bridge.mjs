@@ -225,7 +225,23 @@ try {
       }
     }
     const tail = session.messages.at(-1);
-    if (tail.role !== "assistant") await session.agent.continue();
+    if (tail.role !== "assistant") {
+      await session.agent.continue();
+      const stopped = session.messages.at(-1);
+      // The pinned SDK's public prompt() owns overflow recovery, but it has no
+      // public resume API for an existing tool-result tail. Use its public
+      // native compactor only after the continued agent has settled, then retry
+      // this local pre-transport guard once. Never abort an active tool round or
+      // add a fake user prompt to invoke the prompt-only recovery loop.
+      if (config.auto_compaction && stopped?.stopReason === "error" &&
+          stopped.errorMessage === "maximum context length exceeded: AlphaHebe request byte budget") {
+        await session.compact();
+        session.agent.state.messages = session.messages.filter((message) =>
+          !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)));
+        emit({ type: "context_recovery", source: "restored-turn-byte-guard", retries: 1 });
+        await session.agent.continue();
+      }
+    }
   } else {
     await session.prompt(config.prompt);
   }

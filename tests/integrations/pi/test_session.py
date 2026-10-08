@@ -142,6 +142,57 @@ def test_native_compaction_is_restored_without_repeating_tools(real_pi, model_se
     assert result.usage["compaction_model_calls"] == 1
 
 
+def test_legacy_long_context_compacts_after_restore(real_pi, model_server, monkeypatch):
+    url, requests, control = model_server
+    control["mode"] = "compaction"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(
+        real_pi,
+        url,
+        auto_compaction=True,
+        max_request_bytes=30000,
+        compaction_keep_recent_tokens=1000,
+    )
+    snapshots, executed, events = [], [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        lambda args: executed.append(args) or {"evidence": "synthetic-data-" * 860},
+    )
+
+    def save(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if len([m for m in snapshot["messages"] if m["role"] == "toolResult"]) == 3:
+            raise RuntimeError("Stop before legacy long-context recovery")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=save,
+        )
+    saved = snapshots[-1]
+    saved.pop("pi_entries", None)
+    saved.pop("pi_entries_message_count", None)
+    result = session.run_durable(
+        "Inspect evidence.",
+        system_prompt="Only controller tools.",
+        skills=[],
+        tools=[tool],
+        checkpoint=saved,
+        on_checkpoint=snapshots.append,
+        on_event=events.append,
+    )
+    assert "Controller evidence" in result.text
+    assert len(executed) == 3
+    assert result.usage["compaction_model_calls"] == 1
+    assert any(e["type"] == "request_size" and e["bytes"] > 30000 for e in events)
+    assert len(json.dumps(requests[-1]).encode()) < 30000
+
+
 def test_codex_token_is_read_only_and_must_cover_deadline(tmp_path):
     claims = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + 5000}).encode()).decode()
     token = f"header.{claims}.signature"
