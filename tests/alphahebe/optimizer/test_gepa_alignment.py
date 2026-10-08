@@ -99,8 +99,9 @@ class Session:
 @pytest.mark.parametrize("repair_succeeds", [True, False])
 @pytest.mark.parametrize("termination_mode", ["agent", "controller"])
 @pytest.mark.parametrize("page_size", [None, 1])
+@pytest.mark.parametrize("numeric_output", [False, True])
 def test_hebe_requires_fresh_revision_before_method_admission(
-    method, repair_succeeds, termination_mode, page_size
+    method, repair_succeeds, termination_mode, page_size, numeric_output
 ):
     class Observed(BatchTrials):
         def run(self, candidate, **kwargs):
@@ -109,7 +110,11 @@ def test_hebe_requires_fresh_revision_before_method_admission(
             for e in data["examples"]:
                 e.update(
                     public_input={"text": "frozen"},
-                    output="fixed" if candidate["a"] == "revised" and repair_succeeds else "wrong",
+                    output=(
+                        (1.0 if numeric_output else "fixed")
+                        if candidate["a"] == "revised" and repair_succeeds
+                        else (0.0 if numeric_output else "wrong")
+                    ),
                 )
             return replace(result, diagnostics=data)
 
@@ -144,7 +149,7 @@ def test_hebe_requires_fresh_revision_before_method_admission(
                         "evidence_id": step["evidence"]["evidence_ids"][0],
                         "kind": "repair",
                         "path": ["output"],
-                        "expected": "fixed",
+                        "expected": 1 if numeric_output else "fixed",
                     }
                 ],
             }
