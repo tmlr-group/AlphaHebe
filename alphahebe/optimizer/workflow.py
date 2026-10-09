@@ -1232,7 +1232,6 @@ class _ToolState:
                 if name in {
                     "begin_iteration",
                     "begin_meta_iteration",
-                    "select_method",
                     "finish",
                     "propose_candidate",
                 } and any(

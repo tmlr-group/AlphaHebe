@@ -124,8 +124,12 @@ If evaluation returns `hebe_acceptance.status=repair_required`, Hebe has deferre
 admission irrespective of the method score. Read the failed repair observations
 and any worse/non-comparable preservation observations, explain the cause, then
 use `revise_candidate` to submit new allowlisted files and a repair rationale.
-Do not switch methods, start another iteration, select the old artifact, redefine
-the original promises, or pretend a repeated old score measures changed code.
+In auto mode, you may call select_method at this measured repair boundary with
+an evidence-based reason before revising. Switching changes the method for the
+new artifact, not its original checks, comparison parent, sampled tasks or
+allowed component range. Do not switch an unevaluated proposal or merge.
+Do not start another iteration, select the old artifact, redefine the original
+promises, or pretend a repeated old score measures changed code.
 Evaluate the returned new candidate independently. The original checks, parent,
 batch and allowed component range remain fixed. After the configured allowance is
 exhausted and checks remain unmet, Hebe rejects the candidate regardless of method
