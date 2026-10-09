@@ -369,7 +369,12 @@ class GEPAToolState(_ToolState):
             }
         if self.owner.search_config.strategy == "sequential-repair":
             result["next_action"] = (
-                "Inspect extra tasks: gains minus losses contribute to the composite search score."
+                "Inspect extra tasks: accuracy contributes to the composite search score."
+                if self.owner.search_config.extra_score_mode == "accuracy"
+                else (
+                    "Inspect extra tasks: gains minus losses "
+                    "contribute to the composite search score."
+                )
             )
         self.rows[name]["preservation_audit"] = copy.deepcopy(result)
         return result

@@ -81,3 +81,76 @@ def test_missing_feedback_cannot_turn_into_a_zero_score():
 def test_invalid_weights_rejected_before_any_evaluation(weights):
     with pytest.raises(ValueError):
         RevisionSearchConfig("sequential-repair", 1, weights)
+
+
+def measured_audit(before, after):
+    from alphahebe.evidence.repair import compare_training_outputs
+
+    def feedback(values):
+        return {
+            "batch": {"split": "train", "example_ids": [str(i) for i in range(len(values))]},
+            "scores": values,
+            "examples": [
+                {
+                    "task_id": str(i),
+                    "public_input": {"text": "synthetic"},
+                    "score": value,
+                    "agreement": value,
+                }
+                for i, value in enumerate(values)
+            ],
+        }
+
+    cases = compare_training_outputs(feedback(before), feedback(after))
+    return {
+        "status": "measured",
+        "example_ids": [str(i) for i in range(len(before))],
+        "counts": {"unverified": 0},
+        "cases": cases,
+    }
+
+
+def test_accuracy_full_score_does_not_require_parent_to_be_wrong():
+    config = RevisionSearchConfig("sequential-repair", 1, extra_score_mode="accuracy")
+    evidence = measured_audit([1, 1, 0, 1], [1, 1, 1, 1])
+    result = config.score(1, acceptance(4), evidence)
+    assert result["score"] == 1
+    assert result["extra_accuracy"] == 1
+    assert result["extra_before_accuracy"] == 0.75
+    assert (result["extra_gained"], result["extra_lost"]) == (1, 0)
+    parent = config.score(1, acceptance(4), evidence, reference=True)
+    assert parent["extra_accuracy"] == 0.75
+    assert parent["score"] == pytest.approx((1 + 1 + 0.75) / 3)
+
+
+def test_accuracy_loss_counts_and_parent_use_actual_agreement_not_reward():
+    config = RevisionSearchConfig("sequential-repair", 1, extra_score_mode="accuracy")
+    evidence = measured_audit([1, 1, 0, 0], [0, 1, 1, 1])
+    for case in evidence["cases"]:
+        case["before_score"] = case["after_score"] = 99
+    result = config.score(0.75, acceptance(2), evidence)
+    assert result["score"] == pytest.approx((0.75 + 0.5 + 0.75) / 3)
+    assert (result["extra_gained"], result["extra_lost"]) == (2, 1)
+    assert result["extra_net_fraction"] == 0.25
+    assert config.score(0.75, acceptance(2), evidence, reference=True)["extra_accuracy"] == 0.5
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_accuracy_missing_or_nonbinary_agreement_is_not_invented(reference):
+    config = RevisionSearchConfig("sequential-repair", 1, extra_score_mode="accuracy")
+    for invalid in (None, 0.5):
+        evidence = measured_audit([1, 0], [1, 1])
+        evidence["cases"][0]["before_agreement"] = invalid
+        with pytest.raises(ValueError, match="binary agreement"):
+            config.score(1, acceptance(4), evidence, reference=reference)
+
+
+def test_extra_score_mode_is_validated_and_bound_into_identity():
+    old = RevisionSearchConfig("sequential-repair", 1)
+    new = RevisionSearchConfig("sequential-repair", 1, extra_score_mode="accuracy")
+    assert old.identity != new.identity
+    assert "extra-task accuracy" in new.guidance
+    with pytest.raises(ValueError, match="extra_score_mode"):
+        RevisionSearchConfig("sequential-repair", 1, extra_score_mode="unknown")
+    with pytest.raises(ValueError, match="Composite scoring"):
+        RevisionSearchConfig(extra_score_mode="accuracy")
