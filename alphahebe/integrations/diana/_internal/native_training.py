@@ -70,7 +70,7 @@ def cleanup_execution(directory):
     ):
         raise ValueError("invalid native execution cleanup lease")
     if record.get("runtime") == "process":
-        from alphadiana.harness._internal.process_runtime import cleanup_execution as cleanup_native
+        from alphadiana.harness._internal.native_process import cleanup_execution as cleanup_native
 
         cleanup_native(execution_id, record["process_root"])
     else:

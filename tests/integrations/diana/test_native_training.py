@@ -450,11 +450,11 @@ def test_process_checkpoint_binding_accepts_owned_host_runtime(tmp_path, executa
 
 
 def test_process_cleanup_uses_the_persisted_execution_and_owned_root(tmp_path, monkeypatch):
-    from alphadiana.harness._internal import process_runtime
+    from alphadiana.harness._internal import native_process
 
     calls = []
     monkeypatch.setattr(
-        process_runtime, "cleanup_execution", lambda ident, root: calls.append((ident, root))
+        native_process, "cleanup_execution", lambda ident, root: calls.append((ident, root))
     )
     root = str(tmp_path / "processes")
     native_training.record_execution(
