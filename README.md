@@ -148,3 +148,13 @@ for setup, runtime identity, limitations, and both method commands.
 - [Development rules](AGENTS.md)
 
 - [Native Pi and DeepSeek Harness optimization](docs/native-harness.md)
+
+## Configurable task pipelines
+
+Use `python -m alphahebe.pipeline recipe.yaml` to compose task data, mutable
+artifact, execution bindings, optimizer/target/checkpoint model roles, search
+scoring and independent acceptance. Numeric one-instance tasks, classification
+workspaces, existing Diana envelopes and SFT/GRPO checkpoint candidates have
+separate adapters under the same declared run owner. See
+[the pipeline guide](alphahebe/pipeline/README.md) and
+[example recipes](examples/pipelines/).

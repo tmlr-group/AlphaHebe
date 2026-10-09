@@ -1,0 +1,6 @@
+{"task_id":"train/left-1","public_input":{"left":5,"right":2},"label":"left","training_guidance":{"human_rationale":{"text":"Synthetic left value is larger."}}}
+{"task_id":"train/right-1","public_input":{"left":2,"right":5},"label":"right","training_guidance":{"human_rationale":{"text":"Synthetic right value is larger."}}}
+{"task_id":"train/same-1","public_input":{"left":3,"right":3},"label":"same","training_guidance":{"human_rationale":{"text":"Synthetic values are equal."}}}
+{"task_id":"train/left-2","public_input":{"left":7,"right":1},"label":"left","training_guidance":{}}
+{"task_id":"train/right-2","public_input":{"left":1,"right":7},"label":"right","training_guidance":{}}
+{"task_id":"train/same-2","public_input":{"left":4,"right":4},"label":"same","training_guidance":{}}

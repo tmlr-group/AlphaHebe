@@ -1,0 +1,117 @@
+# Configurable pipelines
+
+Run a complete recipe with `python -m alphahebe.pipeline recipe.yaml`.
+`--validate` compiles the recipe without importing task bindings, loading data,
+reading credentials, or running a model. Adapter capability checks happen when
+the task is composed, before the optimizer starts. Validation alone is not an
+execution or an experiment result.
+
+The recipe separates seven decisions: run ownership, model roles, task and
+metric, mutable candidate, execution, search, and final acceptance. Public
+fields are strict; adapter options are validated by the selected adapter.
+Relative declared paths and Python binding paths belong to the YAML directory.
+Factory arguments remain literal values; `inject` explicitly supplies context
+objects. Factories are trusted application code, never proposed candidate code.
+
+## Models
+
+`models.optimizer` is the Pi model that diagnoses, proposes and controls search.
+It consumes the complete `PiOptimizerConfig`, including provider, model,
+thinking, endpoint, credentials by reference, deadlines, and compaction.
+
+`models.target` describes the model actually called by the target Agent.
+It has `provider`, `model`, `backend`, optional `base_url`/`api_key_env`, and
+backend settings in `options`. Executor factories can receive it through
+`inject: {model: model}`. The executor must expose an effective model identity,
+or a trusted `model_identity` binding must return that identity. Every declared
+setting is compared before execution. A frozen consumer cannot switch models
+just because a new name appears in YAML: a mismatch fails before model calls.
+Source-only numeric benchmarks do not need a target inference model.
+
+`models.initial_checkpoint` belongs to model candidates. Supply a checksummed
+manifest or a capture descriptor with `directory`, `format`, `tokenizer_files`
+and `template_files`. The actual checkpoint policy is bound to sampling and
+every SFT/GRPO training request; a display model name is not a checkpoint.
+Deterministic classification grading has no judge-model setting.
+
+## Task adapters
+
+- `workflow`: numeric observations with caller-owned dataset, candidate and
+  executor factories. The executor returns a finite `score` and JSON `evidence`
+  for each occurrence/repeat. It receives only public inputs. This supports a
+  single repeated objective, unbounded scores, and minimizing metrics. See
+  `examples/pipelines/numeric.yaml` and its deterministic demonstration binding.
+- `classification`: labeled datasets or JSONL field mappings, source workspace
+  setup, executor factory and runtime/model identity bindings. Public inputs
+  reach the target; labels and authorized training guidance reach reflection
+  after execution. Existing setup return tuples can be mapped with explicit
+  `returns` indices. See `examples/pipelines/classification.yaml`.
+- `diana`: configured per-task immutable evaluation envelopes and executor
+  bindings over the existing Diana collectors, artifact materialization and
+  protected promotion controls. Benchmark-specific scoring stays in its
+  existing integration. See `examples/pipelines/diana.yaml`.
+- `model`: SFT/GRPO recipes, bound trainer, training evaluator and independent
+  promotion evaluator. See `examples/pipelines/model.yaml`; real checkpoint
+  and backend bindings must be supplied by the caller.
+- `factory`: an explicitly imported application factory returning the canonical
+  `WorkflowTask` or `ModelTask`. It receives only explicitly injected context.
+
+Candidate kinds are `prompt`, `configuration`, `source`, and `model`. A
+workflow candidate factory returns its incumbent, its declared `candidate_kind`,
+and the existing file proposal adapter. It can also supply read-only context and a component map. This keeps
+task-specific prompts, filenames and business scoring outside generic search.
+
+## Search and scoring
+
+Workflow methods are `gepa`, `meta-harness` and `auto`; model candidates use
+`model`. Ordered reflection and selection can repeat the same single task.
+`search.iterations`, `max_trials`, `max_tool_calls`, revision allowance, sampling
+sizes and seed are real controller limits. Direct Meta-Harness does not require
+the optional native GEPA package. GEPA/auto use the existing pinned GEPA helpers.
+
+`search.scoring.quality_direction` is `maximize` or `minimize`. Raw measurements
+remain raw in evidence. Quality-only search requires neither `[0,1]` scores nor
+classification agreement. Normalize only by declaring `quality_bounds`.
+Repair and extra-task scoring are opt-in, with explicit weights and evidence
+requirements. Numeric extra modes are `quality` and `quality-improvement`;
+`accuracy` and `net-improvement` require binary classification observations.
+Composite scoring requires declared bounds. Classification population weights
+can make minibatch scores exceed 1, so bounds must cover the actual batch metric.
+
+`revision.strategy: sequential-repair` runs every configured revision, even when
+no repair checks are enabled. It ranks every measured version against the
+original parent and frozen parent audit. `repair-until-pass` stops according to
+declared output checks; `feedback-only` grants no revision allowance. Composite
+terms select within the revision chain; full selection still compares the
+primary quality metric across admitted candidates.
+
+Model training uses a separate contract: iterations bound training jobs,
+max_trials bounds training-search evaluations, and max_training_steps bounds
+total reserved steps. Sampling seeds default to run.seed and can be explicitly
+overridden per recipe. Model execution resources are owned by the configured
+trainer/evaluator factories; workflow repeats/workers/timeout fields are refused
+for model candidates. The current model controller requires independent
+promotion and repair-until-pass. Unsupported scoring, batching or recovery
+options fail before backend construction.
+
+## Acceptance and recovery
+
+`acceptance.promotion: disabled` does not construct or load a validation dataset.
+`independent` runs the separately configured acceptance binding after the
+optimizer session ends. Diana/model adapters retain the protected evaluator
+authority and existing promotion guards. A one-instance objective can be
+re-evaluated independently; it must not be described as held-out validation.
+Other application acceptance bindings own their declared scientific contract.
+
+Run output is private and exclusively locked. Workflow resume requires the same
+configuration, factories, runtime, model identities and evidence receipts.
+Completed measurements are restored from owner receipts without rerunning
+effects. Failed or unresolved execution is never turned into a zero score;
+uncertain effects require reconciliation. A failed composition or optimizer preflight
+can resume its initializing phase only when no effects have been spent. Sealed
+search replay does not require renewed optimizer credentials. Automatic model-training resume is
+unsupported and fails before backend construction.
+
+This entry point creates new pipeline runs. Existing consumers and their active
+frozen runs continue through their original entry points and recorded source
+versions; the new schema does not rewrite old checkpoints or journals.

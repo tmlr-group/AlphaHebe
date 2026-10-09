@@ -1,0 +1,118 @@
+# Real-backend template. Supply a retained full checkpoint and trusted bindings
+# in your_project.model_bindings before running. This is not a CPU/fake trainer.
+# Hebe imports these factories only during composition; no backend is imported
+# during YAML parsing. Factories declare resource settings in their public_identity.
+schema: alphahebe.pipeline.v1
+run:
+  id: diagnosed-model-training
+  output: ./model-run
+  seed: 7
+  resume: false  # Model training/search never automatically retries or resumes.
+
+models:
+  optimizer:
+    provider: openai-codex
+    model: gpt-5.6-terra
+    thinking_level: high
+    codex_auth_file: ~/.codex/auth.json
+  target:
+    provider: local
+    model: your-target-model
+    backend: checkpoint
+    options: {}
+  initial_checkpoint:
+    directory: ./checkpoints/base
+    format: huggingface
+    tokenizer_files: [tokenizer.json, tokenizer_config.json]
+    template_files: [chat_template.jinja]
+    # Alternatively replace this entire descriptor with:
+    # manifest: ./checkpoints/base-manifest.json
+
+task:
+  adapter: model
+  objective: >-
+    Diagnose failures on authorized search tasks, freeze repair expectations,
+    choose an authorized SFT or GRPO recipe, and measure its checkpoint.
+    Retain the baseline when repairs fail. The controller runs protected
+    promotion only after the optimizer has stopped.
+  options:
+    # Default projection is search_collector.feedback. It must expose only
+    # authorized search evidence, including explicit public inputs and outputs.
+    feedback_identity:
+      projection: your-project-authorized-model-feedback.v1
+
+candidate:
+  kind: model
+  options:
+    max_training_steps: 4
+    recipes:
+      sft:
+        algorithm: sft
+        sampling:
+          round_id: sft-training
+          task_ids: [train-task-1, train-task-2]
+          group_size: 2
+          max_new_tokens: 128
+          temperature: 1.0
+          # Omitted seed inherits run.seed; explicit seed overrides this recipe.
+        total_steps: 2
+        learning_rate: 0.00001
+        micro_batch_size: 2
+        max_prompt_tokens: 1024
+        data_selection:
+          policy: success_only
+          min_selected_trajectories: 1
+      grpo:
+        algorithm: grpo
+        sampling:
+          round_id: grpo-training
+          task_ids: [train-task-1, train-task-2]
+          group_size: 4
+          max_new_tokens: 128
+          temperature: 1.0
+        total_steps: 2
+        learning_rate: 0.000001
+        micro_batch_size: 2
+        max_prompt_tokens: 1024
+
+execution:
+  # Model GPU allocation, sampling workers and job timeouts belong to each
+  # backend factory, not generic workflow repeats/workers/timeout_seconds.
+  options:
+    trainer:
+      factory: your_project.model_bindings:create_trainer
+      kwargs:
+        gpu_ids: [0]
+        timeout_seconds: 3600
+      inject:
+        checkpoint: checkpoint
+        target_model: model
+        output: output
+    search_collector:
+      factory: your_project.model_bindings:create_search_collector
+      inject:
+        target_model: model
+        output: output
+    # The search collector exposes model_identity matching models.target.
+    # Or provide model_identity: {factory: your_project.model_bindings:model_identity}
+
+search:
+  method: model
+  iterations: 2  # Maximum dispatched training jobs, including repair revisions.
+  max_trials: 3  # Maximum authorized search evaluations; promotion is separate.
+  max_tool_calls: 128
+  revision:
+    strategy: repair-until-pass
+    max_revisions: 1
+  # Model search currently uses its existing quality+mandatory repair admission.
+  # Workflow scoring/batch settings and session rollover are refused here.
+
+acceptance:
+  promotion: independent
+  options:
+    promotion:
+      factory: your_project.model_bindings:create_protected_collector
+      inject:
+        target_model: model
+        output: output
+    # Protected task IDs must be disjoint from search and recipe sampling tasks.

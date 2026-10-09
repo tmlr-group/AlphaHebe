@@ -8,6 +8,8 @@ chooses GEPA versus Meta-Harness, or changes the original comparison anchor.
 import math
 from dataclasses import asdict, dataclass
 
+from alphahebe.search.scoring import ScoringConfig
+
 
 @dataclass(frozen=True)
 class RevisionSearchConfig:
@@ -41,7 +43,7 @@ class RevisionSearchConfig:
                 not isinstance(values, tuple)
                 or len(values) != length
                 or any(
-                    isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x)
+                    isinstance(x, bool) or not isinstance(x, int | float) or not math.isfinite(x)
                     for x in values
                 )
             ):
@@ -70,10 +72,24 @@ class RevisionSearchConfig:
 
     @property
     def identity(self):
-        return {"schema": "alphahebe.revision-search.v3", **asdict(self)}
+        return {"schema": "alphahebe.revision-search.v4", **asdict(self)}
+
+    @property
+    def scoring(self):
+        """Legacy score settings delegate to the task-score contract."""
+        return ScoringConfig(
+            quality_bounds=self.quality_bounds,
+            quality_weight=self.score_weights[0],
+            repair_weight=self.score_weights[1],
+            extra_weight=self.score_weights[2],
+            extra_mode=self.extra_score_mode,
+        )
 
     @property
     def guidance(self):
+        return self.guidance_for(self.scoring)
+
+    def guidance_for(self, scoring):
         if self.strategy != "sequential-repair":
             return ""
         return (
@@ -81,14 +97,9 @@ class RevisionSearchConfig:
             "Always complete every revision even when declared checks pass. repair_required "
             "means continue this search, not necessarily a remaining error. Inherit the latest "
             "measured version and keep the original comparison tasks and declarations. "
-            "The configured composite score overrides method minibatch admission for this "
-            "chain: normalized quality, repair fraction, and "
-            + (
-                "extra-task accuracy. "
-                if self.extra_score_mode == "accuracy"
-                else "net extra-task improvement. "
-            )
-            + "The controller selects the best measured version only after the entire chain."
+            "Configured scoring overrides method minibatch admission for this chain. "
+            "The controller selects the best measured version only after the entire chain."
+            + scoring.guidance
         )
 
     def decide(self, *, unresolved, attempt):
@@ -142,72 +153,10 @@ class RevisionSearchConfig:
         return {"repair_of": source, "repair_attempt": attempt + 1}
 
     def score(self, quality, acceptance, audit, *, reference=False):
-        """Compose measured quality, declared repairs and net extra-task changes."""
-        lo, hi = self.quality_bounds
-        if (
-            isinstance(quality, bool)
-            or not isinstance(quality, (int, float))
-            or not math.isfinite(quality)
-            or not lo <= quality <= hi
-        ):
-            raise ValueError("Measured quality is outside configured quality_bounds")
-        checks = [c for c in (acceptance or {}).get("checks", []) if c["kind"] == "repair"]
-        if not checks:
-            raise ValueError("Composite search requires declared repair checks")
-        if (
-            audit.get("status") != "measured"
-            or not audit.get("example_ids")
-            or audit.get("counts", {}).get("unverified", 0)
-        ):
-            raise ValueError("Composite search requires complete extra-task measurements")
-        count = len(audit["example_ids"])
-        if not reference and any(not c.get("agreement_verified") for c in audit["cases"]):
-            raise ValueError("Extra-task scoring requires explicit binary agreement outcomes")
-
-        gains = 0 if reference else sum(c["incorrect_to_correct"] for c in audit["cases"])
-        losses = 0 if reference else sum(c["correct_to_incorrect"] for c in audit["cases"])
-        if not reference and len(audit["cases"]) != count:
-            raise ValueError("Extra-task counts do not match measured occurrences")
-        fixed = sum(c["status"] == "passed" for c in checks)
-        net = (gains - losses) / count
-        before_accuracy = after_accuracy = None
-        extra_term = net
-        if self.extra_score_mode == "accuracy":
-            cases = audit["cases"]
-            if len(cases) != count or any(
-                not c.get("agreement_verified")
-                or c.get("before_agreement") not in (0, 1)
-                or c.get("after_agreement") not in (0, 1)
-                for c in cases
-            ):
-                raise ValueError(
-                    "Extra accuracy requires measured binary agreement for both versions"
-                )
-            before_accuracy = sum(c["before_agreement"] for c in cases) / count
-            after_accuracy = sum(c["after_agreement"] for c in cases) / count
-            extra_term = before_accuracy if reference else after_accuracy
-        terms = ((quality - lo) / (hi - lo), fixed / len(checks), extra_term)
-        total = sum(w * t for w, t in zip(self.score_weights, terms, strict=True)) / sum(
-            self.score_weights
+        """Preserve legacy mandatory evidence while using canonical task scoring."""
+        return self.scoring._compose(
+            quality, acceptance, audit, reference=reference, legacy_repairs=True
         )
-        return {
-            "score": total,
-            "quality": quality,
-            "quality_normalized": terms[0],
-            "repairs_fixed": fixed,
-            "repair_count": len(checks),
-            "repair_fraction": terms[1],
-            "extra_gained": gains,
-            "extra_lost": losses,
-            "extra_count": count,
-            "extra_net_fraction": net,
-            "extra_score_mode": self.extra_score_mode,
-            "extra_component": extra_term,
-            "extra_before_accuracy": before_accuracy,
-            "extra_after_accuracy": after_accuracy,
-            "extra_accuracy": extra_term if self.extra_score_mode == "accuracy" else None,
-            "weights": list(self.score_weights),
-        }
 
     def select(self, rows, last, parent, parent_score):
         """Keep all measured versions eligible; ties retain the earlier version."""
