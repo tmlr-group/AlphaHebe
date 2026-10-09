@@ -607,7 +607,17 @@ class GEPAToolState(_ToolState):
 
     def _select_method(self, args):
         if self.pending:
-            raise ValueError("Complete the current iteration before switching methods")
+            source = self.pending.get("candidate_id")
+            if (
+                self.pending["kind"] != "reflection"
+                or self.rows.get(source, {}).get("status") != "repair_required"
+            ):
+                raise ValueError("Evaluate the outstanding candidate before switching methods")
+            # Switch only at a measured repair boundary. Keep the comparison
+            # anchor, sampled tasks, declarations and component scope intact.
+            result = super()._select_method(args)
+            self.pending["method"] = self.active_method
+            return result
         return super()._select_method(args)
 
     def _finish(self, args):
