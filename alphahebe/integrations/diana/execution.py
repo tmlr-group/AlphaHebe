@@ -475,7 +475,7 @@ class DianaExecutor:
                             from alphadiana.harness._internal.podman_agent import cleanup_execution
 
                             if material["config"].get("runtime") == "process":
-                                from alphadiana.harness._internal.process_runtime import (
+                                from alphadiana.harness._internal.native_process import (
                                     cleanup_execution as cleanup_process,
                                 )
 
