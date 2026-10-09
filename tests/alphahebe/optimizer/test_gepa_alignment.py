@@ -95,8 +95,146 @@ class Session:
         return OptimizerSessionResult("done", {}, (), self.identity)
 
 
+@pytest.mark.parametrize("method", ["gepa", "meta-harness"])
+@pytest.mark.parametrize(
+    "early_pass,quality_regression", [(True, False), (False, False), (True, True)]
+)
+@pytest.mark.parametrize("revisions", [2, 10])
+def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
+    method, early_pass, quality_regression, revisions, tmp_path
+):
+    from alphahebe.search import RevisionSearchConfig
+
+    class Observed(BatchTrials):
+        def run(self, candidate, **kwargs):
+            result = super().run(candidate, **kwargs)
+            data = copy.deepcopy(dict(result.diagnostics))
+            for index, example in enumerate(data["examples"]):
+                example.update(
+                    public_input={"text": "frozen"},
+                    agreement=int(data["scores"][index] >= 0.5),
+                    output=1 if early_pass and candidate["a"] == "best" else 0,
+                )
+            return replace(result, diagnostics=data)
+
+    def scoring(candidate, task):
+        if quality_regression:
+            return 1.0 if candidate["a"] == "seed" else 0.5 if candidate["a"] == "best" else 0.0
+        return 1.0 if candidate["a"] == "best" else 0.0
+
+    runner = Observed(scoring)
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        tools["select_method"]({"method": method, "reason": "Fixed method for strategy test"})
+        step = (
+            tools["begin_iteration"]({})
+            if method == "gepa"
+            else tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        )
+        diagnosis = tools["record_diagnosis"](
+            {
+                "candidate_id": "baseline",
+                "evidence_ids": step["evidence"]["evidence_ids"],
+                "finding": "Wrong output",
+                "hypothesis": "Improve allowed component",
+                "proposed_change": "Revise component",
+                "validation_plan": "Measured outputs",
+            }
+        )["diagnosis_id"]
+        tools["record_repair_checks"](
+            {
+                "diagnosis_id": diagnosis,
+                "checks": [
+                    {
+                        "evidence_id": step["evidence"]["evidence_ids"][0],
+                        "kind": "repair",
+                        "path": ["output"],
+                        "expected": 1,
+                    }
+                ],
+            }
+        )
+        source = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "files": {"a": "best", "b": "seed"},
+                "diagnosis_id": diagnosis,
+                "rationale": "Initial hypothesis",
+            }
+        )["candidate_id"]
+        first = tools["evaluate_candidate"]({"candidate_id": source})
+        assert first["status"] == "repair_required"
+        assert first["hebe_acceptance"]["unresolved"] is not early_pass
+        for attempt in range(1, revisions + 1):
+            source = tools["revise_candidate"](
+                {
+                    "candidate_id": source,
+                    "files": {"a": f"alternative-{attempt}", "b": "seed"},
+                    "rationale": "Continue configured search despite an earlier better result",
+                }
+            )["candidate_id"]
+            observed = tools["evaluate_candidate"]({"candidate_id": source})
+            if attempt < revisions:
+                assert observed["status"] == "repair_required"
+        assert observed["search_selection"]["selected"] == "candidate-0001"
+        assert observed["search_selection"]["accepted"]
+        assert observed["status"] == "rejected"
+        assert tools["begin_iteration"]({})["reason"] == "max_iterations"
+
+    owner = AgentWorkflowOptimizer(
+        method="auto",
+        session=Session(script),
+        artifact_adapter=Components(),
+        objective="Complete bounded search and select composite best",
+        journal=SearchJournal(tmp_path / "chain.json", {"test": "composite-chain"}),
+        search_config=RevisionSearchConfig("sequential-repair", revisions),
+        termination_mode="controller",
+        gepa_config=GEPASearchConfig(
+            ("t0", "t1", "t2", "t3"),
+            ("held",),
+            2,
+            module_selector="all",
+            use_merge=False,
+            max_iterations=1,
+            preservation_batch_size=2,
+        ),
+    )
+    result = owner.optimize(
+        {"a": "seed", "b": "seed"}, budget=TrialBudget(3 * revisions + 8), run_trial=runner
+    )
+    record = result.search_record
+    assert record["selected"] == ("baseline" if quality_regression else "candidate-0001")
+    comparisons = [m for m in record["measurements"] if m["phase"] == "paired_comparison"]
+    assert len(comparisons) == revisions + 1
+    assert len({digest(m["batch"]) for m in comparisons}) == 1
+    assert record["candidates"]["candidate-0001"]["admission"]["accepted"]
+    assert record["candidates"]["candidate-0001"]["hebe_acceptance"]["unresolved"] is not early_pass
+    if quality_regression and method == "gepa":
+        admission = record["candidates"]["candidate-0001"]["admission"]
+        assert admission["method_would_accept"] is False
+        assert admission["criterion"] == "revision-composite"
+    assert len(record["iterations"]) == 1
+
+    class Replay(Observed):
+        def run(self, candidate, **kwargs):
+            pytest.fail("Completed chain must restore measurements, not execute tasks again")
+
+    owner.session = Session(lambda tools: pytest.fail("Completed chain must not call the model"))
+    owner.journal = SearchJournal(tmp_path / "chain.json", {"test": "composite-chain"}, resume=True)
+    replay = owner.optimize(
+        {"a": "seed", "b": "seed"},
+        budget=TrialBudget(3 * revisions + 8),
+        run_trial=Replay(runner.scoring),
+    )
+    assert replay.search_record["selected"] == record["selected"]
+    assert replay.search_record["iterations"] == record["iterations"]
+    assert replay.search_record["candidates"] == record["candidates"]
+
+
 @pytest.mark.parametrize("succeeds", [True, False])
-def test_ten_revisions_keep_comparison_tasks_and_allow_method_switches(succeeds):
+@pytest.mark.parametrize("configured_search", [True, False])
+def test_ten_revisions_keep_comparison_tasks_and_allow_method_switches(succeeds, configured_search):
     class Observed(BatchTrials):
         def run(self, candidate, **kwargs):
             result = super().run(candidate, **kwargs)
@@ -171,12 +309,19 @@ def test_ten_revisions_keep_comparison_tasks_and_allow_method_switches(succeeds)
             )
         assert tools["begin_iteration"]({})["reason"] == "max_iterations"
 
+    from alphahebe.search.revisions import RevisionSearchConfig
+
+    options = (
+        {"search_config": RevisionSearchConfig("repair-until-pass", 10)}
+        if configured_search
+        else {"max_repair_attempts": 10}
+    )
     result = AgentWorkflowOptimizer(
         method="auto",
         session=Session(script),
         artifact_adapter=Components(),
         objective="Exercise ten same-chain repairs",
-        max_repair_attempts=10,
+        **options,
         termination_mode="controller",
         gepa_config=GEPASearchConfig(
             ("t0", "t1", "t2", "t3"),

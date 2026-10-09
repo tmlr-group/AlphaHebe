@@ -40,6 +40,12 @@ def compare_training_outputs(before, after):
                 ),
                 "before_score": old_score,
                 "after_score": new_score,
+                "agreement_verified": (
+                    comparable and old.get("agreement") in (0, 1) and new.get("agreement") in (0, 1)
+                ),
+                "incorrect_to_correct": (
+                    comparable and old.get("agreement") == 0 and new.get("agreement") == 1
+                ),
                 "correct_to_incorrect": (
                     comparable and old.get("agreement") == 1 and new.get("agreement", 1) < 1
                 ),

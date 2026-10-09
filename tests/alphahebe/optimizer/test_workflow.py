@@ -125,7 +125,8 @@ def optimize(script, *, method="gepa", trials=None, journal=None, **options):
 
 
 @pytest.mark.parametrize("method", ["gepa", "meta-harness"])
-def test_complete_envelope_also_requires_hebe_revision(method):
+@pytest.mark.parametrize("configured_search", [True, False])
+def test_complete_envelope_also_requires_hebe_revision(method, configured_search):
     class ObservedTrials(Trials):
         def run(self, candidate, **kwargs):
             from dataclasses import replace
@@ -177,8 +178,15 @@ def test_complete_envelope_also_requires_hebe_revision(method):
         )
         tools["finish"]({"candidate_id": "baseline", "reason": "Revision did not improve"})
 
+    from alphahebe.search.revisions import RevisionSearchConfig
+
+    options = (
+        {"search_config": RevisionSearchConfig("repair-until-pass", 1)}
+        if configured_search
+        else {"max_repair_attempts": 1}
+    )
     result, _, runner = optimize(
-        script, method=method, trials=ObservedTrials(), max_trials=3, max_repair_attempts=1
+        script, method=method, trials=ObservedTrials(), max_trials=3, **options
     )
     assert result.search_record["selected"] == "baseline"
     assert result.search_record["candidates"]["candidate-0002"]["score"] == 2.0
@@ -582,3 +590,31 @@ def test_interrupted_session_without_completed_tools_can_resume(tmp_path):
     result, _, runner = optimize(complete, journal=SearchJournal(path, identity, resume=True))
     assert result.candidate_config == {"prompt.txt": "improved"}
     assert runner.trials_used == 2
+
+
+@pytest.mark.parametrize("changed", ["strategy", "budget"])
+def test_resume_rejects_changed_revision_search_before_model_or_evaluation(tmp_path, changed):
+    from alphahebe.search import RevisionSearchConfig
+
+    path = tmp_path / "search-config.json"
+    identity = {"test": "revision-search"}
+    original = RevisionSearchConfig("repair-until-pass", 1)
+    optimize(complete, journal=SearchJournal(path, identity), search_config=original)
+    different = (
+        RevisionSearchConfig()
+        if changed == "strategy"
+        else RevisionSearchConfig("repair-until-pass", 2)
+    )
+
+    def must_not_run(tools):
+        pytest.fail("Changed search configuration must fail before a model call")
+
+    runner = Trials()
+    with pytest.raises(ValueError, match="identity"):
+        optimize(
+            must_not_run,
+            journal=SearchJournal(path, identity, resume=True),
+            trials=runner,
+            search_config=different,
+        )
+    assert runner.trials_used == 0
