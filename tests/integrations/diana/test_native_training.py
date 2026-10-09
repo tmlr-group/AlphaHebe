@@ -438,7 +438,9 @@ def test_process_checkpoint_binding_accepts_owned_host_runtime(tmp_path, executa
     root = tmp_path / "processes"
     root.mkdir(mode=0o700)
     config = {
-        "runtime": "process", executable: sys.executable, "process_root": str(root),
+        "runtime": "process",
+        executable: sys.executable,
+        "process_root": str(root),
         "inference_python": sys.executable,
     }
     resolved = checkpoint_settings(config)
