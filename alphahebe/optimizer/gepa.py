@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence.repair import compare_training_outputs
+from alphahebe.evidence.repair import assess_checks, compare_training_outputs
 from alphahebe.methods.gepa.provenance import PIN as GEPA_REVISION
 from alphahebe.optimizer.contracts import OptimizerTool
 from alphahebe.optimizer.workflow import _finite, _object, _ToolState
@@ -367,6 +367,10 @@ class GEPAToolState(_ToolState):
                 "next_action": "Inspect worse/unverified cases and changed rules before the next "
                 "repair. This audit does not change admission, selection or parent sampling.",
             }
+        if self.owner.search_config.strategy == "sequential-repair":
+            result["next_action"] = (
+                "Inspect extra tasks: gains minus losses contribute to the composite search score."
+            )
         self.rows[name]["preservation_audit"] = copy.deepcopy(result)
         return result
 
@@ -494,6 +498,10 @@ class GEPAToolState(_ToolState):
             or diagnosis.get("iteration") != self.iteration
         ):
             raise ValueError("Proposal needs a diagnosis from this exact reflection batch")
+        if self.owner.search_config.strategy == "sequential-repair" and not any(
+            check["kind"] == "repair" for check in diagnosis.get("repair_checks", [])
+        ):
+            raise ValueError("Declare repair checks before proposing for composite search")
         files = args["files"]
         original = self.rows[args["parent_id"]]["files"]
         if not isinstance(files, dict) or set(files) != set(original):
@@ -563,6 +571,8 @@ class GEPAToolState(_ToolState):
         acceptance = self._assess_repair(name, evidence) if step["split"] == "train" else None
         audit = self._audit_preservation(name, step) if step["split"] == "train" else None
         gate = self._acceptance_gate(name, acceptance, audit)
+        if self.owner.search_config.strategy == "sequential-repair":
+            return self._evaluate_revision_chain(name, evidence, acceptance, audit, admitted)
         if gate["status"] == "repair_required":
             row["status"] = "repair_required"
             row["admission"].update(accepted=False, method_would_accept=admitted)
@@ -597,6 +607,61 @@ class GEPAToolState(_ToolState):
             "hebe_acceptance": gate,
             **({"repair_acceptance": acceptance} if acceptance is not None else {}),
             **({"preservation_audit": audit} if audit is not None else {}),
+        }
+
+    def _evaluate_revision_chain(self, name, evidence, acceptance, audit, method_admitted):
+        config = self.owner.search_config
+        row, step = self.rows[name], self.pending
+        row["search_score"] = config.score(evidence["score"], acceptance, audit)
+        row["admission"]["method_would_accept"] = method_admitted
+        gate = row["hebe_acceptance"]
+        if gate["status"] == "repair_required":
+            row["status"] = "repair_required"
+            row["admission"]["accepted"] = False
+            return {
+                "candidate_id": name,
+                "status": "repair_required",
+                "admission": copy.deepcopy(row["admission"]),
+                "hebe_acceptance": gate,
+                "repair_acceptance": acceptance,
+                "preservation_audit": audit,
+                "search_score": row["search_score"],
+            }
+        parent = step["parent"]
+        checks = self.diagnoses[row["diagnosis_id"]]["repair_checks"]
+        parent_evidence = self.feedback[parent]
+        parent_score = config.score(
+            parent_evidence["score"], assess_checks(checks, parent_evidence), audit, reference=True
+        )
+        result = config.select(self.rows, name, parent, parent_score)
+        chosen = result["selected"]
+        for candidate_id in result["candidates"]:
+            candidate_row = self.rows[candidate_id]
+            candidate_row["status"] = "rejected"
+            candidate_row["hebe_acceptance"]["status"] = "released"
+            candidate_row["admission"]["accepted"] = False
+        if result["accepted"]:
+            self.rows[chosen]["admission"].update(
+                accepted=True,
+                criterion="revision-composite",
+                composite_before=result["before"],
+                composite_after=result["after"],
+            )
+            self._full(chosen)
+            self.last_improved = True
+        self.iterations.append({**copy.deepcopy(step), "admission": copy.deepcopy(result)})
+        self.pending = None
+        row["search_selection"] = copy.deepcopy(result)
+        return {
+            "candidate_id": name,
+            "status": row["status"],
+            "admission": copy.deepcopy(row["admission"]),
+            "hebe_acceptance": gate,
+            "repair_acceptance": acceptance,
+            "preservation_audit": audit,
+            "search_score": row["search_score"],
+            "search_selection": result,
+            "selection_score": self.rows[chosen].get("score"),
         }
 
     def _compare(self, args):

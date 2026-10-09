@@ -16,14 +16,31 @@ def test_shared_hebe_gate_handles_extra_audit_without_repair_promises(audit):
     from types import SimpleNamespace
 
     from alphahebe.optimizer.workflow import _ToolState
+    from alphahebe.search import RevisionSearchConfig
 
     state = object.__new__(_ToolState)
-    state.owner = SimpleNamespace(max_repair_attempts=1)
+    state.owner = SimpleNamespace(search_config=RevisionSearchConfig("repair-until-pass", 1))
     state.rows = {"first": {}, "revision": {"repair_attempt": 1}}
     assert state._acceptance_gate("first", None, audit)["status"] == "repair_required"
     rejected = state._acceptance_gate("revision", None, audit)
     assert rejected["status"] == "rejected"
     assert rejected["unresolved"]
+
+
+def test_extra_audit_counts_both_directions_without_inventing_missing_agreement():
+    before, after = evidence(["old", "old", "old"]), evidence(["new", "new", "new"])
+    for data, scores in [(before, [0.0, 1.0, 0.0]), (after, [1.0, 0.0, 0.0])]:
+        data.update(batch={"split": "train", "example_ids": ["task"] * 3}, scores=scores)
+        for example, agreement in zip(data["examples"], scores, strict=True):
+            example["agreement"] = agreement
+    rows = compare_training_outputs(before, after)
+    assert sum(r["incorrect_to_correct"] for r in rows) == 1
+    assert sum(r["correct_to_incorrect"] for r in rows) == 1
+    assert all(r["agreement_verified"] for r in rows)
+    del after["examples"][0]["agreement"]
+    row = compare_training_outputs(before, after)[0]
+    assert not row["agreement_verified"]
+    assert not row["incorrect_to_correct"]
 
 
 @pytest.mark.parametrize("mode", ["complete", "failed", "missing_input", "changed_input"])

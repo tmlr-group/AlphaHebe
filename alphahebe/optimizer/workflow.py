@@ -20,6 +20,7 @@ from alphahebe.evidence.repair import assess_checks, bind_checks
 from alphahebe.optimizer.contracts import OptimizerSessionResult, OptimizerTool
 from alphahebe.optimizer.frontier import coverage_frontier
 from alphahebe.runs.agent_events import AgentEventLog
+from alphahebe.search.revisions import resolve_revision_search
 from alphahebe.skills import load_skill
 
 _TEXT = {"type": "string", "minLength": 1}
@@ -124,7 +125,8 @@ class AgentWorkflowOptimizer:
         read_only_context=None,
         termination_mode="agent",
         controller_session_rollover=False,
-        max_repair_attempts=0,
+        max_repair_attempts=None,
+        search_config=None,
         component_map=None,
         session_retry_limit=3,
     ):
@@ -163,9 +165,7 @@ class AgentWorkflowOptimizer:
         self.seed, self.max_tool_calls = seed, max_tool_calls
         self.trial_timeout_s = trial_timeout_s
         self.gepa_config = gepa_config
-        if type(max_repair_attempts) is not int or max_repair_attempts < 0:
-            raise ValueError("max_repair_attempts must be a nonnegative integer")
-        self.max_repair_attempts = max_repair_attempts
+        self.search_config = resolve_revision_search(search_config, max_repair_attempts)
         if type(session_retry_limit) is not int or session_retry_limit < 0:
             raise ValueError("session_retry_limit must be a nonnegative integer")
         self.session_retry_limit = session_retry_limit
@@ -196,6 +196,22 @@ class AgentWorkflowOptimizer:
                 "controller termination requires GEPA ordered-batch mode with max_iterations"
             )
 
+        if self.search_config.strategy == "sequential-repair" and (
+            gepa_config is None
+            or gepa_config.preservation_batch_size < 1
+            or gepa_config.use_merge
+            or len(set(gepa_config.train_ids)) <= gepa_config.reflection_minibatch_size
+        ):
+            raise ValueError(
+                "sequential-repair requires ordered training batches, "
+                "extra audit tasks and use_merge=False"
+            )
+
+    @property
+    def max_repair_attempts(self):
+        """Evaluation reservation reads the same authoritative search budget."""
+        return self.search_config.max_revisions
+
     def optimize(self, incumbent, *, budget, run_trial):
         mutable = set(self.adapter.files(incumbent))
         if any(set(entry["files"]) - mutable for entry in self.component_map.values()):
@@ -212,9 +228,9 @@ class AgentWorkflowOptimizer:
         )
         identity = {
             "schema": (
-                "alphahebe.agent-workflow.v2"
+                "alphahebe.agent-workflow.v4"
                 if self.method == "auto"
-                else "alphahebe.agent-workflow.v1"
+                else "alphahebe.agent-workflow.v3"
             ),
             "method": self.method,
             "objective": self.objective,
@@ -233,6 +249,7 @@ class AgentWorkflowOptimizer:
             "read_only_context_sha256": digest(self.read_only_context),
             "repair_acceptance_protocol": "training-output-checks-v2-strict",
             "max_repair_attempts": self.max_repair_attempts,
+            "search_config": self.search_config.identity,
             "component_map": self.component_map,
             "diagnosed_change_protocol": "component-and-training-comparison-v1",
             "durable_controller_protocol": "tool-receipts-v1",
@@ -242,7 +259,7 @@ class AgentWorkflowOptimizer:
             from alphahebe.methods.gepa.provenance import backend_identity
 
             identity.update(
-                schema="alphahebe.agent-workflow.v6",
+                schema="alphahebe.agent-workflow.v7",
                 evaluation_unit="ordered-search-batch",
                 gepa_config=asdict(self.gepa_config),
                 gepa_backend=backend_identity(),
@@ -303,6 +320,7 @@ class AgentWorkflowOptimizer:
                         else "All trials use the same complete search envelope. "
                     )
                     + "Never fabricate scores or use a legacy optimizer. "
+                    + self.search_config.guidance
                     + (
                         "The controller owns termination: continue complete iterations until "
                         "begin_iteration or begin_meta_iteration reports budget_exhausted, "
@@ -578,6 +596,7 @@ class _ToolState:
         state = {
             "method": self.owner.method,
             "evaluation_unit": "complete-search-envelope",
+            "search_config": self.owner.search_config.identity,
             "candidates": {
                 name: {key: value for key, value in row.items() if key != "files"}
                 for name, row in self.rows.items()
@@ -801,39 +820,16 @@ class _ToolState:
                 audit.get("correct_to_incorrect", 0) or audit.get("counts", {}).get("unverified", 0)
             )
         )
-        attempt = row.get("repair_attempt", 0)
-        required = needs_repair and attempt < self.owner.max_repair_attempts
-        rejected = needs_repair and self.owner.max_repair_attempts > 0 and not required
-        if required:
-            status = "repair_required"
-            next_action = "Read failure evidence and call revise_candidate before continuing."
-        elif rejected:
-            status = "rejected"
-            next_action = (
-                "Reject this candidate; preserve unresolved evidence for the next iteration."
-            )
-        else:
-            status = "released"
-            next_action = (
-                "Feedback-only mode; unresolved checks do not grant repair success."
-                if needs_repair
-                else "Apply the method score rule; no unresolved declared checks."
-            )
-        decision = {
-            "status": status,
-            "attempt": attempt,
-            "max_attempts": self.owner.max_repair_attempts,
-            "unresolved": needs_repair,
-            "next_action": next_action,
-        }
+        decision = self.owner.search_config.decide(
+            unresolved=needs_repair, attempt=row.get("repair_attempt", 0)
+        )
         row["hebe_acceptance"] = decision
         return copy.deepcopy(decision)
 
     def _revise(self, args):
         source = args["candidate_id"]
         row = self._candidate(source)
-        if row.get("hebe_acceptance", {}).get("status") != "repair_required":
-            raise ValueError("Candidate has no outstanding Hebe revision requirement")
+        revision = self.owner.search_config.next_revision(source, row)
         if self.runner.trials_used >= self.budget.max_trials:
             raise ValueError("No evaluation budget remains for a revision")
         if not isinstance(args["rationale"], str) or not args["rationale"].strip():
@@ -850,7 +846,7 @@ class _ToolState:
         )
         name = self._store_revision(source, candidate, args["rationale"])
         self.rows[name]["diagnosis_alignment"] = alignment
-        self.rows[name].update(repair_of=source, repair_attempt=row.get("repair_attempt", 0) + 1)
+        self.rows[name].update(revision)
         row["hebe_acceptance"]["status"] = "superseded"
         row["status"] = "superseded"
         return {"candidate_id": name, "artifact_digest": fingerprint, "repair_of": source}
