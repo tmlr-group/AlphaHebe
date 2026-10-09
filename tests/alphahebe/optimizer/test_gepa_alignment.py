@@ -100,8 +100,9 @@ class Session:
     "early_pass,quality_regression", [(True, False), (False, False), (True, True)]
 )
 @pytest.mark.parametrize("revisions", [2, 10])
+@pytest.mark.parametrize("extra_score_mode", ["net-improvement", "accuracy"])
 def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
-    method, early_pass, quality_regression, revisions, tmp_path
+    method, early_pass, quality_regression, revisions, tmp_path, extra_score_mode
 ):
     from alphahebe.search import RevisionSearchConfig
 
@@ -188,7 +189,9 @@ def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
         artifact_adapter=Components(),
         objective="Complete bounded search and select composite best",
         journal=SearchJournal(tmp_path / "chain.json", {"test": "composite-chain"}),
-        search_config=RevisionSearchConfig("sequential-repair", revisions),
+        search_config=RevisionSearchConfig(
+            "sequential-repair", revisions, extra_score_mode=extra_score_mode
+        ),
         termination_mode="controller",
         gepa_config=GEPASearchConfig(
             ("t0", "t1", "t2", "t3"),
@@ -230,6 +233,20 @@ def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
     assert replay.search_record["selected"] == record["selected"]
     assert replay.search_record["iterations"] == record["iterations"]
     assert replay.search_record["candidates"] == record["candidates"]
+
+    from dataclasses import replace as replace_config
+
+    owner.search_config = replace_config(
+        owner.search_config,
+        extra_score_mode="accuracy" if extra_score_mode == "net-improvement" else "net-improvement",
+    )
+    owner.journal = SearchJournal(tmp_path / "chain.json", {"test": "composite-chain"}, resume=True)
+    with pytest.raises(ValueError):
+        owner.optimize(
+            {"a": "seed", "b": "seed"},
+            budget=TrialBudget(3 * revisions + 8),
+            run_trial=Replay(runner.scoring),
+        )
 
 
 @pytest.mark.parametrize("succeeds", [True, False])

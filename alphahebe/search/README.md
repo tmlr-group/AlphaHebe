@@ -20,6 +20,7 @@ optimizer = AgentWorkflowOptimizer(
     search_config=RevisionSearchConfig(
         strategy="sequential-repair",
         max_revisions=10,
+        extra_score_mode="accuracy",
     ),
 )
 ```
@@ -38,10 +39,20 @@ optimizer = AgentWorkflowOptimizer(
   Unresolved checks stay explicitly unresolved. This is the existing default.
 
 Composite score = weighted mean of normalized batch quality, declared repair
-pass fraction, and (extra wrong-to-right minus right-to-wrong)/extra occurrences.
+pass fraction, and the configured extra-task component:
+
+- `extra_score_mode="accuracy"`: candidate correct / measured extra occurrences.
+  The comparison parent uses its actual paired extra-task accuracy. Each component
+  lies in [0,1]; perfect quality, repair checks and extra-task accuracy score 1,
+  even if the parent already answered extra tasks correctly.
+- `extra_score_mode="net-improvement"` (retained default):
+  (extra wrong-to-right minus right-to-wrong)/extra occurrences, possibly negative.
+
+Both modes report extra gains/losses. Accuracy mode also records before/after
+accuracy and the actual extra component. Missing agreement is an error, not zero.
 Default `score_weights=(1,1,1)` gives equal weight. `quality_bounds=(0,1)` binds
 the evaluator's known score range; other tasks explicitly configure their bounds.
-Net extra change can be negative. This score is not Accuracy or Balanced Accuracy.
+This composite score is not overall Accuracy or Balanced Accuracy.
 Only the winning artifact gets the existing full-selection evaluation; final
 selection/promotion remain separate. This is a Hebe search strategy, not native
 GEPA admission equivalence. It requires ordered batches, declared repair checks,
@@ -51,7 +62,8 @@ or non-binary outcomes cannot be inferred from arbitrary numerical rewards.
 
 The existing `max_repair_attempts` argument resolves into this configuration;
 supplying both arguments is an error. No method-selection rule is added. The
-strategy and budget are bound into run identity; older optimizer checkpoints
+strategy, budget and extra-score mode are bound into run identity (revision v3);
+older optimizer checkpoints
 cannot silently resume under the new identity schema. Existing frozen runs and
 their archived code are unchanged. New strategies belong at this boundary and
 must define measured eligibility, inheritance, termination, and replay semantics.

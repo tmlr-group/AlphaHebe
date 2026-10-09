@@ -23,6 +23,7 @@ class RevisionSearchConfig:
     max_revisions: int = 0
     score_weights: tuple[float, float, float] = (1.0, 1.0, 1.0)
     quality_bounds: tuple[float, float] = (0.0, 1.0)
+    extra_score_mode: str = "net-improvement"
 
     def __post_init__(self):
         if not isinstance(self.strategy, str) or self.strategy not in {
@@ -55,14 +56,21 @@ class RevisionSearchConfig:
             self.quality_bounds[1] - self.quality_bounds[0]
         ):
             raise ValueError("quality_bounds must have increasing endpoints")
+        if not isinstance(self.extra_score_mode, str) or self.extra_score_mode not in {
+            "net-improvement",
+            "accuracy",
+        }:
+            raise ValueError("Unknown extra_score_mode")
         if self.strategy != "sequential-repair" and (
-            self.score_weights != (1.0, 1.0, 1.0) or self.quality_bounds != (0.0, 1.0)
+            self.score_weights != (1.0, 1.0, 1.0)
+            or self.quality_bounds != (0.0, 1.0)
+            or self.extra_score_mode != "net-improvement"
         ):
             raise ValueError("Composite scoring settings require sequential-repair")
 
     @property
     def identity(self):
-        return {"schema": "alphahebe.revision-search.v2", **asdict(self)}
+        return {"schema": "alphahebe.revision-search.v3", **asdict(self)}
 
     @property
     def guidance(self):
@@ -74,8 +82,13 @@ class RevisionSearchConfig:
             "means continue this search, not necessarily a remaining error. Inherit the latest "
             "measured version and keep the original comparison tasks and declarations. "
             "The configured composite score overrides method minibatch admission for this "
-            "chain: normalized quality, repair fraction, and net extra-task improvement. "
-            "The controller selects the best measured version only after the entire chain."
+            "chain: normalized quality, repair fraction, and "
+            + (
+                "extra-task accuracy. "
+                if self.extra_score_mode == "accuracy"
+                else "net extra-task improvement. "
+            )
+            + "The controller selects the best measured version only after the entire chain."
         )
 
     def decide(self, *, unresolved, attempt):
@@ -156,7 +169,24 @@ class RevisionSearchConfig:
         if not reference and len(audit["cases"]) != count:
             raise ValueError("Extra-task counts do not match measured occurrences")
         fixed = sum(c["status"] == "passed" for c in checks)
-        terms = ((quality - lo) / (hi - lo), fixed / len(checks), (gains - losses) / count)
+        net = (gains - losses) / count
+        before_accuracy = after_accuracy = None
+        extra_term = net
+        if self.extra_score_mode == "accuracy":
+            cases = audit["cases"]
+            if len(cases) != count or any(
+                not c.get("agreement_verified")
+                or c.get("before_agreement") not in (0, 1)
+                or c.get("after_agreement") not in (0, 1)
+                for c in cases
+            ):
+                raise ValueError(
+                    "Extra accuracy requires measured binary agreement for both versions"
+                )
+            before_accuracy = sum(c["before_agreement"] for c in cases) / count
+            after_accuracy = sum(c["after_agreement"] for c in cases) / count
+            extra_term = before_accuracy if reference else after_accuracy
+        terms = ((quality - lo) / (hi - lo), fixed / len(checks), extra_term)
         total = sum(w * t for w, t in zip(self.score_weights, terms, strict=True)) / sum(
             self.score_weights
         )
@@ -170,7 +200,12 @@ class RevisionSearchConfig:
             "extra_gained": gains,
             "extra_lost": losses,
             "extra_count": count,
-            "extra_net_fraction": terms[2],
+            "extra_net_fraction": net,
+            "extra_score_mode": self.extra_score_mode,
+            "extra_component": extra_term,
+            "extra_before_accuracy": before_accuracy,
+            "extra_after_accuracy": after_accuracy,
+            "extra_accuracy": extra_term if self.extra_score_mode == "accuracy" else None,
             "weights": list(self.score_weights),
         }
 
