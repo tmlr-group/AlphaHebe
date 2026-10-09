@@ -2,6 +2,7 @@
 
 from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
 from alphahebe.search.revisions import RevisionSearchConfig
+from alphahebe.search.scoring import ScoringConfig
 from alphahebe.search.trials import SearchTrialRunner, TrialBudget
 
 __all__ = [
@@ -9,6 +10,7 @@ __all__ = [
     "ComputeBudgetExceeded",
     "ComputeMeter",
     "RevisionSearchConfig",
+    "ScoringConfig",
     "SearchTrialRunner",
     "TrialBudget",
 ]

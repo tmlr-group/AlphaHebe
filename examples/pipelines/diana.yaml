@@ -1,0 +1,93 @@
+# Existing ALE-Bench composition. Set the clean single-file seed checkout and
+# its exact Git commit before running. Install AlphaHebe's ale-bench extra and
+# the official judge's Docker dependencies. This recipe does not launch a model
+# as the candidate: models.optimizer names the agent that edits solver.cpp.
+schema: alphahebe.pipeline.v1
+run:
+  id: ale-source
+  output: /tmp/alphahebe-ale-source
+  seed: 0
+models:
+  optimizer:
+    provider: openai-codex
+    model: gpt-5.6-terra
+    codex_auth_file: ~/.codex/auth.json
+    thinking_level: high
+task:
+  adapter: diana
+  objective: Improve the official ALE-Bench public-seed numeric score by editing solver.cpp, then measure independent private seeds for promotion.
+  options:
+    splits:
+      train:
+        ahc039:
+          envelope: &public_envelope
+            configuration:
+              benchmark_name: ale_bench
+              scorer_name: ale_bench
+              benchmark_config:
+                lite_version: true
+                problem_ids: [ahc039]
+                code_language: cpp20
+                judge_version: '202301'
+              scorer_config: {evaluation_mode: public, num_workers: 1}
+              max_concurrent: 1
+              task_retries: 0
+            imports:
+              - alphahebe.integrations.diana.benchmarks.ale_bench
+              - alphahebe.integrations.diana.benchmarks.source_submission
+            timeout_seconds: 600
+          executor: &source_executor
+            factory: alphahebe.integrations.diana.benchmarks.source_submission:SourceSubmissionDianaExecutor
+            kwargs: {source_file: solver.cpp, trusted_source: false}
+            inject: {output_root: output_root, envelope: envelope, materializer: materializer}
+          projection:
+            factory: alphahebe.pipeline.diana:training_projection
+            inject: {collector: collector, executor: executor}
+          training_guidance:
+            output_contract: Submit complete C++20 source without Markdown fences. The official ALE-Bench Docker judge compiles and scores it.
+      selection:
+        ahc039:
+          envelope: *public_envelope
+          executor: *source_executor
+    promotion:
+      envelope:
+        configuration:
+          benchmark_name: ale_bench
+          scorer_name: ale_bench
+          benchmark_config:
+            lite_version: true
+            problem_ids: [ahc039]
+            code_language: cpp20
+            judge_version: '202301'
+          scorer_config: {evaluation_mode: private, num_workers: 1}
+          max_concurrent: 1
+          task_retries: 0
+        imports:
+          - alphahebe.integrations.diana.benchmarks.ale_bench
+          - alphahebe.integrations.diana.benchmarks.source_submission
+        timeout_seconds: 600
+      executor: *source_executor
+candidate:
+  kind: source
+  options:
+    setup:
+      factory: alphahebe.pipeline.diana:source_candidate
+      kwargs:
+        workspace: /path/to/clean-single-file-seed-checkout
+        revision: REPLACE_WITH_EXACT_40_CHARACTER_LOWERCASE_GIT_COMMIT
+        mutable_files: [solver.cpp]
+      inject: {repository: repository, run_id: run_id, output: output, resume: resume, base_dir: base_dir}
+execution:
+  repeats: 1
+  workers: 1
+  timeout_seconds: 600
+search:
+  method: meta-harness
+  iterations: 1
+  max_trials: 8
+  max_tool_calls: 64
+  revision: {strategy: sequential-repair, max_revisions: 2}
+  scoring: {quality_direction: maximize}
+  batches: {reflection_size: 1, extra_size: 0, use_merge: false}
+acceptance:
+  promotion: independent

@@ -98,9 +98,13 @@ class GEPAToolState(_ToolState):
     def __init__(self, owner, incumbent, budget, runner):
         super().__init__(owner, incumbent, budget, runner)
         self.config = owner.gepa_config
-        self.native = native_helpers()
+        self.native = None if owner.method == "meta-harness" else native_helpers()
         self.rng = random.Random(owner.seed)
-        self.sampler = self.native.sampler(self.config.reflection_minibatch_size, self.rng)
+        self.sampler = (
+            self.native.sampler(self.config.reflection_minibatch_size, self.rng)
+            if self.native is not None
+            else None
+        )
         self.iteration = -1
         self.pending = None
         self.accepted = []
@@ -121,12 +125,17 @@ class GEPAToolState(_ToolState):
 
     def _population(self):
         rows = self._eligible()
-        scores = [rows[name]["score"] for name in self.accepted]
+        scores = [self.owner.scoring_config.utility(rows[name]["score"]) for name in self.accepted]
         front = {}
         for task in self.config.selection_ids:
-            best = max((r["per_task"][task] for r in rows.values()), default=None)
+            best = max(
+                (self.owner.scoring_config.utility(r["per_task"][task]) for r in rows.values()),
+                default=None,
+            )
             front[task] = {
-                i for i, name in enumerate(self.accepted) if rows[name]["per_task"][task] == best
+                i
+                for i, name in enumerate(self.accepted)
+                if self.owner.scoring_config.utility(rows[name]["per_task"][task]) == best
             }
         return front, scores
 
@@ -135,7 +144,14 @@ class GEPAToolState(_ToolState):
             return {"members": [], "sampled_parent_id": None}
         front, scores = self._population()
         return {
-            "members": [self.accepted[i] for i in self.native.frontier(front, scores)],
+            "members": [
+                self.accepted[i]
+                for i in (
+                    self.native.frontier(front, scores)
+                    if self.native is not None
+                    else sorted(set().union(*front.values()))
+                )
+            ],
             "sampled_parent_id": self.pending["parent"] if self.pending else None,
         }
 
@@ -296,13 +312,23 @@ class GEPAToolState(_ToolState):
             else self.accepted.index(chosen_parent)
         )
         parent = self.accepted[index]
-        ids = self.sampler.next_minibatch_ids(
-            _IDs(self.config.train_ids), SimpleNamespace(i=self.iteration)
-        )
+        if self.sampler is None:
+            # Meta-Harness chooses its parent explicitly; this sampler only binds
+            # a deterministic, ordered training batch and needs no GEPA backend.
+            ids = list(self.config.train_ids)
+            random.Random(f"{self.owner.seed}:meta-batch:{self.iteration}").shuffle(ids)
+            size = self.config.reflection_minibatch_size
+            ids = (ids * ((size + len(ids) - 1) // len(ids)))[:size]
+        else:
+            ids = self.sampler.next_minibatch_ids(
+                _IDs(self.config.train_ids), SimpleNamespace(i=self.iteration)
+            )
         evidence = self._measure(parent, "train", ids, "reflection")
         self.feedback[parent] = evidence
         if self.config.skip_perfect_score and all(
-            x >= self.config.perfect_score for x in evidence["scores"]
+            self.owner.scoring_config.utility(x)
+            >= self.owner.scoring_config.utility(self.config.perfect_score)
+            for x in evidence["scores"]
         ):
             self.iterations.append(
                 {
@@ -348,13 +374,28 @@ class GEPAToolState(_ToolState):
                 "reason": "Disabled or no extra training tasks",
             }
         else:
-            before = self._measure(step["parent"], "train", ids, "preservation_parent")
+            if self.owner.search_config.strategy == "sequential-repair":
+                if "preservation_parent_evidence" not in step:
+                    step["preservation_parent_evidence"] = self._measure(
+                        step["parent"], "train", ids, "preservation_parent"
+                    )
+                before = step["preservation_parent_evidence"]
+            else:
+                before = self._measure(step["parent"], "train", ids, "preservation_parent")
             after = self._measure(name, "train", ids, "preservation_candidate")
             observations = compare_training_outputs(before, after)
+            if self.owner.scoring_config.quality_direction == "minimize":
+                for observation in observations:
+                    if observation["status"] in {"better", "worse"}:
+                        observation["status"] = (
+                            "better" if observation["status"] == "worse" else "worse"
+                        )
             self.preservation_observations[name] = observations
             result = {
                 "status": "measured",
                 "example_ids": list(ids),
+                "parent_evidence_ids": list(before["evidence_ids"]),
+                "candidate_evidence_ids": list(after["evidence_ids"]),
                 "counts": {
                     status: sum(row["status"] == status for row in observations)
                     for status in ("worse", "better", "unchanged", "unverified")
@@ -369,12 +410,8 @@ class GEPAToolState(_ToolState):
             }
         if self.owner.search_config.strategy == "sequential-repair":
             result["next_action"] = (
-                "Inspect extra tasks: accuracy contributes to the composite search score."
-                if self.owner.search_config.extra_score_mode == "accuracy"
-                else (
-                    "Inspect extra tasks: gains minus losses "
-                    "contribute to the composite search score."
-                )
+                "Inspect measured extra-task feedback against the frozen original parent."
+                + self.owner.scoring_config.guidance
             )
         self.rows[name]["preservation_audit"] = copy.deepcopy(result)
         return result
@@ -503,8 +540,10 @@ class GEPAToolState(_ToolState):
             or diagnosis.get("iteration") != self.iteration
         ):
             raise ValueError("Proposal needs a diagnosis from this exact reflection batch")
-        if self.owner.search_config.strategy == "sequential-repair" and not any(
-            check["kind"] == "repair" for check in diagnosis.get("repair_checks", [])
+        if (
+            self.owner.search_config.strategy == "sequential-repair"
+            and (self.owner.scoring_config.repair_weight or not self.owner.explicit_scoring)
+            and not any(check["kind"] == "repair" for check in diagnosis.get("repair_checks", []))
         ):
             raise ValueError("Declare repair checks before proposing for composite search")
         files = args["files"]
@@ -565,8 +604,14 @@ class GEPAToolState(_ToolState):
             raise ValueError("Evaluate the outstanding step's candidate exactly once")
         step = self.pending
         evidence = self._measure(name, step["split"], step["batch"], "paired_comparison")
-        after, before = sum(evidence["scores"]), max(step["before"])
-        admitted = after >= before if step["kind"] == "merge" else after > before
+        after = sum(evidence["scores"])
+        direction = 1 if self.owner.scoring_config.quality_direction == "maximize" else -1
+        before = max(step["before"], key=lambda value: direction * value)
+        admitted = (
+            direction * after >= direction * before
+            if step["kind"] == "merge"
+            else direction * after > direction * before
+        )
         if step["method"] == "meta-harness":
             admitted = True
         row = self.rows[name]
@@ -617,7 +662,17 @@ class GEPAToolState(_ToolState):
     def _evaluate_revision_chain(self, name, evidence, acceptance, audit, method_admitted):
         config = self.owner.search_config
         row, step = self.rows[name], self.pending
-        row["search_score"] = config.score(evidence["score"], acceptance, audit)
+        scoring = self.owner.scoring_config if self.owner.explicit_scoring else config
+        row["search_score"] = scoring.score(evidence["score"], acceptance, audit)
+        if "parent_search_score" not in step:
+            parent_evidence = self.feedback[step["parent"]]
+            checks = self.diagnoses[row["diagnosis_id"]].get("repair_checks", [])
+            step["parent_search_score"] = scoring.score(
+                parent_evidence["score"],
+                assess_checks(checks, parent_evidence),
+                audit,
+                reference=True,
+            )
         row["admission"]["method_would_accept"] = method_admitted
         gate = row["hebe_acceptance"]
         if gate["status"] == "repair_required":
@@ -633,11 +688,7 @@ class GEPAToolState(_ToolState):
                 "search_score": row["search_score"],
             }
         parent = step["parent"]
-        checks = self.diagnoses[row["diagnosis_id"]]["repair_checks"]
-        parent_evidence = self.feedback[parent]
-        parent_score = config.score(
-            parent_evidence["score"], assess_checks(checks, parent_evidence), audit, reference=True
-        )
+        parent_score = step["parent_search_score"]
         result = config.select(self.rows, name, parent, parent_score)
         chosen = result["selected"]
         for candidate_id in result["candidates"]:
@@ -700,9 +751,9 @@ class GEPAToolState(_ToolState):
         # The base finish check counts full evaluations; rejected candidates must
         # still permit an honest baseline result after a measured attempt.
         name = args["candidate_id"]
-        if name not in self.accepted or self.rows[name]["score"] < max(
-            self.rows[n]["score"] for n in self.accepted
-        ):
+        if name not in self.accepted or self.owner.scoring_config.utility(
+            self.rows[name]["score"]
+        ) < max(self.owner.scoring_config.utility(self.rows[n]["score"]) for n in self.accepted):
             raise ValueError("Finish requires the best selection-set candidate")
         if not isinstance(args["reason"], str) or not args["reason"].strip():
             raise ValueError("Finish requires a reason")
@@ -725,7 +776,13 @@ class GEPAToolState(_ToolState):
         if not self.accepted:
             raise RuntimeError("No eligible fully evaluated candidate")
         order = {name: index for index, name in enumerate(self.accepted)}
-        name = max(self.accepted, key=lambda item: (self.rows[item]["score"], -order[item]))
+        name = max(
+            self.accepted,
+            key=lambda item: (
+                self.owner.scoring_config.utility(self.rows[item]["score"]),
+                -order[item],
+            ),
+        )
         self.selected = name
         self.reason = f"controller_termination:{self.termination_reason}"
         return {

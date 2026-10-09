@@ -1,0 +1,108 @@
+# Synthetic runnable example: multi-file workflow + classification + named models.
+# No company cases, labels, prompts, services or server paths are included.
+# The target backend is a deterministic simulator; the optimizer is configurable Pi.
+schema: alphahebe.pipeline.v1
+run:
+  id: synthetic-classification
+  output: ./classification-run
+  seed: 0
+  resume: false
+
+models:
+  optimizer:
+    provider: openai-codex
+    model: gpt-5.6-terra
+    thinking_level: high
+    codex_auth_file: ~/.codex/auth.json
+    timeout_seconds: null
+    request_timeout_seconds: 300
+    auto_compaction: true
+    max_request_bytes: 1000000
+    compaction_keep_recent_tokens: 20000
+  target:
+    provider: synthetic
+    model: deterministic-pairwise
+    backend: synthetic
+    options: {}
+
+task:
+  adapter: classification
+  objective: >-
+    Improve the classification workflow using measured training evidence.
+    Diagnose source prompts, flow and helpers together. Learn a general rule
+    rather than copying task answers. Keep labels and human guidance out of
+    target execution messages. Complete the configured search budget.
+  options:
+    classes: [left, same, right]
+    dataset:
+      path: ./classification_data.jsonl
+      fields:
+        task_id: task_id
+        public_input: public_input
+        label: label
+        training_guidance: training_guidance
+    read_only_context:
+      target_contract: >-
+        Each public input contains synthetic left/right numeric observations.
+        final_score positive means left, negative means right, zero means same.
+        demo_model.compare is a protected synthetic service. Modify only the
+        authorized prompt, workflow and helper source; do not replace services.
+
+candidate:
+  kind: source
+  options:
+    setup:
+      factory: ./classification_demo.py:setup
+
+execution:
+  repeats: 1
+  workers: 2
+  timeout_seconds: 60
+  options:
+    executor:
+      factory: ./classification_demo.py:make_executor
+      inject:
+        scope: workspace
+        target_model: target_model
+
+search:
+  method: auto
+  iterations: 5
+  max_trials: 1000
+  max_tool_calls: 10000
+  controller_session_rollover: true
+  revision:
+    strategy: sequential-repair
+    max_revisions: 10
+  scoring:
+    quality_direction: maximize
+    quality_bounds: [0, 1]
+    quality_weight: 1
+    repair_weight: 1
+    extra_weight: 1
+    extra_mode: net-improvement
+  batches:
+    reflection_size: 2
+    extra_size: 2
+    module_selector: all
+    use_merge: false
+
+acceptance:
+  promotion: disabled
+
+# For an existing consumer, only replace these declared binding controls:
+# candidate.options.setup: {factory: your_binding:setup,
+#   returns: {workspace: 3, incumbent: 4, baseline: 1}}
+# task.options.dataset: {loader: your_binding:datasets, args: [train]}
+# execution.options.executor: {factory: your_binding:make_executor,
+#   inject: {scope: workspace, original: baseline, root: execution_dir, resume: resume}}
+# execution.options.model_identity can probe a frozen runtime without changing it:
+#   factory: your_binding:runtime_config
+#   fields:
+#     provider: [provider, provider]
+#     model: [provider, model]
+#     backend: [provider, provider]
+#     options.reasoning_effort: [reasoning_effort]
+# Declare matching models.target provider/model/backend/options explicitly.
+# A mismatch fails before measuring any tasks. Changing YAML cannot rewrite
+# an unchanged frozen executor; a caller binding must implement model injection.

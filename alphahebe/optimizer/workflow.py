@@ -21,6 +21,7 @@ from alphahebe.optimizer.contracts import OptimizerSessionResult, OptimizerTool
 from alphahebe.optimizer.frontier import coverage_frontier
 from alphahebe.runs.agent_events import AgentEventLog
 from alphahebe.search.revisions import resolve_revision_search
+from alphahebe.search.scoring import resolve_scoring
 from alphahebe.skills import load_skill
 
 _TEXT = {"type": "string", "minLength": 1}
@@ -36,7 +37,7 @@ def _object(properties):
 
 
 def _finite(value, name):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise ValueError(f"{name} must be finite numeric data")
     return float(value)
 
@@ -127,6 +128,7 @@ class AgentWorkflowOptimizer:
         controller_session_rollover=False,
         max_repair_attempts=None,
         search_config=None,
+        scoring_config=None,
         component_map=None,
         session_retry_limit=3,
     ):
@@ -166,6 +168,8 @@ class AgentWorkflowOptimizer:
         self.trial_timeout_s = trial_timeout_s
         self.gepa_config = gepa_config
         self.search_config = resolve_revision_search(search_config, max_repair_attempts)
+        self.explicit_scoring = scoring_config is not None
+        self.scoring_config = resolve_scoring(self.search_config, scoring_config)
         if type(session_retry_limit) is not int or session_retry_limit < 0:
             raise ValueError("session_retry_limit must be a nonnegative integer")
         self.session_retry_limit = session_retry_limit
@@ -186,9 +190,13 @@ class AgentWorkflowOptimizer:
         if gepa_config is not None:
             from alphahebe.optimizer.gepa import GEPASearchConfig, native_helpers
 
-            if not isinstance(gepa_config, GEPASearchConfig) or method == "meta-harness":
-                raise ValueError("gepa_config requires GEPA/auto and GEPASearchConfig")
-            native_helpers()
+            if not isinstance(gepa_config, GEPASearchConfig):
+                raise ValueError("gepa_config requires GEPASearchConfig")
+            if method == "meta-harness":
+                if gepa_config.use_merge:
+                    raise ValueError("Meta-Harness ordered search requires use_merge=False")
+            else:
+                native_helpers()
         if termination_mode == "controller" and (
             gepa_config is None or gepa_config.max_iterations is None
         ):
@@ -196,16 +204,18 @@ class AgentWorkflowOptimizer:
                 "controller termination requires GEPA ordered-batch mode with max_iterations"
             )
 
-        if self.search_config.strategy == "sequential-repair" and (
-            gepa_config is None
-            or gepa_config.preservation_batch_size < 1
-            or gepa_config.use_merge
-            or len(set(gepa_config.train_ids)) <= gepa_config.reflection_minibatch_size
-        ):
-            raise ValueError(
-                "sequential-repair requires ordered training batches, "
-                "extra audit tasks and use_merge=False"
-            )
+        if self.explicit_scoring and gepa_config is None:
+            raise ValueError("scoring_config requires ordered-batch search")
+        if self.search_config.strategy == "sequential-repair":
+            if gepa_config is None or gepa_config.use_merge:
+                raise ValueError(
+                    "sequential-repair requires ordered training batches and use_merge=False"
+                )
+            if self.scoring_config.requires_extra and (
+                gepa_config.preservation_batch_size < 1
+                or len(set(gepa_config.train_ids)) <= gepa_config.reflection_minibatch_size
+            ):
+                raise ValueError("Configured extra scoring requires extra audit tasks")
 
     @property
     def max_repair_attempts(self):
@@ -250,6 +260,7 @@ class AgentWorkflowOptimizer:
             "repair_acceptance_protocol": "training-output-checks-v2-strict",
             "max_repair_attempts": self.max_repair_attempts,
             "search_config": self.search_config.identity,
+            "scoring_config": self.scoring_config.identity,
             "component_map": self.component_map,
             "diagnosed_change_protocol": "component-and-training-comparison-v1",
             "durable_controller_protocol": "tool-receipts-v1",
@@ -258,11 +269,16 @@ class AgentWorkflowOptimizer:
         if self.gepa_config is not None:
             from alphahebe.methods.gepa.provenance import backend_identity
 
+            backend = (
+                {"protocol": "alphahebe.meta-ordered.v1"}
+                if self.method == "meta-harness"
+                else backend_identity()
+            )
             identity.update(
                 schema="alphahebe.agent-workflow.v7",
                 evaluation_unit="ordered-search-batch",
                 gepa_config=asdict(self.gepa_config),
-                gepa_backend=backend_identity(),
+                gepa_backend=backend,
                 component_order=list(self.adapter.files(incumbent)),
             )
         executed = False
@@ -320,7 +336,7 @@ class AgentWorkflowOptimizer:
                         else "All trials use the same complete search envelope. "
                     )
                     + "Never fabricate scores or use a legacy optimizer. "
-                    + self.search_config.guidance
+                    + self.search_config.guidance_for(self.scoring_config)
                     + (
                         "The controller owns termination: continue complete iterations until "
                         "begin_iteration or begin_meta_iteration reports budget_exhausted, "
@@ -597,6 +613,7 @@ class _ToolState:
             "method": self.owner.method,
             "evaluation_unit": "complete-search-envelope",
             "search_config": self.owner.search_config.identity,
+            "scoring_config": self.owner.scoring_config.identity,
             "candidates": {
                 name: {key: value for key, value in row.items() if key != "files"}
                 for name, row in self.rows.items()

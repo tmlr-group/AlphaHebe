@@ -27,18 +27,27 @@ def _object(properties):
 class AgentModelOptimizer:
     """Choose among complete caller-authorized recipes; never grant launch settings."""
 
-    def __init__(self, *, session, objective, max_tool_calls=128):
+    def __init__(self, *, session, objective, max_tool_calls=128, run_identity=None):
         if not isinstance(objective, str) or not objective.strip():
             raise ValueError("objective must be nonempty")
         if type(max_tool_calls) is not int or max_tool_calls < 1:
             raise ValueError("max_tool_calls must be a positive integer")
+        from alphahebe._internal.json_file import digest
+
+        if run_identity is not None and not isinstance(run_identity, dict):
+            raise TypeError("run_identity must be a mapping")
+        digest(run_identity)
+        self.run_identity = copy.deepcopy(run_identity)
         self.session, self.objective, self.max_calls = session, objective, max_tool_calls
         self.skills = (load_skill("model-training"), load_skill("diagnose"))
 
     @property
     def identity(self):
+        from alphahebe._internal.json_file import digest
+
         return {
             "schema": "alphahebe.agent-model-optimizer.v1",
+            **({"run_identity_digest": digest(self.run_identity)} if self.run_identity else {}),
             "session": copy.deepcopy(dict(self.session.identity)),
             "objective": self.objective,
             "max_tool_calls": self.max_calls,
