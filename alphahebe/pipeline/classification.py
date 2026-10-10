@@ -168,6 +168,7 @@ def create_classification_task(config, context):
         "feedback_identity",
         "read_only_context",
         "component_map",
+        "edit_policy",
     }
     if unknown:
         raise ValueError(f"Unknown classification task options: {sorted(unknown)}")
@@ -277,6 +278,7 @@ def create_classification_task(config, context):
         feedback_identity=feedback_identity,
         read_only_context={**scope.context(incumbent), **supplied_context},
         component_map=task.get("component_map"),
+        edit_policy=task.get("edit_policy"),
         promotion=promotion,
         identity=identity,
         candidate_kind="source",

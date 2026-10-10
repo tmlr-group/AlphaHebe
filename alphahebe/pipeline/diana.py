@@ -306,6 +306,7 @@ def create_diana_task(config, context):
             "mutation_policy",
             "read_only_context",
             "component_map",
+            "edit_policy",
         },
         "Diana setup result",
     )
@@ -428,6 +429,7 @@ def create_diana_task(config, context):
         feedback_identity=batches.identity,
         read_only_context=supplied.get("read_only_context", {}),
         component_map=supplied.get("component_map"),
+        edit_policy=supplied.get("edit_policy"),
         promotion=promote,
         identity=identity,
         selection_ids=tuple(splits["selection"]),

@@ -27,6 +27,7 @@ class WorkflowTask:
     identity: dict = field(default_factory=dict)
     selection_ids: tuple[str, ...] | None = None
     candidate_kind: str | None = None
+    edit_policy: dict | None = None
 
 
 @dataclass
