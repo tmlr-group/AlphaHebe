@@ -118,6 +118,7 @@ def _workflow_optimizer(config, task, session, journal):
         search_config=RevisionSearchConfig(**search["revision"]),
         scoring_config=ScoringConfig(**scoring),
         component_map=task.component_map,
+        edit_policy=task.edit_policy,
         read_only_context=task.read_only_context,
         termination_mode="controller",
         controller_session_rollover=search["controller_session_rollover"],

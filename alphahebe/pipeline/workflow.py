@@ -176,7 +176,14 @@ def create_workflow_task(config, context):
         raise TypeError("Workflow candidate factory returns an explicit mapping")
     require_keys(
         supplied,
-        {"incumbent", "artifact_adapter", "read_only_context", "component_map", "candidate_kind"},
+        {
+            "incumbent",
+            "artifact_adapter",
+            "read_only_context",
+            "component_map",
+            "candidate_kind",
+            "edit_policy",
+        },
         "workflow candidate factory result",
     )
     if supplied.get("candidate_kind") != config.candidate["kind"]:
@@ -253,6 +260,7 @@ def create_workflow_task(config, context):
         tuple(trials.rows),
         read_only_context=supplied.get("read_only_context", {}),
         component_map=supplied.get("component_map"),
+        edit_policy=supplied.get("edit_policy"),
         promotion=promotion,
         identity=identity,
         selection_ids=tuple(task["selection_ids"]) if "selection_ids" in task else None,

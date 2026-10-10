@@ -555,8 +555,10 @@ class GEPAToolState(_ToolState):
         if not isinstance(args["rationale"], str) or not args["rationale"].strip():
             raise ValueError("Proposal requires a rationale")
         alignment = self._alignment(args["diagnosis_id"], args["parent_id"], files)
+        text_edits = self._edit_audit(args["parent_id"], files, args, args["diagnosis_id"])
         name = self._store(args["parent_id"], files, args["rationale"], args["diagnosis_id"])
         self.rows[name]["diagnosis_alignment"] = alignment
+        self.rows[name]["edit_audit"] = text_edits
         return {
             "candidate_id": name,
             "artifact_digest": self.rows[name]["artifact_digest"],
