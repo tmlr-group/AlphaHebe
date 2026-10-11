@@ -498,15 +498,15 @@ class GEPAToolState(_ToolState):
             "method": "gepa",
             "before": [sum(self.rows[p]["per_task"][x] for x in ids) for p in (p1, p2)],
         }
-        name = self._store(p1, files, "Native system-aware component merge", None)
+        candidate = (
+            self.candidates[p1]
+            if files == self.rows[p1]["files"]
+            else self.owner.adapter.rebuild(self.candidates[p1], files)
+        )
+        name = self._store(p1, candidate, "Native system-aware component merge", None)
         return {**copy.deepcopy(self.pending), "candidate_id": name}
 
-    def _store(self, parent, files, rationale, diagnosis_id):
-        candidate = (
-            self.candidates[parent]
-            if files == self.rows[parent]["files"]
-            else self.owner.adapter.rebuild(self.candidates[parent], files)
-        )
+    def _store(self, parent, candidate, rationale, diagnosis_id):
         name = f"candidate-{len(self.candidates):04d}"
         self.candidates[name] = candidate
         self.rows[name] = {
@@ -554,9 +554,15 @@ class GEPAToolState(_ToolState):
             raise ValueError("Mutation changed an unselected component")
         if not isinstance(args["rationale"], str) or not args["rationale"].strip():
             raise ValueError("Proposal requires a rationale")
-        alignment = self._alignment(args["diagnosis_id"], args["parent_id"], files)
-        text_edits = self._edit_audit(args["parent_id"], files, args, args["diagnosis_id"])
-        name = self._store(args["parent_id"], files, args["rationale"], args["diagnosis_id"])
+        candidate = (
+            self.candidates[args["parent_id"]]
+            if files == original
+            else self.owner.adapter.rebuild(self.candidates[args["parent_id"]], files)
+        )
+        actual_files = self.owner.adapter.files(candidate)
+        alignment = self._alignment(args["diagnosis_id"], args["parent_id"], actual_files)
+        text_edits = self._edit_audit(args["parent_id"], actual_files, args, args["diagnosis_id"])
+        name = self._store(args["parent_id"], candidate, args["rationale"], args["diagnosis_id"])
         self.rows[name]["diagnosis_alignment"] = alignment
         self.rows[name]["edit_audit"] = text_edits
         return {
@@ -585,7 +591,7 @@ class GEPAToolState(_ToolState):
         ):
             raise ValueError("Revision changed an unselected component")
         return self._store(
-            self.pending["parent"], files, rationale, self.rows[source]["diagnosis_id"]
+            self.pending["parent"], candidate, rationale, self.rows[source]["diagnosis_id"]
         )
 
     def _evidence(self, args):

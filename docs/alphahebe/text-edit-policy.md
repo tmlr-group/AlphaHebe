@@ -47,7 +47,8 @@ reference membership, not the truth of the explanation. It introduces no held-ou
 feedback or extra evaluator/model calls.
 
 Each accepted edit retains parent/candidate hashes, text sizes, textual changes
-and its explanation in `edit_audit`. Revisions compare against their actual source
+and its explanation in `edit_audit`. Audits use the adapter's actual stored text
+view, so equivalent JSON formatting does not count as a rewrite. Revisions compare against their actual source
 version, not the original seed. GEPA and Meta-Harness use the same proposal/revision
 check; scoring, admission, component scheduling and workflow/tool scope do not
 change. Native GEPA merging reuses previously stored component texts and does not

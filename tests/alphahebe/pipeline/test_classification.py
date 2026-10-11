@@ -457,3 +457,104 @@ def test_identity_probe_can_inspect_the_composed_executor(tmp_path):
     _, task = bind(value)
     assert task.identity["target_model"]["model"] == "deterministic-pairwise"
     assert task.candidate_kind == "source"
+
+
+def test_yaml_classification_runs_extra_admission_and_caller_edit_policy(tmp_path):
+    import hashlib
+
+    import yaml
+
+    from alphahebe.pipeline.runtime import run_pipeline
+
+    value = recipe(tmp_path / "run")
+    value["task"]["options"]["edit_policy"] = {
+        "text_files": ["prompt.py"],
+        "rewrite_fraction": 0.01,
+        "instructions": "Explain prompt changes using the measured training evidence.",
+    }
+    value["search"].update(
+        method="meta-harness",
+        iterations=1,
+        max_trials=10,
+        controller_session_rollover=False,
+        revision={"strategy": "sequential-repair", "max_revisions": 0},
+        scoring={
+            "quality_direction": "maximize",
+            "quality_bounds": [0, 1],
+            "quality_weight": 1,
+            "repair_weight": 0,
+            "extra_weight": 1,
+            "extra_mode": "net-improvement",
+        },
+        batches={
+            "reflection_size": 3,
+            "extra_size": 3,
+            "module_selector": "all",
+            "use_merge": False,
+        },
+    )
+    path = tmp_path / "classification.yaml"
+    path.write_text(yaml.safe_dump(value))
+
+    class Session:
+        identity = {"backend": "constructed-yaml-classification-edit-policy"}
+
+        def run(self, prompt, *, system_prompt, skills, tools, on_event):
+            assert value["task"]["options"]["edit_policy"]["instructions"] in system_prompt
+            handlers = {tool.name: tool.handler for tool in tools}
+            handlers["evaluate_candidate"]({"candidate_id": "baseline"})
+            step = handlers["begin_meta_iteration"]({"parent_id": "baseline"})
+            refs = step["evidence"]["evidence_ids"]
+            diagnosis = handlers["record_diagnosis"](
+                {
+                    "candidate_id": "baseline",
+                    "evidence_ids": refs,
+                    "finding": "The baseline always predicts same.",
+                    "hypothesis": "Compare the public pairwise observations.",
+                    "proposed_change": "Replace the prompt policy with comparison.",
+                    "validation_plan": "Measure reflection and extra tasks.",
+                }
+            )["diagnosis_id"]
+            files = copy.deepcopy(handlers["read_candidate"]({"candidate_id": "baseline"})["files"])
+            files["prompt.py"] = "POLICY = 'compare'\n"
+            args = {
+                "parent_id": "baseline",
+                "files": files,
+                "diagnosis_id": diagnosis,
+                "rationale": "Use the public comparison rule",
+            }
+            rejected = handlers["propose_candidate"](args)
+            assert rejected["status"] == "rejected"
+            assert "edit_justifications" in rejected["error"]
+            args["edit_justifications"] = {
+                "prompt.py": {
+                    "affected_requirements": "Change the comparison policy.",
+                    "reason": "Measured non-equal inputs were classified as same.",
+                    "replacement_or_why_safe": "Use the comparison result for all classes.",
+                    "evidence_ids": refs,
+                }
+            }
+            candidate = handlers["propose_candidate"](args)["candidate_id"]
+            measured = handlers["evaluate_candidate"]({"candidate_id": candidate})
+            assert measured["admission"]["accepted"]
+            assert measured["search_score"]["extra_count"] == 3
+            assert measured["search_score"]["extra_net_fraction"] > 0
+            assert (
+                handlers["begin_meta_iteration"]({"parent_id": candidate})["reason"]
+                == "max_iterations"
+            )
+            return OptimizerSessionResult("done", {}, (), self.identity)
+
+    result = run_pipeline(path, session=Session())
+    assert result["selected"] == "candidate-0001"
+    assert result["search_score"] == 1
+    assert result["acceptance"]["status"] == "disabled"
+    record = json.loads((tmp_path / "run" / "private" / "search-result.json").read_text())
+    chosen = record["candidates"][result["selected"]]
+    assert chosen["search_score"]["extra_count"] == 3
+    assert (
+        chosen["edit_audit"]["files"]["prompt.py"]["after_sha256"]
+        == hashlib.sha256(chosen["files"]["prompt.py"].encode()).hexdigest()
+    )
+    assert DATA_READS == ["train"]
+    assert VALIDATION_READS == []
