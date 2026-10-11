@@ -184,3 +184,83 @@ def test_revision_checks_actual_source_before_storing_a_new_artifact():
     assert audit["after_characters"] == len(BEFORE["instructions.txt"])
     assert audit["deleted_blocks"][0]["text"] == "Keep tools."
     assert row["repair_of"] == source
+
+
+@pytest.mark.parametrize("method", ["meta-harness", "gepa"])
+@pytest.mark.parametrize("change", ["addition", "replacement"])
+def test_ordered_configuration_audit_matches_normalized_artifact(method, change):
+    import hashlib
+    import json
+
+    from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
+    from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
+    from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
+    from alphahebe.optimizer.gepa import GEPASearchConfig, GEPAToolState
+
+    if method == "gepa":
+        pytest.importorskip("gepa")
+    native = ConfigurationArtifactAdapter(
+        None,
+        "audit-test",
+        policy=StructuredMutationPolicy(frozenset({ConfigSelector(("config", "prompt"))})),
+    )
+    adapter = ConfigurationFileAdapter(native, native.validate_artifact)
+    before = {
+        "name": "demo",
+        "version": "1",
+        "config": {"prompt": "Keep identity. Check location.", "other": "Read only"},
+    }
+    after = copy.deepcopy(before)
+    if change == "addition":
+        after["config"]["prompt"] += " Check date."
+    else:
+        after["config"]["prompt"] = "Use effective validity."
+    owner = AgentWorkflowOptimizer(
+        method=method,
+        session=None,
+        artifact_adapter=adapter,
+        objective="Improve",
+        gepa_config=GEPASearchConfig(("train",), ("selection",), use_merge=False),
+        edit_policy={
+            "text_files": ["agent.json"],
+            "rewrite_fraction": 0.3 if change == "addition" else 0.01,
+        },
+    )
+    state = GEPAToolState(owner, before, TrialBudget(10), Runner())
+    state.iteration = 0
+    state.pending = {
+        "parent": "baseline",
+        "parents": ["baseline"],
+        "kind": "reflection",
+        "components": ["agent.json"],
+    }
+    state.diagnoses["diagnosis-1"] = {
+        "candidate_id": "baseline",
+        "iteration": 0,
+        "evidence_ids": ["training/1"],
+    }
+    args = {
+        "parent_id": "baseline",
+        "files": {"agent.json": json.dumps(after, indent=2)},
+        "diagnosis_id": "diagnosis-1",
+        "rationale": "Apply the measured hypothesis",
+    }
+    tool = {tool.name: tool for tool in state.tools()}["propose_candidate"]
+    if change == "replacement":
+        assert tool.handler(args)["status"] == "rejected"
+        assert len(state.candidates) == 1
+        args["edit_justifications"] = {"agent.json": explanation()}
+    result = tool.handler(args)
+    assert "candidate_id" in result, result
+    row = state.rows[result["candidate_id"]]
+    audit = row["edit_audit"]["files"]["agent.json"]
+    assert row["files"] == adapter.files(after)
+    assert state.candidates[result["candidate_id"]] == after
+    assert (
+        audit["before_sha256"]
+        == hashlib.sha256(adapter.files(before)["agent.json"].encode()).hexdigest()
+    )
+    assert audit["after_sha256"] == hashlib.sha256(row["files"]["agent.json"].encode()).hexdigest()
+    if change == "addition":
+        assert audit["rewritten_fraction"] == 0
+        assert not audit["justification_required"]

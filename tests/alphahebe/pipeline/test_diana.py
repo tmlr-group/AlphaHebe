@@ -277,7 +277,7 @@ def test_unsupported_diana_capabilities_are_rejected_before_execution(tmp_path, 
 
 
 def test_real_native_diana_source_yaml_runs_isolated_versions_without_agreement(tmp_path):
-    pytest.importorskip("alphadiana")
+    pytest.importorskip("alphadiana.harness.base")
     active = tmp_path / "active"
     active.mkdir()
     original = source_program(0)
@@ -395,6 +395,7 @@ def test_diana_completed_run_cannot_reseed_a_missing_baseline_marker(tmp_path):
 
 
 def test_evox_projection_bridge_preserves_safe_metrics_and_search_authority(tmp_path):
+    pytest.importorskip("alphadiana.harness.base")
     from alphahebe.integrations.diana.execution import EvaluationEnvelope
     from alphahebe.pipeline.diana import evox_training_projection, training_projection
 
@@ -445,3 +446,43 @@ def test_evox_projection_bridge_preserves_safe_metrics_and_search_authority(tmp_
     for factory in (training_projection, evox_training_projection):
         with pytest.raises(ValueError, match="Only search"):
             factory(collector=collector, executor=executor)
+
+
+@pytest.mark.parametrize("installation", ["missing", "empty-submodule"])
+def test_optional_diana_tests_skip_without_an_installed_runtime(tmp_path, installation):
+    import sys
+    from pathlib import Path
+
+    # A checkout without initialized submodules exposes an importable namespace,
+    # so importing the package name alone is not evidence of an installed runtime.
+    script = """
+import importlib.abc
+import importlib.machinery
+import sys
+import pytest
+
+class MissingRuntime(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'alphadiana' and sys.argv[1] == 'empty-submodule':
+            spec = importlib.machinery.ModuleSpec(fullname, None, is_package=True)
+            spec.submodule_search_locations = [sys.argv[2]]
+            return spec
+        if fullname == 'alphadiana' or fullname.startswith('alphadiana.'):
+            raise ModuleNotFoundError(fullname, name=fullname)
+
+sys.meta_path.insert(0, MissingRuntime())
+sys.exit(pytest.main([
+    sys.argv[3], '-q', '-k',
+    'test_real_native_diana_source_yaml_runs_isolated_versions_without_agreement '
+    'or test_evox_projection_bridge_preserves_safe_metrics_and_search_authority',
+]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, installation, str(tmp_path), str(Path(__file__).resolve())],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 skipped" in result.stdout

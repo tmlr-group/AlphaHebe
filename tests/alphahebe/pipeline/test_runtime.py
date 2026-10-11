@@ -105,6 +105,13 @@ def test_yaml_numeric_pipeline_full_revisions_and_receipt_only_resume(tmp_path, 
     assert result["trials_used"] == 6
     assert result["acceptance"]["status"] == "passed"
     assert session.calls == 1
+    record = json.loads((tmp_path / "run" / "private" / "search-result.json").read_text())
+    proposed = [row for row in record["candidates"].values() if row.get("parent")]
+    assert proposed
+    for row in proposed:
+        assert row["edit_audit"]["files"] == {}
+        assert row["search_score"]["extra_count"] is None
+        assert row["preservation_audit"]["status"] == "not_run"
     data["run"]["resume"] = True
     path.write_text(yaml.safe_dump(data))
     replay = run_pipeline(path, session=session)
