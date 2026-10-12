@@ -11,18 +11,16 @@ integration's scope.
 
 ### Host process execution
 
-The process patch targets Diana's `release` and Hebe's PR #15 branch
-`feat/unified-baseline`. The delivery branches are
-`codex/release-process-minimal` and `codex/pr15-process-minimal`; they must be
-published before another machine can fetch them. Publish Diana first so Hebe's
-submodule commit is available. Do not substitute either repository's latest
-`main` for this paired checkout.
+Use Hebe's PR #15 branch `feat/unified-baseline` with its pinned Diana commit,
+which is published on Diana's `release`. Do not substitute either repository's
+latest `main`, or update the submodule to a floating branch tip.
 
-After publication, fetch the Hebe delivery branch and initialize its exact pins:
+Fetch the Hebe branch and initialize its exact pins:
 
 ```bash
-git fetch origin codex/pr15-process-minimal
-git switch --track origin/codex/pr15-process-minimal
+git fetch origin feat/unified-baseline
+git switch feat/unified-baseline
+git pull --ff-only origin feat/unified-baseline
 git submodule update --init alphadiana
 # Only model training needs Apollo and its pinned verl:
 git submodule update --init --recursive alphaapollo
