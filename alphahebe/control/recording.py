@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Literal
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactVersion
 from alphahebe.control.contracts import EvidenceCollector
 from alphahebe.evidence import ExecutionEvidence
@@ -35,7 +36,10 @@ class RepositoryEvidenceCollector:
         self._envelope = dict(envelope)
         self._execution_ids: dict[str, str] = {}
 
-    def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:
+    def collect(
+        self, version: ArtifactVersion, candidate_id: str, *, timeout_s: float | None = None
+    ) -> ExecutionEvidence:
+        deadline = Deadline(timeout_s)
         reservation = self._repository.reserve_execution(
             run_id=self._run_id,
             artifact_version_id=version.version_id,
@@ -57,7 +61,7 @@ class RepositoryEvidenceCollector:
             )
         self._execution_ids[candidate_id] = execution.execution_id
         try:
-            evidence = self._collector.collect(version, candidate_id)
+            evidence = self._collector.collect(version, candidate_id, **deadline.kwargs())
             _validate_evidence_identity(evidence, version, candidate_id)
             evidence_digest = _evidence_digest(evidence)
         except BaseException as exc:

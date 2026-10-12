@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
@@ -44,6 +45,7 @@ class EvaluationEnvelope:
     public_metadata_keys: tuple[str, ...] = ()
     timeout_seconds: float = 120.0
     credential_env: dict[str, str] = field(default_factory=dict, repr=False)
+    scorer_credential_env: dict[str, str] = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
         forbidden = {
@@ -82,10 +84,27 @@ class EvaluationEnvelope:
             raise ValueError(
                 "credential_env may only inject credential fields, not artifact settings"
             )
+        if any(not name.isidentifier() for name in self.scorer_credential_env.values()):
+            raise ValueError("Scorer credential references must name environment variables")
+        if set(self.scorer_credential_env) - {
+            "api_key",
+            "token",
+            "password",
+            "authorization",
+            "secret",
+        }:
+            raise ValueError(
+                "scorer_credential_env may only inject credential fields, not evaluator settings"
+            )
         object.__setattr__(self, "imports", tuple(self.imports))
         object.__setattr__(self, "public_metadata_keys", tuple(self.public_metadata_keys))
         object.__setattr__(self, "configuration", freeze_mapping(self.configuration))
         object.__setattr__(self, "credential_env", freeze_mapping(self.credential_env))
+        object.__setattr__(
+            self,
+            "scorer_credential_env",
+            freeze_mapping(self.scorer_credential_env),
+        )
 
     def public_identity(self) -> dict:
         # Digests identify protected data without persisting it in public history.
@@ -97,6 +116,7 @@ class EvaluationEnvelope:
             "public_metadata_keys": list(self.public_metadata_keys),
             "timeout_seconds": self.timeout_seconds,
             "credential_env_names": dict(self.credential_env),
+            "scorer_credential_env_names": dict(self.scorer_credential_env),
         }
 
 
@@ -122,7 +142,10 @@ class DianaExecutor:
         }
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
 
-    def execute(self, payload: ArtifactPayload, *, candidate_id: str) -> ExecutionEvidence:
+    def execute(
+        self, payload: ArtifactPayload, *, candidate_id: str, timeout_s: float | None = None
+    ) -> ExecutionEvidence:
+        deadline = Deadline(timeout_s)
         material = DianaAgentConfigCodec().load(payload)
         if material["name"] in {"pi", "deepseek_harness"} and {
             "candidate_root",
@@ -131,22 +154,44 @@ class DianaExecutor:
             "_execution_id",
         }.intersection(material["config"]):
             raise ValueError("Native plugin sources require the CAS-backed source executor")
-        return self._execute_material(payload, material, candidate_id=candidate_id)
+        return self._execute_material(
+            payload, material, candidate_id=candidate_id, **deadline.kwargs()
+        )
 
     def _execute_material(
-        self, payload: ArtifactPayload, material: dict, *, candidate_id: str
+        self,
+        payload: ArtifactPayload,
+        material: dict,
+        *,
+        candidate_id: str,
+        timeout_s: float | None = None,
     ) -> ExecutionEvidence:
-        evidence, _ = self._run_material(payload, material, candidate_id=candidate_id)
+        evidence, _ = self._run_material(
+            payload, material, candidate_id=candidate_id, timeout_s=timeout_s
+        )
         return evidence
 
     def _run_material(
-        self, payload: ArtifactPayload, material: dict, *, candidate_id: str
+        self,
+        payload: ArtifactPayload,
+        material: dict,
+        *,
+        candidate_id: str,
+        timeout_s: float | None = None,
     ) -> tuple[ExecutionEvidence, dict | None]:
         """Private capture boundary; raw evaluator records never reach search methods.
 
         Training integrations may project explicitly authorized training samples
         here. Ordinary evaluation returns only the narrow ExecutionEvidence above.
         """
+        Deadline(timeout_s)
+        deadline = Deadline(
+            min(self.envelope.timeout_seconds, timeout_s)
+            if timeout_s is not None
+            else self.envelope.timeout_seconds
+        )
+        started = time.monotonic()
+
         if not _EXECUTION_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe label")
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
@@ -172,9 +217,17 @@ class DianaExecutor:
                     f"Required credential environment variable {env_name} is unavailable"
                 )
             material["config"][field_name] = value
+        scorer_credentials = {}
+        for field_name, env_name in self.envelope.scorer_credential_env.items():
+            value = os.environ.get(env_name)
+            if not value:
+                raise ValueError(
+                    f"Required scorer credential environment variable {env_name} is unavailable"
+                )
+            scorer_credentials[field_name] = value
+        request["scorer_credentials"] = scorer_credentials
         with request_path.open("x") as output:
             output.write(canonical_bytes(request).decode())
-        started = time.monotonic()
         process_env = {
             key: value
             for key, value in os.environ.items()
@@ -208,7 +261,17 @@ class DianaExecutor:
                     start_new_session=True,
                 )
                 try:
-                    returncode = process.wait(timeout=self.envelope.timeout_seconds)
+                    wait_timeout = deadline.kwargs()["timeout_s"]
+                    (destination / "execution.json").write_text(
+                        json.dumps(
+                            {
+                                "envelope_timeout_seconds": self.envelope.timeout_seconds,
+                                "requested_timeout_seconds": timeout_s,
+                                "worker_timeout_seconds": wait_timeout,
+                            }
+                        )
+                    )
+                    returncode = process.wait(timeout=wait_timeout)
                 except BaseException:
                     if process.poll() is None:
                         if os.name == "posix":
@@ -326,10 +389,14 @@ class DianaEvidenceCollector:
         self.repository = repository
         self.executor = executor
 
-    def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:
+    def collect(
+        self, version: ArtifactVersion, candidate_id: str, *, timeout_s: float | None = None
+    ) -> ExecutionEvidence:
+        deadline = Deadline(timeout_s)
         if self.repository.get_version(version.version_id) != version:
             raise ValueError("Artifact version identity mismatch")
         return self.executor.execute(
             self.repository.load_payload(version.version_id),
             candidate_id=candidate_id,
+            **deadline.kwargs(),
         )

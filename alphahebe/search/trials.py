@@ -29,7 +29,14 @@ class SearchTrialRunner(Protocol[CandidateT]):
     @property
     def trials_used(self) -> int: ...
 
-    def run(self, candidate: CandidateT, *, candidate_id: str) -> SearchTrialFeedback: ...
+    def run(
+        self,
+        candidate: CandidateT,
+        *,
+        candidate_id: str,
+        parent_id: str | None = None,
+        timeout_s: float | None = None,
+    ) -> SearchTrialFeedback: ...
 
 
 __all__ = ["SearchTrialRunner", "TrialBudget"]

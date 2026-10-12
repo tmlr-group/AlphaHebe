@@ -47,10 +47,12 @@ upstream smoke, set `ALPHAHEBE_AFLOW_ROOT` to that checkout and run
 `python -m pytest tests/integrations/diana/test_aflow.py -q`.
 
 Credentials are referenced by environment-variable **names** in an evaluator-owned
-`EvaluationEnvelope.credential_env`, for example `api_key: OPENAI_API_KEY`. Values
-are injected into a private launch request and that request is removed on exit.
-Never put credentials in candidate config or source files. Unknown evaluator
-settings fail through Diana's native configuration rather than being ignored.
+`EvaluationEnvelope.credential_env`, for example `api_key: OPENAI_API_KEY`. A scorer
+that calls a separate service uses `EvaluationEnvelope.scorer_credential_env`.
+Values are injected into a private launch request and that request is removed on
+exit. Never put credentials in candidate config or source files. Unknown evaluator
+settings fail through Diana's native configuration rather than being ignored. See
+[benchmark integrations](benchmarks.md) for the protected HLE judge path.
 
 ## Hard-coded/source-based targets
 

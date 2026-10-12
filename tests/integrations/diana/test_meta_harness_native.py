@@ -1,0 +1,163 @@
+"""Basic Meta-Harness on actual Pi containers; optional live Codex proposer."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from alphahebe.integrations.diana.optimize import run
+from alphahebe.methods.meta_harness.contracts import CodeProposal
+from alphahebe.runs import RunRepository
+from tests.integrations.diana.test_native_harness import IMAGE, load_demo
+
+
+@pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real Pi integration")
+@pytest.mark.parametrize("live_codex", [False, True])
+def test_native_population_search_resume_and_source_free_replay(tmp_path, live_codex):
+    if live_codex and not os.environ.get("ALPHAHEBE_CODEX_SMOKE"):
+        pytest.skip("Set ALPHAHEBE_CODEX_SMOKE=1 to spend one bounded Codex proposal")
+    demo = load_demo()
+    source = tmp_path / "source"
+    source.mkdir()
+    original = demo.module_source("pi", "BASELINE")
+    (source / "candidate.ts").write_text(original)
+    demo.git(source, "init")
+    demo.git(source, "add", "candidate.ts")
+    demo.git(
+        source,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "Pi extension baseline fixture",
+    )
+
+    def evaluation(authority):
+        return {
+            "configuration": {
+                "benchmark_name": "custom",
+                "scorer_name": "exact_match",
+                "task_retries": 0,
+                "benchmark_config": {
+                    "problems": [
+                        {
+                            "id": authority,
+                            "problem": f"{authority}: Use the shell to read marker.txt. "
+                            "Answer 1 if it "
+                            "contains CANDIDATE_GOOD, otherwise 0. Return only that number.",
+                            "answer": "1",
+                        }
+                    ]
+                },
+            },
+            "timeout_seconds": 120,
+        }
+
+    class FixtureProposer:
+        identity = {"provider": "constructed-source-proposal"}
+        calls = 0
+
+        def propose(self, request):
+            self.calls += 1
+            assert "heldout" not in json.dumps(request.observations)
+            if self.calls == 1:
+                return CodeProposal("baseline", {"forbidden.ts": "invalid"}, "First hypothesis", {})
+            rejected = request.observations[-1]
+            assert rejected["status"] == "rejected"
+            assert rejected["rationale"] == "First hypothesis"
+            assert "allowlisted" in rejected["rejection_reason"]
+            assert set(request.population) == {"baseline"}
+            return CodeProposal(
+                "baseline",
+                {"candidate.ts": demo.module_source("pi", "CANDIDATE_GOOD")},
+                "Change marker to satisfy training requirement",
+                {},
+            )
+
+    proposer = None if live_codex else FixtureProposer()
+    output = tmp_path / "run"
+    with demo.fixture_server() as (endpoint, requests):
+        config = {
+            "method": "meta_harness",
+            "max_trials": 2 if live_codex else 3,
+            "artifact": {
+                "kind": "source",
+                "workspace": str(source),
+                "revision": demo.git(source, "rev-parse", "HEAD"),
+                "entrypoint": "candidate.ts",
+                "agent": {
+                    "name": "pi",
+                    "version": "fixture-v1",
+                    "config": {
+                        "image": IMAGE,
+                        "api_base": endpoint,
+                        "model": "fixture-v1",
+                        "timeout": 60,
+                        "system_prompt": "Use the shell to inspect marker.txt.",
+                    },
+                },
+            },
+            "search": evaluation("train"),
+            "promotion": evaluation("heldout"),
+            "optimizer": {
+                "iterations": 1 if live_codex else 2,
+                "objective": "Improve this Pi extension: in session_start write CANDIDATE_GOOD "
+                "to /work/marker.txt. Only candidate.ts may change. "
+                "Keep the extension valid; the evaluator runs externally.",
+                "proposer": {
+                    "model": os.environ.get("ALPHAHEBE_CODEX_MODEL", "gpt-5.6-sol"),
+                    "base_url": os.environ.get(
+                        "ALPHAHEBE_CODEX_BASE_URL", "http://127.0.0.1:8317/v1"
+                    ),
+                    "api_key_env": "ALPHAHEBE_CODEX_KEY",
+                    "timeout_seconds": 180,
+                    "reasoning_effort": "medium",
+                },
+            },
+        }
+        if live_codex and os.environ.get("ALPHAHEBE_CODEX_AUTH_FILE"):
+            options = config["optimizer"]["proposer"]
+            options.pop("base_url")
+            options.pop("api_key_env")
+            options["auth_file"] = os.environ["ALPHAHEBE_CODEX_AUTH_FILE"]
+        if live_codex and os.environ.get("ALPHAHEBE_CODEX_PROXY_ENV"):
+            config["optimizer"]["proposer"]["proxy_env"] = os.environ["ALPHAHEBE_CODEX_PROXY_ENV"]
+        result = run(config, output, proposer=proposer)
+        assert result["promoted"] and result["trial_count"] == 2
+        assert (source / "candidate.ts").read_text() == original
+        repository = RunRepository(output / "history")
+        versions = repository.list_versions("meta_harness")
+        assert len(versions) == 4  # seed, measured baseline, child, gate candidate
+        assert versions[2].parent_version_id == versions[1].version_id
+        before = len(requests)
+        shutil.rmtree(source)
+        assert run(config, output, resume=True, proposer=proposer) == result
+        assert len(requests) == before
+        if proposer:
+            assert proposer.calls == 2
+        replay = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "alphahebe.integrations.diana.replay",
+                str(repository.root),
+                result["selected_execution"],
+                str(output / "private/promotion.json"),
+                "--output",
+                str(tmp_path / "replay"),
+                "--key",
+                "native-selected",
+                "--trust-source",
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        assert replay.returncode == 0, replay.stderr
+        assert json.loads(replay.stdout)["status"] == "complete"
