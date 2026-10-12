@@ -129,7 +129,7 @@ def test_single_task_numeric_full_chain_can_select_earliest_best(method, directi
         step = (
             tools["begin_iteration"]({})
             if method == "gepa"
-            else tools["begin_meta_iteration"]({"parent_id": "baseline"})
+            else tools["begin_parent_iteration"]({"parent_id": "baseline"})
         )
         candidate = proposal(tools, step, values[1])
         result = tools["evaluate_candidate"]({"candidate_id": candidate})
@@ -164,11 +164,11 @@ def test_direct_meta_harness_does_not_import_native_gepa(monkeypatch):
     def unavailable():
         pytest.fail("Meta-Harness must not request optional native GEPA helpers")
 
-    monkeypatch.setattr("alphahebe.optimizer.gepa.native_helpers", unavailable)
+    monkeypatch.setattr("alphahebe.optimizer._policy_backend.native_helpers", unavailable)
 
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        candidate = proposal(tools, tools["begin_meta_iteration"]({"parent_id": "baseline"}), 80)
+        candidate = proposal(tools, tools["begin_parent_iteration"]({"parent_id": "baseline"}), 80)
         assert tools["evaluate_candidate"]({"candidate_id": candidate})["admission"]["accepted"]
         tools["finish"]({"candidate_id": candidate, "reason": "Better measured numeric output"})
 
@@ -190,7 +190,7 @@ def test_stochastic_original_extra_baseline_is_frozen_across_interrupted_replay(
 
     def initial(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
         candidate = proposal(tools, step, 70)
         first_result.update(tools["evaluate_candidate"]({"candidate_id": candidate}))
         raise KeyboardInterrupt("Constructed interruption after measured first draft")
@@ -203,7 +203,7 @@ def test_stochastic_original_extra_baseline_is_frozen_across_interrupted_replay(
         assert parent_score["extra_before_quality"] == 10
         assert measured["search_selection"]["selected"] == "candidate-0001"
         assert (
-            tools["begin_meta_iteration"]({"parent_id": "baseline"})["reason"] == "max_iterations"
+            tools["begin_parent_iteration"]({"parent_id": "baseline"})["reason"] == "max_iterations"
         )
 
     def owner(script, resume=False):
@@ -268,7 +268,7 @@ def test_required_repair_checks_rejected_before_candidate_execution():
 
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
         diagnosis = tools["record_diagnosis"](
             {
                 "candidate_id": "baseline",

@@ -328,7 +328,7 @@ def test_optimizer_lifecycle_uses_configured_classification_binding(tmp_path):
         def run(self, prompt, *, system_prompt, skills, tools, on_event):
             handlers = {tool.name: tool.handler for tool in tools}
             handlers["evaluate_candidate"]({"candidate_id": "baseline"})
-            step = handlers["begin_meta_iteration"]({"parent_id": "baseline"})
+            step = handlers["begin_parent_iteration"]({"parent_id": "baseline"})
             diagnosis = handlers["record_diagnosis"](
                 {
                     "candidate_id": "baseline",
@@ -349,7 +349,7 @@ def test_optimizer_lifecycle_uses_configured_classification_binding(tmp_path):
             )["candidate_id"]
             handlers["evaluate_candidate"]({"candidate_id": candidate})
             assert (
-                handlers["begin_meta_iteration"]({"parent_id": candidate})["reason"]
+                handlers["begin_parent_iteration"]({"parent_id": candidate})["reason"]
                 == "max_iterations"
             )
             return OptimizerSessionResult("done", {}, (), self.identity)
@@ -493,6 +493,9 @@ def test_yaml_classification_runs_extra_admission_and_caller_edit_policy(tmp_pat
             "use_merge": False,
         },
     )
+    # This fixture starts from a compiled recipe. Re-declare the equivalent
+    # legacy input at the boundary rather than mixing two authorities.
+    value.pop("strategies")
     path = tmp_path / "classification.yaml"
     path.write_text(yaml.safe_dump(value))
 
@@ -503,7 +506,7 @@ def test_yaml_classification_runs_extra_admission_and_caller_edit_policy(tmp_pat
             assert value["task"]["options"]["edit_policy"]["instructions"] in system_prompt
             handlers = {tool.name: tool.handler for tool in tools}
             handlers["evaluate_candidate"]({"candidate_id": "baseline"})
-            step = handlers["begin_meta_iteration"]({"parent_id": "baseline"})
+            step = handlers["begin_parent_iteration"]({"parent_id": "baseline"})
             refs = step["evidence"]["evidence_ids"]
             diagnosis = handlers["record_diagnosis"](
                 {
@@ -540,7 +543,7 @@ def test_yaml_classification_runs_extra_admission_and_caller_edit_policy(tmp_pat
             assert measured["search_score"]["extra_count"] == 3
             assert measured["search_score"]["extra_net_fraction"] > 0
             assert (
-                handlers["begin_meta_iteration"]({"parent_id": candidate})["reason"]
+                handlers["begin_parent_iteration"]({"parent_id": candidate})["reason"]
                 == "max_iterations"
             )
             return OptimizerSessionResult("done", {}, (), self.identity)

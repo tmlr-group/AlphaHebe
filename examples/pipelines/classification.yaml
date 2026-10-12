@@ -66,7 +66,6 @@ execution:
         target_model: target_model
 
 search:
-  method: auto
   iterations: 5
   max_trials: 1000
   max_tool_calls: 10000
@@ -83,9 +82,6 @@ search:
     extra_mode: net-improvement
   batches:
     reflection_size: 2
-    extra_size: 2
-    module_selector: all
-    use_merge: false
 
 acceptance:
   promotion: disabled
@@ -106,3 +102,28 @@ acceptance:
 # Declare matching models.target provider/model/backend/options explicitly.
 # A mismatch fails before measuring any tasks. Changing YAML cannot rewrite
 # an unchanged frozen executor; a caller binding must implement model injection.
+
+# Module-owned capabilities; choices are fixed by the caller.
+strategies:
+  diagnosis:
+    component_targets: true
+    evidence_page_size: null
+  mutation:
+    component_selection: all
+    rotate_cursor: false
+    instructions: ''
+  acceptance:
+    output_checks: true
+    extra_size: 2
+  search:
+    parent_selection: coverage
+    batch_sampling: epoch-shuffled
+    frontier_reduction: true
+    admission: strict-improvement
+    merge: false
+  choices:
+  - id: coverage
+  - id: agent
+    search:
+      parent_selection: agent
+      admission: exploration

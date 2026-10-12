@@ -29,16 +29,36 @@ execution:
     executor:
       factory: numeric_demo.py:executor
 search:
-  method: meta-harness
   iterations: 1
   max_trials: 6
   max_tool_calls: 64
   revision: {strategy: sequential-repair, max_revisions: 2}
   scoring: {quality_direction: minimize}
-  batches: {reflection_size: 1, extra_size: 0, use_merge: false}
+  batches: {reflection_size: 1}
 acceptance:
   promotion: independent
   options:
     promotion:
       factory: numeric_demo.py:promotion
       inject: {result: result, scoring: scoring}
+
+# Module-owned capabilities; choices are fixed by the caller.
+strategies:
+  diagnosis:
+    component_targets: true
+    evidence_page_size: null
+  mutation:
+    component_selection: all
+    rotate_cursor: true
+    instructions: ''
+  acceptance:
+    output_checks: true
+    extra_size: 0
+  search:
+    parent_selection: agent
+    batch_sampling: seeded-shuffle
+    frontier_reduction: false
+    admission: exploration
+    merge: false
+  choices:
+  - id: agent

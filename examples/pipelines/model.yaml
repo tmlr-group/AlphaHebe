@@ -97,7 +97,7 @@ execution:
     # Or provide model_identity: {factory: your_project.model_bindings:model_identity}
 
 search:
-  method: model
+  kind: model
   iterations: 2  # Maximum dispatched training jobs, including repair revisions.
   max_trials: 3  # Maximum authorized search evaluations; promotion is separate.
   max_tool_calls: 128

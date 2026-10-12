@@ -1,0 +1,194 @@
+"""Capability combinations, preflight and deterministic search behavior."""
+
+import ast
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from alphahebe.optimizer.batched import BatchSearchConfig, BatchToolState
+from alphahebe.optimizer.features import parse_features
+from alphahebe.optimizer.legacy import GEPASearchConfig, compile_legacy
+from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.pipeline.config import PipelineConfigError, parse_pipeline_config
+from alphahebe.search import RevisionSearchConfig, TrialBudget
+from alphahebe.search.scoring import ScoringConfig
+from tests.alphahebe.optimizer.strategy_fixture import BatchTrials, Components, Session
+from tests.alphahebe.pipeline.test_config import recipe
+
+
+def config(**search):
+    return {
+        "mutation": {"component_selection": "all"},
+        "search": {"parent_selection": "agent", **search},
+    }
+
+
+def diagnosis(tools, step):
+    return tools["record_diagnosis"](
+        {
+            "candidate_id": step["parent"],
+            "evidence_ids": step["evidence"]["evidence_ids"],
+            "finding": "A constructed candidate can test the current admission rule.",
+            "hypothesis": "The replacement leaves the measured quality unchanged.",
+            "proposed_change": "Replace an allowed component.",
+            "validation_plan": "Independently execute the frozen paired batch.",
+        }
+    )["diagnosis_id"]
+
+
+@pytest.mark.parametrize(
+    "admission,accepted", [("strict-improvement", False), ("exploration", True)]
+)
+def test_agent_parent_epoch_sampler_and_admission_are_independent(admission, accepted):
+    pytest.importorskip("gepa")
+    features = parse_features(config(batch_sampling="epoch-shuffled", admission=admission))
+    runner = BatchTrials(lambda candidate, task: 0.5)
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
+        candidate = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "diagnosis_id": diagnosis(tools, step),
+                "files": {"a": "changed", "b": "seed"},
+                "rationale": "Test a measured tie",
+            }
+        )["candidate_id"]
+        result = tools["evaluate_candidate"]({"candidate_id": candidate})
+        assert result["admission"]["accepted"] is accepted
+        assert tools["begin_iteration"]({})["reason"] == "max_iterations"
+
+    result = AgentWorkflowOptimizer(
+        features=features,
+        batch_config=BatchSearchConfig(("x", "y"), ("held",), 2, max_iterations=1),
+        session=Session(script),
+        artifact_adapter=Components(),
+        objective="Test independent features",
+        termination_mode="controller",
+    ).optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(6), run_trial=runner)
+    assert runner.calls[1][1] == runner.calls[2][1]
+    assert runner.trials_used == (4 if accepted else 3)
+    assert result.search_record["accepted"] == (
+        ["baseline", "candidate-0001"] if accepted else ["baseline"]
+    )
+    assert result.search_record["selected"] == "baseline"
+
+
+@pytest.mark.parametrize("method", ["gepa", "meta-harness", "auto"])
+def test_legacy_protocol_expands_to_same_explicit_feature_recipe(method):
+    old = GEPASearchConfig(("a", "b"), ("held",), 1, use_merge=False)
+    features, batch = compile_legacy(method, old)
+    data = recipe()
+    data["search"] = {"method": method, "batches": {"reflection_size": 1}}
+    legacy = parse_pipeline_config(data)
+    explicit = deepcopy(data)
+    explicit["search"].pop("method")
+    explicit["strategies"] = {
+        key: value for key, value in features.identity.items() if key != "schema"
+    }
+    # YAML accepts lists, while direct immutable Python records use tuples.
+    import json
+
+    explicit["strategies"] = json.loads(json.dumps(explicit["strategies"]))
+    compiled = parse_pipeline_config(explicit)
+    assert compiled.identity == legacy.identity
+    assert "method" not in compiled.search
+    assert batch.train_ids == old.train_ids
+
+
+@pytest.mark.parametrize(
+    "features,message",
+    [
+        ({"search": {"parent_selection": "agent", "merge": True}}, "coverage"),
+        (
+            {"search": {"parent_selection": "coverage", "merge": True}},
+            "strict-improvement",
+        ),
+        ({"mutation": {"component_selection": "round_robin"}}, "rotate_cursor"),
+        ({"diagnosis": {"evidence_page_size": 0}}, "positive integer"),
+        ({"acceptance": {"extra_size": True}}, "nonnegative integer"),
+        ({"search": {"admission": "unknown"}}, "admission"),
+        ({"choices": [{"id": "a"}, {"id": "a"}]}, "unique"),
+        (
+            {"choices": [{"id": "a"}, {"id": "b", "search": {"batch_sampling": "epoch-shuffled"}}]},
+            "continuity",
+        ),
+        (
+            {"choices": [{"id": "a"}, {"id": "b", "search": {"frontier_reduction": True}}]},
+            "continuity",
+        ),
+    ],
+)
+def test_invalid_combinations_fail_without_any_runtime(features, message):
+    with pytest.raises((ValueError, TypeError), match=message):
+        parse_features(features)
+
+
+def test_disabled_output_checks_remove_grant_and_repair_scoring_is_rejected():
+    features = parse_features({"acceptance": {"output_checks": False}})
+    owner = AgentWorkflowOptimizer(
+        features=features,
+        batch_config=BatchSearchConfig(("x",), ("held",)),
+        session=None,
+        artifact_adapter=Components(),
+        objective="No output checks",
+    )
+    state = BatchToolState(owner, {"a": "seed", "b": "seed"}, TrialBudget(5), BatchTrials())
+    assert "record_repair_checks" not in {tool.name for tool in state.tools()}
+    with pytest.raises(ValueError, match="output_checks"):
+        AgentWorkflowOptimizer(
+            features=features,
+            batch_config=owner.batch_config,
+            session=None,
+            artifact_adapter=Components(),
+            objective="Invalid scoring",
+            search_config=RevisionSearchConfig("sequential-repair", 1),
+            scoring_config=ScoringConfig(quality_bounds=(0, 1), repair_weight=1),
+        )
+
+
+def test_conflicting_legacy_and_feature_authorities_are_rejected():
+    data = recipe()
+    data["strategies"] = config()
+    data["search"] = {"method": "meta-harness"}
+    with pytest.raises(PipelineConfigError, match="conflict"):
+        parse_pipeline_config(data)
+    with pytest.raises(ValueError, match="conflict"):
+        AgentWorkflowOptimizer(
+            features=parse_features(config()),
+            method="gepa",
+            session=None,
+            artifact_adapter=Components(),
+            objective="Conflicting authorities",
+        )
+
+
+def test_compiled_feature_recipe_is_idempotent_and_identity_changes_with_policy():
+    data = recipe()
+    data["strategies"] = config()
+    parsed = parse_pipeline_config(data)
+    assert parse_pipeline_config(parsed.data).identity == parsed.identity
+    changed = deepcopy(data)
+    changed["strategies"]["search"]["admission"] = "strict-improvement"
+    assert parse_pipeline_config(changed).identity != parsed.identity
+
+
+def test_runtime_modules_have_no_named_method_dispatch():
+    root = Path(__file__).parents[3] / "alphahebe" / "optimizer"
+    forbidden = {"gepa", "meta-harness", "auto"}
+    for name in ("workflow", "search", "batched", "diagnosis", "mutation", "acceptance"):
+        tree = ast.parse((root / f"{name}.py").read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Compare):
+                assert not any(
+                    isinstance(item, ast.Constant) and item.value in forbidden
+                    for item in (node.left, *node.comparators)
+                ), (name, node.lineno)
+
+
+def test_legacy_facade_reexports_canonical_batch_owner():
+    from alphahebe.optimizer.gepa import GEPAToolState
+
+    assert GEPAToolState is BatchToolState

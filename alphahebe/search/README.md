@@ -33,10 +33,12 @@ default. Bounds, when declared, normalize quality to [0,1]; minimizing reverses
 that utility. Raw evaluator measurements are retained, not relabeled or negated.
 Ordered full selection, frontier ranking, and admission honor the same direction.
 
-`GEPASearchConfig` is the established ordered-batch execution configuration.
-It can also be used by direct `method="meta-harness"` with `use_merge=False`;
-that mode chooses a parent explicitly and does not import the optional GEPA
-backend. GEPA/auto keep the pinned native sampler and method rules.
+`BatchSearchConfig` owns ordered task IDs, reflection size and iteration limits.
+`WorkflowFeatures` owns module-specific policy. `parent_selection: agent` and
+`batch_sampling: seeded-shuffle` need no optional backend; coverage parent
+selection, epoch sampling or lineage merges bind the fixed optional helpers.
+The legacy Python constructor is expanded at the entry boundary; search never
+dispatches on a method name. See [feature contracts](../../docs/alphahebe/strategy-features.md).
 
 Each additional score component is an explicit capability:
 

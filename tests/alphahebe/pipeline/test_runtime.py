@@ -27,7 +27,7 @@ class Session:
         self.calls += 1
         tools = {tool.name: tool.handler for tool in tools}
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
         diagnosis = tools["record_diagnosis"](
             {
                 "candidate_id": "baseline",

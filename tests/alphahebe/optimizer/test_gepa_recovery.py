@@ -5,6 +5,8 @@ from dataclasses import asdict, replace
 
 import pytest
 
+from tests.alphahebe.optimizer.strategy_fixture import choice_id
+
 pytest.importorskip("gepa")
 
 from alphahebe._internal.json_file import digest
@@ -112,7 +114,7 @@ def diagnosis(tools, step):
 def begin_repair(recovery, state):
     tools = callbacks(recovery, state)
     tools["evaluate_candidate"]({"candidate_id": "baseline"})
-    tools["select_method"]({"method": "gepa", "reason": "Start native selection"})
+    tools["select_strategy"]({"strategy_id": choice_id("gepa"), "reason": "Start native selection"})
     step = tools["begin_iteration"]({})
     diagnosis_id = diagnosis(tools, step)
     tools["record_repair_checks"](
@@ -149,8 +151,10 @@ def finish_repair_and_switch(recovery, state, source):
         }
     )["candidate_id"]
     assert tools["evaluate_candidate"]({"candidate_id": revised})["status"] == "evaluated"
-    tools["select_method"]({"method": "meta-harness", "reason": "Try the complementary rule"})
-    step = tools["begin_meta_iteration"]({"parent_id": revised})
+    tools["select_strategy"](
+        {"strategy_id": choice_id("meta-harness"), "reason": "Try the complementary rule"}
+    )
+    step = tools["begin_parent_iteration"]({"parent_id": revised})
     diagnosis_id = diagnosis(tools, step)
     name = tools["propose_candidate"](
         {
@@ -161,7 +165,9 @@ def finish_repair_and_switch(recovery, state, source):
         }
     )["candidate_id"]
     assert tools["evaluate_candidate"]({"candidate_id": name})["status"] == "evaluated"
-    tools["select_method"]({"method": "gepa", "reason": "Resume Pareto parent sampling"})
+    tools["select_strategy"](
+        {"strategy_id": choice_id("gepa"), "reason": "Resume Pareto parent sampling"}
+    )
     return tools["begin_iteration"]({})
 
 

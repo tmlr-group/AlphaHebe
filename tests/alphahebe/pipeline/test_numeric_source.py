@@ -81,7 +81,7 @@ class PackingSession:
         self.calls += 1
         handlers = {tool.name: tool.handler for tool in tools}
         handlers["evaluate_candidate"]({"candidate_id": "baseline"})
-        step = handlers["begin_meta_iteration"]({"parent_id": "baseline"})
+        step = handlers["begin_parent_iteration"]({"parent_id": "baseline"})
         diagnosis = handlers["record_diagnosis"](
             {
                 "candidate_id": "baseline",
@@ -105,7 +105,8 @@ class PackingSession:
         assert result["search_score"]["extra_count"] is None
         assert result["preservation_audit"]["status"] == "not_run"
         assert (
-            handlers["begin_meta_iteration"]({"parent_id": candidate})["reason"] == "max_iterations"
+            handlers["begin_parent_iteration"]({"parent_id": candidate})["reason"]
+            == "max_iterations"
         )
         return OptimizerSessionResult("done", {}, (), self.identity)
 

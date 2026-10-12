@@ -19,7 +19,7 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
   optimization responsibilities; see [interfaces and shared infrastructure](../docs/alphahebe/optimization-modules.md).
 - `optimizer/recovery.py`: tool/measurement receipt replay and runtime-context continuation;
   see [recovery contracts](optimizer/README.md).
-- `skills/`: packaged GEPA, Meta-Harness, and shared diagnosis runtime instructions.
+- `skills/`: packaged feature-driven optimization, diagnosis and model-training instructions.
 - `integrations/pi/`: pinned Pi SDK bridge; no ambient tools or project discovery.
 - `integrations/pi/target.py`: declarative target stages and trusted answer submission,
   separated from optimizer Skills and context.

@@ -1,13 +1,14 @@
-"""Pi-compatible method Skills over the existing controlled Workflow lifecycle.
+"""Pi-compatible module features over the existing controlled Workflow lifecycle.
 
 The model makes search decisions through tools. Python validates requests,
 computes measurements and records effects; it never calls a legacy optimizer.
-GEPA supports explicit classic batches/merges or legacy full-envelope trials.
+Explicit features support ordered batches/merges or complete-envelope trials.
 """
 
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import asdict
 
 from alphahebe._internal.json_file import digest
@@ -43,7 +44,7 @@ def _controller_progress_marker(state):
         len(state.candidates),
         len(getattr(state, "measurements", ())),
         digest(getattr(state, "pending", None)),
-        getattr(state, "active_method", None),
+        getattr(state, "strategy_id", None),
         getattr(state, "termination_reason", None),
     )
 
@@ -84,7 +85,7 @@ def _apply_segment_transition(state, transition):
 
 
 class AgentWorkflowOptimizer:
-    """A bounded method session; final promotion remains in WorkflowController.
+    """A bounded feature-driven session; final promotion remains in WorkflowController.
 
     ``feedback`` is a trusted training-only projection, never an arbitrary
     evaluator result dump. Legacy mode requires per_task; classic mode requires
@@ -95,7 +96,7 @@ class AgentWorkflowOptimizer:
     def __init__(
         self,
         *,
-        method,
+        method=None,
         session,
         artifact_adapter,
         objective,
@@ -106,6 +107,8 @@ class AgentWorkflowOptimizer:
         max_tool_calls=128,
         trial_timeout_s=180.0,
         gepa_config=None,
+        features=None,
+        batch_config=None,
         read_only_context=None,
         termination_mode="agent",
         controller_session_rollover=False,
@@ -116,8 +119,21 @@ class AgentWorkflowOptimizer:
         edit_policy=None,
         session_retry_limit=3,
     ):
-        if method not in {"gepa", "meta-harness", "auto"}:
-            raise ValueError("Agent method must be gepa, meta-harness or auto")
+        from alphahebe.optimizer.features import WorkflowFeatures, parse_features
+
+        if features is not None:
+            if method is not None or gepa_config is not None:
+                raise ValueError("Explicit features conflict with legacy method/gepa_config")
+            self.features = (
+                features if isinstance(features, WorkflowFeatures) else parse_features(features)
+            )
+            self.batch_config = batch_config
+        else:
+            if batch_config is not None:
+                raise ValueError("batch_config requires explicit features")
+            from alphahebe.optimizer.legacy import compile_legacy
+
+            self.features, self.batch_config = compile_legacy(method, gepa_config)
         if not isinstance(objective, str) or not objective.strip():
             raise ValueError("objective must be nonempty")
         if isinstance(seed, bool) or not isinstance(seed, int):
@@ -144,13 +160,11 @@ class AgentWorkflowOptimizer:
             else {"source": "SearchTrialFeedback.diagnostics", "schema": "v1"}
         )
         digest(self.feedback_identity)
-        self.method = method
-        self.method_id = f"agent:{method}"
+        self.method_id = "agent:features"
         self.session, self.adapter = session, artifact_adapter
         self.objective, self.feedback, self.journal = objective, feedback, journal
         self.seed, self.max_tool_calls = seed, max_tool_calls
         self.trial_timeout_s = trial_timeout_s
-        self.gepa_config = gepa_config
         self.search_config = resolve_revision_search(search_config, max_repair_attempts)
         self.explicit_scoring = scoring_config is not None
         self.scoring_config = resolve_scoring(self.search_config, scoring_config)
@@ -172,35 +186,29 @@ class AgentWorkflowOptimizer:
         # Caller explicitly authorizes this context for the optimizer, not the
         # target. Never infer permission from files being present in a snapshot.
         self.read_only_context = copy.deepcopy(read_only_context or {})
-        if gepa_config is not None:
-            from alphahebe.optimizer.gepa import GEPASearchConfig, native_helpers
+        from alphahebe.optimizer.batched import BatchSearchConfig
 
-            if not isinstance(gepa_config, GEPASearchConfig):
-                raise ValueError("gepa_config requires GEPASearchConfig")
-            if method == "meta-harness":
-                if gepa_config.use_merge:
-                    raise ValueError("Meta-Harness ordered search requires use_merge=False")
-            else:
-                native_helpers()
+        if self.batch_config is not None and not isinstance(self.batch_config, BatchSearchConfig):
+            raise TypeError("batch_config requires BatchSearchConfig")
+        self.features.validate(
+            batch=self.batch_config,
+            component_map=self.component_map,
+            revisions=self.search_config,
+            scoring=self.scoring_config,
+        )
+        if self.batch_config is not None and self.features.needs_backend:
+            from alphahebe.optimizer._policy_backend import native_helpers
+
+            native_helpers()
         if termination_mode == "controller" and (
-            gepa_config is None or gepa_config.max_iterations is None
+            self.batch_config is None or self.batch_config.max_iterations is None
         ):
             raise ValueError(
-                "controller termination requires GEPA ordered-batch mode with max_iterations"
+                "controller termination requires ordered-batch mode with max_iterations"
             )
 
-        if self.explicit_scoring and gepa_config is None:
+        if self.explicit_scoring and self.batch_config is None:
             raise ValueError("scoring_config requires ordered-batch search")
-        if self.search_config.strategy == "sequential-repair":
-            if gepa_config is None or gepa_config.use_merge:
-                raise ValueError(
-                    "sequential-repair requires ordered training batches and use_merge=False"
-                )
-            if self.scoring_config.requires_extra and (
-                gepa_config.preservation_batch_size < 1
-                or len(set(gepa_config.train_ids)) <= gepa_config.reflection_minibatch_size
-            ):
-                raise ValueError("Configured extra scoring requires extra audit tasks")
 
     @property
     def max_repair_attempts(self):
@@ -212,23 +220,15 @@ class AgentWorkflowOptimizer:
         self.edit_policy.bind(self.adapter.files(incumbent))
         if any(set(entry["files"]) - mutable for entry in self.component_map.values()):
             raise ValueError("component_map references files outside the mutable artifact")
-        minimum = 4 if self.gepa_config is not None else 2
+        minimum = 4 if self.batch_config is not None else 2
         if budget.max_trials - run_trial.trials_used < minimum:
             raise ValueError(
                 f"Agent optimization requires at least {minimum} available evaluator calls"
             )
-        skills = (
-            (load_skill("gepa"), load_skill("meta-harness"), load_skill("diagnose"))
-            if self.method == "auto"
-            else (load_skill(self.method), load_skill("diagnose"))
-        )
+        skills = (load_skill("optimize"), load_skill("diagnose"))
         identity = {
-            "schema": (
-                "alphahebe.agent-workflow.v4"
-                if self.method == "auto"
-                else "alphahebe.agent-workflow.v3"
-            ),
-            "method": self.method,
+            "schema": "alphahebe.agent-workflow.v8",
+            "features": self.features.identity,
             "objective": self.objective,
             "baseline_digest": self.adapter.candidate_digest(incumbent),
             "session": dict(self.session.identity),
@@ -253,19 +253,18 @@ class AgentWorkflowOptimizer:
             "durable_controller_protocol": "tool-receipts-v1",
             "session_retry_limit": self.session_retry_limit,
         }
-        if self.gepa_config is not None:
-            from alphahebe.methods.gepa.provenance import backend_identity
+        if self.batch_config is not None:
+            from alphahebe.optimizer._policy_backend import backend_identity
 
             backend = (
-                {"protocol": "alphahebe.meta-ordered.v1"}
-                if self.method == "meta-harness"
-                else backend_identity()
+                backend_identity()
+                if self.features.needs_backend
+                else {"protocol": "alphahebe.seeded-ordered.v1"}
             )
             identity.update(
-                schema="alphahebe.agent-workflow.v7",
                 evaluation_unit="ordered-search-batch",
-                gepa_config=asdict(self.gepa_config),
-                gepa_backend=backend,
+                batch_config=asdict(self.batch_config),
+                policy_backend=backend,
                 component_order=list(self.adapter.files(incumbent)),
             )
         executed = False
@@ -285,12 +284,12 @@ class AgentWorkflowOptimizer:
                     session_retry_limit=self.session_retry_limit,
                 )
                 runner = JournaledTrials(run_trial, self.adapter, recovery.trials)
-            if self.gepa_config is None:
+            if self.batch_config is None:
                 state = WorkflowSearch(self, incumbent, budget, runner)
             else:
-                from alphahebe.optimizer.gepa import GEPAToolState
+                from alphahebe.optimizer.batched import BatchToolState
 
-                state = GEPAToolState(self, incumbent, budget, runner)
+                state = BatchToolState(self, incumbent, budget, runner)
             if recovery:
                 recovery.restore(state)
             log = (
@@ -306,27 +305,29 @@ class AgentWorkflowOptimizer:
             try:
                 system_prompt = (
                     "You are Hebe's optimizer, not the target executor or scorer. "
-                    "Follow the supplied method Skill and shared diagnosis Skill. "
+                    "Follow the supplied optimization Skill and shared diagnosis Skill. "
                     "Only tool results establish candidate measurements. Use the tools to "
                     "inspect, diagnose, propose and evaluate. "
                     + (
-                        "Use begin_iteration to obtain the authorized GEPA batch "
+                        "Use begin_iteration for coverage parent selection or "
+                        "begin_parent_iteration for agent parent selection "
+                        "to obtain the authorized batch "
                         "and component; "
                         "selection scores and reflection evidence have separate roles. "
                         + (
                             "The batch result contains summaries; use read_evidence_page "
                             "for bounded full details of cases needed for diagnosis. "
-                            if self.gepa_config.reflection_evidence_page_size is not None
+                            if self.features.diagnosis.evidence_page_size is not None
                             else ""
                         )
-                        if self.gepa_config is not None
+                        if self.batch_config is not None
                         else "All trials use the same complete search envelope. "
                     )
                     + "Never fabricate scores or use a legacy optimizer. "
                     + self.search_config.guidance_for(self.scoring_config)
                     + (
                         "The controller owns termination: continue complete iterations until "
-                        "begin_iteration or begin_meta_iteration reports budget_exhausted, "
+                        "begin_iteration or begin_parent_iteration reports budget_exhausted, "
                         "then return normally. You cannot select the final candidate; the "
                         "controller deterministically selects the best eligible fully measured "
                         "candidate. "
@@ -342,15 +343,16 @@ class AgentWorkflowOptimizer:
                         if self.edit_policy.instructions
                         else ""
                     )
-                    + (
-                        " In auto mode, evaluate the baseline, then call select_method "
-                        "to choose GEPA or Meta-Harness before each proposal. "
-                        "You may switch methods after "
-                        "an evaluation, but the measured population and budgets remain shared. "
-                        "The active method's rules govern each new proposal."
-                        if self.method == "auto"
-                        else ""
+                    + "\nCaller-authorized mutation instructions by strategy ID: "
+                    + json.dumps(
+                        {
+                            option.id: option.mutation.instructions
+                            for option in self.features.options
+                        },
+                        sort_keys=True,
                     )
+                    + " Select only caller-authorized feature choices through select_strategy "
+                    "when that tool is exposed. Read effective features in read_state. "
                 )
                 results = (
                     [
@@ -499,7 +501,7 @@ class AgentWorkflowOptimizer:
                     or measured.diagnostics.get("scores") != saved["scores"]
                 ):
                     raise ValueError("Recorded batch measurement changed during replay")
-            for name in raw["evaluation_order"] if self.gepa_config is None else []:
+            for name in raw["evaluation_order"] if self.batch_config is None else []:
                 row = raw["candidates"][name]
                 measured = replay_trials.run(
                     candidates[name],
@@ -534,7 +536,7 @@ class AgentWorkflowOptimizer:
                 "parent": raw["candidates"][selected]["parent"],
                 **(
                     {"parents": raw["candidates"][selected]["parents"]}
-                    if self.gepa_config is not None
+                    if self.batch_config is not None
                     else {}
                 ),
             },

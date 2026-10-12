@@ -13,6 +13,7 @@ from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.search import TrialBudget
+from tests.alphahebe.optimizer.strategy_fixture import choice_id
 
 MAP = {
     "interpretation": {"files": ["a"], "services": ["stage-a"]},
@@ -115,9 +116,11 @@ def test_diagnosis_alignment_and_actual_repair_comparison(ordered, method):
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
         if ordered:
-            tools["select_method"]({"method": method, "reason": "Controlled comparison"})
+            tools["select_strategy"](
+                {"strategy_id": choice_id(method), "reason": "Controlled comparison"}
+            )
             if method == "meta-harness":
-                step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+                step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
             else:
                 step = tools["begin_iteration"]({})
             refs = step["evidence"]["evidence_ids"]

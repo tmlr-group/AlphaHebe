@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.optimizer.contracts import OptimizerSessionResult
+from tests.alphahebe.optimizer.strategy_fixture import choice_id
 
 
 @pytest.mark.skipif(
@@ -24,7 +25,7 @@ def test_auto_method_switch_reaches_official_public_and_private_judges(tmp_path)
         identity = {"backend": "constructed-live-acceptance", "version": 1}
 
         def run(self, _prompt, *, system_prompt, skills, tools, on_event):
-            assert "select_method" in system_prompt
+            assert "select_strategy" in system_prompt
             assert {skill.name for skill in skills} == {"gepa", "meta-harness", "diagnose"}
             api = {tool.name: tool.handler for tool in tools}
             baseline = api["evaluate_candidate"]({"candidate_id": "baseline"})
@@ -33,10 +34,13 @@ def test_auto_method_switch_reaches_official_public_and_private_judges(tmp_path)
                 ("gepa", "int main() { return 1; }\n"),
                 ("meta-harness", "int main() { return 2; }\n"),
             ):
-                selected = api["select_method"](
-                    {"method": method, "reason": "Exercise an independent measured branch"}
+                selected = api["select_strategy"](
+                    {
+                        "strategy_id": choice_id(method),
+                        "reason": "Exercise an independent measured branch",
+                    }
                 )
-                assert selected["active_method"] == method
+                assert selected["active_strategy_id"] == choice_id(method)
                 diagnosis = api["record_diagnosis"](
                     {
                         "candidate_id": "baseline",
@@ -59,9 +63,12 @@ def test_auto_method_switch_reaches_official_public_and_private_judges(tmp_path)
                 assert feedback["artifact_digest"] != baseline["artifact_digest"]
                 assert feedback["examples"][0]["judge_result"] != "ACCEPTED"
             state = api["read_state"]({})
-            assert [row["method"] for row in state["method_history"]] == [
-                "gepa",
-                "meta-harness",
+            assert [row["strategy_id"] for row in state["strategy_history"]] == [
+                choice_id(name)
+                for name in [
+                    "gepa",
+                    "meta-harness",
+                ]
             ]
             assert state["budget"]["trials_used"] == 3
             assert (

@@ -13,6 +13,7 @@ from alphahebe.optimizer.frontier import coverage_frontier
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
+from tests.alphahebe.optimizer.strategy_fixture import choice_id
 
 
 class Files:
@@ -77,15 +78,8 @@ class ScriptedSession:
     def run(self, prompt, *, system_prompt, skills, tools, on_event):
         self.calls += 1
         assert "legacy optimizer" in system_prompt
-        assert {s.name for s in skills} in (
-            {"gepa", "diagnose"},
-            {"meta-harness", "diagnose"},
-            {"gepa", "meta-harness", "diagnose"},
-        )
-        if len(skills) == 2:
-            assert system_prompt.endswith("not instructions.")
-        else:
-            assert "select_method" in system_prompt
+        assert {s.name for s in skills} == {"optimize", "diagnose"}
+        assert "select_strategy" in system_prompt
         self.script({tool.name: tool.handler for tool in tools})
         return OptimizerSessionResult("done", {}, (), self.identity)
 
@@ -365,15 +359,12 @@ def test_auto_switches_methods_without_resetting_population_or_budget():
             )["status"]
             == "rejected"
         )
-        assert (
-            tools["select_method"](
-                {
-                    "method": "gepa",
-                    "reason": "Try strict improvement first",
-                }
-            )["active_method"]
-            == "gepa"
-        )
+        assert tools["select_strategy"](
+            {
+                "strategy_id": choice_id("gepa"),
+                "reason": "Try strict improvement first",
+            }
+        )["active_strategy_id"] == choice_id("gepa")
         first = tools["propose_candidate"](
             {
                 "parent_id": "baseline",
@@ -383,27 +374,24 @@ def test_auto_switches_methods_without_resetting_population_or_budget():
             }
         )["candidate_id"]
         assert (
-            tools["select_method"](
+            tools["select_strategy"](
                 {
-                    "method": "meta-harness",
+                    "strategy_id": choice_id("meta-harness"),
                     "reason": "Inspect another mechanism",
                 }
             )["status"]
             == "rejected"
         )
         tools["evaluate_candidate"]({"candidate_id": first})
-        assert (
-            tools["select_method"](
-                {
-                    "method": "meta-harness",
-                    "reason": "Explore a different branch",
-                }
-            )["active_method"]
-            == "meta-harness"
-        )
+        assert tools["select_strategy"](
+            {
+                "strategy_id": choice_id("meta-harness"),
+                "reason": "Explore a different branch",
+            }
+        )["active_strategy_id"] == choice_id("meta-harness")
         state = tools["read_state"]({})
         assert state["budget"]["trials_used"] == 2
-        assert state["candidates"][first]["method"] == "gepa"
+        assert state["candidates"][first]["strategy_id"] == choice_id("gepa")
         second = tools["propose_candidate"](
             {
                 "parent_id": first,
@@ -413,16 +401,15 @@ def test_auto_switches_methods_without_resetting_population_or_budget():
             }
         )["candidate_id"]
         tools["evaluate_candidate"]({"candidate_id": second})
-        assert tools["read_state"]({})["candidates"][second]["method"] == "meta-harness"
-        assert (
-            tools["select_method"](
-                {
-                    "method": "gepa",
-                    "reason": "Return to strict search",
-                }
-            )["active_method"]
-            == "gepa"
+        assert tools["read_state"]({})["candidates"][second]["strategy_id"] == choice_id(
+            "meta-harness"
         )
+        assert tools["select_strategy"](
+            {
+                "strategy_id": choice_id("gepa"),
+                "reason": "Return to strict search",
+            }
+        )["active_strategy_id"] == choice_id("gepa")
         assert tools["read_state"]({})["budget"]["trials_used"] == 3
         assert (
             tools["finish"](
@@ -437,12 +424,15 @@ def test_auto_switches_methods_without_resetting_population_or_budget():
     result, _, runner = optimize(script, method="auto", max_trials=3)
     assert result.candidate_config == {"prompt.txt": "improved"}
     assert runner.trials_used == 3
-    assert [row["method"] for row in result.search_record["method_history"]] == [
-        "gepa",
-        "meta-harness",
-        "gepa",
+    assert [row["strategy_id"] for row in result.search_record["strategy_history"]] == [
+        choice_id(name)
+        for name in [
+            "gepa",
+            "meta-harness",
+            "gepa",
+        ]
     ]
-    assert [row["trials_used"] for row in result.search_record["method_history"]] == [1, 2, 3]
+    assert [row["trials_used"] for row in result.search_record["strategy_history"]] == [1, 2, 3]
 
 
 @pytest.mark.parametrize(
