@@ -13,6 +13,12 @@ Relative declared paths and Python binding paths belong to the YAML directory.
 Factory arguments remain literal values; `inject` explicitly supplies context
 objects. Factories are trusted application code, never proposed candidate code.
 
+The [optimization modules](../../docs/alphahebe/optimization-modules.md) separate
+diagnosis, mutation and acceptance under a search scheduler. YAML composition,
+task adapters, execution, receipts and recovery retain their shared infrastructure
+owners. Both numeric/source objectives and classification objectives use these
+same responsibilities; task differences come from the declared bindings/scoring.
+
 ## Models
 
 `models.optimizer` is the Pi model that diagnoses, proposes and controls search.
