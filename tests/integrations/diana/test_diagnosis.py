@@ -60,7 +60,9 @@ def test_projection_uses_allowlist_preserves_tools_and_cannot_forge_anchors():
 
 
 @pytest.fixture
-def diagnosis_endpoint():
+def diagnosis_endpoint(monkeypatch):
+    # A local fixture must not be routed through a workstation/system proxy.
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost,::1")
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
