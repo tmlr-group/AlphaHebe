@@ -381,7 +381,8 @@ def test_changed_or_incomplete_execution_is_not_a_comparable_pair(failure):
 def test_duplicate_occurrence_uses_original_diagnosis_not_latest_parent_feedback():
     from types import SimpleNamespace
 
-    from alphahebe.optimizer.workflow import _ToolState
+    from alphahebe.optimizer.diagnosis import WorkflowDiagnosis
+    from alphahebe.optimizer.search import WorkflowSearch
 
     row = (
         Trials()
@@ -391,13 +392,14 @@ def test_duplicate_occurrence_uses_original_diagnosis_not_latest_parent_feedback
     original = [copy.deepcopy(row), copy.deepcopy(row)]
     original[0]["executions"][0]["prediction"] = "first-original"
     original[1]["executions"][0]["prediction"] = "second-original"
-    state = object.__new__(_ToolState)
+    state = object.__new__(WorkflowSearch)
+    state.diagnosis = WorkflowDiagnosis(state)
     state.owner = SimpleNamespace(component_map=MAP)
     state.rows = {"new": {"parent": "old", "diagnosis_alignment": {}}}
     state.repair_parent_observations = {"new": original}
     state.repair_observations = {"new": [copy.deepcopy(row), copy.deepcopy(row)]}
     state.feedback = {"old": {"examples": [{"target": "selection-secret"}]}}
-    paired = state._change_comparison(
+    paired = state.diagnosis.read_change_comparison(
         {"candidate_id": "new", "source": "repair", "occurrence_index": 1}
     )
     assert paired["before"]["executions"][0]["prediction"] == "second-original"
