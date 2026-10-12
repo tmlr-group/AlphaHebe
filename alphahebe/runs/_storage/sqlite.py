@@ -582,6 +582,56 @@ class RunRepository:
             )
         return self.get_execution(execution_id)
 
+    def store_execution_evidence(self, execution_id: str, evidence: Mapping[str, object]) -> str:
+        """Persist complete evidence before its execution is finalized.
+
+        Protected evidence is never placed in the public artifact blob store.
+        Read access remains disabled unless the repository was created with a
+        protected credential; writing does not silently enable protected reads.
+        """
+        execution = self.get_execution(execution_id)
+        if execution.status != "pending":
+            raise IdempotencyConflict("evidence may only be stored for a pending execution")
+        authority = execution.envelope.get("authority")
+        if authority not in {"search", "promotion"}:
+            raise ValueError("execution must declare search or promotion authority")
+        content = _canonical_json(dict(evidence)).encode()
+        digest = hashlib.sha256(content).hexdigest()
+        if authority == "promotion":
+            private = self.root / "protected"
+            private.mkdir(exist_ok=True, mode=0o700)
+            private.chmod(0o700)
+            store = ContentAddressedBlobStore(private / "sha256")
+            prefix = "protected-evidence"
+        else:
+            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
+            prefix = "evidence"
+        store.write(digest, content)
+        return f"{prefix}://sha256/{digest}"
+
+    def load_execution_evidence(
+        self, execution_id: str, *, access_token: str | None = None
+    ) -> Mapping[str, object]:
+        """Resolve a recorded evidence reference after reopening the repository."""
+        execution = self.get_execution(execution_id)
+        if execution.envelope.get("authority") == "promotion":
+            self._authorize_protected_access(access_token)
+            execution = self.get_protected_execution(execution_id, access_token=access_token)
+            reference = execution.protected_evidence_ref
+            store = ContentAddressedBlobStore(self.root / "protected" / "sha256")
+            prefix = "protected-evidence://sha256/"
+        else:
+            reference = execution.evidence_ref
+            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
+            prefix = "evidence://sha256/"
+        if not reference or not reference.startswith(prefix):
+            raise IntegrityError("execution has no supported persisted evidence")
+        try:
+            content = store.read(reference.removeprefix(prefix))
+        except BlobIntegrityError as exc:
+            raise IntegrityError(str(exc)) from exc
+        return json.loads(content)
+
     def get_execution(
         self,
         execution_id: str,
