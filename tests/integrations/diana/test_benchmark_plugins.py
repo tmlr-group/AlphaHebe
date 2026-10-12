@@ -112,7 +112,14 @@ def test_hle_verified_uses_semantic_judge_without_leaking_key(monkeypatch):
             return None
 
         def json(self):
-            return {"choices": [{"message": {"content": '{"correct": true}'}}]}
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": '{"correct": true, "rationale": "equivalent"}'},
+                    }
+                ]
+            }
 
     def post(url, **kwargs):
         seen.update(url=url, **kwargs)
@@ -151,7 +158,7 @@ def test_hle_verified_reuses_diana_transient_error_retries(monkeypatch):
                 raise RuntimeError(f"HTTP {self.status_code}")
 
         def json(self):
-            return {"choices": [{"message": {"content": self._content}}]}
+            return {"choices": [{"finish_reason": "stop", "message": {"content": self._content}}]}
 
     responses = iter(
         [
