@@ -48,6 +48,8 @@ Diana-specific files under `integrations/diana/`:
 - `source.py`: existing source materialization connected to controller and executor ports.
 - `execution.py`: immutable evaluator envelope, bounded worker lifetime and evidence projection.
 - `worker.py`: actual Diana Runner invocation and public task projection.
+- `benchmarks/`: evaluator-owned HLE-Verified, ALE-Bench, and SkyDiscover/EvoX
+  benchmark/scorer plugins loaded through `EvaluationEnvelope.imports`.
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
 - `provenance.py` and `pin.json`: imported runtime verification and installed-code identity.
 - `replay.py`: strict, new-process linked replay without rewriting old records.

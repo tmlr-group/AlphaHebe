@@ -134,7 +134,14 @@ do not import these packages eagerly. See the [capability/migration matrix](docs
 for what is retained, what is exercised, and which integrations need explicit
 model/adapter bindings. A placeholder directory does not advertise tool optimization.
 
+Meta-Harness currently provides a scoped Pi/TypeScript adaptation: one Codex
+proposer searches an allowlisted extension through Hebe/Diana. It does not
+reproduce the full upstream proposer procedure, Python harness search space or
+original benchmark experiments; see the method guide for the exact boundaries.
+
 - [Architecture and provider integration](docs/integration.md)
+- [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
+- [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
 - [Development rules](AGENTS.md)

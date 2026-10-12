@@ -1,6 +1,8 @@
 """Real AlphaDiana Runner/scorer with a deterministic local model endpoint."""
 
 import json
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -31,7 +33,21 @@ def model_endpoint():
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(request)
-            answer = "5" if "addition" in request["messages"][0]["content"] else "0"
+            if request["model"] == "judge-fail-fixture":
+                self.send_response(502)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if request["model"] == "judge-fixture":
+                answer = '{"correct": true, "rationale": "equivalent"}'
+            elif "program-v2" in request["messages"][0]["content"]:
+                answer = "```python\nscore = 2\n```"
+            elif "program-v1" in request["messages"][0]["content"]:
+                answer = "```python\nscore = 1\n```"
+            elif "equivalent" in request["messages"][0]["content"]:
+                answer = "50 percent"
+            else:
+                answer = "5" if "addition" in request["messages"][0]["content"] else "0"
             content = json.dumps(
                 {
                     "id": "fixture",
@@ -171,8 +187,448 @@ def test_actual_diana_runtime_and_protected_prompt_promotion(
     assert len(requests) == 4
 
 
+def _git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def _evox_checkout(tmp_path, *, failed_evaluation=False, candidate_error=None):
+    root = tmp_path / "skydiscover-checkout"
+    problem = root / "benchmarks" / "fixture"
+    package = root / "skydiscover"
+    evaluation = package / "evaluation"
+    utils = package / "utils"
+    problem.mkdir(parents=True)
+    evaluation.mkdir(parents=True)
+    utils.mkdir(parents=True)
+    (problem / "initial_program.py").write_text("score = 0\n")
+    (problem / "evaluator.py").write_text("PROTECTED = 'never-send-to-agent'\n")
+    (package / "__init__.py").write_text("")
+    (package / "config.py").write_text(
+        "class EvaluatorConfig:\n"
+        "    def __init__(self, **kwargs):\n"
+        "        self.__dict__.update(kwargs)\n"
+    )
+    (utils / "__init__.py").write_text("")
+    (utils / "code_utils.py").write_text(
+        "import re\n"
+        "def parse_full_rewrite(llm_response, language='python'):\n"
+        "    matches = re.findall(r'```' + language + r'\\n(.*?)```', llm_response, re.DOTALL)\n"
+        "    if matches:\n"
+        "        return matches[0].strip()\n"
+        "    matches = re.findall(r'```(.*?)```', llm_response, re.DOTALL)\n"
+        "    return matches[0].strip() if matches else llm_response\n"
+    )
+    (evaluation / "__init__.py").write_text(
+        "class Result:\n"
+        "    def __init__(self, score):\n"
+        "        self.metrics = {'combined_score': score}\n"
+        f"        if {failed_evaluation!r}: self.metrics = {{'error': 0.0, 'timeout': True}}\n"
+        f"        if {candidate_error is not None!r}: "
+        f"self.metrics = {{'combined_score': 0.0, 'error': {candidate_error!r}}}\n"
+        "        self.artifacts = {'status': 'success'}\n"
+        "class Evaluator:\n"
+        "    async def evaluate_program(self, source, program_id, mode='train'):\n"
+        "        assert program_id == 'fixture'\n"
+        "        assert mode == 'train'\n"
+        "        return Result(2.0 if source == 'score = 2' else 1.0)\n"
+        "    def close(self):\n"
+        "        pass\n"
+        "def create_evaluator(config, max_concurrent=1):\n"
+        "    return Evaluator()\n"
+    )
+    _git(root, "init")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    _git(root, "config", "user.name", "Fixture")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "fixture")
+    revision = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+    ).strip()
+    return root, revision
+
+
+def _evox_envelope(root, revision):
+    return EvaluationEnvelope(
+        {
+            "benchmark_name": "evox_problems",
+            "scorer_name": "evox_problems",
+            "benchmark_config": {
+                "repository_path": str(root),
+                "revision": revision,
+                "problems": [{"path": "benchmarks/fixture"}],
+            },
+            "task_retries": 0,
+            "num_samples": 1,
+        },
+        imports=("alphahebe.integrations.diana.benchmarks.evox_problems",),
+    )
+
+
+def test_evox_generated_program_crosses_private_worker(tmp_path, model_endpoint):
+    endpoint, requests = model_endpoint
+    root, revision = _evox_checkout(tmp_path)
+    executor = DianaExecutor(tmp_path / "private", _evox_envelope(root, revision))
+
+    baseline = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "program-v1")),
+        candidate_id="baseline",
+    )
+    improved = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "program-v2")),
+        candidate_id="improved",
+    )
+
+    assert baseline.status == "complete" and baseline.score == 1.0
+    assert improved.status == "complete" and improved.score == 2.0
+    assert len(requests) == 2
+    assert all("never-send-to-agent" not in json.dumps(request) for request in requests)
+
+
+def test_evox_unsuccessful_evaluation_never_crosses_worker_as_reward(tmp_path, model_endpoint):
+    endpoint, requests = model_endpoint
+    root, revision = _evox_checkout(tmp_path, failed_evaluation=True)
+    executor = DianaExecutor(tmp_path / "private", _evox_envelope(root, revision))
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "program-v1")),
+        candidate_id="invalid-evaluation",
+    )
+    assert len(requests) == 1
+    assert result.status == "failed"
+    assert result.score is None
+
+
+@pytest.mark.parametrize("candidate_error", ["Timeout", "Invalid shapes", "invalid syntax"])
+def test_evox_candidate_verdict_crosses_worker_as_low_score(
+    tmp_path, model_endpoint, candidate_error
+):
+    endpoint, requests = model_endpoint
+    root, revision = _evox_checkout(tmp_path, candidate_error=candidate_error)
+    executor = DianaExecutor(tmp_path / "private", _evox_envelope(root, revision))
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "program-v1")),
+        candidate_id="candidate-failure",
+    )
+    assert len(requests) == 1
+    assert result.status == "complete"
+    assert result.score == 0.0
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="RunRepository requires POSIX directory fsync",
+)
+def test_evox_generated_program_flows_through_hebe_optimization(
+    tmp_path,
+    model_endpoint,
+):
+    endpoint, requests = model_endpoint
+    root, revision = _evox_checkout(tmp_path)
+    evaluation = _evox_envelope(root, revision)
+    repository = RunRepository(tmp_path / "history")
+    repository.create_run("evox", {"kind": "end-to-end-program-fixture"})
+    slot = ConfigSelector(("config", "system_prompt"))
+    adapter = ConfigurationArtifactAdapter(
+        repository,
+        "evox",
+        policy=StructuredMutationPolicy(frozenset({slot})),
+        prompt_slots={"solver": slot},
+    )
+    baseline = adapter.seed(material(endpoint, "program-v1"))
+    executor = DianaExecutor(tmp_path / "private", evaluation)
+    collector = RepositoryEvidenceCollector(
+        DianaEvidenceCollector(repository, executor),
+        repository,
+        run_id="evox",
+        authority="promotion",
+        envelope=executor.identity,
+    )
+
+    class Method:
+        target = RolePromptTarget("solver")
+
+        def propose(self, incumbent):
+            return PromptCandidateProposal(
+                PromptPatch(
+                    self.target,
+                    text_digest(incumbent),
+                    "program-v2",
+                    "program-improvement-fixture",
+                )
+            )
+
+    result = PromptOptimizationController(
+        Method(),
+        adapter,
+        promotion_collector=collector,
+        repository=repository,
+        run_id="evox",
+    ).run(baseline)
+
+    assert result.promoted, result.to_record()
+    assert result.incumbent.score == 1.0
+    assert result.candidate.score == 2.0
+    assert result.incumbent.successes == (True,)
+    assert result.candidate.successes == (True,)
+    assert len(requests) == 2
+    assert all("never-send-to-agent" not in json.dumps(request) for request in requests)
+
+
 def test_config_codec_rejects_credentials():
     config = material("https://example.invalid/v1")
     config["config"]["api_key"] = "should-never-be-stored"
     with pytest.raises(ValueError, match="credentials"):
         DianaAgentConfigCodec().dump(config)
+
+
+@pytest.mark.parametrize("requested_timeout", [None, 60.0, 180.0])
+def test_private_capture_and_narrow_evaluation_share_bounded_worker(
+    tmp_path, model_endpoint, monkeypatch, requested_timeout
+):
+    """Training capture retains private records without widening ordinary evidence."""
+    import subprocess
+    from dataclasses import asdict
+
+    from alphahebe.evidence import ExecutionEvidence
+
+    endpoint, requests = model_endpoint
+    config = material(endpoint, "Perform addition")
+    payload = DianaAgentConfigCodec().dump(config)
+    executor = DianaExecutor(tmp_path / "capture", envelope())
+    identity = json.loads(json.dumps(executor.identity))
+    timeouts = []
+    original_wait = subprocess.Popen.wait
+
+    def observe_wait(process, timeout=None):
+        if timeout is not None and "alphahebe.integrations.diana.worker" in process.args:
+            timeouts.append(timeout)
+        return original_wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", observe_wait)
+    captured, private_result = executor._run_material(
+        payload, config, candidate_id="training", timeout_s=requested_timeout
+    )
+    assert captured.status == "complete", captured.error
+    assert captured.score == 1
+    assert private_result["records"][0]["task_id"] == "heldout-add"
+    assert "ground_truth" in private_result["records"][0]
+    assert len(timeouts) == 1
+    cap = min(executor.envelope.timeout_seconds, requested_timeout or float("inf"))
+    assert 0 < timeouts[0] <= cap
+
+    ordinary = executor._execute_material(
+        payload, material(endpoint, "Perform addition"), candidate_id="ordinary", timeout_s=90
+    )
+    assert isinstance(ordinary, ExecutionEvidence)
+    assert ordinary.status == "complete", ordinary.error
+    assert ordinary.score == captured.score
+    assert "ground_truth" not in json.dumps(asdict(ordinary))
+    assert "records" not in asdict(ordinary)
+    assert len(timeouts) == 2 and 0 < timeouts[1] <= 90
+    assert len(requests) == 2
+    assert executor.identity == identity
+    assert not list(executor.root.rglob("request.json"))
+
+
+@pytest.mark.parametrize("trial_timeout,envelope_timeout", [(60.0, 120.0), (120.0, 60.0)])
+def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_without_call(
+    tmp_path, monkeypatch, trial_timeout, envelope_timeout
+):
+    """Force timeout only after the real Diana worker reaches a blocked model call."""
+    import subprocess
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    import alphahebe._internal.deadline as deadlines
+    from alphahebe.control.controller import _MeteredSearchTrials
+    from alphahebe.control.resuming import JournalEvidenceCollector
+    from alphahebe.runs.search_journal import SearchJournal
+    from alphahebe.search import TrialBudget
+
+    arrived, release = threading.Event(), threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            arrived.set()
+            release.wait(60)
+            self.close_connection = True
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    repository = RunRepository(tmp_path / "history")
+    repository.create_run("deadline", {})
+    policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+    adapter = ConfigurationArtifactAdapter(repository, "deadline", policy=policy)
+    config = material(f"http://127.0.0.1:{server.server_port}/v1")
+    baseline = adapter.seed(config)
+    clock = [0.0]
+    monkeypatch.setattr(deadlines, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    original_materialize = adapter.materialize_workflow
+
+    def prepare(*args, **kwargs):
+        clock[0] += 7.0  # Deterministically charge artifact preparation to the budget.
+        return original_materialize(*args, **kwargs)
+
+    monkeypatch.setattr(adapter, "materialize_workflow", prepare)
+    executor = DianaExecutor(
+        tmp_path / "private", replace(envelope(), timeout_seconds=envelope_timeout)
+    )
+    identity = json.loads(json.dumps(executor.identity))
+    recorded = RepositoryEvidenceCollector(
+        DianaEvidenceCollector(repository, executor),
+        repository,
+        run_id="deadline",
+        authority="search",
+        envelope=identity,
+    )
+    journal_path = tmp_path / "journal.json"
+    original_wait = subprocess.Popen.wait
+    workers = []
+
+    def expire_after_model_call(process, timeout=None):
+        if timeout is not None and "alphahebe.integrations.diana.worker" in process.args:
+            workers.append(process)
+            assert 0 < timeout <= min(trial_timeout - 7.0, envelope_timeout)
+            assert arrived.wait(45), "Real worker never reached the model endpoint"
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        return original_wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", expire_after_model_call)
+
+    def runner(resume=False):
+        collector = JournalEvidenceCollector(
+            recorded,
+            SearchJournal(journal_path, identity, resume=resume),
+            repository,
+            "deadline",
+            "search",
+        )
+        return _MeteredSearchTrials(
+            incumbent_version=baseline,
+            incumbent_config=config,
+            adapter=adapter,
+            search_collector=collector,
+            budget=TrialBudget(1),
+            mutation_policy=policy,
+        )
+
+    try:
+        with pytest.raises(ValueError, match="TimeoutExpired") as failed:
+            runner().run(config, candidate_id="bounded", timeout_s=trial_timeout)
+        assert len(workers) == 1 and workers[0].poll() is not None
+        execution = repository.list_executions("deadline")[0]
+        assert execution.status == "failed"
+        assert execution.envelope["timeout_seconds"] == envelope_timeout
+        metadata = json.loads(next((tmp_path / "private").glob("*/execution.json")).read_text())
+        assert 0 < metadata["worker_timeout_seconds"] <= min(trial_timeout - 7.0, envelope_timeout)
+        assert executor.identity == identity
+        saved = journal_path.read_bytes()
+        with pytest.raises(ValueError, match="TimeoutExpired") as replayed:
+            runner(True).run(config, candidate_id="bounded", timeout_s=trial_timeout / 2)
+        assert str(replayed.value) == str(failed.value)
+        assert len(workers) == 1
+        assert journal_path.read_bytes() == saved
+        assert not list((tmp_path / "private").rglob("request.json"))
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_scorer_credentials_reach_only_the_private_worker(tmp_path, model_endpoint, monkeypatch):
+    endpoint, requests = model_endpoint
+    monkeypatch.setenv("HLE_JUDGE_KEY", "private-judge-key")
+    evaluation = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "hle_verified",
+            "benchmark_config": {
+                "problems": [
+                    {
+                        "id": "equivalence",
+                        "problem": "Express one half as a percentage.",
+                        "answer": "0.5",
+                    }
+                ]
+            },
+            "scorer_config": {
+                "api_base": endpoint,
+                "judge_model": "judge-fixture",
+            },
+            "task_retries": 0,
+        },
+        imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+        scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
+    )
+    executor = DianaExecutor(tmp_path / "private", evaluation)
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "Return equivalent")),
+        candidate_id="candidate",
+    )
+    assert result.status == "complete" and result.score == 1.0
+    assert len(requests) == 2
+    assert requests[1]["model"] == "judge-fixture"
+    assert not list((tmp_path / "private").rglob("request.json"))
+    persisted = "".join(
+        path.read_text(errors="replace")
+        for path in (tmp_path / "private").rglob("*")
+        if path.is_file()
+    )
+    assert "private-judge-key" not in persisted
+
+
+def test_exhausted_hle_judge_failure_invalidates_private_evidence(
+    tmp_path,
+    model_endpoint,
+    monkeypatch,
+):
+    endpoint, requests = model_endpoint
+    monkeypatch.setenv("HLE_JUDGE_KEY", "private-judge-key")
+    evaluation = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "hle_verified",
+            "benchmark_config": {
+                "problems": [
+                    {
+                        "id": "judge-unavailable",
+                        "problem": "Express one half as a percentage.",
+                        "answer": "0.5",
+                    }
+                ]
+            },
+            "scorer_config": {
+                "api_base": endpoint,
+                "judge_model": "judge-fail-fixture",
+            },
+            "task_retries": 0,
+        },
+        imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+        scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
+    )
+    executor = DianaExecutor(tmp_path / "private", evaluation)
+
+    result = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "Return equivalent")),
+        candidate_id="candidate",
+    )
+
+    assert result.status == "failed"
+    assert result.score is None
+    assert len(requests) == 4
+    task_records = [
+        json.loads(path.read_text())
+        for path in (tmp_path / "private").rglob("judge-unavailable.json")
+    ]
+    assert len(task_records) == 1
+    assert len(task_records[0]) == 1
+    record = task_records[0][0]
+    assert record["correct"] is None and record["score"] is None
+    assert record["error"]["error_type"] == "hle_judge_unavailable"
+    assert record["metadata"]["hle_judge"]["valid_evaluation"] is False
+    assert "502" in record["metadata"]["hle_judge"]["error"]

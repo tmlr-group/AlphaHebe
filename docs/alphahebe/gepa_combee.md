@@ -1,4 +1,57 @@
-# GEPA + ComBEE in AlphaApollo
+# GEPA + ComBEE in AlphaHebe
+
+## Current method ownership
+
+GEPA and ComBEE are already implemented in AlphaHebe. They do not require
+AppWorld or any particular benchmark. ComBEE is an opt-in reflection strategy
+of the GEPA engine, not a second evaluator or a separate optimization pipeline.
+
+| Module | Responsibility |
+| --- | --- |
+| `alphahebe/methods/gepa/engine.py` | GEPA text search, budget/configuration checks and resumable engine state |
+| `alphahebe/methods/gepa/reflection/combee.py` | ComBEE feedback duplication, sharding and Map/Reduce reflection |
+| `alphahebe/methods/gepa/reflection/controller.py` | Fixed/adaptive reflection batch-size control |
+| `alphahebe/methods/gepa/reflection/sampling.py` | Feedback sampling used by the reflection controller |
+| `alphahebe/methods/gepa/workflow.py` | Bind the engine to bounded artifact trials and durable search history |
+
+The engine accepts injected task sampling, scoring and reflection transports.
+The artifact adapter and trial runner determine which harness executes a
+candidate. Independent promotion stays outside the method's search feedback.
+Selecting ComBEE does not change that execution or promotion boundary.
+
+For the existing Diana optimization entry point, choose `method: gepa`; configure
+ComBEE under `optimizer.engine`, not under a benchmark-specific key:
+
+```yaml
+method: gepa
+optimizer:
+  engine:
+    reflection_strategy: combee
+    combee:
+      duplication_factor: 2
+      batch_reflection: true
+      require_concurrent_transport: true
+```
+
+This is a **configuration fragment**, not a complete runnable experiment. Supply
+the artifact, separate search/promotion envelopes, compute budgets and reflection
+transport through the entry point's existing contracts. Omit the ComBEE options
+to use standard GEPA. When calling `optimize_text` directly, pass the same engine
+options as `optimizer_config`.
+
+The current fixture/lifecycle example is documented in
+[the method migration guide](../method-migration.md). Method regressions live in
+`tests/alphahebe/methods/gepa/`; they cover the engine, reflection/controller,
+budgets and resume identity without requiring AppWorld. A tiny lifecycle fixture
+is wiring evidence, not a full Map/Reduce performance reproduction.
+
+The AppWorld experiment assets mistakenly introduced in PR #25 are out of this
+method-only scope. No AppWorld adapter, scorer or experiment protocol is required
+to accept GEPA/ComBEE method work. Their original Apollo sources remain available
+at commit `7cbf3a097bc130300b68c50bb8133903e85e509f`; benchmark integration can be
+considered separately if requested.
+
+## Historical AlphaApollo design
 
 > Historical method design and AlphaApollo commands, retained for provenance.
 > This is not a runnable standalone recipe. See [migration support and tested

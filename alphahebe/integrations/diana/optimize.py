@@ -1,0 +1,309 @@
+"""Bounded GEPA and basic Meta-Harness composition over pinned Diana artifacts.
+
+Usage: python -m alphahebe.integrations.diana.optimize CONFIG --output NEW_DIRECTORY
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import fcntl
+import hashlib
+import json
+import secrets
+from dataclasses import asdict
+from pathlib import Path
+
+from alphahebe._internal.json_file import digest, write_json
+from alphahebe.control import WorkflowOptimizationController
+from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.control.resuming import JournalEvidenceCollector
+from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.execution import (
+    DianaEvidenceCollector,
+    DianaExecutor,
+    EvaluationEnvelope,
+)
+from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
+from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
+from alphahebe.runs import RunRepository
+from alphahebe.runs.operations import export_artifact
+from alphahebe.runs.search_journal import SearchJournal
+from alphahebe.search import TrialBudget
+from alphahebe.search.compute import ComputeBudget
+
+
+def _envelopes(config):
+    envelopes = [EvaluationEnvelope(**config[name]) for name in ("search", "promotion")]
+    # v1 CLI uses explicit custom task lists so split isolation is provable before
+    # any candidate/model runs. Programmatic executor APIs retain other benchmarks.
+    task_sets = []
+    for envelope in envelopes:
+        if envelope.configuration["benchmark_name"] != "custom":
+            raise ValueError("Optimization CLI requires explicit custom training/held-out tasks")
+        tasks = envelope.configuration["benchmark_config"]["problems"]
+        task_sets.append(({row["id"] for row in tasks}, {row["problem"] for row in tasks}))
+    if any(a & b for a, b in zip(task_sets[0], task_sets[1], strict=True)):
+        raise ValueError("Search and promotion tasks must have disjoint IDs and problems")
+    return envelopes
+
+
+def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
+    """Run a frozen composition; injected models support deterministic contract tests."""
+    allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
+    if set(config) != allowed or config["method"] not in {"gepa", "meta_harness"}:
+        raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
+    option_fields = (
+        {"steps", "budget", "engine", "reflection"}
+        if config["method"] == "gepa"
+        else {"iterations", "objective", "proposer"}
+    )
+    if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
+        raise ValueError("Unknown optimizer options")
+    envelopes = _envelopes(config)
+    budget = TrialBudget(config["max_trials"])
+    output = Path(output).resolve()
+    if resume and not output.is_dir():
+        raise FileNotFoundError("Resume output is missing")
+    output.mkdir(parents=True, exist_ok=resume, mode=0o700)
+    with (output / ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("Optimization run is already owned by another process") from exc
+        return _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
+
+
+def _run_locked(config, output, envelopes, budget, resume, reflection, proposer):
+    private = output / "private"
+    private.mkdir(exist_ok=True, mode=0o700)
+    access_path = private / "history-access"
+    if not resume:
+        with access_path.open("x") as stream:
+            access_path.chmod(0o600)
+            stream.write(secrets.token_hex(32))
+    access_token = access_path.read_text()
+    repository = RunRepository(output / "history", protected_access_token=access_token)
+    run_id = config["method"]
+    artifact = config["artifact"]
+    options = config["optimizer"]
+    executors = []
+    if run_id == "gepa":
+        if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
+            raise ValueError("GEPA CLI requires a configuration artifact with one prompt slot")
+        policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+        adapter = ConfigurationArtifactAdapter(repository, run_id, policy=policy, method_id=run_id)
+        for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
+            executors.append(DianaExecutor(private / authority, envelope))
+        if reflection is None:
+            from alphahebe.integrations.openai import OpenAIMessageLLM
+
+            reflection = OpenAIMessageLLM(**options["reflection"])
+        proposer_identity = reflection.run_identity
+        from alphahebe.methods.gepa.provenance import backend_identity
+
+        proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
+    else:
+        from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
+        from alphahebe.integrations.diana.source import SourceArtifactAdapter
+
+        if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
+            raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
+        if artifact["kind"] != "source":
+            raise ValueError("Meta-Harness CLI requires a source artifact")
+        policy = SourceMutationPolicy(
+            frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
+        )
+        adapter = SourceArtifactAdapter(
+            repository, run_id, revision=artifact["revision"], policy=policy, method_id=run_id
+        )
+        for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
+            executors.append(
+                HarnessSourceDianaExecutor(
+                    private / authority,
+                    envelope,
+                    materializer=adapter.materializer,
+                    agent=artifact["agent"],
+                    entrypoint=artifact["entrypoint"],
+                )
+            )
+        if proposer is None:
+            from alphahebe.integrations.codex import CodexProposer
+
+            proposer = CodexProposer(workspace=private / "proposer", **options["proposer"])
+        proposer_identity = proposer.identity
+    identity = {
+        "config_digest": digest(config),
+        "method": run_id,
+        "search": executors[0].identity,
+        "promotion": executors[1].identity,
+        "proposer": proposer_identity,
+    }
+    # Run creation is idempotent only for an exactly matching immutable manifest.
+    repository.create_run(run_id, identity)
+    if resume:
+        baseline_id = json.loads((private / "baseline.json").read_text())["version"]
+        baseline = repository.get_version(baseline_id)
+    else:
+        if run_id == "meta_harness":
+            source = adapter.materializer.load(artifact["workspace"])
+            if set(source.files) != {artifact["entrypoint"]}:
+                raise ValueError("Pi optimization requires a single self-contained extension tree")
+        baseline = adapter.seed(artifact["agent"] if run_id == "gepa" else artifact["workspace"])
+        write_json(private / "baseline.json", {"version": baseline.version_id})
+    journals, collectors = [], []
+    for authority, executor, envelope in zip(
+        ("search", "promotion"), executors, envelopes, strict=True
+    ):
+        path = private / f"{authority}.json"
+        if path.exists() and json.loads(path.read_text()) != json.loads(
+            json.dumps(asdict(envelope))
+        ):
+            raise ValueError("Persisted evaluation envelope changed")
+        write_json(path, asdict(envelope))
+        journal = SearchJournal(private / f"{authority}-calls.json", identity, resume=resume)
+        journals.append(journal)
+        collectors.append(
+            JournalEvidenceCollector(
+                RepositoryEvidenceCollector(
+                    DianaEvidenceCollector(repository, executor),
+                    repository,
+                    run_id=run_id,
+                    authority=authority,
+                    envelope=executor.identity,
+                ),
+                journal,
+                repository,
+                run_id,
+                authority,
+                access_token=access_token if authority == "promotion" else None,
+            )
+        )
+    method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
+    feedback = TrainingFeedback(collectors[0], executors[0])
+    if run_id == "gepa":
+        from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
+
+        def replace_prompt(parent, prompt):
+            child = copy.deepcopy(parent)
+            child["config"]["system_prompt"] = prompt
+            adapter.validate_candidate(parent, child, policy)
+            return child
+
+        method = GEPAWorkflowOptimizer(
+            read_prompt=lambda candidate: candidate["config"]["system_prompt"],
+            replace_prompt=replace_prompt,
+            candidate_digest=adapter.candidate_digest,
+            reflection_llm=reflection,
+            steps=options.get("steps", 1),
+            compute_budget=ComputeBudget.from_config(options.get("budget")),
+            optimizer_config=options.get("engine"),
+            journal=method_journal,
+            run_identity=identity,
+            feedback=feedback,
+        )
+    else:
+        from alphahebe.integrations.source_search import SourceFileAdapter
+        from alphahebe.methods.meta_harness import MetaHarnessOptimizer
+
+        method = MetaHarnessOptimizer(
+            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            proposer=proposer,
+            objective=options["objective"],
+            iterations=options.get("iterations", 1),
+            journal=method_journal,
+            feedback=feedback,
+        )
+    result = WorkflowOptimizationController(
+        method,
+        adapter,
+        budget=budget,
+        mutation_policy=policy,
+        search_collector=collectors[0],
+        promotion_collector=collectors[1],
+        repository=repository,
+        run_id=run_id,
+    ).run(baseline)
+    if result.reason != "no_change" and result.candidate_version is None:
+        raise RuntimeError(f"Optimization failed: {result.reason}; inspect recorded rejection")
+    if result.reason == "no_change":
+        # An unchanged winner still needs a held-out baseline measurement and a
+        # valid export/replay target. Do not rerun it as a fictitious new candidate.
+        heldout = collectors[1].collect(baseline, "incumbent")
+        if heldout.status != "complete":
+            raise RuntimeError("Promotion execution failed; inspect private evidence")
+        execution_id = collectors[1].execution_id_for("incumbent")
+    else:
+        if result.incumbent.status != "complete" or result.candidate.status != "complete":
+            raise RuntimeError("Promotion execution failed; inspect private evidence")
+        execution_id = collectors[1].execution_id_for(
+            "candidate" if result.promoted else "incumbent"
+        )
+        repository.record_promotion(
+            run_id=run_id,
+            incumbent_execution_id=collectors[1].execution_id_for("incumbent"),
+            candidate_execution_id=collectors[1].execution_id_for("candidate"),
+            selected_version_id=result.selected_version.version_id,
+            outcome="promoted" if result.promoted else "retained",
+            reason=result.reason,
+            idempotency_key="final-promotion",
+        )
+    for journal in journals:
+        journal.finish()
+    snapshot = {
+        "method": run_id,
+        "search_record": dict(result.proposal.search_record) if result.proposal else {},
+        "mutation_record": dict(result.proposal.mutation_record) if result.proposal else {},
+        "call_journals": {
+            journal.path.name: digest(journal.state) for journal in [*journals, method_journal]
+        },
+    }
+    write_json(private / "search-result.json", snapshot)
+    repository.link_method_checkpoint(
+        run_id=run_id,
+        method_id=run_id,
+        checkpoint_ref="private/search-result.json",
+        checkpoint_digest=digest(snapshot),
+        repository_high_water_mark=repository.high_water_mark(run_id),
+    )
+    selected_path = output / "selected"
+    if not selected_path.exists():
+        export_artifact(repository, result.selected_version.version_id, selected_path)
+    else:
+        manifest = json.loads((selected_path / "manifest.json").read_text())
+        if (
+            hashlib.sha256((selected_path / "payload.bin").read_bytes()).hexdigest()
+            != result.selected_version.artifact_digest
+            or manifest["version"]["version_id"] != result.selected_version.version_id
+        ):
+            raise ValueError("Existing export differs from the selected artifact")
+    summary = {
+        "run_id": run_id,
+        "selected_version": result.selected_version.version_id,
+        "selected_execution": execution_id,
+        "baseline_version": baseline.version_id,
+        "promoted": result.promoted,
+        "reason": result.reason,
+        "trial_count": result.trial_count,
+    }
+    write_json(output / "summary.json", summary)
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+    config = json.loads(args.config.read_text())
+    if "workspace" in config.get("artifact", {}):
+        config["artifact"]["workspace"] = str(
+            (args.config.resolve().parent / config["artifact"]["workspace"]).resolve()
+        )
+    print(json.dumps(run(config, args.output, resume=args.resume), indent=2))
+
+
+if __name__ == "__main__":
+    main()
