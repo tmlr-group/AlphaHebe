@@ -62,7 +62,7 @@ class Session:
     def run(self, prompt, *, system_prompt, skills, tools, on_event):
         tool = {entry.name: entry.handler for entry in tools}
         tool["evaluate_candidate"]({"candidate_id": "baseline"})
-        step = tool["begin_meta_iteration"]({"parent_id": "baseline"})
+        step = tool["begin_parent_iteration"]({"parent_id": "baseline"})
         if self.source:
             trace = step["evidence"]["examples"][0]["execution"]["traces"][0]
             assert trace["problem"] == "Compute 2+3"
@@ -109,7 +109,9 @@ class Session:
             result = tool["evaluate_candidate"]({"candidate_id": current})
             assert result["search_score"]["repair_fraction"] is None
             assert result["preservation_audit"]["status"] == "not_run"
-        assert tool["begin_meta_iteration"]({"parent_id": "baseline"})["reason"] == "max_iterations"
+        assert (
+            tool["begin_parent_iteration"]({"parent_id": "baseline"})["reason"] == "max_iterations"
+        )
         self.finished = True
         return OptimizerSessionResult("done", {}, (), self.identity)
 

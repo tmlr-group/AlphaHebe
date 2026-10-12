@@ -67,7 +67,8 @@ class WorkflowMutation:
             "artifact_digest": state.owner.adapter.candidate_digest(candidate),
             "diagnosis_id": row["diagnosis_id"],
             "rationale": rationale,
-            "method": row.get("method", state.active_method),
+            "strategy": row["strategy"],
+            "strategy_id": row["strategy_id"],
         }
         return name
 
@@ -98,13 +99,24 @@ class WorkflowMutation:
             "diagnosis_alignment": alignment,
             "edit_audit": text_edits,
         }
-        if state.owner.method == "auto":
-            state.rows[name]["method"] = state.active_method
+        state.rows[name]["strategy"] = state.strategy.identity
+        state.rows[name]["strategy_id"] = state.strategy_id
         return {"candidate_id": name, "artifact_digest": fingerprint}
 
 
 class BatchMutation(WorkflowMutation):
     """Mutation interface for ordered GEPA/Meta-Harness search."""
+
+    def select_components(self, parent):
+        state = self.state
+        feature = state.strategy.mutation
+        cursor = state.component_cursor[parent]
+        components = (
+            state.components if feature.component_selection == "all" else [state.components[cursor]]
+        )
+        if feature.rotate_cursor:
+            state.component_cursor[parent] = (cursor + 1) % len(state.components)
+        return components
 
     def merge(self, parent, files):
         """Materialize the component merge already planned by the search owner."""
@@ -128,7 +140,8 @@ class BatchMutation(WorkflowMutation):
             "files": state.owner.adapter.files(candidate),
             "rationale": rationale,
             "diagnosis_id": diagnosis_id,
-            "method": state.active_method,
+            "strategy": state.strategy.identity,
+            "strategy_id": state.strategy_id,
             "proposal_kind": state.pending["kind"],
         }
         state.pending["candidate_id"] = name

@@ -560,7 +560,7 @@ def test_real_pi_runs_only_controller_tools_and_loads_exact_skills(
             timeout_seconds=30,
         )
     )
-    skills = [load_skill("gepa"), load_skill("diagnose")]
+    skills = [load_skill("optimize"), load_skill("diagnose")]
     result = session.run(
         "Inspect c0 evidence.",
         system_prompt="Only use controller tools.",

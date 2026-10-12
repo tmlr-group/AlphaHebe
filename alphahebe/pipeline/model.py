@@ -88,7 +88,7 @@ def _identity(owner, label):
 
 
 def validate_model_config(config):
-    if config.candidate["kind"] != "model" or config.search["method"] != "model":
+    if config.candidate["kind"] != "model" or config.search["kind"] != "model":
         raise ValueError("Model composition requires the model candidate space and search method")
     if config.run["resume"]:
         raise ValueError("Model pipeline automatic resume is unsupported; inspect retained history")

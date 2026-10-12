@@ -1,7 +1,7 @@
 """Search scheduling, candidate state, admission policy and controlled tool grants.
 
 Diagnosis, mutation and acceptance are explicit collaborators. This owner alone
-chooses methods, applies revision policy and ranks/selects measured candidates.
+chooses feature combinations, applies revision policy and ranks/selects measured candidates.
 Recovery replays the same tool protocol against this canonical state.
 """
 
@@ -46,9 +46,18 @@ class WorkflowSearch:
         self.reason = None
         self.fatal = None
         self.task_ids = None
-        self.active_method = None if owner.method == "auto" else owner.method
-        self.method_history = []
+        self.strategy_id = (
+            owner.features.options[0].id if len(owner.features.options) == 1 else None
+        )
+        self.strategy_history = []
         self.event_sink = lambda event: None
+
+    @property
+    def strategy(self):
+        return next(
+            (option for option in self.owner.features.options if option.id == self.strategy_id),
+            None,
+        )
 
     def _candidate(self, name, *, measured=False):
         if not isinstance(name, str) or name not in self.rows:
@@ -65,8 +74,10 @@ class WorkflowSearch:
             if row.get("hebe_acceptance", {}).get("status") in {"repair_required", "rejected"}:
                 continue
             parent = row["parent"]
-            method = row.get("method", self.owner.method)
-            if method == "gepa" and parent is not None:
+            admission = row.get("strategy", self.owner.features.options[0].identity)["search"][
+                "admission"
+            ]
+            if admission == "strict-improvement" and parent is not None:
                 if (
                     parent not in eligible
                     or not self._comparison(parent, name)["strictly_improved"]
@@ -80,7 +91,9 @@ class WorkflowSearch:
 
     def _state(self, args):
         state = {
-            "method": self.owner.method,
+            "features": self.owner.features.identity,
+            "active_strategy_id": self.strategy_id,
+            "active_strategy": self.strategy.identity if self.strategy else None,
             "evaluation_unit": "complete-search-envelope",
             "search_config": self.owner.search_config.identity,
             "scoring_config": self.owner.scoring_config.identity,
@@ -104,47 +117,52 @@ class WorkflowSearch:
             },
             "selected": self.selected,
         }
-        if self.owner.method == "auto":
-            state.update(
-                enabled_methods=["gepa", "meta-harness"],
-                active_method=self.active_method,
-                method_history=copy.deepcopy(self.method_history),
-            )
+        state["strategy_history"] = copy.deepcopy(self.strategy_history)
         return state
 
-    def _select_method(self, args):
+    def _select_strategy(self, args):
         self._candidate("baseline", measured=True)
-        if args["method"] not in {"gepa", "meta-harness"}:
-            raise ValueError("Choose an enabled harness method")
+        chosen = next(
+            (option for option in self.owner.features.options if option.id == args["strategy_id"]),
+            None,
+        )
+        if chosen is None:
+            raise ValueError("Choose a caller-authorized strategy_id")
         if any(row["status"] in {"proposed", "running"} for row in self.rows.values()):
-            raise ValueError("Evaluate outstanding proposals before switching methods")
-        if args["method"] == self.active_method:
-            raise ValueError("Method is already active")
+            raise ValueError("Evaluate outstanding proposals before switching strategies")
+        if chosen.id == self.strategy_id:
+            raise ValueError("Strategy is already active")
         if not isinstance(args["reason"], str) or not args["reason"].strip():
-            raise ValueError("Method selection requires a reason")
-        self.active_method = args["method"]
-        entry = {
-            "method": self.active_method,
-            "reason": args["reason"],
-            "after_candidate_count": len(self.candidates),
-            "trials_used": self.runner.trials_used,
-        }
-        self.method_history.append(entry)
+            raise ValueError("Strategy selection requires a reason")
+        self.strategy_id = chosen.id
+        self.strategy_history.append(
+            {
+                "strategy_id": chosen.id,
+                "features": chosen.identity,
+                "reason": args["reason"],
+                "after_candidate_count": len(self.candidates),
+                "trials_used": self.runner.trials_used,
+            }
+        )
         return {
-            "active_method": self.active_method,
-            "method_history": copy.deepcopy(self.method_history),
+            "active_strategy_id": chosen.id,
+            "active_strategy": chosen.identity,
+            "strategy_history": copy.deepcopy(self.strategy_history),
         }
 
     def _propose(self, args):
-        if self.active_method is None:
-            raise ValueError("Choose a harness method before proposing")
+        if self.strategy is None:
+            raise ValueError("Choose a strategy before proposing")
         parent = args["parent_id"]
         self._candidate(parent, measured=True)
         pending = sum(row["status"] == "proposed" for row in self.rows.values())
         if self.runner.trials_used + pending >= self.budget.max_trials:
             raise ValueError("No unreserved evaluation budget remains for a new candidate")
-        if self.active_method == "gepa" and parent != self._frontier()["sampled_parent_id"]:
-            raise ValueError("GEPA parent must match the recorded weighted coverage draw")
+        if (
+            self.strategy.search.parent_selection == "coverage"
+            and parent != self._frontier()["sampled_parent_id"]
+        ):
+            raise ValueError("Coverage parent must match the recorded weighted coverage draw")
         if parent not in self._eligible():
             raise ValueError("Parent is not in the accepted search population")
         self.diagnosis.require_parent(parent, args["diagnosis_id"])
@@ -159,7 +177,7 @@ class WorkflowSearch:
         return self.mutation.revise(args, revision)
 
     def _acceptance_gate(self, name, acceptance, audit=None):
-        """Hebe-owned revision requirement, independent of method score rules."""
+        """Hebe-owned revision requirement, independent of paired-score admission."""
         row = self.rows[name]
         needs_repair = bool(
             acceptance and acceptance.get("checks") and acceptance.get("requires_repair")
@@ -309,8 +327,8 @@ class WorkflowSearch:
             (
                 "record_repair_checks",
                 "Before proposing, declare observable repair/preservation expectations on "
-                "diagnosed training outputs. Evaluation returns independent acceptance feedback, "
-                "not an admission gate.",
+                "diagnosed training outputs. Measurement returns check outcomes; search applies "
+                "the configured revision/admission policy.",
                 {
                     "diagnosis_id": _TEXT,
                     "checks": {
@@ -371,7 +389,7 @@ class WorkflowSearch:
                     self._finish,
                 ),
             )
-        if self.owner.component_map:
+        if self.owner.features.diagnosis.component_targets and self.owner.component_map:
             definitions += (
                 (
                     "record_diagnosis_targets",
@@ -397,14 +415,14 @@ class WorkflowSearch:
                     self.diagnosis.read_change_comparison,
                 ),
             )
-        if self.owner.method == "auto":
+        if len(self.owner.features.options) > 1:
             definitions += (
                 (
-                    "select_method",
-                    "Select GEPA or Meta-Harness for the next proposal; "
+                    "select_strategy",
+                    "Select a caller-authorized feature combination for the next proposal; "
                     "retain the shared population and budget.",
-                    {"method": _TEXT, "reason": _TEXT},
-                    self._select_method,
+                    {"strategy_id": _TEXT, "reason": _TEXT},
+                    self._select_strategy,
                 ),
             )
         return tuple(
@@ -427,6 +445,7 @@ class WorkflowSearch:
                 self._guard(name, properties, handler),
             )
             for name, description, properties, handler in definitions
+            if name != "record_repair_checks" or self.owner.features.acceptance.output_checks
         )
 
     def _guard(self, name, properties, handler):
@@ -456,7 +475,7 @@ class WorkflowSearch:
                     raise ValueError(f"{name} requires exactly: {', '.join(properties)}")
                 if name in {
                     "begin_iteration",
-                    "begin_meta_iteration",
+                    "begin_parent_iteration",
                     "finish",
                     "propose_candidate",
                 } and any(
@@ -492,6 +511,6 @@ class WorkflowSearch:
             "frontier": self._frontier(),
             "evaluation_unit": "complete-search-envelope",
         }
-        if self.owner.method == "auto":
-            record["method_history"] = copy.deepcopy(self.method_history)
+        if len(self.owner.features.options) > 1:
+            record["strategy_history"] = copy.deepcopy(self.strategy_history)
         return record

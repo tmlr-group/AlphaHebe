@@ -84,7 +84,8 @@ def compose_task(config, context):
 
 
 def _workflow_optimizer(config, task, session, journal):
-    from alphahebe.optimizer.gepa import GEPASearchConfig
+    from alphahebe.optimizer.batched import BatchSearchConfig
+    from alphahebe.optimizer.features import parse_features
     from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
     from alphahebe.search.revisions import RevisionSearchConfig
     from alphahebe.search.scoring import ScoringConfig
@@ -96,7 +97,7 @@ def _workflow_optimizer(config, task, session, journal):
         if scoring.get(key) is not None:
             scoring[key] = tuple(scoring[key])
     return AgentWorkflowOptimizer(
-        method=search["method"],
+        features=parse_features(config.strategies),
         session=session,
         artifact_adapter=task.artifact_adapter,
         objective=config.task["objective"],
@@ -106,13 +107,10 @@ def _workflow_optimizer(config, task, session, journal):
         seed=config.run["seed"],
         max_tool_calls=search["max_tool_calls"],
         trial_timeout_s=config.execution["timeout_seconds"],
-        gepa_config=GEPASearchConfig(
+        batch_config=BatchSearchConfig(
             train_ids=tuple(task.task_ids),
             selection_ids=tuple(task.selection_ids or task.task_ids),
             reflection_minibatch_size=batch["reflection_size"],
-            preservation_batch_size=batch["extra_size"],
-            module_selector=batch["module_selector"],
-            use_merge=batch["use_merge"],
             max_iterations=search["iterations"],
         ),
         search_config=RevisionSearchConfig(**search["revision"]),

@@ -24,7 +24,7 @@ class WorkflowAcceptance:
         state = self.state
         row = state.rows[name]
         diagnosis = state.diagnoses.get(row.get("diagnosis_id"))
-        if diagnosis is None:
+        if diagnosis is None or not state.owner.features.acceptance.output_checks:
             return None
         result = assess_checks(diagnosis.get("repair_checks", []), evidence)
         result.update(

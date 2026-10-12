@@ -1,0 +1,1 @@
+{"skill_name":"optimize","evals":[{"id":1,"prompt":"Use the caller-declared feature choices to optimize a measured artifact while preserving frozen comparison evidence.","expected_output":"Choose only authorized strategy IDs, cite training evidence, propose within scope, evaluate independently and respect revision/termination policy."}]}

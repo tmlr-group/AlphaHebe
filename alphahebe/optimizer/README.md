@@ -1,7 +1,7 @@
 # Agent-controlled search and recovery
 
-The optimizer model chooses the method and issues controlled tools. Recovery
-does not change GEPA sampling, admission, merge, scoring, or repair rules.
+The optimizer model chooses authorized feature combinations and issues controlled
+tools. Recovery preserves sampling, admission, merge, scoring and repair rules.
 
 ## Module ownership
 
@@ -11,7 +11,7 @@ does not change GEPA sampling, admission, merge, scoring, or repair rules.
 - `acceptance.py`: complete-envelope/ordered measurements, output checks and
   paired extra-task audits; final protected promotion remains controller-owned.
 - `search.py`: candidate state, guarded tool grants, method/revision admission
-  decisions and selection. `gepa.py` specializes ordered sampling/merges/ranking.
+  decisions and selection. `batched.py` specializes ordered sampling/merges/ranking.
 - `_tool_schema.py`: shared numeric validation and JSON tool schema primitives.
 - `contracts.py`: provider-neutral tools, sessions and optional checkpointed
   session capability. `OptimizerSessionInterrupted` means a runtime-confirmed
@@ -24,7 +24,10 @@ does not change GEPA sampling, admission, merge, scoring, or repair rules.
   explicit interruption limits; workflow recovery below does not apply to model search.
 - `control/_model_search/`: diagnosis, mutation and acceptance collaborators for
   the checkpoint branch's distinct training contracts.
-- `gepa.py`: ordered batches and pinned GEPA policy helpers.
+- `features.py`: immutable module strategies and composition constraints.
+- `batched.py`: ordered batches, feature dispatch and lineage merge scheduling.
+- `_policy_backend.py`: optional fixed coverage/epoch/merge implementations and provenance.
+- `legacy.py` / `gepa.py`: one-time old-input expansion and legacy Python import surface.
 - `recovery.py`: replays committed tool decisions and measurement receipts;
   joins controller progress to the runtime's saved conversation.
 - `runs/optimizer_checkpoint.py`: atomic private operation/context storage.
@@ -40,7 +43,7 @@ tool schemas and durable record formats remain unchanged by this split.
 With a `SearchJournal`, each controlled tool intent is recorded before dispatch
 and its result after completion. Each measurement within a tool has a separate
 receipt. Replaying these decisions reconstructs candidates, method switches,
-diagnoses, outstanding repairs, GEPA RNG draws, sampler state and counters.
+diagnoses, outstanding repairs, policy RNG draws, sampler state and counters.
 Segment-start progress and the sealed continue/finish decision are saved too;
 restarting cannot turn a completed stop decision into an extra model session.
 The trial runner's `restore_trial` restores budgets and lineage without calling

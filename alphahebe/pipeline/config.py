@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.optimizer.features import parse_features
 from alphahebe.search.scoring import ScoringConfig
 
 _SCHEMA = "alphahebe.pipeline.v1"
@@ -187,12 +188,13 @@ def _pi_model(value, label, base):
     }
 
 
-def _search(value):
+def _search(value, features=None):
     _block(
         value,
         "search",
         {
             "method",
+            "kind",
             "iterations",
             "max_trials",
             "max_tool_calls",
@@ -203,7 +205,9 @@ def _search(value):
             "controller_session_rollover",
         },
     )
-    value.setdefault("method", "auto")
+    if "kind" in value:
+        _choice(value["kind"], "search.kind", {"workflow", "model"})
+    value.setdefault("method", "model" if value.get("kind") == "model" else "auto")
     _choice(value["method"], "search.method", {"auto", "gepa", "meta-harness", "model"})
     for key, default in (("iterations", 1), ("max_trials", 16), ("max_tool_calls", 256)):
         value.setdefault(key, default)
@@ -263,12 +267,19 @@ def _search(value):
             "use_merge",
         },
     )
-    for key, default in (("reflection_size", 1), ("extra_size", 0)):
+    for key, default in (
+        ("reflection_size", 1),
+        ("extra_size", features.acceptance.extra_size if features else 0),
+    ):
         batches.setdefault(key, default)
         _integer(batches[key], f"search.batches.{key}", minimum=0 if key == "extra_size" else 1)
-    batches.setdefault("module_selector", "round_robin")
+    batches.setdefault(
+        "module_selector", features.mutation.component_selection if features else "round_robin"
+    )
     _choice(batches["module_selector"], "search.batches.module_selector", {"round_robin", "all"})
-    batches.setdefault("use_merge", False)
+    batches.setdefault(
+        "use_merge", any(option.search.merge for option in features.options) if features else False
+    )
     _boolean(batches["use_merge"], "search.batches.use_merge")
     if config.requires_extra and not batches["extra_size"]:
         raise PipelineConfigError("Extra-task scoring requires positive search.batches.extra_size")
@@ -291,7 +302,7 @@ class PipelineConfig:
         configuration = self.data
         configuration["run"].pop("resume")
         return {
-            "schema": "alphahebe.pipeline-configuration.v1",
+            "schema": "alphahebe.pipeline-configuration.v2",
             "base_dir": str(self.base_dir),
             "configuration": configuration,
         }
@@ -325,6 +336,10 @@ class PipelineConfig:
         return self.data["acceptance"]
 
     @property
+    def strategies(self):
+        return self.data["strategies"]
+
+    @property
     def optimizer_config(self):
         value = self.models["optimizer"]
         for key in ("sdk_path", "codex_auth_file"):
@@ -351,6 +366,7 @@ def parse_pipeline_config(value, *, base_dir=None):
             "execution",
             "search",
             "acceptance",
+            "strategies",
         },
         {"schema", "run", "models", "task", "candidate"},
     )
@@ -489,9 +505,66 @@ def parse_pipeline_config(value, *, base_dir=None):
             _integer(execution[key], f"execution.{key}")
         execution.setdefault("timeout_seconds", 600)
         _number(execution["timeout_seconds"], "execution.timeout_seconds", positive=True)
-    search = _search(data.setdefault("search", {}))
+    raw_search = data.setdefault("search", {})
+    declared = data.get("strategies")
+    features = None
+    if "strategies" in data and not (
+        declared is None and candidate["kind"] == "model" and raw_search.get("kind") == "model"
+    ):
+        if candidate["kind"] == "model":
+            raise PipelineConfigError("Model checkpoint search rejects workflow-only strategies")
+        if "method" in raw_search or set(raw_search.get("batches", {})) & {
+            "extra_size",
+            "module_selector",
+            "use_merge",
+        }:
+            raise PipelineConfigError(
+                "Explicit strategies conflict with legacy search.method/batches features"
+            )
+        try:
+            features = parse_features(declared)
+        except (ValueError, TypeError) as exc:
+            raise PipelineConfigError(f"Invalid strategies: {exc}") from exc
+    if "kind" in raw_search and raw_search["kind"] != (
+        "model" if candidate["kind"] == "model" else "workflow"
+    ):
+        raise PipelineConfigError("search.kind conflicts with candidate.kind, exclusively")
+    search = _search(raw_search, features)
     if (candidate["kind"] == "model") != (search["method"] == "model"):
         raise PipelineConfigError("candidate.kind=model requires search.method=model, exclusively")
+    if candidate["kind"] != "model":
+        if features is None:
+            from alphahebe.optimizer.legacy import GEPASearchConfig, compile_legacy
+
+            legacy_batch = GEPASearchConfig(
+                ("declared-train",),
+                ("declared-selection",),
+                reflection_minibatch_size=search["batches"]["reflection_size"],
+                preservation_batch_size=search["batches"]["extra_size"],
+                module_selector=search["batches"]["module_selector"],
+                use_merge=search["batches"]["use_merge"],
+                max_iterations=search["iterations"],
+            )
+            try:
+                features, _ = compile_legacy(search["method"], legacy_batch)
+            except (ValueError, TypeError) as exc:
+                raise PipelineConfigError(f"Invalid legacy search: {exc}") from exc
+        if features.sampling == "complete":
+            raise PipelineConfigError("YAML workflow pipelines require ordered batch strategies")
+        if search["scoring"]["repair_weight"] and not features.acceptance.output_checks:
+            raise PipelineConfigError("Repair scoring requires strategies.acceptance.output_checks")
+        if search["revision"]["strategy"] == "sequential-repair" and any(
+            option.search.merge for option in features.options
+        ):
+            raise PipelineConfigError("sequential-repair requires use_merge=False")
+        data["strategies"] = json.loads(json.dumps(asdict(features)))
+    else:
+        data["strategies"] = None
+    search["kind"] = "model" if candidate["kind"] == "model" else "workflow"
+    search.pop("method")
+    if candidate["kind"] != "model":
+        for key in ("extra_size", "module_selector", "use_merge"):
+            search["batches"].pop(key)
     acceptance = _block(data.setdefault("acceptance", {}), "acceptance", {"promotion", "options"})
     acceptance.setdefault("promotion", "disabled")
     acceptance.setdefault("options", {})

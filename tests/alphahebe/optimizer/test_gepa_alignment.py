@@ -1,98 +1,26 @@
 """Classic GEPA mechanism checks with explicit constructed task evaluations."""
 
 import copy
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 import pytest
+
+from tests.alphahebe.optimizer.strategy_fixture import (
+    BatchTrials,
+    Components,
+    Session,
+    choice_id,
+    score,
+)
 
 pytest.importorskip("gepa")
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback, training_rationale
-from alphahebe.optimizer.contracts import OptimizerSessionResult
+from alphahebe.evidence import training_rationale
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
-
-
-class Components:
-    def files(self, candidate):
-        return dict(candidate)
-
-    def candidate_digest(self, candidate):
-        return digest(candidate)
-
-    def rebuild(self, parent, files):
-        assert set(parent) == set(files)
-        return dict(files)
-
-
-def score(candidate, task):
-    a, b = candidate["a"] == "improved", candidate["b"] == "improved"
-    if task == "train":
-        return 0.1 + 0.2 * (a + b)
-    if a and b:
-        return 1.0
-    if a:
-        return 1.0 if int(task) < 3 else 0.0
-    if b:
-        return 0.0 if int(task) < 3 else 1.0
-    return 0.5
-
-
-class BatchTrials:
-    def __init__(self, scoring=score):
-        self.calls = []
-        self.scoring = scoring
-
-    @property
-    def trials_used(self):
-        return len(self.calls)
-
-    def run(self, candidate, *, candidate_id, parent_id, timeout_s, batch):
-        scores = [self.scoring(candidate, task) for task in batch.example_ids]
-        self.calls.append((copy.deepcopy(candidate), batch, candidate_id, parent_id))
-        return SearchTrialFeedback(
-            candidate_id,
-            digest(candidate),
-            sum(scores) / len(scores),
-            diagnostics={
-                "batch": asdict(batch),
-                "scores": scores,
-                "evidence_ids": [f"{candidate_id}/{i}" for i in range(len(scores))],
-                "examples": [
-                    {"task_id": t, "target": "train-only-target"} for t in batch.example_ids
-                ],
-            },
-        )
-
-    def restore_trial(self, candidate, *, feedback, candidate_id, parent_id, timeout_s, batch):
-        if (
-            feedback.candidate_id != candidate_id
-            or feedback.artifact_digest != digest(candidate)
-            or digest(feedback.diagnostics["batch"]) != digest(asdict(batch))
-        ):
-            raise ValueError("Recorded batch measurement identity changed during replay")
-        scores = [self.scoring(candidate, task) for task in batch.example_ids]
-        if digest(feedback.diagnostics["scores"]) != digest(scores) or feedback.score != sum(
-            scores
-        ) / len(scores):
-            raise ValueError("Recorded batch measurement changed during replay")
-        self.calls.append((copy.deepcopy(candidate), batch, candidate_id, parent_id))
-        return feedback
-
-
-class Session:
-    identity = {"backend": "constructed-gepa-protocol-test"}
-
-    def __init__(self, script):
-        self.script = script
-
-    def run(self, prompt, *, system_prompt, skills, tools, on_event):
-        assert "begin_iteration" in system_prompt
-        self.script({tool.name: tool.handler for tool in tools})
-        return OptimizerSessionResult("done", {}, (), self.identity)
 
 
 @pytest.mark.parametrize("method", ["gepa", "meta-harness"])
@@ -127,11 +55,13 @@ def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
 
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        tools["select_method"]({"method": method, "reason": "Fixed method for strategy test"})
+        tools["select_strategy"](
+            {"strategy_id": choice_id(method), "reason": "Fixed method for strategy test"}
+        )
         step = (
             tools["begin_iteration"]({})
             if method == "gepa"
-            else tools["begin_meta_iteration"]({"parent_id": "baseline"})
+            else tools["begin_parent_iteration"]({"parent_id": "baseline"})
         )
         diagnosis = tools["record_diagnosis"](
             {
@@ -215,7 +145,7 @@ def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
     assert record["candidates"]["candidate-0001"]["hebe_acceptance"]["unresolved"] is not early_pass
     if quality_regression and method == "gepa":
         admission = record["candidates"]["candidate-0001"]["admission"]
-        assert admission["method_would_accept"] is False
+        assert admission["policy_would_accept"] is False
         assert admission["criterion"] == "revision-composite"
     assert len(record["iterations"]) == 1
 
@@ -267,7 +197,7 @@ def test_ten_revisions_keep_comparison_tasks_and_allow_method_switches(succeeds,
 
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        tools["select_method"]({"method": "gepa", "reason": "Initial reflection"})
+        tools["select_strategy"]({"strategy_id": choice_id("gepa"), "reason": "Initial reflection"})
         step = tools["begin_iteration"]({})
         diagnosis = tools["record_diagnosis"](
             {
@@ -303,15 +233,12 @@ def test_ten_revisions_keep_comparison_tasks_and_allow_method_switches(succeeds,
         assert tools["evaluate_candidate"]({"candidate_id": source})["status"] == "repair_required"
         for attempt in range(1, 11):
             method = "meta-harness" if attempt % 2 else "gepa"
-            assert (
-                tools["select_method"](
-                    {
-                        "method": method,
-                        "reason": "Try another repair strategy",
-                    }
-                )["active_method"]
-                == method
-            )
+            assert tools["select_strategy"](
+                {
+                    "strategy_id": choice_id(method),
+                    "reason": "Try another repair strategy",
+                }
+            )["active_strategy_id"] == choice_id(method)
             source = tools["revise_candidate"](
                 {
                     "candidate_id": source,
@@ -402,11 +329,15 @@ def test_hebe_requires_fresh_revision_before_method_admission(
             return
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
         if method == "meta-harness":
-            tools["select_method"]({"method": method, "reason": "Exercise shared gate"})
-            step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+            tools["select_strategy"](
+                {"strategy_id": choice_id(method), "reason": "Exercise shared gate"}
+            )
+            step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
         else:
             if switch_method:
-                tools["select_method"]({"method": method, "reason": "Choose initial method"})
+                tools["select_strategy"](
+                    {"strategy_id": choice_id(method), "reason": "Choose initial method"}
+                )
             step = tools["begin_iteration"]({})
         diagnosis = tools["record_diagnosis"](
             {
@@ -443,7 +374,7 @@ def test_hebe_requires_fresh_revision_before_method_admission(
         first = tools["evaluate_candidate"]({"candidate_id": source})
         assert first["status"] == "repair_required"
         assert not first["admission"]["accepted"]
-        assert first["admission"]["method_would_accept"]
+        assert first["admission"]["policy_would_accept"]
         assert tools["begin_iteration"]({})["status"] == "rejected"
         if termination_mode == "agent":
             assert (
@@ -459,10 +390,13 @@ def test_hebe_requires_fresh_revision_before_method_admission(
     def finish_revision(tools, source):
         if switch_method:
             target = "meta-harness" if method == "gepa" else "gepa"
-            switched = tools["select_method"](
-                {"method": target, "reason": "Use another method for the measured repair"}
+            switched = tools["select_strategy"](
+                {
+                    "strategy_id": choice_id(target),
+                    "reason": "Use another method for the measured repair",
+                }
             )
-            assert switched["active_method"] == target
+            assert switched["active_strategy_id"] == choice_id(target)
         revised = tools["revise_candidate"](
             {
                 "candidate_id": source,
@@ -526,9 +460,9 @@ def test_hebe_requires_fresh_revision_before_method_admission(
     assert len(runner.calls) == (5 if repair_succeeds else 4)
     assert runner.calls[2][1] == runner.calls[3][1]
     if switch_method:
-        assert record["candidates"]["candidate-0001"]["method"] == method
-        assert record["candidates"]["candidate-0002"]["method"] != method
-        assert record["iterations"][0]["method"] != method
+        assert record["candidates"]["candidate-0001"]["strategy_id"] == choice_id(method)
+        assert record["candidates"]["candidate-0002"]["strategy_id"] != choice_id(method)
+        assert record["iterations"][0]["strategy_id"] != choice_id(method)
 
 
 @pytest.mark.parametrize("admit", [True, False])
@@ -572,8 +506,10 @@ def test_extra_training_audit_detects_losses_without_changing_admission(
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
         if method == "meta-harness":
-            tools["select_method"]({"method": method, "reason": "Test extra audit"})
-            step = tools["begin_meta_iteration"]({"parent_id": "baseline"})
+            tools["select_strategy"](
+                {"strategy_id": choice_id(method), "reason": "Test extra audit"}
+            )
+            step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
         else:
             step = tools["begin_iteration"]({})
         assert chosen == [step["batch"][0]]
@@ -856,11 +792,13 @@ def test_human_rationale_reaches_diagnosis_but_not_selection_or_candidate(method
     def script(tools):
         baseline = tools["evaluate_candidate"]({"candidate_id": "baseline"})
         assert note not in str(baseline)
-        tools["select_method"]({"method": method, "reason": "Test annotation transport"})
+        tools["select_strategy"](
+            {"strategy_id": choice_id(method), "reason": "Test annotation transport"}
+        )
         step = (
             tools["begin_iteration"]({})
             if method == "gepa"
-            else tools["begin_meta_iteration"]({"parent_id": "baseline"})
+            else tools["begin_parent_iteration"]({"parent_id": "baseline"})
         )
         annotation = step["evidence"]["examples"][0]["human_rationale"]
         assert annotation["text"] == note
@@ -1092,7 +1030,7 @@ def test_missing_or_mismatched_training_examples_fail_closed(missing):
 def test_component_scope_and_auto_method_switching_preserve_population():
     def script(tools):
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
-        tools["select_method"]({"method": "gepa", "reason": "Reflect first"})
+        tools["select_strategy"]({"strategy_id": choice_id("gepa"), "reason": "Reflect first"})
         step = tools["begin_iteration"]({})
         diagnosis = tools["record_diagnosis"](
             {
@@ -1114,14 +1052,18 @@ def test_component_scope_and_auto_method_switching_preserve_population():
         )
         assert "unselected component" in invalid["error"]
         assert (
-            tools["select_method"]({"method": "meta-harness", "reason": "too early"})["status"]
+            tools["select_strategy"](
+                {"strategy_id": choice_id("meta-harness"), "reason": "too early"}
+            )["status"]
             == "rejected"
         )
         name = propose(tools, step)
         tools["evaluate_candidate"]({"candidate_id": name})
-        tools["select_method"]({"method": "meta-harness", "reason": "Explore both components"})
+        tools["select_strategy"](
+            {"strategy_id": choice_id("meta-harness"), "reason": "Explore both components"}
+        )
         assert tools["begin_iteration"]({})["status"] == "rejected"
-        step = tools["begin_meta_iteration"]({"parent_id": name})
+        step = tools["begin_parent_iteration"]({"parent_id": name})
         assert step["parent"] == name
         assert step["components"] == ["a", "b"]
         name = propose(tools, step)

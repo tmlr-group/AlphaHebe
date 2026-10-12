@@ -321,7 +321,7 @@ def test_real_backend_template_parses_without_importing_or_loading_checkpoint():
     config = load_pipeline_config(path)
     assert config.candidate["kind"] == "model"
     assert config.execution == {"options": config.execution["options"]}
-    assert config.search["method"] == "model"
+    assert config.search["kind"] == "model"
 
 
 def _drive_tools(tools, algorithm):

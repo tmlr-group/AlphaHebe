@@ -69,11 +69,19 @@ task-specific prompts, filenames and business scoring outside generic search.
 
 ## Search and scoring
 
-Workflow methods are `gepa`, `meta-harness` and `auto`; model candidates use
-`model`. Ordered reflection and selection can repeat the same single task.
-`search.iterations`, `max_trials`, `max_tool_calls`, revision allowance, sampling
-sizes and seed are real controller limits. Direct Meta-Harness does not require
-the optional native GEPA package. GEPA/auto use the existing pinned GEPA helpers.
+Workflow recipes declare `strategies` with diagnosis, mutation, acceptance and
+search features. Parent selection, batch sampling, component scope and paired
+admission are independently configurable. `strategies.choices` binds exact
+caller-authorized search/mutation combinations; the optimizer can select only
+those IDs. Model checkpoint recipes use `search.kind: model` and retain their
+fixed recipe contract. See [feature interfaces and constraints](../../docs/alphahebe/strategy-features.md).
+
+`search.iterations`, `max_trials`, `max_tool_calls`, revision allowance, reflection
+size and seed remain controller limits. Acceptance owns extra-task count;
+diagnosis owns paging; mutation owns component selection. Coverage, epoch sampling
+and lineage merge features use the existing pinned optional helper backend.
+Agent-parent seeded search requires no optional backend. Legacy `search.method`
+and old batch flags are expanded once; mixing them with `strategies` is refused.
 
 `search.scoring.quality_direction` is `maximize` or `minimize`. Raw measurements
 remain raw in evidence. Quality-only search requires neither `[0,1]` scores nor

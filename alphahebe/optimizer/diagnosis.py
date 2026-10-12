@@ -210,7 +210,7 @@ class BatchDiagnosis(WorkflowDiagnosis):
 
     def reflection_view(self, evidence):
         state = self.state
-        if state.config.reflection_evidence_page_size is None:
+        if state.owner.features.diagnosis.evidence_page_size is None:
             return copy.deepcopy(evidence)
         examples = evidence["examples"]
         return {
@@ -221,7 +221,7 @@ class BatchDiagnosis(WorkflowDiagnosis):
                 copy.deepcopy(row.get("summary", {"task_id": row["task_id"]})) for row in examples
             ],
             "detail_access": "read_evidence_page",
-            "page_size": state.config.reflection_evidence_page_size,
+            "page_size": state.owner.features.diagnosis.evidence_page_size,
         }
 
     def read_evidence_page(self, args):
@@ -232,13 +232,13 @@ class BatchDiagnosis(WorkflowDiagnosis):
             or args["candidate_id"] != state.pending["parent"]
         ):
             raise ValueError("Read pages only for the current reflection parent")
-        if state.config.reflection_evidence_page_size is None:
+        if state.owner.features.diagnosis.evidence_page_size is None:
             raise ValueError("Evidence paging is not configured")
         examples = state.feedback[args["candidate_id"]]["examples"]
         start = args["start"]
         if type(start) is not int or start < 0 or start >= len(examples):
             raise ValueError("start must identify an available evidence example")
-        end = min(start + state.config.reflection_evidence_page_size, len(examples))
+        end = min(start + state.owner.features.diagnosis.evidence_page_size, len(examples))
         return {
             "candidate_id": args["candidate_id"],
             "start": start,
