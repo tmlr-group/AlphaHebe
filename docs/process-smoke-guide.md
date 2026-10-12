@@ -241,4 +241,4 @@ CPU 回归：Diana 212 passed / 3 skipped；Hebe 1077 passed / 38 skipped，另 
 
 Qwen3.6-35B-A3B 的无容器自定义算术 smoke 中，两种 harness 的 none、GEPA、Meta-Harness、SFT 共八项完整完成。Pi GRPO 已完成真实采样、概率检查、一步训练、checkpoint 和两份独立评估（均 2/2），便携导出与最终汇总仍在收尾；DeepSeek GRPO 尚待执行。Pi GRPO 奖励全部相同，advantage 和梯度为零，只验证功能流程，不声称质量提升。
 
-上述当前服务器实跑使用 Hebe `c6992d6` / Diana `31baa02`（固定旧版本，不随分支更新）与 1-step 训练；不替代本指南要求的 2-step / 官方 benchmark 接受，也不代表本次 review 修复版已完成真实 Meta 验证。修复版两项 Meta 将另行验证并记录。
+上述实跑是修复前代码的 1-step 训练；不替代本指南要求的 2-step / 官方 benchmark 接受，也不代表本次 review 修复版已完成真实 Meta 验证。修复版两项 Meta 将另行验证并记录。
