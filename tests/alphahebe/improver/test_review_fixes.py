@@ -451,7 +451,7 @@ def test_journal_survives_a_torn_final_line(tmp_path):
     assert entries and entries[-1].kind == "observation_served"
 
 
-def test_store_failure_leaves_request_identity_clean(tmp_path):
+def test_store_failure_keeps_request_for_explicit_reconciliation(tmp_path):
     class FailingStore(FixtureJobStore):
         def submit(self, plan, job_id, run_id):
             raise RuntimeError("dispatch failed")
@@ -460,7 +460,8 @@ def test_store_failure_leaves_request_identity_clean(tmp_path):
     engine._jobs = FailingStore()
     with pytest.raises(RuntimeError, match="dispatch failed"):
         engine.call("submit", _payload(plan()))
-    assert engine.budget_snapshot()["improver_calls"] == 4
+    assert engine.budget_snapshot()["improver_calls"] == 3
+    assert [entry for entry in engine.entries() if entry.kind == "submission_intent"]
     assert not [entry for entry in engine.entries() if entry.kind == "submission_accepted"]
 
 
@@ -910,7 +911,7 @@ def test_failed_jobs_keep_the_attempt_consumed(tmp_path):
     engine.call("status", {"job_id": submitted["job_id"]})
     snapshot = engine.budget_snapshot()
     assert snapshot["improver_calls"] == 0  # the failed attempt was still spent
-    assert snapshot["training_steps"] == 8  # training never ran: refunded
+    assert snapshot["training_steps"] == 6  # usage is unmeasured: keep the reserved cap
     with pytest.raises(Exception, match="improver-call budget is exhausted"):
         engine.call("submit", _payload(plan(total_steps=4)))
 
