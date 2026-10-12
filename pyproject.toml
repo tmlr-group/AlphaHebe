@@ -36,6 +36,7 @@ license-files = ["LICENSE", "third_party/licenses/*.txt"]
 "*" = ["README.md"]
 "alphahebe.integrations.diana" = ["pin.json"]
 "alphahebe.integrations.apollo" = ["pin.json"]
+"alphahebe.integrations.improver_pi" = ["extension_template.ts"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --import-mode=importlib"
