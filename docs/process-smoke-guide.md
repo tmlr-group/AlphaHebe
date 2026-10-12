@@ -234,3 +234,11 @@ Status / first failing stage / linked fix PR or resource request:
 - 训练环境/生命周期：`docs/model_learning.md`
 
 本文件不自动修改原 checklist 的通过状态，也不批准 PR merge。
+
+## 10. 当前验证范围（2026-10-12）
+
+CPU 回归：Diana 212 passed / 3 skipped；Hebe 1077 passed / 38 skipped，另 4 个 mock receipt 案例通过。构建出的 wheel 已核对 bridge 与五个原有容器构建资源；未完成真实 Podman 镜像构建验证。
+
+Qwen3.6-35B-A3B 的无容器自定义算术 smoke 中，两种 harness 的 none、GEPA、Meta-Harness、SFT 共八项完整完成。Pi GRPO 已完成真实采样、概率检查、一步训练、checkpoint 和两份独立评估（均 2/2），便携导出与最终汇总仍在收尾；DeepSeek GRPO 尚待执行。Pi GRPO 奖励全部相同，advantage 和梯度为零，只验证功能流程，不声称质量提升。
+
+上述实跑使用修复前的固定代码与 1-step 训练；不替代本指南要求的 2-step / 官方 benchmark 接受，也不代表本次 review 修复版已完成真实 Meta 验证。修复版两项 Meta 将另行验证并记录。
