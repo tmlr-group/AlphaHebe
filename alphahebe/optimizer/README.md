@@ -5,21 +5,35 @@ does not change GEPA sampling, admission, merge, scoring, or repair rules.
 
 ## Module ownership
 
+- `diagnosis.py`: evidence-bound findings, component targets and pre-proposal
+  output-check declarations; read-only authorized repair/preservation feedback.
+- `mutation.py`: canonical candidate rebuilding, edit audits and revision lineage.
+- `acceptance.py`: complete-envelope/ordered measurements, output checks and
+  paired extra-task audits; final protected promotion remains controller-owned.
+- `search.py`: candidate state, guarded tool grants, method/revision admission
+  decisions and selection. `gepa.py` specializes ordered sampling/merges/ranking.
+- `_tool_schema.py`: shared numeric validation and JSON tool schema primitives.
 - `contracts.py`: provider-neutral tools, sessions and optional checkpointed
   session capability. `OptimizerSessionInterrupted` means a runtime-confirmed
   transient interruption, not a bad candidate or an invalid configuration.
-- `workflow.py`: composes harness skills and controlled search, owns search selection.
+- `workflow.py`: composes harness skills, optimizer sessions, search and recovery.
 - `model.py`: grants diagnosed SFT/GRPO tools to a bounded optimizer session.
 - `control/model_search.py`: owns model-search budgets, training observations and
   repair acceptance; `control/model.py` owns training effects and final promotion.
   See [model pipeline](../../docs/alphahebe/diagnosed-model-optimization.md) for its
   explicit interruption limits; workflow recovery below does not apply to model search.
+- `control/_model_search/`: diagnosis, mutation and acceptance collaborators for
+  the checkpoint branch's distinct training contracts.
 - `gepa.py`: ordered batches and pinned GEPA policy helpers.
 - `recovery.py`: replays committed tool decisions and measurement receipts;
   joins controller progress to the runtime's saved conversation.
 - `runs/optimizer_checkpoint.py`: atomic private operation/context storage.
 - `control/resuming.py`: verifies canonical execution receipts against durable
   execution identity and authority before reuse.
+
+See [interfaces and responsibilities](../../docs/alphahebe/optimization-modules.md)
+for the four modules and shared infrastructure. Python entry points, YAML keys,
+tool schemas and durable record formats remain unchanged by this split.
 
 ## What survives interruption
 
