@@ -2,7 +2,7 @@
 
 适用目标：Qwen3.6-35B-A3B × Pi / DeepSeek-Harness × ALE-Bench / EvoX / HLE-Verified。
 基准代码：AlphaHebe PR #15，commit `9befb120059322efe1c93b50ecd2c829d6d7fada`。
-本版使用该基准上的无容器最小补丁：Hebe 交付分支 `codex/pr15-process-minimal`（基于 PR15 的 `feat/unified-baseline`），Diana 交付分支 `codex/release-process-minimal`（基于 `release`）。交付时以 Hebe 的 `alphadiana` gitlink 和 `alphahebe/integrations/diana/pin.json` 为版本权威；Diana 必须先发布，Hebe 才能发布可获取的 pin。Pi / DeepSeek-Harness 使用显式 `runtime: process`，直接运行宿主 CLI/SDK；benchmark 评分器的容器需求另行检查。
+本版使用该基准上的无容器最小补丁：Hebe 分支 `feat/unified-baseline`（PR15），Diana 分支 `release`。交付时以 Hebe 的 `alphadiana` gitlink 和 `alphahebe/integrations/diana/pin.json` 为版本权威；Diana 必须先发布，Hebe 才能发布可获取的 pin。Pi / DeepSeek-Harness 使用显式 `runtime: process`，直接运行宿主 CLI/SDK；benchmark 评分器的容器需求另行检查。
 本文件的两步/两轮预算是交付后的验证要求；本聊天当前一阶段训练和算术 fixture 结果不能勾选本清单。本文件是执行清单，不是“所有组合已通过”的声明。每位合作者必须在自己的机器上保存实际运行证据。
 
 ## 1. 先统一验收口径
@@ -61,7 +61,7 @@ EvoX × Pi 的补充配置/修复另见尚未合并的 Hebe PR #21 和 Diana PR 
 
 ### 3.1 检出代码
 
-先取得团队交付的、包含交付分支的最小补丁和对应 submodule 的完整 checkout。当前 process 补丁尚未发布，不能假设远端可直接检出这些 commit；仅 clone 原 PR #15 也不会获得 process 支持。未取得对应 checkout 时先标记 BLOCKED，不跳过版本核验。
+从 Hebe 的 `feat/unified-baseline` 检出包含 process 补丁的代码，再初始化其固定 submodule；Diana 对应提交已发布到 `release`。不要用 `submodule update --remote` 替换固定版本。具体检出与安装命令见 `docs/native-harness.md`。
 
 ```bash
 cd alphahebe
@@ -241,4 +241,4 @@ CPU 回归：Diana 212 passed / 3 skipped；Hebe 1077 passed / 38 skipped，另 
 
 Qwen3.6-35B-A3B 的无容器自定义算术 smoke 中，两种 harness 的 none、GEPA、Meta-Harness、SFT 共八项完整完成。Pi GRPO 已完成真实采样、概率检查、一步训练、checkpoint 和两份独立评估（均 2/2），便携导出与最终汇总仍在收尾；DeepSeek GRPO 尚待执行。Pi GRPO 奖励全部相同，advantage 和梯度为零，只验证功能流程，不声称质量提升。
 
-上述实跑使用修复前的固定代码与 1-step 训练；不替代本指南要求的 2-step / 官方 benchmark 接受，也不代表本次 review 修复版已完成真实 Meta 验证。修复版两项 Meta 将另行验证并记录。
+上述当前服务器实跑使用 Hebe `c6992d6` / Diana `31baa02`（固定旧版本，不随分支更新）与 1-step 训练；不替代本指南要求的 2-step / 官方 benchmark 接受，也不代表本次 review 修复版已完成真实 Meta 验证。修复版两项 Meta 将另行验证并记录。
