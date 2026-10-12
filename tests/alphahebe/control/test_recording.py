@@ -6,6 +6,8 @@ import pytest
 
 from alphahebe import ArtifactPayload, ExecutionCost, ExecutionEvidence, RunRepository
 from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.runs import IntegrityError
+from alphahebe.runs._storage.blobs import ContentAddressedBlobStore
 
 
 def _seed(repository: RunRepository):  # noqa: ANN202 - compact typed fixture
@@ -112,3 +114,91 @@ def test_evidence_survives_reopening_and_protected_evidence_requires_authority(t
     assert record["successes"] == [False, True]
     assert record["cost"]["model_calls"] == 2
     assert record["evaluator_digest"] == "golden-v1"
+
+
+@pytest.mark.parametrize("authority", ["search", "promotion"])
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_reopened_evidence_rejects_missing_or_corrupt_blob(tmp_path, authority, damage):
+    root = tmp_path / "history"
+    repository = RunRepository(root, protected_access_token="fixture-secret")
+    version = _seed(repository)
+
+    class Collector:
+        def collect(self, version, candidate_id):
+            return ExecutionEvidence(
+                candidate_id, "complete", artifact_digest=version.artifact_digest, score=0.75
+            )
+
+    collector = RepositoryEvidenceCollector(
+        Collector(), repository, run_id="run-1", authority=authority, envelope={}
+    )
+    collector.collect(version, "candidate")
+    execution_id = collector.execution_id_for("candidate")
+    if authority == "promotion":
+        record = repository.get_protected_execution(execution_id, access_token="fixture-secret")
+        reference, directory = record.protected_evidence_ref, "protected"
+    else:
+        record = repository.get_execution(execution_id)
+        reference, directory = record.evidence_ref, "evidence"
+    path = ContentAddressedBlobStore(root / directory / "sha256").path(reference.rsplit("/", 1)[1])
+    if damage == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(b"tampered evidence")
+    reopened = RunRepository(root, protected_access_token="fixture-secret")
+    with pytest.raises(IntegrityError, match=damage):
+        reopened.load_execution_evidence(
+            execution_id, access_token="fixture-secret" if authority == "promotion" else None
+        )
+
+
+@pytest.mark.parametrize("authority", ["search", "promotion"])
+def test_storage_failure_never_marks_execution_complete(tmp_path, monkeypatch, authority):
+    repository = RunRepository(tmp_path / "history")
+    version = _seed(repository)
+
+    class Collector:
+        def collect(self, version, candidate_id):
+            return ExecutionEvidence(
+                candidate_id, "complete", artifact_digest=version.artifact_digest, score=1
+            )
+
+    def unavailable(self, digest, content):
+        raise OSError("disk write failed")
+
+    monkeypatch.setattr(ContentAddressedBlobStore, "write", unavailable)
+    collector = RepositoryEvidenceCollector(
+        Collector(), repository, run_id="run-1", authority=authority, envelope={}
+    )
+    with pytest.raises(OSError, match="disk write failed"):
+        collector.collect(version, "candidate")
+    execution = repository.get_execution(collector.execution_id_for("candidate"))
+    assert execution.status == "failed"
+    assert "disk write failed" in execution.error
+    assert execution.evidence_ref is None
+    assert execution.protected_evidence_ref is None
+
+
+def test_protected_writes_do_not_create_read_authority(tmp_path):
+    root = tmp_path / "history"
+    repository = RunRepository(root)
+    version = _seed(repository)
+
+    class Collector:
+        def collect(self, version, candidate_id):
+            return ExecutionEvidence(
+                candidate_id, "complete", artifact_digest=version.artifact_digest, score=1
+            )
+
+    collector = RepositoryEvidenceCollector(
+        Collector(), repository, run_id="run-1", authority="promotion", envelope={}
+    )
+    collector.collect(version, "candidate")
+    assert not (root / "evidence").exists()
+    assert (root / "protected").stat().st_mode & 0o777 == 0o700
+    reopened = RunRepository(root)
+    for token in (None, "new-token"):
+        with pytest.raises(PermissionError):
+            reopened.load_execution_evidence(
+                collector.execution_id_for("candidate"), access_token=token
+            )
