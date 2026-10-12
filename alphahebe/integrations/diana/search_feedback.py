@@ -14,6 +14,17 @@ _MAX_TRAJECTORY_VALUE_CHARS = 384
 _TRAJECTORY_FIELDS = ("role", "content", "type", "name", "tool_call_id", "tool_calls")
 
 
+def _public_value(key, value):
+    if key == "tool_calls":
+        if not isinstance(value, list) or any(not isinstance(call, dict) for call in value):
+            raise ValueError("Malformed Diana tool calls")
+        value = [
+            {field: call[field] for field in ("id", "tool", "input") if field in call}
+            for call in value
+        ]
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
 def _clip_text(value, limit):
     if not isinstance(value, str) or len(value) <= limit:
         return value
@@ -27,21 +38,16 @@ def _clip_text(value, limit):
 
 def _project_trajectory(value):
     if not isinstance(value, list):
-        return _clip_text(json.dumps(value, ensure_ascii=False), _MAX_TRAJECTORY_VALUE_CHARS)
+        raise ValueError("Training feedback requires a Diana message list")
     selected = value[:_MAX_TRAJECTORY_ITEMS]
     projected = []
     for item in selected:
         if not isinstance(item, dict):
-            projected.append(
-                _clip_text(json.dumps(item, ensure_ascii=False), _MAX_TRAJECTORY_VALUE_CHARS)
-            )
-            continue
+            raise ValueError("Training feedback requires Diana message objects")
         projected.append(
             {
                 key: _clip_text(
-                    item_value
-                    if isinstance(item_value, str)
-                    else json.dumps(item_value, ensure_ascii=False),
+                    _public_value(key, item_value),
                     _MAX_TRAJECTORY_VALUE_CHARS,
                 )
                 for key in _TRAJECTORY_FIELDS

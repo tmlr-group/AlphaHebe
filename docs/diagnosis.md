@@ -14,6 +14,9 @@ nor Apollo. The provider checks the installed AdaMAST version before use.
 Add this block to `optimizer` in an existing
 `python -m alphahebe.integrations.diana.optimize` configuration:
 
+Diagnosis supports GEPA and Meta-Harness. AFlow rejects this option before
+creating run output or making model calls.
+
 ```json
 {
   "diagnosis": {
@@ -58,7 +61,10 @@ Hebe search trial -> Diana solver + search scorer -> recorded execution
 Diagnosis sees all public messages of each search task, including native reasoning
 and canonical tool calls/results. It does not receive search scores, answers,
 scorer explanations, metadata or promotion records. Existing search feedback
-still contains authorized search scores and task traces for the optimizer.
+still contains authorized search scores and bounded task traces for the optimizer.
+`TrainingFeedback.diagnostic_traces` reads the complete recorded public trace;
+`DiagnosisFeedback` requires this explicit trace provider. Reflection continues
+to use the separate clipped projection, including its truncation markers.
 Text and tool arguments are untrusted observations, not recursively sanitized
 content. JSON encoding prevents newlines in model text forging event anchors.
 Diana's single-solver projection cannot establish multi-agent coordination, so
@@ -78,7 +84,9 @@ public traces stop optimization. Interrupted pending dispatches block resume
 instead of silently repeating a paid call.
 
 Use the existing `--resume` flag. Completed calls are reused without new judge
-requests. Diagnosis calls are additional to optimizer model-call accounting;
+requests. Diagnosis calls are additional to optimizer model-call accounting.
+The search feedback projection version binds resume too; runs created with a
+different projection require a new run rather than replaying changed inputs.
 `max_trace_chars` and `max_output_tokens` bound each judgment, not total spend.
 The adapter records judge call count and wall time; upstream's text-only provider
 interface does not expose token/currency usage. Trace inputs over the configured
