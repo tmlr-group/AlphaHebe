@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import alphahebe
 from alphahebe._internal.json_file import digest
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.recovery import JournaledTrials
@@ -154,9 +155,16 @@ def test_measurement_pending_reconciles_only_a_verified_owner_receipt(tmp_path):
 def test_process_exit_after_candidate_commit_can_resume(tmp_path):
     path = tmp_path / "method.json"
     script = """
-import os, runpy, sys
+import os, runpy, sys, types
 from pathlib import Path
+import alphahebe
 from alphahebe.runs.search_journal import SearchJournal
+# Give the standalone fixture only its test namespace, without putting the
+# checkout on sys.path and accidentally shadowing an installed Hebe wheel.
+assert Path(alphahebe.__file__).resolve() == Path(sys.argv[3]).resolve()
+tests = types.ModuleType("tests")
+tests.__path__ = [str(Path(sys.argv[2]).parents[2])]
+sys.modules["tests"] = tests
 fixture = runpy.run_path(sys.argv[2])
 def interrupted(tools):
     tools["evaluate_candidate"]({"candidate_id": "baseline"})
@@ -179,6 +187,7 @@ fixture["optimize"](
             script,
             str(path),
             str(Path(__file__).with_name("test_workflow.py")),
+            str(alphahebe.__file__),
         ],
         timeout=30,
     )
