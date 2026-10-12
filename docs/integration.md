@@ -9,7 +9,9 @@ AlphaHebe method → bounded artifact mutation → AlphaDiana Runner → native 
 ```
 
 Core `artifacts`, `search`, `methods`, `control`, `evidence` and `runs` are provider
-neutral. Diana-specific imports live only in `integrations/diana`. Optimizer-model
+neutral. Diana-specific imports live only at integration boundaries
+(`integrations/diana`, and `integrations/improver_pi` for the improver's Pi
+runtime, which reuses Diana's pinned Podman harness helpers). Optimizer-model
 reflection/proposal traffic can use `integrations/openai.py`; that transport does
 not run target agents or replace Diana's evaluator.
 
