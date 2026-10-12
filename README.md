@@ -91,6 +91,12 @@ results are labeled separately from fixture execution results:
 PYTHONPATH=. ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
 ```
 
+The tool backend durably records submission intent and reserves every declared
+count budget before dispatch. An interrupted or unacknowledged dispatch is
+reconciled through the original job ID; it is never automatically resubmitted.
+Unmeasured usage and unresolved jobs keep their reservations. Job-store adapters
+must return records linked to the supplied run and request identities.
+
 On hosts whose firewall rejects slirp4netns host-loopback traffic, pass
 `--network host`: the container then shares the host network namespace, which
 the run journals as an explicit isolation deviation (the extension still

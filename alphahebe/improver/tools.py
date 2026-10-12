@@ -17,6 +17,7 @@ these rules.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import threading
 from collections.abc import Mapping
@@ -62,7 +63,14 @@ class DiagnosticsSource(Protocol):
 
 
 class ImprovementJobStore(Protocol):
-    """B-side execution integration point (fixtures today, Diana/Apollo later)."""
+    """B-side execution integration point (fixtures today, Diana/Apollo later).
+
+    Bind every returned job to the supplied identity. After an ambiguous
+    dispatch, status must reconcile that job ID without dispatching it again.
+    A definitive non-start can be represented by a linked failed/cancelled
+    record with measured zero execution usage; an unknown ID is not proof of
+    a non-start and leaves the campaign reservation in place.
+    """
 
     def submit(self, plan: ImprovementPlan, job_id: str, run_id: str) -> ImprovementJob: ...
 
@@ -153,20 +161,28 @@ class CampaignLedger:
 
         assert plan.budget is not None
         with self._lock:
-            if self._usage["improver_calls"] >= self._initial.improver_calls:
-                raise ToolError("budget_exhausted", "campaign improver-call budget is exhausted")
-            if (
-                plan.budget.target_measurements
-                > self._initial.target_measurements - self._usage["target_measurements"]
-            ):
-                raise ToolError("budget_exhausted", "plan measurement budget exceeds what remains")
+            labels = {
+                "improver_calls": "improver-call",
+                "diagnostics": "diagnostics",
+                "target_measurements": "measurement",
+                "optimizer_calls": "optimizer-call",
+            }
+            for name, used in self._usage.items():
+                if getattr(plan.budget, name) > getattr(self._initial, name) - used:
+                    if name == "improver_calls" and used >= self._initial.improver_calls:
+                        raise ToolError(
+                            "budget_exhausted", "campaign improver-call budget is exhausted"
+                        )
+                    raise ToolError(
+                        "budget_exhausted", f"plan {labels[name]} budget exceeds what remains"
+                    )
             if plan.budget.training_steps is not None and (
                 self._initial.training_steps is not None
                 and plan.budget.training_steps > self._initial.training_steps - self._training_steps
             ):
                 raise ToolError("budget_exhausted", "plan training budget exceeds what remains")
-            self._usage["improver_calls"] += 1
-            self._usage["target_measurements"] += plan.budget.target_measurements
+            for name in self._usage:
+                self._usage[name] += getattr(plan.budget, name)
             if plan.budget.training_steps is not None:
                 self._training_steps += plan.budget.training_steps
 
@@ -185,8 +201,8 @@ class CampaignLedger:
         if reserved is None:
             return
         with self._lock:
-            self._usage["improver_calls"] -= 1
-            self._usage["target_measurements"] -= reserved.target_measurements
+            for name in self._usage:
+                self._usage[name] -= getattr(reserved, name)
             if reserved.training_steps is not None:
                 self._training_steps -= reserved.training_steps
 
@@ -194,46 +210,29 @@ class CampaignLedger:
         """Re-create a journaled reservation during recovery (no gate)."""
 
         with self._lock:
-            self._usage["improver_calls"] += 1
-            self._usage["target_measurements"] += reserved.target_measurements
+            for name in self._usage:
+                self._usage[name] += getattr(reserved, name)
             if reserved.training_steps is not None:
                 self._training_steps += reserved.training_steps
 
     def settle_usage(self, reserved: ImprovementBudget | None, usage: JobUsage | None) -> None:
         """Release one reservation and account its measured usage.
 
-        Categories settle individually so a partially-measured terminal job
-        (failed, cancelled, uncertain — the adapter reports None for
-        unmeasured categories) cannot refund what it never re-charges: the
-        improver call stays consumed whenever the job reports no improver
-        usage, and measurements stay consumed whenever no measurement usage
-        is reported. Unknown cost is not zero; a failing store must not
-        refund submissions forever. Training steps that ran unmeasured are
-        released conservatively only when no step usage is reported at all.
+        Categories settle individually. Unknown usage keeps its reservation;
+        only a measured value, including measured zero, releases the cap.
         """
 
         if usage is None:
-            with self._lock:
-                if reserved is not None and reserved.training_steps is not None:
-                    self._training_steps -= reserved.training_steps
             return
         with self._lock:
-            # Reserved axes settle individually; unreserved axes only add.
-            if usage.improver_calls is not None:
-                if reserved is not None:
-                    self._usage["improver_calls"] -= 1
-                self._usage["improver_calls"] += usage.improver_calls
-            if usage.target_measurements is not None:
-                if reserved is not None:
-                    self._usage["target_measurements"] -= reserved.target_measurements
-                self._usage["target_measurements"] += usage.target_measurements
-            if reserved is not None and reserved.training_steps is not None:
-                self._training_steps -= reserved.training_steps
-            if usage.diagnostics is not None:
-                self._usage["diagnostics"] += usage.diagnostics
-            if usage.optimizer_calls is not None:
-                self._usage["optimizer_calls"] += usage.optimizer_calls
+            for name in self._usage:
+                measured = getattr(usage, name)
+                if measured is not None:
+                    self._usage[name] -= getattr(reserved, name) if reserved is not None else 0
+                    self._usage[name] += measured
             if usage.training_steps is not None:
+                if reserved is not None and reserved.training_steps is not None:
+                    self._training_steps -= reserved.training_steps
                 self._training_steps += usage.training_steps
 
     def check_and_charge_diagnostic(self) -> None:
@@ -294,6 +293,7 @@ class ImproverToolBackend:
         self._request_index: dict[tuple[str, str], str] = {}
         self._settled: set[str] = set()
         self._reserved: dict[str, ImprovementBudget] = {}
+        self._dispatch_pending: set[str] = set()
         self._incumbent_position: int = -1
         self._journal_path = campaign_journal_path(journal_dir, run_id)
         journal_dir.mkdir(parents=True, exist_ok=True)
@@ -311,6 +311,13 @@ class ImproverToolBackend:
             entry = JournalEntry(self.run_id, kind, payload, self._sequence)
             with self._journal_path.open("a", encoding="utf-8") as handle:
                 handle.write(entry.to_json() + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            descriptor = os.open(self._journal_path.parent, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
             return entry
 
     def entries(self) -> tuple[JournalEntry, ...]:
@@ -358,7 +365,7 @@ class ImproverToolBackend:
         for entry in self.entries():
             self._sequence = max(self._sequence, entry.sequence)
             payload = entry.payload
-            if entry.kind == "submission_accepted":
+            if entry.kind in {"submission_intent", "submission_accepted"}:
                 job_id = payload["job_id"]
                 self._request_index[(self.run_id, payload["request_digest"])] = job_id
                 self._jobs_index[job_id] = payload["request_digest"]
@@ -367,8 +374,15 @@ class ImproverToolBackend:
                     # Conservative legacy fallback for pre-budget journals.
                     fields = {"improver_calls": 1, "wall_seconds": 1.0, "target_measurements": 1}
                 budget = ImprovementBudget(**fields)
-                self._reserved[job_id] = budget
-                self._ledger.rebuild_reservation(budget)
+                if job_id not in self._reserved:
+                    self._reserved[job_id] = budget
+                    self._ledger.rebuild_reservation(budget)
+                if entry.kind == "submission_intent":
+                    self._dispatch_pending.add(job_id)
+                else:
+                    self._dispatch_pending.discard(job_id)
+            elif entry.kind == "submission_reconciled":
+                self._dispatch_pending.discard(payload["job_id"])
             elif entry.kind == "diagnostic_started":
                 diagnostics_started += 1
             elif entry.kind == "diagnostic_completed":
@@ -384,7 +398,6 @@ class ImproverToolBackend:
                     "succeeded",
                     "failed",
                     "cancelled",
-                    "uncertain",
                 }
                 # Ownership mirrors the live path: only this campaign's own
                 # submissions settle; a foreign job's poll is inert here, so
@@ -399,7 +412,8 @@ class ImproverToolBackend:
                     else:
                         self._ledger.settle_usage(self._reserved.get(job_id), None)
                 if (
-                    payload.get("outcome") == "improved"
+                    payload.get("status") == "succeeded"
+                    and payload.get("outcome") == "improved"
                     and payload.get("effective_version_id")
                     and job_id in self._jobs_index
                 ):
@@ -447,6 +461,15 @@ class ImproverToolBackend:
 
     def _submit(self, arguments: Mapping[str, object]) -> dict:
         plan = _plan_from_arguments(arguments)
+        # Reconcile the persisted request before consulting a newer observation.
+        with self._lock:
+            existing = self._request_index.get((self.run_id, plan.request_digest))
+        if existing is not None:
+            self.journal(
+                "duplicate_submission",
+                {"job_id": existing, "request_digest": plan.request_digest},
+            )
+            return self._status({"job_id": existing})
         observation = self._observation_source.observation()
         for capability in self._catalog.capabilities():
             if capability.method == plan.method:
@@ -461,18 +484,6 @@ class ImproverToolBackend:
                 {"reason": str(exc), "request_digest": plan.request_digest},
             )
             raise ToolError("invalid_submission", str(exc)) from exc
-        # Dedup is free and comes first: an exhausted budget must not block a
-        # restarted agent from reconciling its own earlier request. The
-        # duplicate resolves through the normal status path (settling usage
-        # and journaling) outside the campaign lock.
-        with self._lock:
-            existing = self._request_index.get((self.run_id, plan.request_digest))
-        if existing is not None:
-            self.journal(
-                "duplicate_submission",
-                {"job_id": existing, "request_digest": plan.request_digest},
-            )
-            return self._status({"job_id": existing})
         # Check-and-reserve, then dispatch, all under the campaign lock:
         # concurrent submissions cannot both pass the gate, and the dedup
         # re-check closes the window where an identical concurrent submission
@@ -495,39 +506,55 @@ class ImproverToolBackend:
                 won = raced
             else:
                 self._ledger.check_and_reserve(plan)
+                assert plan.budget is not None
+                payload = {
+                    "job_id": job_id,
+                    "request_digest": plan.request_digest,
+                    "plan_digest": plan.digest,
+                    "action": plan.action,
+                    "method": plan.method,
+                    "budget": _record_dict(plan.budget),
+                }
+                # A durable intent owns the identity and budget before dispatch.
+                # Transport errors cannot prove that the worker did not start.
+                self.journal("submission_intent", payload)
+                self._request_index[(self.run_id, plan.request_digest)] = job_id
+                self._jobs_index[job_id] = plan.request_digest
+                self._reserved[job_id] = plan.budget
+                self._dispatch_pending.add(job_id)
                 try:
                     job = self._jobs.submit(plan, job_id, self.run_id)
-                except Exception:
-                    # The store rejected the dispatch; release the reservation
-                    # and leave the identity unregistered for a clean retry.
-                    self._ledger.release(plan)
-                    raise
-                self._request_index[(self.run_id, plan.request_digest)] = job.job_id
-                self._jobs_index[job.job_id] = plan.request_digest
-                assert plan.budget is not None
-                self._reserved[job.job_id] = plan.budget
+                    self._validate_owned_job(job, job_id)
+                except Exception as exc:
+                    self.journal("dispatch_uncertain", {"job_id": job_id})
+                    raise ToolError(
+                        "dispatch_uncertain", f"{exc}; reconcile job {job_id!r} before retrying"
+                    ) from exc
                 won = None
-                # Journaled under the same lock as registration, so recovery
-                # order can never invert against in-memory submission order.
-                self.journal(
-                    "submission_accepted",
-                    {
-                        "job_id": job.job_id,
-                        "request_digest": plan.request_digest,
-                        "plan_digest": plan.digest,
-                        "action": plan.action,
-                        "method": plan.method,
-                        "budget": _record_dict(plan.budget),
-                    },
-                )
+                self.journal("submission_accepted", payload)
+                self._dispatch_pending.discard(job_id)
         if won is not None:
             return self._status({"job_id": won})
         return _record_dict(job)
 
     def _status(self, arguments: Mapping[str, object]) -> dict:
         job_id = _require_job_id(arguments)
-        job = self._jobs.status(job_id)
-        if job.status in {"succeeded", "failed", "cancelled", "uncertain"}:
+        try:
+            job = self._jobs.status(job_id)
+        except Exception as exc:
+            if job_id in self._dispatch_pending:
+                raise ToolError(
+                    "dispatch_uncertain", f"job {job_id!r} needs dispatch reconciliation: {exc}"
+                ) from exc
+            raise
+        with self._lock:
+            owned_id = job_id if job_id in self._jobs_index else job.job_id
+            if owned_id in self._jobs_index:
+                self._validate_owned_job(job, owned_id)
+            if owned_id in self._dispatch_pending:
+                self.journal("submission_reconciled", {"job_id": owned_id})
+                self._dispatch_pending.discard(owned_id)
+        if job.status in {"succeeded", "failed", "cancelled"}:
             with self._lock:
                 first_terminal = job.job_id not in self._settled
                 if first_terminal and job.job_id in self._jobs_index:
@@ -561,6 +588,15 @@ class ImproverToolBackend:
             },
         )
         return _record_dict(job)
+
+    def _validate_owned_job(self, job: ImprovementJob, job_id: str) -> None:
+        if (
+            not isinstance(job, ImprovementJob)
+            or job.job_id != job_id
+            or job.run_id != self.run_id
+            or job.request_digest != self._jobs_index[job_id]
+        ):
+            raise ToolError("dispatch_uncertain", "job store returned different request linkage")
 
     def _cancel(self, arguments: Mapping[str, object]) -> dict:
         job_id = _require_job_id(arguments)
