@@ -1,0 +1,144 @@
+"""Full public diagnosis traces and bounded reflection never share clipped input."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
+from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.runs.search_journal import SearchJournal
+
+
+@pytest.fixture
+def projected_feedback(tmp_path):
+    execution_id = "a" * 32
+    directory = tmp_path / execution_id
+    directory.mkdir()
+    rows = [
+        {
+            "task_id": f"task-{index}",
+            "sample_index": 0,
+            "problem": f"Public task {index}: " + "p" * 1500,
+            "predicted": "public prediction" * 1000,
+            "score": 0,
+            "ground_truth": "PRIVATE_GOLD",
+            "metadata": "PRIVATE_SCORER_METADATA",
+            "trajectory": [
+                {
+                    "role": "assistant",
+                    "content": "Trying a tool",
+                    "thinking": "Public reasoning",
+                    "metadata": "PRIVATE_STEP_METADATA",
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "tool": "calc",
+                            "input": {"x": 1},
+                            "metadata": "PRIVATE_CALL_METADATA",
+                        }
+                    ],
+                },
+                {"role": "tool_result", "tool_use_id": "call-1", "content": "2"},
+                {"role": "assistant", "content": "[ASSISTANT] result"},
+            ],
+        }
+        for index in range(2)
+    ]
+    runtime = {"image": "fixture-pin"}
+    (directory / "result.json").write_text(json.dumps({"runtime": runtime, "records": rows}))
+    evidence = SimpleNamespace(
+        candidate_id="candidate",
+        artifact_digest="b" * 64,
+        score=0,
+        trajectory_refs=(f"diana://{execution_id}",),
+        rewards=(0, 0),
+    )
+    collector = SimpleNamespace(authority="search", evidence={"candidate": evidence})
+    return (
+        TrainingFeedback(collector, SimpleNamespace(root=tmp_path, runtime=runtime)),
+        evidence,
+        rows,
+    )
+
+
+def test_full_trace_preserves_long_task_tools_and_late_events(projected_feedback):
+    feedback, evidence, rows = projected_feedback
+    reflection = feedback(evidence)
+    full = feedback.diagnostic_traces(evidence)
+    assert len(json.dumps(reflection)) < 10000
+    assert reflection["projection"]["truncated"] is True
+    assert "[ASSISTANT] result" not in json.dumps(reflection)
+    assert full[0].task == rows[0]["problem"]
+    assert "[ASSISTANT] result" in full[0].raw_trajectory
+    assert '"tool_use_id": "call-1"' in full[0].raw_trajectory
+    assert '"thinking": "Public reasoning"' in full[0].raw_trajectory
+    for private in (
+        "PRIVATE_GOLD",
+        "PRIVATE_SCORER_METADATA",
+        "PRIVATE_STEP_METADATA",
+        "PRIVATE_CALL_METADATA",
+    ):
+        assert private not in json.dumps(reflection)
+        assert all(private not in trace.raw_trajectory for trace in full)
+
+
+def test_diagnosis_judges_full_trace_and_resumes_without_calls(
+    tmp_path, monkeypatch, projected_feedback
+):
+    from alphahebe.integrations.adamast import backend
+    from tests.integrations.adamast.test_adamast_backend import _Api
+
+    base, evidence, _ = projected_feedback
+    api = _Api()
+    monkeypatch.setattr(backend, "_load_adamast_api", lambda: api)
+    config, limits, identity = diagnosis_configuration(
+        {"provider": "openai", "model": "test-model"}
+    )
+    path = tmp_path / "diagnosis-calls.json"
+
+    def compose(resume):
+        return DiagnosisFeedback(
+            base,
+            tmp_path / "state",
+            SearchJournal(path, {"diagnosis": identity}, resume=resume),
+            config,
+            limits,
+            trace_provider=base.diagnostic_traces,
+        )
+
+    first = compose(False)(evidence)
+    assert first["diagnosis"]["status"] == "complete"
+    assert first["diagnosis"]["code_ids"] == ["MAST-1"]
+    assert first["diagnosis"]["distinct_tasks"] == 2
+    assert "[ASSISTANT] result" in first["diagnosis"]["text"]
+    assert len(api.recorded) == 2
+    assert compose(True)(evidence) == first
+    assert len(api.recorded) == 2
+
+
+def test_aflow_rejects_diagnosis_before_creating_output(tmp_path):
+    config = {
+        "method": "aflow",
+        "artifact": {},
+        "search": {},
+        "promotion": {},
+        "max_trials": 2,
+        "optimizer": {"root": "trusted", "diagnosis": {}},
+    }
+    with pytest.raises(ValueError, match="only for GEPA and Meta-Harness"):
+        run(config, tmp_path / "absent")
+    assert not (tmp_path / "absent").exists()
+
+
+@pytest.mark.parametrize(
+    "trajectory", [{"metadata": "PRIVATE"}, ["PRIVATE"], [{"tool_calls": "PRIVATE"}]]
+)
+def test_malformed_trajectory_cannot_bypass_public_projection(projected_feedback, trajectory):
+    base, evidence, rows = projected_feedback
+    rows[0]["trajectory"] = trajectory
+    path = base.executor.root / ("a" * 32) / "result.json"
+    path.write_text(json.dumps({"runtime": base.executor.runtime, "records": rows}))
+    with pytest.raises(ValueError, match="Diana"):
+        base(evidence)
