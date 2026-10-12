@@ -5,8 +5,9 @@ import copy
 import pytest
 
 from alphahebe._internal.json_file import digest
+from alphahebe.optimizer.search import WorkflowSearch
 from alphahebe.optimizer.text_edits import TextEditPolicy, resolve_edit_policy
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer, _ToolState
+from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.search import RevisionSearchConfig, TrialBudget
 
 BEFORE = {
@@ -109,7 +110,7 @@ def test_real_proposal_tool_checks_editing_contract_without_limiting_code(method
             "instructions": "Prefer modifying and adding existing instructions.",
         },
     )
-    state = _ToolState(owner, BEFORE, TrialBudget(10), Runner())
+    state = WorkflowSearch(owner, BEFORE, TrialBudget(10), Runner())
     state.rows["baseline"].update(status="evaluated", score=0, per_task={"training/1": 0})
     state.diagnoses["diagnosis-1"] = {"candidate_id": "baseline", "evidence_ids": ["training/1"]}
     tools = {t.name: t for t in state.tools()}
@@ -150,7 +151,7 @@ def test_revision_checks_actual_source_before_storing_a_new_artifact():
         edit_policy={"text_files": ["instructions.txt"]},
         search_config=RevisionSearchConfig(strategy="repair-until-pass", max_revisions=2),
     )
-    state = _ToolState(owner, BEFORE, TrialBudget(10), Runner())
+    state = WorkflowSearch(owner, BEFORE, TrialBudget(10), Runner())
     state.rows["baseline"].update(status="evaluated", score=0, per_task={"training/1": 0})
     state.diagnoses["diagnosis-1"] = {"candidate_id": "baseline", "evidence_ids": ["training/1"]}
     tools = {t.name: t for t in state.tools()}

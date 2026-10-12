@@ -15,6 +15,8 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `evidence/`: immutable search feedback and complete execution evidence.
 - `evidence/diagnosis.py`: evidence-linked observations and testable search hypotheses.
 - `optimizer/`: provider-neutral Agent sessions, bounded tools, and candidate search state.
+- `optimizer/diagnosis.py`, `mutation.py`, `acceptance.py`, `search.py`: the four
+  optimization responsibilities; see [interfaces and shared infrastructure](../docs/alphahebe/optimization-modules.md).
 - `optimizer/recovery.py`: tool/measurement receipt replay and runtime-context continuation;
   see [recovery contracts](optimizer/README.md).
 - `skills/`: packaged GEPA, Meta-Harness, and shared diagnosis runtime instructions.

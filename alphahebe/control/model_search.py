@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.control._model_search.acceptance import ModelAcceptance
+from alphahebe.control._model_search.diagnosis import ModelDiagnosis
+from alphahebe.control._model_search.mutation import ModelMutation
 from alphahebe.control.model import _binding
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.evidence.diagnosis import Diagnosis
-from alphahebe.evidence.repair import assess_checks, bind_checks
 from alphahebe.search.model.training import ModelSearchBudget, ModelTrainingRequest
 
 
@@ -130,6 +131,9 @@ class ModelSearch:
             authority="search",
             envelope=json.loads(self.search_binding),
         )
+        self.diagnosis = ModelDiagnosis(self.feedback, self.diagnoses)
+        self.mutation = ModelMutation(controller, run_id, self.trainer_binding)
+        self.acceptance = ModelAcceptance(self.collector, self.project, self.task_ids)
 
     def _bindings(self):
         if (
@@ -184,46 +188,27 @@ class ModelSearch:
 
     def read_evidence(self, candidate_id):
         self._candidate(candidate_id)
-        if candidate_id not in self.feedback:
-            raise ValueError("Candidate has no successful authorized search evidence")
-        return copy.deepcopy(self.feedback[candidate_id])
+        return self.diagnosis.read_evidence(candidate_id)
 
     def record_diagnosis(self, candidate_id, evidence_ids, **claims):
         self._candidate(candidate_id, eligible=True)
-        evidence = self.feedback[candidate_id]
-        if not isinstance(evidence_ids, list) or len(set(evidence_ids)) != len(evidence_ids):
-            raise ValueError("Diagnosis needs unique training evidence references")
-        if not set(evidence_ids) <= set(evidence["evidence_ids"]):
-            raise ValueError("Diagnosis references must belong to this parent's training evidence")
-        name = f"diagnosis-{len(self.diagnoses) + 1:04d}"
-        diagnosis = Diagnosis(
-            name,
+        diagnosis = self.diagnosis.record(
             candidate_id,
             self.rows[candidate_id]["artifact_digest"],
-            tuple(evidence_ids),
+            evidence_ids,
             **claims,
-        ).to_record()
-        self.diagnoses[name] = diagnosis
+        )
         self._audit("model-diagnosis", parent=candidate_id, diagnostics=diagnosis)
-        return {"diagnosis_id": name}
+        return {"diagnosis_id": diagnosis["diagnosis_id"]}
 
     def record_repair_checks(self, diagnosis_id, checks):
-        diagnosis = self.diagnoses[diagnosis_id]
-        if diagnosis.get("frozen"):
-            raise ValueError("Repair expectations are frozen before training dispatch")
-        evidence = self.feedback[diagnosis["candidate_id"]]
-        bound = bind_checks(checks, evidence, diagnosis["evidence_ids"])
-        if not any(check["kind"] == "repair" for check in bound):
-            raise ValueError("Diagnosed training requires at least one repair expectation")
-        diagnosis["repair_checks"] = bound
+        diagnosis = self.diagnosis.record_checks(diagnosis_id, checks)
         self._audit("model-repair-checks", parent=diagnosis["candidate_id"], diagnostics=diagnosis)
-        return {"diagnosis_id": diagnosis_id, "checks": copy.deepcopy(bound)}
+        return {"diagnosis_id": diagnosis_id, "checks": copy.deepcopy(diagnosis["repair_checks"])}
 
     def train_model(self, parent_id, diagnosis_id, recipe_id):
         self._candidate(parent_id, eligible=True)
-        diagnosis = self.diagnoses[diagnosis_id]
-        if diagnosis["candidate_id"] != parent_id or not diagnosis.get("repair_checks"):
-            raise ValueError("Training requires this parent's diagnosis and frozen output checks")
+        self.diagnosis.require_training_checks(parent_id, diagnosis_id)
         return self._train(parent_id, diagnosis_id, recipe_id, repair_attempt=0)
 
     def revise_model(self, candidate_id, recipe_id):
@@ -250,43 +235,23 @@ class ModelSearch:
             raise ValueError("Model repair allowance exhausted")
         name = f"model-{self.jobs + 1:04d}"
         checkpoint = self.checkpoints[parent_id]
-        request = replace(
-            template,
-            checkpoint=checkpoint,
-            sampling=replace(
-                template.sampling,
-                policy=checkpoint.policy,
-                round_id=f"{template.sampling.round_id}:{name}",
-            ),
-        )
-        diagnosis = self.diagnoses[diagnosis_id]
-        diagnosis["frozen"] = True
+        request = self.mutation.prepare_request(template, checkpoint, name)
+        diagnosis = self.diagnosis.freeze(diagnosis_id)
         self.jobs += 1
         self.steps += request.total_steps
-        versions, execution_id = self.controller._train_candidate(
-            self.run_id,
+        versions, execution_id = self.mutation.train(
             request,
             self.versions[parent_id],
-            key=f"model-search:{name}",
-            trainer_binding=self.trainer_binding,
-            diagnostics={
-                "diagnosis": copy.deepcopy(diagnosis),
-                "recipe_id": recipe_id,
-                "repair_attempt": repair_attempt,
-            },
+            name,
+            diagnosis=diagnosis,
+            recipe_id=recipe_id,
+            repair_attempt=repair_attempt,
         )
         self._bindings()
         self.versions[name] = versions[-1]
-        self.checkpoints[name] = ModelCheckpoint.from_payload(
-            self.repository.load_payload(versions[-1].version_id)
-        )
+        self.checkpoints[name] = self.mutation.load_checkpoint(versions[-1])
         trained = self.checkpoints[name]
-        if (
-            trained.format != checkpoint.format
-            or trained.policy.tokenizer_digest != checkpoint.policy.tokenizer_digest
-            or trained.policy.chat_template_digest != checkpoint.policy.chat_template_digest
-        ):
-            raise ValueError("Model training changed the fixed format/tokenizer/template")
+        self.mutation.verify_fixed_policy(trained, checkpoint)
         self.candidate_versions.extend(versions)
         self.training_ids.append(execution_id)
         self.rows[name] = {
@@ -309,29 +274,9 @@ class ModelSearch:
             raise ValueError("Search evaluation budget exhausted")
         self.checkpoints[candidate_id].verify()
         self.evaluations += 1
-        evidence = self.collector.collect(self.versions[candidate_id], candidate_id)
+        evidence = self.acceptance.collect(self.versions[candidate_id], candidate_id)
         self._bindings()
-        self.checkpoints[candidate_id].verify()
-        if evidence.status != "complete":
-            raise RuntimeError("Model search evaluation failed; no passing observation")
-        projected = json.loads(json.dumps(self.project(evidence), allow_nan=False))
-        if not isinstance(projected, dict) or set(projected) != {"examples", "evidence_ids"}:
-            raise ValueError("Training projection must return examples and evidence_ids only")
-        examples, refs = projected["examples"], projected["evidence_ids"]
-        if (
-            not isinstance(examples, list)
-            or not isinstance(refs, list)
-            or len(examples) != len(self.task_ids)
-            or len(refs) != len(examples)
-            or any(not isinstance(ref, str) or not ref for ref in refs)
-            or len(set(refs)) != len(refs)
-            or any(
-                not isinstance(example, dict) or "public_input" not in example
-                for example in examples
-            )
-            or tuple(example.get("task_id") for example in examples) != self.task_ids
-        ):
-            raise ValueError("Training observations must match the fixed ordered search tasks")
+        projected = self.acceptance.project_evidence(evidence, self.checkpoints[candidate_id])
         self.feedback[candidate_id] = {
             **projected,
             "candidate_id": candidate_id,
@@ -341,7 +286,7 @@ class ModelSearch:
         row.update(score=evidence.score, status="eligible")
         if candidate_id != "baseline":
             diagnosis = self.diagnoses[row["diagnosis_id"]]
-            acceptance = assess_checks(diagnosis["repair_checks"], projected)
+            acceptance = self.acceptance.assess(diagnosis["repair_checks"], projected)
             row["repair_acceptance"] = acceptance
             if acceptance["requires_repair"]:
                 row["status"] = (
