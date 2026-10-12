@@ -239,7 +239,12 @@ def test_unavailable_diagnosis_is_explicit_and_pending_dispatch_is_not_repeated(
     path = tmp_path / "calls.json"
     journal = SearchJournal(path, {"diagnosis": identity})
     runner = DiagnosisFeedback(
-        lambda _: {"traces": [row]}, tmp_path / "state", journal, config, limits
+        lambda _: {"traces": [row]},
+        tmp_path / "state",
+        journal,
+        config,
+        limits,
+        trace_provider=lambda feedback: diagnostic_traces([row], feedback.candidate_id),
     )
     result = runner(feedback)
     assert result["score_only_fallback"] is True
@@ -253,6 +258,7 @@ def test_unavailable_diagnosis_is_explicit_and_pending_dispatch_is_not_repeated(
         SearchJournal(path, {"diagnosis": identity}, resume=True),
         config,
         limits,
+        trace_provider=lambda feedback: diagnostic_traces([row], feedback.candidate_id),
     )
     monkeypatch.setattr(backend, "_load_adamast_api", lambda: pytest.fail("must not call twice"))
     assert resumed(feedback) == result
@@ -268,6 +274,7 @@ def test_unavailable_diagnosis_is_explicit_and_pending_dispatch_is_not_repeated(
         SearchJournal(pending_path, {"diagnosis": identity}, resume=True),
         config,
         limits,
+        trace_provider=lambda feedback: diagnostic_traces([row], feedback.candidate_id),
     )
     with pytest.raises(RuntimeError, match="unresolved"):
         runner(feedback)
@@ -307,6 +314,7 @@ def test_meta_harness_consumes_journaled_diagnosis_in_proposal(tmp_path, monkeyp
             SearchJournal(tmp_path / "diagnosis.json", {"diagnosis": identity}, resume=resume),
             config,
             limits,
+            trace_provider=lambda feedback: diagnostic_traces(rows, feedback.candidate_id),
         )
         result = MetaHarnessOptimizer(
             artifact_adapter=port,

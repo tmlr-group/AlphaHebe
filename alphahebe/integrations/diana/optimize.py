@@ -24,7 +24,10 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.integrations.diana.search_feedback import (
+    FEEDBACK_PROJECTION_VERSION,
+    TrainingFeedback,
+)
 from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
 from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
@@ -147,6 +150,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         "search": executors[0].identity,
         "promotion": executors[1].identity,
         "proposer": proposer_identity,
+        "search_feedback_projection_version": FEEDBACK_PROJECTION_VERSION,
     }
     if diagnosis is not None:
         identity["diagnosis"] = diagnosis[2]
@@ -198,7 +202,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
         journals.append(diagnosis_journal)
         feedback = DiagnosisFeedback(
-            feedback, private / "diagnosis", diagnosis_journal, diagnosis[0], diagnosis[1]
+            feedback,
+            private / "diagnosis",
+            diagnosis_journal,
+            diagnosis[0],
+            diagnosis[1],
+            trace_provider=feedback.diagnostic_traces,
         )
     if run_id == "gepa":
         from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
