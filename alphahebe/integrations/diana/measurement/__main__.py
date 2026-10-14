@@ -26,11 +26,11 @@ def main() -> int:
     manifest = CalibrationManifest.read(args.manifest)
     requests = tuple(
         JudgmentRequest.from_dict(json.loads(line))
-        for line in args.requests.read_text().splitlines()
+        for line in args.requests.read_text(encoding="utf-8").splitlines()
         if line.strip()
     )
     manifest.validate_requests(requests)
-    config = MeasurementConfig(**json.loads(args.config.read_text()))
+    config = MeasurementConfig(**json.loads(args.config.read_text(encoding="utf-8")))
     credential = os.environ.get(args.api_key_env, "")
     callbacks = {}
     for arm in ("pi", "direct"):

@@ -85,8 +85,8 @@ paths and a newly frozen configuration, not historical solver results. Record
 the final source commit, Diana pin, input file digests, manifest digest,
 instructions digest and both judge identities alongside the private run.
 After data generation, `protected-manifest.json` wraps the runner manifest;
-extract its `manifest` object into a private `runner-manifest.json` before using
-the batch CLI's `--manifest` option. Never supply the protected wrapper to a judge.
+the builder now also writes a private `runner-manifest.json` accepted by the
+batch CLI's `--manifest` option. Never supply either manifest to a judge.
 
 ```bash
 python -m alphahebe.integrations.diana.measurement.data_cli \
@@ -129,3 +129,17 @@ Final acceptance, repeatable real evidence and consumer sign-off are outstanding
 Keep #41 open; link progress in #37 and do not move the board item to Done.
 The current GitHub credential lacks `read:project`/`project` scope; the Kanban
 query was rejected. A project maintainer must update the board status.
+
+## Continuation review
+
+The first fix commit was published after explicitly routing Git through the
+same local proxy used by REST. A further review adds a directly consumable
+runner manifest, UTF-8 reads, rejection of missing split-item solver records and
+conflicting source aliases, cross-arm model/reasoning/instruction equality, and
+exit code 2 when an arm is entirely invalid. The report schema is now v2 for
+its explicit judge identities. These changes are not real model evidence.
+
+The #37 configuration package at `8b4abd5` declares
+`Qwen/Qwen3.6-35B-A3B` but supplies no endpoint or weights attestation. #11's
+solver locations are explicitly historical Qwen3.5 directories, not reusable
+Qwen3.6 evidence. Access blockers therefore remain unchanged.

@@ -187,13 +187,19 @@ class HLEEvaluationDataset:
             encoding="utf-8",
         )
         protected.chmod(0o600)
+        runner_manifest = output / "runner-manifest.json"
+        runner_manifest.write_text(
+            json.dumps(self.manifest.to_dict(), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        runner_manifest.chmod(0o600)
 
     @classmethod
     def read(cls, directory: Path) -> HLEEvaluationDataset:
         """Read an evaluator-owned bundle and revalidate every request binding."""
 
         directory = Path(directory)
-        protected = json.loads((directory / "protected-manifest.json").read_text())
+        protected = json.loads((directory / "protected-manifest.json").read_text(encoding="utf-8"))
         expected = {"schema_version", "manifest", "samples", "dropped_outside_hle"}
         if not isinstance(protected, dict) or set(protected) != expected:
             raise ValueError("protected manifest fields do not match the dataset schema")
@@ -201,7 +207,7 @@ class HLEEvaluationDataset:
         def read_requests(name: str) -> tuple[JudgmentRequest, ...]:
             return tuple(
                 JudgmentRequest.from_dict(json.loads(line))
-                for line in (directory / name).read_text().splitlines()
+                for line in (directory / name).read_text(encoding="utf-8").splitlines()
                 if line.strip()
             )
 
@@ -404,6 +410,9 @@ def build_hle_evaluation_dataset(
 
     if len({request.sample_id for request in requests}) != len(requests):
         raise ValueError("solver records produce duplicate sample IDs")
+    missing = (calibration_ids | holdout_ids) - {request.item_id for request in requests}
+    if missing:
+        raise ValueError(f"frozen split items have no solver records: {sorted(missing)}")
     calibration_requests = tuple(request for request in requests if request.scope == "calibration")
     holdout_requests = tuple(request for request in requests if request.scope == "holdout")
     if not calibration_requests:

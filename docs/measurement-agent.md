@@ -208,7 +208,10 @@ python -m alphahebe.integrations.diana.measurement.data_cli \
 ```
 
 The output separates public `calibration-requests.jsonl` and
-`holdout-requests.jsonl` from mode-0600 `protected-manifest.json`. Do not copy
+`holdout-requests.jsonl` from mode-0600 `protected-manifest.json` and
+`runner-manifest.json`. The latter contains the calibration manifest accepted
+by the batch CLI's `--manifest` option; the protected wrapper is for aggregate
+analysis only. Do not copy
 the protected file to a judge container. Supplemental correct responses must
 use a distinct solver-source name so their metrics remain separately reported;
 GPT-5.6 responses are not part of the Qwen pool. The builder rejects a
@@ -233,7 +236,8 @@ python -m alphahebe.integrations.diana.measurement.evaluation_cli \
   --repeats 3
 ```
 
-The evaluator refuses incomplete arms, duplicate repeats, identity drift, and
+The evaluator refuses incomplete arms, duplicate repeats or execution IDs,
+within-arm identity drift, different model/reasoning/instructions across arms, and
 all hold-out or unknown sample results. The report includes valid-only and
 conservative accuracy, confusion matrices and false accepts, balanced
 accuracy, invalid rates/reasons, repeat agreement, answer-type/category/solver
@@ -243,6 +247,12 @@ unavailable rather than being treated as zero; cost stays unavailable if any
 token usage needed for it is missing. The report is
 aggregate-only and contains no item IDs, trajectories, labels, rationales, or
 errors.
+
+Accuracy reports use schema `alphahebe.measurement-accuracy-report.v2` and
+include item-independent judge identities. If either arm has no valid
+measurements, the aggregate CLI preserves the report but exits with code 2.
+Source aliases supplied to `--solver-record` must agree with any record's
+declared source; requested split items without solver records are rejected.
 
 The batch rejects request drift and a changed judge identity within one arm.
 Unexpected errors stop execution and preserve completed records with a failed

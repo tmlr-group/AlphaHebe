@@ -37,7 +37,7 @@ def main() -> int:
     )
     write_evaluation_report(args.output, report)
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
+    return 0 if all(arm["valid"] for arm in report["arms"].values()) else 2
 
 
 if __name__ == "__main__":
