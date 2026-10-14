@@ -174,6 +174,86 @@ were persisted successfully. Workstream B's report adds the full confusion
 matrix, balanced accuracy, three-repeat consistency, stratification, cost and
 latency analysis.
 
+### HLE data and analysis workflow
+
+Workstream B is implemented by `measurement.dataset` and
+`measurement.evaluation`. It is pinned to workstream A commit
+`72cb2ff88dba0d0ed5254f5af34fb5fa51a4bd8c` and consumes the shared
+Observation contract from #10 commit
+`191788e4d64095d78619491a3fb220a9e203588d`. It does not change the Diana
+submodule pin.
+
+Export the existing Diana HLE `BenchmarkTask` objects as evaluator-private
+JSONL rows containing `task_id`, `problem`, `ground_truth`, and `metadata`.
+Load them with the existing evaluator-owned `HLEVerifiedBenchmark` plugin. Only
+tasks from `skylenage/HLE-Verified` with no attachments and answer type
+`multipleChoice` or `exactMatch` enter the pool. The builder validates the
+plugin's source and revision metadata and binds the immutable revision into
+every request. Supply fixed calibration and hold-out item IDs as JSON arrays.
+Solver exports may contain extra evaluator fields; the builder aligns by task
+ID (or unambiguous exact problem text) and then uses the shared allowlist
+projection, so those fields never enter public judgment requests.
+`--solver-record` accepts a Diana result-store directory with `tasks/*.json`,
+a JSONL export, or a JSON object/array.
+
+```bash
+python -m alphahebe.integrations.diana.measurement.data_cli \
+  --tasks private/hle-tasks.jsonl \
+  --solver-record opencode=private/qwen-opencode.jsonl \
+  --solver-record zeroclaw=private/qwen-zeroclaw.jsonl \
+  --calibration-ids private/calibration-ids.json \
+  --holdout-ids private/holdout-ids.json \
+  --dataset-revision 0bc83643672d4f68a5f89998617a639d85e7318b \
+  --output private/hle-measurement
+```
+
+The output separates public `calibration-requests.jsonl` and
+`holdout-requests.jsonl` from mode-0600 `protected-manifest.json` and
+`runner-manifest.json`. The latter contains the calibration manifest accepted
+by the batch CLI's `--manifest` option; the protected wrapper is for aggregate
+analysis only. Do not copy
+the protected file to a judge container. Supplemental correct responses must
+use a distinct solver-source name so their metrics remain separately reported;
+GPT-5.6 responses are not part of the Qwen pool. The builder rejects a
+calibration response pool unless deterministic labels are exactly balanced.
+
+Before the paid run, call `dataset.exact_match_audit(tasks)` and have an evaluator
+fill each sampled row's `label_noise` boolean. Then call
+`summarize_exact_match_audit()` to record the sampled normalization-noise rate.
+The audit is deterministic and calibration-only; it never selects hold-out
+items. Its rows include reference and solver answers, so the audit sheet must
+remain on the evaluator side with the protected manifest.
+
+After the two-arm batch completes, produce the full aggregate report:
+
+```bash
+python -m alphahebe.integrations.diana.measurement.evaluation_cli \
+  --dataset private/hle-measurement \
+  --results private/measurement/calibration-run-1/results.jsonl \
+  --output private/measurement/calibration-run-1/evaluation.json \
+  --input-cost-per-million 1.25 \
+  --output-cost-per-million 10.00 \
+  --repeats 3
+```
+
+The evaluator refuses incomplete arms, duplicate repeats or execution IDs,
+within-arm identity drift, different model/reasoning/instructions across arms, and
+all hold-out or unknown sample results. The report includes valid-only and
+conservative accuracy, confusion matrices and false accepts, balanced
+accuracy, invalid rates/reasons, repeat agreement, answer-type/category/solver
+source breakdowns, token/tool/model-call totals, estimated cost from explicitly
+supplied per-million-token prices, and latency summaries. Missing usage stays
+unavailable rather than being treated as zero; cost stays unavailable if any
+token usage needed for it is missing. The report is
+aggregate-only and contains no item IDs, trajectories, labels, rationales, or
+errors.
+
+Accuracy reports use schema `alphahebe.measurement-accuracy-report.v2` and
+include item-independent judge identities. If either arm has no valid
+measurements, the aggregate CLI preserves the report but exits with code 2.
+Source aliases supplied to `--solver-record` must agree with any record's
+declared source; requested split items without solver records are rejected.
+
 The batch rejects request drift and a changed judge identity within one arm.
 Unexpected errors stop execution and preserve completed records with a failed
 state. There is no automatic retry or implicit continuation of a paid partial

@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
+.venv-measurement/
+.uv-cache/
 *.egg-info/
 build/
 dist/
