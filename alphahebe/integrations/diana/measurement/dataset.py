@@ -125,12 +125,21 @@ class HLEEvaluationDataset:
         if len({request.sample_id for request in requests}) != len(requests):
             raise ValueError("request sample IDs must be unique")
         metadata = {sample.sample_id: sample for sample in self.samples}
+        frozen = {
+            sample.sample_id: sample for sample in self.manifest.calibration + self.manifest.holdout
+        }
         if len(metadata) != len(self.samples) or set(metadata) != {
             request.sample_id for request in requests
         }:
             raise ValueError("protected sample metadata must bind every request exactly once")
         for request in requests:
             sample = metadata[request.sample_id]
+            entry = frozen.get(request.sample_id)
+            if entry is None or any(
+                getattr(sample, field) != getattr(entry, field)
+                for field in ("item_id", "request_digest", "ground_truth_correct", "matching_rule")
+            ):
+                raise ValueError("protected sample metadata differs from the frozen manifest")
             if (
                 sample.item_id != request.item_id
                 or sample.request_digest != request_digest(request)
@@ -450,11 +459,19 @@ def _match_task(
     by_id: Mapping[str, BenchmarkTask],
     by_problem: Mapping[str, BenchmarkTask],
 ) -> BenchmarkTask | None:
+    matched = None
     for key in ("task_id", "item_id"):
         value = record.get(key)
         if isinstance(value, str) and value in by_id:
-            return by_id[value]
+            task = by_id[value]
+            if matched is not None and matched is not task:
+                raise ValueError("solver record has conflicting task identities")
+            matched = task
     problem = record.get("problem", record.get("task"))
+    if matched is not None:
+        if isinstance(problem, str) and problem != matched.problem:
+            raise ValueError("solver record problem does not match its task identity")
+        return matched
     return by_problem.get(problem) if isinstance(problem, str) else None
 
 

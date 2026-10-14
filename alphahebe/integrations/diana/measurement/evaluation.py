@@ -43,6 +43,8 @@ def evaluate_measurements(
     }
     parsed: dict[str, list[tuple[int, JudgmentResult]]] = {arm: [] for arm in ARMS}
     seen: set[tuple[str, int, str]] = set()
+    identities: dict[str, dict] = {}
+    execution_ids: set[str] = set()
     for row in records:
         if not isinstance(row, Mapping) or set(row) != {"arm", "repeat", "result"}:
             raise ValueError("measurement row must contain exactly arm, repeat and result")
@@ -72,10 +74,19 @@ def evaluate_measurements(
             or identity.solver_record_digest != request.solver_record_digest
         ):
             raise ValueError("measurement identity does not bind the frozen request")
+        configuration = identity.to_dict()
+        for field in ("dataset_revision", "item_id", "solver_record_digest"):
+            configuration.pop(field)
+        if arm in identities and identities[arm] != configuration:
+            raise ValueError("judge identity changed within the frozen arm")
+        identities[arm] = configuration
         key = (arm, repeat, result.sample_id)
         if key in seen:
             raise ValueError("duplicate arm/repeat/sample measurement")
         seen.add(key)
+        if not result.execution_id or result.execution_id in execution_ids:
+            raise ValueError("measurement execution IDs must be non-empty and unique")
+        execution_ids.add(result.execution_id)
         parsed[arm].append((repeat, result))
 
     expected = len(calibration_ids) * expected_repeats
@@ -93,6 +104,7 @@ def evaluate_measurements(
         "split": "calibration",
         "holdout_executed": False,
         "expected_repeats": expected_repeats,
+        "judge_identities": identities,
         "samples": len(calibration_ids),
         "pricing_per_million_usd": pricing,
         "arms": arm_reports,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 
 import pytest
@@ -14,6 +15,7 @@ from alphahebe.integrations.diana.measurement.contracts import (
     MeasurementUsage,
 )
 from alphahebe.integrations.diana.measurement.data_cli import _read_solver_records
+from alphahebe.integrations.diana.measurement.data_cli import main as build_main
 from alphahebe.integrations.diana.measurement.dataset import (
     HLEEvaluationDataset,
     build_hle_evaluation_dataset,
@@ -21,6 +23,7 @@ from alphahebe.integrations.diana.measurement.dataset import (
     summarize_exact_match_audit,
 )
 from alphahebe.integrations.diana.measurement.evaluation import evaluate_measurements
+from alphahebe.integrations.diana.measurement.evaluation_cli import main as evaluate_main
 
 REVISION = "0bc83643672d4f68a5f89998617a639d85e7318b"
 
@@ -290,6 +293,8 @@ def test_full_accuracy_report_includes_false_accepts_consistency_strata_cost_and
     )
     assert report["split"] == "calibration"
     assert report["holdout_executed"] is False
+    assert report["judge_identities"]["pi"]["model"] == "gpt-5.6"
+    assert "item_id" not in report["judge_identities"]["pi"]
     assert len(report["report_digest"]) == 64
 
     pi = report["arms"]["pi"]
@@ -344,3 +349,126 @@ def test_report_rejects_incomplete_duplicate_and_holdout_records():
             dataset,
             records + [{"arm": "pi", "repeat": 0, "result": result.to_dict()}],
         )
+
+
+def test_dataset_rejects_labels_that_differ_from_frozen_manifest():
+    dataset = _dataset()
+    sample = dataset.samples[0]
+    with pytest.raises(ValueError, match="frozen manifest"):
+        replace(
+            dataset, samples=(replace(sample, ground_truth_correct=False), *dataset.samples[1:])
+        )
+
+
+@pytest.mark.parametrize("conflict", [{"item_id": "exact"}, {"problem": "wrong question"}])
+def test_builder_rejects_conflicting_solver_task_identity(conflict):
+    with pytest.raises(ValueError, match="conflicting task|does not match"):
+        build_hle_evaluation_dataset(
+            (
+                _task("mc", "B", "multipleChoice", "math"),
+                _task("exact", "42", "exactMatch", "science"),
+            ),
+            (
+                {
+                    "task_id": "hle_verified_mc",
+                    "predicted": "B",
+                    "solver_source": "opencode",
+                    **conflict,
+                },
+            ),
+            dataset_revision=REVISION,
+            calibration_item_ids=("mc", "exact"),
+            holdout_item_ids=(),
+        )
+
+
+def test_report_rejects_model_drift_and_reused_executions():
+    dataset = _dataset()
+    records = _records(dataset)
+    records[1]["result"]["judge_identity"]["model"] = "different-model"
+    with pytest.raises(ValueError, match="identity changed"):
+        evaluate_measurements(dataset, records)
+    records = _records(dataset)
+    records[1]["result"]["execution_id"] = records[0]["result"]["execution_id"]
+    with pytest.raises(ValueError, match="execution IDs"):
+        evaluate_measurements(dataset, records)
+
+
+def test_constructed_data_and_evaluation_cli_pipeline(tmp_path, monkeypatch):
+    tasks = tmp_path / "tasks.jsonl"
+    tasks.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "task_id": task.task_id,
+                    "problem": task.problem,
+                    "ground_truth": task.ground_truth,
+                    "metadata": task.metadata,
+                }
+            )
+            for task in (
+                _task("mc", "B", "multipleChoice", "math"),
+                _task("held", "A", "multipleChoice", "math"),
+            )
+        ),
+        encoding="utf-8",
+    )
+    records = tmp_path / "solver.jsonl"
+    records.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "item_id": item,
+                    "predicted": answer,
+                }
+            )
+            for item, answer in (("mc", "B"), ("mc", "A"), ("held", "A"))
+        ),
+        encoding="utf-8",
+    )
+    calibration = tmp_path / "calibration.json"
+    calibration.write_text('["mc"]', encoding="utf-8")
+    holdout = tmp_path / "holdout.json"
+    holdout.write_text('["held"]', encoding="utf-8")
+    output = tmp_path / "bundle"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "data_cli",
+            "--tasks",
+            str(tasks),
+            "--solver-record",
+            f"constructed={records}",
+            "--calibration-ids",
+            str(calibration),
+            "--holdout-ids",
+            str(holdout),
+            "--dataset-revision",
+            REVISION,
+            "--output",
+            str(output),
+        ],
+    )
+    assert build_main() == 0
+    dataset = HLEEvaluationDataset.read(output)
+    results = tmp_path / "results.jsonl"
+    results.write_text("\n".join(json.dumps(row) for row in _records(dataset)), encoding="utf-8")
+    report = tmp_path / "evaluation.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluation_cli",
+            "--dataset",
+            str(output),
+            "--results",
+            str(results),
+            "--output",
+            str(report),
+            "--repeats",
+            "3",
+        ],
+    )
+    assert evaluate_main() == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["holdout_executed"] is False
