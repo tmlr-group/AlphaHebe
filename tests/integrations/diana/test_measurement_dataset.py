@@ -9,6 +9,7 @@ from dataclasses import replace
 import pytest
 from alphadiana.benchmarks.base import BenchmarkTask
 
+from alphahebe.integrations.diana.measurement.calibration import CalibrationManifest
 from alphahebe.integrations.diana.measurement.contracts import (
     JudgeIdentity,
     JudgmentResult,
@@ -129,6 +130,7 @@ def test_builder_aligns_ids_and_problem_text_without_leaking_protected_fields(tm
     dataset.write(output)
     reloaded = HLEEvaluationDataset.read(output)
     assert reloaded == dataset
+    assert CalibrationManifest.read(output / "runner-manifest.json") == dataset.manifest
     public = (output / "calibration-requests.jsonl").read_text()
     protected = (output / "protected-manifest.json").read_text()
     assert "ground_truth_correct" not in public
@@ -394,7 +396,8 @@ def test_report_rejects_model_drift_and_reused_executions():
         evaluate_measurements(dataset, records)
 
 
-def test_constructed_data_and_evaluation_cli_pipeline(tmp_path, monkeypatch):
+@pytest.mark.parametrize("declared_source", [None, "historical-other-source"])
+def test_constructed_data_and_evaluation_cli_pipeline(tmp_path, monkeypatch, declared_source):
     tasks = tmp_path / "tasks.jsonl"
     tasks.write_text(
         "\n".join(
@@ -420,6 +423,7 @@ def test_constructed_data_and_evaluation_cli_pipeline(tmp_path, monkeypatch):
                 {
                     "item_id": item,
                     "predicted": answer,
+                    **({"solver_source": declared_source} if declared_source else {}),
                 }
             )
             for item, answer in (("mc", "B"), ("mc", "A"), ("held", "A"))
@@ -450,6 +454,11 @@ def test_constructed_data_and_evaluation_cli_pipeline(tmp_path, monkeypatch):
             str(output),
         ],
     )
+    if declared_source:
+        with pytest.raises(ValueError, match="source conflicts"):
+            build_main()
+        assert not output.exists()
+        return
     assert build_main() == 0
     dataset = HLEEvaluationDataset.read(output)
     results = tmp_path / "results.jsonl"
@@ -472,3 +481,75 @@ def test_constructed_data_and_evaluation_cli_pipeline(tmp_path, monkeypatch):
     )
     assert evaluate_main() == 0
     assert json.loads(report.read_text(encoding="utf-8"))["holdout_executed"] is False
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("model", "different-model"),
+        ("reasoning", "low"),
+        ("instructions_digest", "c" * 64),
+    ],
+)
+def test_report_rejects_different_control_configuration(field, value):
+    dataset = _dataset()
+    records = _records(dataset)
+    for row in records:
+        if row["arm"] == "direct":
+            row["result"]["judge_identity"][field] = value
+    with pytest.raises(ValueError, match="must share the frozen"):
+        evaluate_measurements(dataset, records)
+
+
+def test_builder_rejects_silent_holdout_loss():
+    with pytest.raises(ValueError, match="no solver records"):
+        build_hle_evaluation_dataset(
+            (
+                _task("mc", "B", "multipleChoice", "math"),
+                _task("held", "A", "multipleChoice", "math"),
+            ),
+            (
+                {"item_id": "mc", "predicted": "B", "solver_source": "fixture"},
+                {"item_id": "mc", "predicted": "C", "solver_source": "fixture"},
+            ),
+            dataset_revision=REVISION,
+            calibration_item_ids=("mc",),
+            holdout_item_ids=("held",),
+        )
+
+
+def test_evaluation_cli_reports_all_invalid_arm_as_failure(tmp_path, monkeypatch):
+    dataset = _dataset()
+    bundle = tmp_path / "bundle"
+    dataset.write(bundle)
+    rows = _records(dataset)
+    for row in rows:
+        if row["arm"] == "pi":
+            original = JudgmentResult.from_dict(row["result"])
+            row["result"] = JudgmentResult.invalid(
+                sample_id=original.sample_id,
+                identity=original.judge_identity,
+                reason="provider_error",
+                error="constructed unavailable provider",
+                execution_id=original.execution_id,
+            ).to_dict()
+    results = tmp_path / "results.jsonl"
+    results.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+    report = tmp_path / "report.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluation_cli",
+            "--dataset",
+            str(bundle),
+            "--results",
+            str(results),
+            "--output",
+            str(report),
+        ],
+    )
+    assert evaluate_main() == 2
+    output = json.loads(report.read_text(encoding="utf-8"))
+    assert output["arms"]["pi"]["accuracy"] is None
+    assert output["arms"]["pi"]["invalid_rate"] == 1.0

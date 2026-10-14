@@ -37,7 +37,9 @@ def main() -> int:
             parser.error("--solver-record must use SOURCE=PATH")
         for row in _read_solver_records(Path(raw_path)):
             prepared = dict(row)
-            prepared.setdefault("solver_source", source.strip())
+            if "solver_source" in prepared and prepared["solver_source"] != source.strip():
+                raise ValueError("solver record source conflicts with --solver-record source")
+            prepared["solver_source"] = source.strip()
             records.append(prepared)
     dataset = build_hle_evaluation_dataset(
         tasks,

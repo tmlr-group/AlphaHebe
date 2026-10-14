@@ -13,7 +13,7 @@ from pathlib import Path
 from .contracts import JudgmentResult
 from .dataset import EvaluationSample, HLEEvaluationDataset
 
-MEASUREMENT_REPORT_SCHEMA = "alphahebe.measurement-accuracy-report.v1"
+MEASUREMENT_REPORT_SCHEMA = "alphahebe.measurement-accuracy-report.v2"
 ARMS = ("pi", "direct")
 
 
@@ -97,6 +97,9 @@ def evaluate_measurements(
     arm_reports = {
         arm: _arm_report(parsed[arm], metadata, expected_repeats, pricing) for arm in ARMS
     }
+    for field in ("model", "reasoning", "instructions_digest"):
+        if identities["pi"][field] != identities["direct"][field]:
+            raise ValueError(f"Pi and direct arms must share the frozen {field}")
     report: dict[str, object] = {
         "schema_version": MEASUREMENT_REPORT_SCHEMA,
         "manifest_digest": dataset.manifest.digest,
