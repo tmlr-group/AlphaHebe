@@ -96,9 +96,9 @@ class StructuredChatCodeProposer:
             or timeout_seconds <= 0
         ):
             raise ValueError("Proposer timeout must be positive and finite")
-        node, self.bwrap = shutil.which("node"), shutil.which("bwrap")
-        if not node or not self.bwrap:
-            raise RuntimeError("Structured proposer source checks require node and bwrap")
+        node = shutil.which("node")
+        if not node:
+            raise RuntimeError("Structured proposer source checks require node")
         self.node = Path(node).resolve()
         self.workspace = Path(workspace).resolve()
         self.timeout = timeout_seconds
@@ -136,7 +136,7 @@ class StructuredChatCodeProposer:
             "node_version": subprocess.check_output(
                 [str(self.node), "--version"], text=True
             ).strip(),
-            "isolation": "bubblewrap-networkless-syntax-v1",
+            "isolation": "none-parse-only-v1",
         }
 
     def _check(self, files: dict[str, str], session: Path, deadline: float) -> list[dict]:
@@ -152,38 +152,13 @@ class StructuredChatCodeProposer:
         for name in files:
             if PurePosixPath(name).suffix not in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
                 raise ValueError("Structured source checks require JavaScript or TypeScript")
+            # The fixed helper parses source without linking imports or evaluating it.
             command = [
-                self.bwrap,
-                "--die-with-parent",
-                "--new-session",
-                "--unshare-all",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-                "--tmpfs",
-                "/tmp",
-                "--ro-bind",
-                str(source),
-                "/candidate",
-                "--ro-bind",
+                str(self.node),
+                "--experimental-vm-modules",
                 str(helper),
-                "/check.mjs",
-                "--ro-bind",
-                str(self.node.parent.parent),
-                "/runtime/node",
+                str(source / name),
             ]
-            for path in ("/usr", "/bin", "/lib", "/lib64"):
-                if Path(path).exists():
-                    command.extend(["--ro-bind", path, path])
-            command.extend(
-                [
-                    "/runtime/node/bin/" + self.node.name,
-                    "--experimental-vm-modules",
-                    "/check.mjs",
-                    "/candidate/" + name,
-                ]
-            )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("Proposer deadline expired before source checks")
