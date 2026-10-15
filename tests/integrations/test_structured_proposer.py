@@ -1,4 +1,4 @@
-"""JSON proposals use no model tools; submitted bytes are checked in a real namespace."""
+"""JSON proposals use no model tools; submitted bytes are parsed without evaluation."""
 
 import json
 import shutil
@@ -94,8 +94,8 @@ def model(monkeypatch):
 
 
 def proposer(tmp_path):
-    if not all(shutil.which(name) for name in ("node", "bwrap")):
-        pytest.skip("Node/Bubblewrap unavailable")
+    if not shutil.which("node"):
+        pytest.skip("Node unavailable")
     return module.StructuredChatCodeProposer(
         workspace=tmp_path,
         model="fixture",
@@ -136,6 +136,29 @@ def test_invalid_syntax_never_returns_a_candidate(tmp_path, request_data, model)
     state = json.loads((tmp_path / "iteration-000001/status.json").read_text())
     assert state["status"] == "failed"
     assert not (tmp_path / "iteration-000001/proposal.json").exists()
+
+
+def test_source_is_only_parsed_without_bubblewrap(tmp_path, request_data, model, monkeypatch):
+    original_which = shutil.which
+
+    def without_bubblewrap(name):
+        return None if name == "bwrap" else original_which(name)
+
+    monkeypatch.setattr(module.shutil, "which", without_bubblewrap)
+    selected = proposer(tmp_path)
+    marker = tmp_path / "must-not-exist"
+    code = (
+        "import './missing-dependency.mjs';\n"
+        "import { writeFileSync } from 'node:fs';\n"
+        f"writeFileSync({json.dumps(str(marker))}, 'executed');\n"
+        "export default function(pi) {}\n"
+    )
+    model.answers = [json.dumps({**payload(request_data), "files": {"candidate.ts": code}})]
+    result = selected.propose(request_data)
+    assert result.files["candidate.ts"] == code
+    assert result.interaction["checks"][0]["returncode"] == 0
+    assert not marker.exists()
+    assert selected.identity["isolation"] == "none-parse-only-v1"
 
 
 def test_format_repair_is_bounded_and_does_not_fall_back(tmp_path, request_data, model):
@@ -184,8 +207,8 @@ def test_real_chat_transport_sends_no_tools_and_records_response(tmp_path, reque
             self.end_headers()
             self.wfile.write(data)
 
-    if not all(shutil.which(name) for name in ("node", "bwrap")):
-        pytest.skip("Node/Bubblewrap unavailable")
+    if not shutil.which("node"):
+        pytest.skip("Node unavailable")
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
