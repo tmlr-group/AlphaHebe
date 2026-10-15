@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import ray
@@ -45,6 +45,28 @@ class SamplingTaskDataset(Dataset):
 class HebeVLLMHttpServer(vllm_async_server.vLLMHttpServer):
     """Expose an explicit engine close before Ray disposes its server actor."""
 
+    async def launch_server(self, *args, **kwargs):
+        engine = self.config.get("engine_kwargs", {}).get("vllm", {})
+        capture = (
+            engine.get("worker_cls")
+            == "alphahebe.integrations.diana.route_capture.RouteCaptureWorker"
+        )
+        if not capture:
+            return await super().launch_server(*args, **kwargs)
+        if not self.config.enable_rollout_routing_replay or not engine.get(
+            "enable_return_routed_experts"
+        ):
+            raise ValueError("native route capture requires both engine and response flags")
+        # The pinned version guard correctly rejects unpatched 0.19.1. This
+        # explicit worker/scheduler pair fixes both sides of its hybrid buffer.
+        # The engine flag remains enabled; restore the response flag before use.
+        original_config = self.config
+        self.config = replace(original_config, enable_rollout_routing_replay=False)
+        try:
+            return await super().launch_server(*args, **kwargs)
+        finally:
+            self.config = original_config
+
     async def shutdown_engine(self):
         engine = getattr(self, "engine", None)
         if engine is not None:
@@ -77,6 +99,24 @@ class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
 
     def _validate(self, *args, **kwargs):
         raise RuntimeError("independent model evaluation must run through Hebe/Diana")
+
+    def _sync_rollout_weights(self):
+        if self.config.alphahebe.get("replay_rollout_routes", False):
+            # Apollo can synchronize twice without an intervening rollout.
+            # verl's naive transfer requires sleeping replicas so KV cache does
+            # not overlap the actor's temporary full-parameter gathers.
+            self.checkpoint_manager.sleep_replicas()
+        return super()._sync_rollout_weights()
+
+    def _compute_old_log_prob(self, batch):
+        if self.config.alphahebe.get("replay_rollout_routes", False):
+            batch.meta_info["hebe_route_mode"] = "native"
+            try:
+                control, _ = super()._compute_old_log_prob(batch)
+                batch.batch["unreplayed_log_probs"] = control.batch["old_log_probs"]
+            finally:
+                batch.meta_info["hebe_route_mode"] = "replay"
+        return super()._compute_old_log_prob(batch)
 
     def _compute_advantage(self, batch, batch_idx, metrics):
         # Delegate the actual algorithm unchanged; this hook only validates and
@@ -180,6 +220,7 @@ class DianaTaskRunner(AlphaApolloTaskRunner):
             else None,
             micro_batch_size=request["micro_batch_size"],
             world_size=config.trainer.n_gpus_per_node * config.trainer.nnodes,
+            replay_rollout_routes=request.get("replay_rollout_routes", False),
         )
         tasks = SamplingTaskDataset(plan.task_ids)
         # Native verl requires a nonempty diagnostic loader even when disabled.

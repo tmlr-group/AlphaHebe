@@ -62,6 +62,23 @@ def test_wrong_actual_likelihood_is_rejected(boundary, tmp_path):
         assert np.array_equal(data["old_log_probs"], batch.batch["old_log_probs"].numpy())
 
 
+def test_replay_gate_retains_failing_natural_routing_control(boundary, tmp_path):
+    batch, expected = boundary
+    expected["rollout_routes"] = [{"call_id": "actual-native-call"}]
+    batch.batch["unreplayed_log_probs"] = batch.batch["old_log_probs"].clone()
+    batch.batch["unreplayed_log_probs"][0, 0] += 0.3
+    path = tmp_path / "replayed.npz"
+    metrics = record_training_boundary(batch, expected, path)
+    assert metrics["hebe/strict_rollout_logprob_check_passed"] == 1
+    assert metrics["hebe/route_conditioned_logprobs"] == 1
+    assert metrics["hebe/max_unreplayed_rollout_error"] == pytest.approx(0.3)
+    with np.load(path, allow_pickle=False) as data:
+        assert data["unreplayed_log_probs"][0, 0] != data["old_log_probs"][0, 0]
+    batch.batch["old_log_probs"][0, 0] += 0.1
+    with pytest.raises(ValueError, match="disagreement"):
+        record_training_boundary(batch, expected, tmp_path / "failed-replay.npz")
+
+
 @pytest.mark.parametrize("field", ["hebe_policy", "provenance"])
 def test_foreign_or_stale_identity_is_rejected(boundary, tmp_path, field):
     batch, expected = boundary
