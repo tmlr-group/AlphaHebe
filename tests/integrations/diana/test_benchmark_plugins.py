@@ -637,7 +637,47 @@ def _git(root, *args):
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_path):
+@pytest.mark.parametrize("containerized", [False, True])
+@pytest.mark.parametrize(
+    "metrics,artifacts,failure_status,error",
+    [
+        pytest.param({"combined_score": 1.25}, {"status": "success"}, None, None, id="success"),
+        pytest.param({"error": 0.0, "timeout": True}, {}, "timeout", None, id="native-timeout"),
+        pytest.param({"timeout": True}, {}, "timeout", None, id="timeout-only"),
+        pytest.param({}, {"status": "timeout"}, "timeout", None, id="artifact-timeout"),
+        pytest.param(
+            {"combined_score": 1.25, "timeout": True},
+            {},
+            "timeout",
+            None,
+            id="timeout-with-score",
+        ),
+        pytest.param({"error": 0.0}, {}, "error", None, id="native-error"),
+        pytest.param(
+            {"combined_score": 1.25, "error": 0.0}, {}, "error", None, id="error-with-score"
+        ),
+        pytest.param(
+            {},
+            {"status": "error", "stderr": "protected evaluator detail"},
+            "error",
+            None,
+            id="artifact-error",
+        ),
+        pytest.param(
+            {}, {}, None, "EvoX Problems evaluator returned no combined_score", id="missing-score"
+        ),
+        pytest.param(
+            {"combined_score": "nan"},
+            {},
+            None,
+            "EvoX Problems evaluator returned a non-finite score",
+            id="non-finite-score",
+        ),
+    ],
+)
+def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
+    monkeypatch, tmp_path, containerized, metrics, artifacts, failure_status, error
+):
     root = tmp_path / "skydiscover-checkout"
     problem = root / "benchmarks" / "fixture"
     package = root / "skydiscover"
@@ -648,8 +688,14 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
     utils.mkdir(parents=True)
     (problem / "initial_program.py").write_text("seed = 1\n")
     (problem / "evaluator.py").write_text("PROTECTED = 'evaluator-only'\n")
+    if containerized:
+        container = problem / "evaluator"
+        container.mkdir()
+        (container / "Dockerfile").write_text("FROM fixture\n")
+        (container / "evaluate.sh").write_text("# protected evaluator-only\n")
     (problem / "config.yaml").write_text(
-        "prompt:\n  system_message: Improve the score.\nevaluator:\n  cascade_evaluation: false\n"
+        "prompt:\n  system_message: Improve the score.\n"
+        "evaluator:\n  timeout: 17\n  cascade_evaluation: false\n"
     )
     (package / "__init__.py").write_text("")
     (utils / "__init__.py").write_text("")
@@ -669,17 +715,22 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
     )
     (evaluation / "__init__.py").write_text(
         "class Result:\n"
-        "    metrics = {'combined_score': 1.25}\n"
-        "    artifacts = {'status': 'success'}\n"
+        f"    metrics = {metrics!r}\n"
+        f"    artifacts = {artifacts!r}\n"
+        "instances = []\n"
         "class Evaluator:\n"
+        "    def __init__(self):\n"
+        "        self.closed = False\n"
+        "        instances.append(self)\n"
         "    async def evaluate_program(self, source, program_id, mode='train'):\n"
         "        assert source == "
         "'def evaluate():\\n    result = 10\\n    return result'\n"
         "        assert mode == 'train'\n"
         "        return Result()\n"
         "    def close(self):\n"
-        "        pass\n"
+        "        self.closed = True\n"
         "def create_evaluator(config, max_concurrent=1):\n"
+        "    assert config.timeout == 17\n"
         "    return Evaluator()\n"
     )
     _git(root, "init")
@@ -702,7 +753,22 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
     assert "evaluator-only" not in task.problem
     assert "evaluator-only" not in str(task.metadata)
     scorer = evox_problems.EvoXProblemsScorer()
-    scorer.setup({})
+    scorer.setup({"failure_score": -123.0})
+    podman_calls = []
+
+    def podman_evaluator(benchmark_dir, config, max_concurrent):
+        podman_calls.append((benchmark_dir, max_concurrent))
+        assert config.evaluation_file == benchmark_dir
+        assert config.timeout == 17
+        result = sys.modules["skydiscover.evaluation"].Evaluator()
+        result.image_tag = "sha256:fixture"
+        return result
+
+    monkeypatch.setitem(
+        sys.modules,
+        "alphahebe.integrations.diana._internal.evox_podman",
+        SimpleNamespace(PodmanEvaluator=podman_evaluator),
+    )
     try:
         agent_response = direct_llm_response(
             monkeypatch,
@@ -711,12 +777,36 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(monkeypatch, tmp_
         )
         assert agent_response.answer == "10"
         result = scorer.score(task, agent_response)
+        assert sys.modules["skydiscover.evaluation"].instances[0].closed
     finally:
         for name in list(sys.modules):
             if name == "skydiscover" or name.startswith("skydiscover."):
                 sys.modules.pop(name, None)
-    assert result.correct and result.score == 1.25
+    assert result.predicted == "<submitted source>"
+    assert "protected evaluator detail" not in str(result)
+    assert "KeyError" not in result.rationale
+    assert podman_calls == ([(str(problem / "evaluator"), 1)] if containerized else [])
+    if error:
+        assert not result.correct and result.score == -123.0
+        assert result.metadata["error"] == error
+        return
+    if failure_status:
+        assert not result.correct and result.score == -123.0
+        assert result.metadata["status"] == failure_status
+        assert result.rationale == result.metadata["error"]
+        assert result.rationale == (
+            "EvoX Problems evaluation timed out after 17s"
+            if failure_status == "timeout"
+            else "EvoX Problems evaluator reported an error"
+        )
+    else:
+        assert result.correct and result.score == 1.25
+    assert result.metadata["revision"] == revision
     assert result.metadata["mode"] == "train"
+    assert result.metadata["metrics"] == metrics
+    assert result.metadata["artifact_keys"] == sorted(artifacts)
+    assert result.metadata["container_runtime"] == ("podman" if containerized else None)
+    assert result.metadata["evaluator_image"] == ("sha256:fixture" if containerized else None)
 
 
 def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
