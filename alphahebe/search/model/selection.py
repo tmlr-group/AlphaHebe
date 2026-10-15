@@ -27,7 +27,6 @@ class SFTSelection:
     policy: str
     score_threshold: float | None = None
     top_k_per_task: int | None = None
-    min_selected_trajectories: int = 1
     on_insufficient: str = "fail"
 
     def __post_init__(self):
@@ -40,12 +39,10 @@ class SFTSelection:
                 raise ValueError("score_threshold policy requires a finite threshold")
         elif self.score_threshold is not None:
             raise ValueError("score_threshold is only valid for its named policy")
-        for name in ("top_k_per_task", "min_selected_trajectories"):
-            value = getattr(self, name)
-            if name == "top_k_per_task" and value is None:
-                continue
-            if type(value) is not int or value < 1:
-                raise ValueError(f"{name} must be a positive integer")
+        if self.top_k_per_task is not None and (
+            type(self.top_k_per_task) is not int or self.top_k_per_task < 1
+        ):
+            raise ValueError("top_k_per_task must be a positive integer")
         if self.on_insufficient != "fail":
             raise ValueError("insufficient SFT data must fail; automatic fallback is unsupported")
 
@@ -127,7 +124,7 @@ class SFTDataset:
     def manifest(self) -> dict:
         selected = self.samples
         return {
-            "schema": "alphahebe.sft-selection.v1",
+            "schema": "alphahebe.sft-selection.v2",
             "unit": "trajectory",
             "source_batch_digest": _digest(self.source.to_dict()),
             "scoring_digest": self.scoring_digest,
@@ -136,9 +133,7 @@ class SFTDataset:
             "selected_count": len(selected),
             "selected_turn_count": sum(len(sample.turns) for sample in selected),
             "selected_digest": _digest([asdict(sample) for sample in selected]),
-            "status": "ready"
-            if len(selected) >= self.selection.min_selected_trajectories
-            else "insufficient",
+            "status": "ready" if selected else "insufficient",
         }
 
     def require_trainable(self) -> None:
@@ -147,7 +142,7 @@ class SFTDataset:
 
     def to_dict(self) -> dict:
         return {
-            "schema": "alphahebe.sft-dataset.v1",
+            "schema": "alphahebe.sft-dataset.v2",
             "source": self.source.to_dict(),
             "manifest": self.manifest,
         }
@@ -156,7 +151,7 @@ class SFTDataset:
     def from_dict(cls, value: dict) -> SFTDataset:
         if (
             set(value) != {"schema", "source", "manifest"}
-            or value["schema"] != "alphahebe.sft-dataset.v1"
+            or value["schema"] != "alphahebe.sft-dataset.v2"
         ):
             raise ValueError("SFT trainer requires a frozen selected dataset, not a raw batch")
         manifest = value["manifest"]

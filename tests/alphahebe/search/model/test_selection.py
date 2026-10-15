@@ -78,17 +78,40 @@ def test_insufficient_retains_decisions_but_cannot_be_loaded_for_training():
         SFTDataset.from_dict(selected.to_dict())
 
 
-def test_minimum_is_counted_in_trajectories_not_turns():
-    selected = SFTDataset(
-        source(), SFTSelection("success_only", min_selected_trajectories=3), "d" * 64
+@pytest.mark.parametrize("policy", ["all_valid", "success_only", "score_threshold"])
+def test_single_selected_trajectory_can_train_and_reload(policy):
+    batch = source()
+    batch = replace(
+        batch,
+        samples=tuple(
+            replace(s, success=index == 0, reward=float(index == 0))
+            for index, s in enumerate(batch.samples)
+        ),
     )
-    assert selected.manifest["selected_turn_count"] == 4
-    with pytest.raises(ValueError, match="insufficient"):
-        selected.require_trainable()
+    selection = SFTSelection(
+        policy,
+        score_threshold=1 if policy == "score_threshold" else None,
+    )
+    if policy == "all_valid":
+        batch = TrainingBatch(
+            replace(batch.plan, task_ids=("task-a",), group_size=1), (batch.samples[0],)
+        )
+    selected = SFTDataset(batch, selection, "d" * 64)
+    assert len(selected.samples) == 1
+    assert selected.manifest["status"] == "ready"
+    selected.require_trainable()
+    assert SFTDataset.from_dict(selected.to_dict()) == selected
+
+
+def test_old_dataset_schema_requires_explicit_migration():
+    data = SFTDataset(source(), SFTSelection("all_valid"), "d" * 64).to_dict()
+    data["schema"] = "alphahebe.sft-dataset.v1"
+    with pytest.raises(ValueError, match="frozen selected dataset"):
+        SFTDataset.from_dict(data)
 
 
 @pytest.mark.parametrize(
-    "field", ["selected_digest", "source_batch_digest", "decisions", "selected_count"]
+    "field", ["schema", "selected_digest", "source_batch_digest", "decisions", "selected_count"]
 )
 def test_tampered_manifest_rejected(field):
     data = SFTDataset(source(), SFTSelection("all_valid"), "d" * 64).to_dict()
@@ -105,7 +128,6 @@ def test_tampered_manifest_rejected(field):
         {"policy": "score_threshold", "score_threshold": float("nan")},
         {"policy": "all_valid", "score_threshold": 0},
         {"policy": "all_valid", "top_k_per_task": 0},
-        {"policy": "all_valid", "min_selected_trajectories": True},
         {"policy": "all_valid", "on_insufficient": "all_valid"},
     ],
 )
