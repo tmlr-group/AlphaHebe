@@ -513,21 +513,23 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if heldout.status != "complete":
             raise RuntimeError("Promotion execution failed; inspect private evidence")
         execution_id = collectors[1].execution_id_for("incumbent")
+        candidate_execution_id = execution_id
     else:
         if result.incumbent.status != "complete" or result.candidate.status != "complete":
             raise RuntimeError("Promotion execution failed; inspect private evidence")
         execution_id = collectors[1].execution_id_for(
             "candidate" if result.promoted else "incumbent"
         )
-        repository.record_promotion(
-            run_id=run_id,
-            incumbent_execution_id=collectors[1].execution_id_for("incumbent"),
-            candidate_execution_id=collectors[1].execution_id_for("candidate"),
-            selected_version_id=result.selected_version.version_id,
-            outcome="promoted" if result.promoted else "retained",
-            reason=result.reason,
-            idempotency_key="final-promotion",
-        )
+        candidate_execution_id = collectors[1].execution_id_for("candidate")
+    repository.record_promotion(
+        run_id=run_id,
+        incumbent_execution_id=collectors[1].execution_id_for("incumbent"),
+        candidate_execution_id=candidate_execution_id,
+        selected_version_id=result.selected_version.version_id,
+        outcome="promoted" if result.promoted else "retained",
+        reason=result.reason,
+        idempotency_key="final-promotion",
+    )
     for journal in journals:
         journal.finish()
     snapshot = {

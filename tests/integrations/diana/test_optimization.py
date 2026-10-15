@@ -208,9 +208,22 @@ def test_unchanged_gepa_winner_gets_heldout_evidence_and_can_resume(tmp_path, mo
     result = run(config, output, reflection=model)
     assert not result["promoted"] and result["reason"] == "no_change"
     assert result["selected_execution"]
+    repository = RunRepository(output / "history")
+    decisions = repository.list_promotions("gepa")
+    assert len(decisions) == 1
+    decision = decisions[0]
+    assert decision.outcome == "retained" and decision.reason == "no_change"
+    assert decision.selected_version_id == result["baseline_version"]
+    assert decision.incumbent_execution_id == decision.candidate_execution_id
+    assert decision.incumbent_execution_id == result["selected_execution"]
+    executions = repository.list_executions("gepa")
+    heldout = next(e for e in executions if e.execution_id == result["selected_execution"])
+    assert heldout.status == "complete" and heldout.envelope["authority"] == "promotion"
     n_requests = len(requests)
     assert run(config, output, resume=True, reflection=model) == result
     assert len(requests) == n_requests and not model.calls
+    assert repository.list_promotions("gepa") == decisions
+    assert repository.list_executions("gepa") == executions
 
 
 def test_failed_execution_preserves_failure_evidence_and_is_not_repeated(tmp_path):
@@ -254,6 +267,7 @@ def test_unchanged_winner_cannot_export_after_failed_heldout(tmp_path, model_end
     executions = repository.list_executions("gepa")
     assert [e.status for e in executions].count("failed") == 1
     assert [e.status for e in executions].count("complete") == 1
+    assert not repository.list_promotions("gepa")
 
 
 def test_completed_wall_budget_stop_resumes_without_restarting_search(
