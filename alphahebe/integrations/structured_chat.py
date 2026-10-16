@@ -78,6 +78,7 @@ class StructuredChatCodeProposer:
         request_timeout_s: float = 300,
         timeout_seconds: float = 300,
         enable_thinking: bool | None = None,
+        reasoning_effort: str | None = None,
         client=None,
     ):
         url = urlsplit(base_url)
@@ -119,6 +120,11 @@ class StructuredChatCodeProposer:
         if enable_thinking is not None and type(enable_thinking) is not bool:
             raise ValueError("Proposer enable_thinking must be a boolean when supplied")
         self.enable_thinking = enable_thinking
+        if reasoning_effort is not None and (
+            not isinstance(reasoning_effort, str) or not reasoning_effort.strip()
+        ):
+            raise ValueError("Proposer reasoning_effort must be a nonempty string")
+        self.reasoning_effort = reasoning_effort
         self.base_url, self.api_key_env = base_url, api_key_env
         self._client = client
         self.identity = {
@@ -138,6 +144,8 @@ class StructuredChatCodeProposer:
             ).strip(),
             "isolation": "none-parse-only-v1",
         }
+        if reasoning_effort is not None:
+            self.identity["reasoning_effort"] = reasoning_effort
 
     def _check(self, files: dict[str, str], session: Path, deadline: float) -> list[dict]:
         source = session / "source"
@@ -218,6 +226,11 @@ class StructuredChatCodeProposer:
                             }
                         }
                         if self.enable_thinking is not None
+                        else {}
+                    ),
+                    **(
+                        {"reasoning_effort": self.reasoning_effort}
+                        if self.reasoning_effort is not None
                         else {}
                     ),
                 )

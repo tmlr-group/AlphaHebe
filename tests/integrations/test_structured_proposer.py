@@ -228,3 +228,46 @@ def test_real_chat_transport_sends_no_tools_and_records_response(tmp_path, reque
     assert len(calls) == 1
     assert "tools" not in calls[0] and "tool_choice" not in calls[0]
     assert json.loads(calls[0]["messages"][1]["content"])["population"] == request_data.population
+
+
+@pytest.mark.parametrize("effort", [None, "low", "xhigh"])
+def test_reasoning_effort_reaches_request_and_identity(tmp_path, request_data, effort):
+    from openai.types.chat import ChatCompletion
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return ChatCompletion.model_validate(
+            {
+                "id": "effort-test",
+                "created": 0,
+                "model": "fixture",
+                "object": "chat.completion",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(payload(request_data)),
+                        },
+                    }
+                ],
+            }
+        )
+
+    selected = module.StructuredChatCodeProposer(
+        workspace=tmp_path,
+        model="fixture",
+        base_url="http://localhost/v1",
+        reasoning_effort=effort,
+        client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
+    selected.propose(request_data)
+    if effort is None:
+        assert "reasoning_effort" not in calls[0]
+        assert "reasoning_effort" not in selected.identity
+    else:
+        assert calls[0]["reasoning_effort"] == effort
+        assert selected.identity["reasoning_effort"] == effort

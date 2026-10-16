@@ -102,3 +102,21 @@ def test_empty_batch_does_not_dispatch():
 def test_invalid_deadline_fails_before_dispatch(timeout):
     with pytest.raises(ValueError, match="timeout_s"):
         llm(lambda **_: response()).propose_with_timeout([], timeout_s=timeout)
+
+
+@pytest.mark.parametrize("effort", [None, "low", "xhigh"])
+def test_reasoning_effort_is_optional_and_recorded(effort):
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return response()
+
+    model = llm(create, reasoning_effort=effort)
+    assert model.propose([{"role": "user", "content": "Q"}]) == "candidate"
+    if effort is None:
+        assert "reasoning_effort" not in calls[0]
+        assert "reasoning_effort" not in model.run_identity
+    else:
+        assert calls[0]["reasoning_effort"] == effort
+        assert model.run_identity["reasoning_effort"] == effort
