@@ -69,6 +69,17 @@ def test_config_requires_explicit_auth_and_rejects_credential_urls():
         )
 
 
+@pytest.mark.parametrize("userinfo", [":synthetic-password@", ":@", "@", "user@", "user:pass@"])
+def test_config_refuses_all_url_userinfo_before_it_can_enter_session_identity(userinfo):
+    with pytest.raises(ValueError, match="without credentials"):
+        PiOptimizerConfig(
+            provider="local",
+            model="example",
+            api_key_env="TEST_KEY",
+            base_url=f"http://{userinfo}localhost:1/v1",
+        )
+
+
 @pytest.mark.parametrize(
     "options",
     [
