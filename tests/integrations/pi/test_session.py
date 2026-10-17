@@ -1,0 +1,1202 @@
+"""Synthetic transport fixture exercising the actual Pi SDK when installed."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from alphahebe.integrations.pi import (
+    PiOptimizerConfig,
+    PiOptimizerSession,
+    PiSessionError,
+    PiSessionInterrupted,
+)
+from alphahebe.integrations.pi.checkpoint import same_json
+from alphahebe.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
+from alphahebe.runs.search_journal import SearchJournal
+from alphahebe.skills import SkillBundle, load_skill
+
+
+@pytest.mark.parametrize(
+    "left,right,expected",
+    [
+        ({"nested": [1.0, 0.0, -2.0]}, {"nested": [1, 0, -2]}, True),
+        ({"nested": [True]}, {"nested": [1]}, False),
+        ({"nested": [False]}, {"nested": [0.0]}, False),
+        ({"score": 1.01}, {"score": 1}, False),
+        ({"score": 9007199254740993}, {"score": 9007199254740992.0}, False),
+        ({"score": "1"}, {"score": 1}, False),
+        ([None], [0], False),
+    ],
+)
+def test_json_number_roundtrip_does_not_hide_changed_feedback(left, right, expected):
+    assert same_json(left, right) is expected
+    assert same_json(right, left) is expected
+
+
+def test_nonfinite_checkpoint_numbers_are_refused():
+    with pytest.raises(ValueError):
+        same_json({"score": float("nan")}, {"score": float("nan")})
+
+
+def test_config_requires_explicit_auth_and_rejects_credential_urls():
+    with pytest.raises(ValueError, match="exactly one"):
+        PiOptimizerConfig(provider="openai", model="example")
+    with pytest.raises(ValueError, match="without credentials"):
+        PiOptimizerConfig(
+            provider="local",
+            model="example",
+            api_key_env="TEST_KEY",
+            base_url="https://u:p@test/v1",
+        )
+    with pytest.raises(ValueError, match="builtin openai-codex"):
+        PiOptimizerConfig(provider="other", model="example", codex_auth_file=Path("auth.json"))
+    with pytest.raises(ValueError, match="overrides require a custom"):
+        PiOptimizerConfig(
+            provider="openai-codex", model="example", api_key_env="KEY", max_tokens=100
+        )
+
+
+@pytest.mark.parametrize("userinfo", [":synthetic-password@", ":@", "@", "user@", "user:pass@"])
+def test_config_refuses_all_url_userinfo_before_it_can_enter_session_identity(userinfo):
+    with pytest.raises(ValueError, match="without credentials"):
+        PiOptimizerConfig(
+            provider="local",
+            model="example",
+            api_key_env="TEST_KEY",
+            base_url=f"http://{userinfo}localhost:1/v1",
+        )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"auto_compaction": 1},
+        {"auto_compaction": True, "max_request_bytes": True},
+        {"auto_compaction": True, "max_request_bytes": 0},
+        {"max_request_bytes": 1000},
+        {"compaction_keep_recent_tokens": False},
+    ],
+)
+def test_invalid_context_policy_is_refused_before_runtime(options):
+    with pytest.raises(ValueError):
+        PiOptimizerConfig(provider="fixture", model="example", api_key_env="KEY", **options)
+
+
+def test_request_byte_guard_blocks_transport(real_pi, model_server, monkeypatch):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, auto_compaction=True, max_request_bytes=100)
+    snapshots, events = [], []
+    with pytest.raises(PiSessionError):
+        session.run_durable(
+            "An input that cannot fit this deliberately tiny policy.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[],
+            on_checkpoint=snapshots.append,
+            on_event=events.append,
+        )
+    assert not requests
+    assert any(e["type"] == "request_size" and e["bytes"] > 100 for e in events)
+    assert snapshots[-1]["phase"] == "running"
+
+
+@pytest.mark.parametrize("rounds", [3, 9])
+def test_native_compaction_is_restored_without_repeating_tools(
+    real_pi, model_server, monkeypatch, rounds
+):
+    url, requests, control = model_server
+    control["mode"] = "compaction"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(
+        real_pi,
+        url,
+        auto_compaction=True,
+        max_request_bytes=30000,
+        compaction_keep_recent_tokens=1000,
+    )
+    executed, snapshots, events = [], [], []
+
+    def read_evidence(args):
+        executed.append(args)
+        control["completed_tools"] = len(executed)
+        return {"evidence": "synthetic-data-" * 860}
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        read_evidence,
+    )
+
+    def save(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any(e.get("type") == "compaction" for e in snapshot.get("pi_entries", [])):
+            raise RuntimeError("Interrupt after saving native compaction")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=save,
+            on_event=events.append,
+        )
+    saved = snapshots[-1]
+    assert len(executed) == 3
+    assert any(e.get("type") == "compaction" for e in saved["pi_entries"])
+    assert any(e["type"] == "request_size" and e["bytes"] > 30000 for e in events)
+    context_events = [e for e in events if e["type"] == "context_snapshot"]
+    assert context_events and all("entries" not in e for e in context_events)
+    assert all(e["entry_count"] > 0 and len(e["sha256"]) == 64 for e in context_events)
+    before = len(requests)
+    control["tool_rounds"] = rounds
+    try:
+        result = session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            checkpoint=saved,
+            on_checkpoint=snapshots.append,
+            on_event=events.append,
+        )
+    except PiSessionError:
+        pytest.fail(str([e for e in events if e["type"] == "error"]))
+    assert "Controller evidence" in result.text
+    assert len(executed) == rounds
+    if rounds == 3:
+        assert len(requests) == before + 1
+    else:
+        assert sum(e["type"] == "context_recovery" for e in events) >= 2
+    assert len(json.dumps(requests[-1]).encode()) < 30000
+    assert len([m for m in saved["messages"] if m["role"] == "toolResult"]) == 3
+    assert len([m for m in requests[-1]["messages"] if m["role"] == "tool"]) < 3
+    assert result.usage["compaction_model_calls"] >= (2 if rounds > 3 else 1)
+
+
+@pytest.mark.parametrize("rounds,irreducible_summary", [(3, False), (9, False), (3, True)])
+def test_legacy_long_context_compacts_after_restore(
+    real_pi, model_server, monkeypatch, rounds, irreducible_summary
+):
+    url, requests, control = model_server
+    control["mode"] = "compaction"
+    control["tool_rounds"] = rounds
+    if irreducible_summary:
+        control["summary_text"] = "irreducible-context-" * 2000
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(
+        real_pi,
+        url,
+        auto_compaction=True,
+        max_request_bytes=30000,
+        compaction_keep_recent_tokens=1000,
+    )
+    snapshots, executed, events = [], [], []
+
+    def read_evidence(args):
+        executed.append(args)
+        control["completed_tools"] = len(executed)
+        return {"evidence": "synthetic-data-" * 860}
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        read_evidence,
+    )
+
+    def save(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if len([m for m in snapshot["messages"] if m["role"] == "toolResult"]) == 3:
+            raise RuntimeError("Stop before legacy long-context recovery")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=save,
+        )
+    saved = snapshots[-1]
+    saved.pop("pi_entries", None)
+    saved.pop("pi_entries_message_count", None)
+    kwargs = dict(
+        system_prompt="Only controller tools.",
+        skills=[],
+        tools=[tool],
+        checkpoint=saved,
+        on_checkpoint=snapshots.append,
+        on_event=events.append,
+    )
+    if irreducible_summary:
+        with pytest.raises(PiSessionError):
+            session.run_durable("Inspect evidence.", **kwargs)
+        assert len(executed) == 3
+        assert sum(e["type"] == "context_recovery" for e in events) == 1
+        return
+    result = session.run_durable(
+        "Inspect evidence.",
+        system_prompt="Only controller tools.",
+        skills=[],
+        tools=[tool],
+        checkpoint=saved,
+        on_checkpoint=snapshots.append,
+        on_event=events.append,
+    )
+    assert "Controller evidence" in result.text
+    assert len(executed) == rounds
+    assert result.usage["compaction_model_calls"] >= (2 if rounds > 3 else 1)
+    assert sum(e["type"] == "context_recovery" for e in events) >= (2 if rounds > 3 else 1)
+    assert any(e["type"] == "request_size" and e["bytes"] > 30000 for e in events)
+    assert len(json.dumps(requests[-1]).encode()) < 30000
+
+
+def test_codex_token_is_read_only_and_must_cover_deadline(tmp_path):
+    claims = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + 5000}).encode()).decode()
+    token = f"header.{claims}.signature"
+    auth = tmp_path / "auth.json"
+    content = json.dumps({"tokens": {"access_token": token, "refresh_token": "never-copied"}})
+    auth.write_text(content)
+    config = PiOptimizerConfig(provider="openai-codex", model="example", codex_auth_file=auth)
+    assert PiOptimizerSession(config)._credential() == token
+    assert auth.read_text() == content
+    too_long = PiOptimizerConfig(
+        provider="openai-codex", model="example", codex_auth_file=auth, timeout_seconds=6000
+    )
+    with pytest.raises(PiSessionError, match="expires before"):
+        PiOptimizerSession(too_long)._credential()
+
+
+def test_preflight_checks_runtime_and_auth_without_sdk_launch_or_secret_return(
+    tmp_path, monkeypatch
+):
+    from alphahebe.integrations.pi import session as module
+
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "@earendil-works/pi-coding-agent", "version": "0.85.1"})
+    )
+    monkeypatch.setenv("PREFLIGHT_KEY", "synthetic-preflight-secret")
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="fixture",
+            model="fixture",
+            sdk_path=tmp_path,
+            node=sys.executable,
+            api_key_env="PREFLIGHT_KEY",
+        )
+    )
+    monkeypatch.setattr(
+        module.subprocess, "Popen", lambda *a, **k: pytest.fail("No process launch")
+    )
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, "v22.19.0\n", ""),
+    )
+    assert session.preflight() == session.identity
+    assert "synthetic-preflight-secret" not in json.dumps(session.preflight())
+    monkeypatch.delenv("PREFLIGHT_KEY")
+    with pytest.raises(PiSessionError, match="Missing credential"):
+        session.preflight()
+    monkeypatch.setattr(module.shutil, "which", lambda _: None)
+    with pytest.raises(PiSessionError, match="Node.js is unavailable"):
+        session.preflight()
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "@earendil-works/pi-coding-agent", "version": "0.0.0"})
+    )
+    with pytest.raises(PiSessionError, match="exactly"):
+        session.preflight()
+
+
+@pytest.mark.parametrize("version", ["v18.20.8", "v22.18.0", "Python 3.12", "v22.19.0-rc.1"])
+def test_old_or_non_node_runtime_rejected_before_sdk_or_credentials(version, monkeypatch):
+    from alphahebe.integrations.pi import session as module
+
+    monkeypatch.setattr(module.shutil, "which", lambda _: "/explicit/node")
+
+    def version_probe(argv, **kwargs):
+        assert argv == ["/explicit/node", "--version"]
+        assert kwargs["env"] == {"PATH": os.defpath}
+        assert kwargs["timeout"] == 10
+        return subprocess.CompletedProcess(argv, 0, version, "")
+
+    monkeypatch.setattr(module.subprocess, "run", version_probe)
+    session = PiOptimizerSession(
+        PiOptimizerConfig(provider="fixture", model="fixture", api_key_env="MISSING_KEY")
+    )
+    with pytest.raises(PiSessionError, match="Node.js >=22.19.0"):
+        session.run("task", system_prompt="system", skills=[], tools=[])
+
+
+def test_bridge_content_change_invalidates_resume_before_model_call(tmp_path, monkeypatch):
+    from alphahebe.integrations.pi import session as implementation
+
+    monkeypatch.setattr(implementation, "_MODULE_DIR", tmp_path)
+    (tmp_path / "bridge.mjs").write_text("// synthetic bridge revision one\n")
+    (tmp_path / "auth.mjs").write_text("// synthetic auth revision one\n")
+    (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
+    session = PiOptimizerSession(
+        PiOptimizerConfig(provider="local", model="fixture", api_key_env="UNUSED_KEY")
+    )
+    original = session.identity
+    SearchJournal(tmp_path / "journal.json", {"session": original})
+    (tmp_path / "bridge.mjs").write_text("// synthetic bridge revision two\n")
+    changed = session.identity
+    assert changed["bridge_sha256"] != original["bridge_sha256"]
+    assert changed["runtime_lock_sha256"] == original["runtime_lock_sha256"]
+    assert changed["auth_bridge_sha256"] == original["auth_bridge_sha256"]
+    with pytest.raises(ValueError, match="identity changed"):
+        SearchJournal(tmp_path / "journal.json", {"session": changed}, resume=True)
+    (tmp_path / "auth.mjs").write_text("// changed auth adapter\n")
+    assert session.identity["auth_bridge_sha256"] != original["auth_bridge_sha256"]
+
+
+def test_skill_tampering_and_builtin_tools_rejected_before_launch():
+    session = PiOptimizerSession(
+        PiOptimizerConfig(provider="example", model="example", api_key_env="MISSING_KEY")
+    )
+    with pytest.raises(ValueError, match="digest mismatch"):
+        session.run(
+            "task", system_prompt="system", skills=[SkillBundle("skill", "edited", "bad")], tools=[]
+        )
+    tool = OptimizerTool("bash", "unbounded", {"type": "object"}, lambda _: {})
+    with pytest.raises(ValueError, match="Builtin"):
+        session.run("task", system_prompt="system", skills=[], tools=[tool])
+
+
+@pytest.fixture
+def real_pi():
+    sdk = Path(
+        os.environ.get(
+            "ALPHAHEBE_TEST_PI_SDK",
+            Path(__file__).parents[3]
+            / "alphahebe/integrations/pi/node_modules/@earendil-works/pi-coding-agent",
+        )
+    )
+    node = shutil.which(os.environ.get("ALPHAHEBE_TEST_NODE") or "node")
+    if not node or not (sdk / "package.json").is_file():
+        pytest.skip(
+            "Install pinned Pi SDK and set ALPHAHEBE_TEST_NODE to run real SDK transport tests"
+        )
+    return node, sdk
+
+
+def test_builtin_codex_resolves_access_only_oauth_without_refresh(real_pi, tmp_path):
+    node, sdk = real_pi
+    adapter = files("alphahebe.integrations.pi").joinpath("auth.mjs")
+    script = """
+      import { pathToFileURL } from 'node:url';
+      const { readOnlyCodexCredentials } = await import(pathToFileURL(process.argv[1]));
+      const { ModelRuntime } = await import(pathToFileURL(process.argv[2] + '/dist/index.js'));
+      const payload = JSON.stringify({exp: Date.now()/1000 + 3600});
+      const claims = Buffer.from(payload).toString('base64url');
+      const token = `header.${claims}.signature`;
+      const credentials = readOnlyCodexCredentials(token);
+      const entry = await credentials.read('openai-codex');
+      if ('refresh' in entry) throw new Error('Refresh token must not exist');
+      let mutationsRejected = 0;
+      for (const operation of ['modify', 'delete']) {
+        try { await credentials[operation]('openai-codex'); }
+        catch { mutationsRejected++; }
+      }
+      const runtime = await ModelRuntime.create({credentials, modelsPath: null,
+        allowModelNetwork: false, refreshOnCreate: false});
+      const result = await runtime.getAuth('openai-codex');
+      console.log(JSON.stringify({resolved:result?.auth.apiKey === token, mutationsRejected}));
+    """
+    completed = subprocess.run(
+        [node, "--input-type=module", "-e", script, str(adapter), str(sdk)],
+        env={"PATH": str(Path(node).parent), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    assert json.loads(completed.stdout) == {"resolved": True, "mutationsRejected": 2}
+
+
+@pytest.fixture
+def model_server():
+    requests = []
+    control = {"mode": "success"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append(request)
+            if control["mode"] in {"error", "transient_error", "configuration_error"}:
+                self.send_response(
+                    {"error": 401, "transient_error": 503, "configuration_error": 400}[
+                        control["mode"]
+                    ]
+                )
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "error": {
+                                "message": control.get("error_message", "denied synthetic-secret")
+                            }
+                        }
+                    ).encode()
+                )
+                return
+            if control["mode"] == "stall":
+                time.sleep(2)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            has_result = any(message.get("role") == "tool" for message in request["messages"])
+            if control["mode"] == "compaction":
+                # A request can arrive just before checkpoint interruption and
+                # never yield a committed tool call. Count actual tool effects,
+                # not HTTP requests, when deciding this synthetic task is done.
+                has_result = not request.get("tools") or control.get(
+                    "completed_tools", 0
+                ) >= control.get("tool_rounds", 3)
+            if has_result:
+                delta = {"content": "Controller evidence confirms the candidate was evaluated."}
+                if control["mode"] == "compaction" and not request.get("tools"):
+                    delta["content"] = control.get("summary_text", delta["content"])
+                reason = "stop"
+            else:
+                delta = {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": (
+                                f"call_test_{len([r for r in requests if r.get('tools')])}"
+                                if control["mode"] == "compaction"
+                                else "call_test_1"
+                            ),
+                            "type": "function",
+                            "function": {
+                                "name": "read_evidence",
+                                "arguments": json.dumps(
+                                    control.get("arguments", {"candidate": "c0"})
+                                ),
+                            },
+                        }
+                    ]
+                }
+                if control["mode"] == "two_tools":
+                    delta["tool_calls"].append(
+                        {
+                            "index": 1,
+                            "id": "call_test_2",
+                            "type": "function",
+                            "function": {
+                                "name": "read_evidence",
+                                "arguments": '{"candidate":"c1"}',
+                            },
+                        }
+                    )
+                reason = "tool_calls"
+            chunk = {
+                "id": "synthetic",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "synthetic",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+            }
+            self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+            chunk["choices"] = [{"index": 0, "delta": {}, "finish_reason": reason}]
+            chunk["usage"] = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+            self.wfile.write(("data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n").encode())
+            self.wfile.flush()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1", requests, control
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_real_pi_runs_only_controller_tools_and_loads_exact_skills(
+    real_pi, model_server, monkeypatch
+):
+    node, sdk = real_pi
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret-never-log")
+    events = []
+
+    def evidence(arguments):
+        assert events[-1]["type"] == "tool_call"  # journal before side effect
+        assert arguments == {"candidate": "c0"}
+        return {"score": 0.5, "execution_id": "synthetic-execution"}
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read a candidate's authorized evidence",
+        {
+            "type": "object",
+            "properties": {"candidate": {"type": "string"}},
+            "required": ["candidate"],
+            "additionalProperties": False,
+        },
+        evidence,
+    )
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=30,
+        )
+    )
+    skills = [load_skill("optimize"), load_skill("diagnose")]
+    result = session.run(
+        "Inspect c0 evidence.",
+        system_prompt="Only use controller tools.",
+        skills=skills,
+        tools=[tool],
+        on_event=events.append,
+    )
+    assert "Controller evidence" in result.text
+    assert len(requests) == 2
+    assert result.usage["model_calls"] == 2
+    assert result.usage["reported_cost"] is None
+    assert result.identity["max_tokens"] == 16384
+    assert requests[0].get("max_tokens", requests[0].get("max_completion_tokens")) == 16384
+    assert all(
+        [t["function"]["name"] for t in request["tools"]] == ["read_evidence"]
+        for request in requests
+    )
+    rendered = json.dumps(requests[0]["messages"])
+    for skill in skills:
+        assert skill.sha256 in rendered
+        assert skill.instructions in requests[0]["messages"][0]["content"]
+    started = next(event for event in events if event["type"] == "session_started")
+    assert started["tools"] == ["read_evidence"]
+    assert started["sdk"] == "0.85.1"
+    assert "synthetic-secret-never-log" not in json.dumps(events)
+
+
+def test_controller_error_aborts_real_session_not_a_success(real_pi, model_server, monkeypatch):
+    node, sdk = real_pi
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+
+    def fail(_args):
+        raise RuntimeError("unsafe detail synthetic-secret")
+
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=30,
+        )
+    )
+    with pytest.raises(PiSessionError, match="RuntimeError") as error:
+        session.run(
+            "Read evidence",
+            system_prompt="Test",
+            skills=[],
+            tools=[OptimizerTool("read_evidence", "Test", {"type": "object"}, fail)],
+        )
+    assert "synthetic-secret" not in str(error.value)
+    assert len(requests) == 1
+
+
+def test_provider_failure_is_not_retried_or_reported_as_success(real_pi, model_server, monkeypatch):
+    node, sdk = real_pi
+    url, requests, control = model_server
+    control["mode"] = "error"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    events = []
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=30,
+        )
+    )
+    with pytest.raises(PiSessionError, match="model session failed"):
+        session.run("Reply", system_prompt="Test", skills=[], tools=[], on_event=events.append)
+    assert len(requests) == 1
+    assert not any(event["type"] == "result" for event in events)
+    assert "synthetic-secret" not in json.dumps(events)
+    assert any(event["type"] == "error" for event in events)
+
+
+def test_session_deadline_terminates_sdk_process(real_pi, model_server, monkeypatch):
+    from alphahebe.integrations.pi import session as runtime
+
+    node, sdk = real_pi
+    url, _, control = model_server
+    control["mode"] = "stall"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    monkeypatch.setenv("UNRELATED_CREDENTIAL", "must-not-be-inherited")
+    original_popen = runtime.subprocess.Popen
+    processes = []
+
+    def capture(*args, **kwargs):
+        assert "UNRELATED_CREDENTIAL" not in kwargs["env"]
+        if args[0] == [node, "--version"]:
+            return original_popen(*args, **kwargs)
+        assert kwargs["start_new_session"] is True
+        process = original_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=1,
+        )
+    )
+    with pytest.raises(TimeoutError, match="deadline"):
+        session.run("Reply", system_prompt="Test", skills=[], tools=[])
+    assert len(processes) == 1
+    assert processes[0].poll() is not None
+
+
+def _durable_fixture_session(real_pi, url, **options):
+    node, sdk = real_pi
+    return PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=None,
+            **options,
+        )
+    )
+
+
+@pytest.mark.parametrize("boundary", ["intent", "receipt", "message"])
+def test_real_pi_resumes_interrupted_tool_round_without_repeating_completed_tool(
+    boundary,
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+
+    def interrupt(snapshot):
+        snapshot["controller_cursor"] = len(executions)
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        messages, receipts = snapshot["messages"], snapshot["tool_receipts"]
+        at_boundary = (
+            boundary == "intent"
+            and any(m["role"] == "assistant" for m in messages)
+            or boundary == "receipt"
+            and any("result" in r for r in receipts)
+            or boundary == "message"
+            and any(m["role"] == "toolResult" for m in messages)
+        )
+        if at_boundary:
+            raise RuntimeError("Synthetic interruption")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence.",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=interrupt,
+        )
+    checkpoint = snapshots[-1]
+    if boundary != "message":
+        assert len(requests) == 1
+    else:
+        assert len(requests) >= 1
+    assert len(executions) == (0 if boundary == "intent" else 1)
+    result = session.run_durable(
+        "Inspect evidence.",
+        system_prompt="Only controller tools.",
+        skills=[],
+        tools=[tool],
+        checkpoint=checkpoint,
+        on_checkpoint=lambda state: snapshots.append(state),
+    )
+    assert "Controller evidence" in result.text
+    assert executions == [{"candidate": "c0"}]
+    resumed_request = requests[-1]
+    assert resumed_request["messages"][0] == requests[0]["messages"][0]
+    assert sum(m["role"] == "user" for m in resumed_request["messages"]) == 1
+    assert any(m.get("tool_call_id") == "call_test_1" for m in resumed_request["messages"])
+    assert snapshots[-1]["phase"] == "completed"
+    assert snapshots[-1]["controller_cursor"] == checkpoint["controller_cursor"]
+    assert "synthetic-secret" not in json.dumps(snapshots)
+
+
+def test_real_pi_completed_snapshot_returns_saved_answer_without_model_or_tool_call(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 1.0},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
+    first = session.run_durable("Inspect evidence.", **kwargs)
+    # JSON.stringify emits 1 for the Python float 1.0. This must restore without
+    # weakening the distinct true/1 corruption check below.
+    assert type(snapshots[-1]["tool_receipts"][0]["result"]["score"]) is float
+    wire = next(m for m in snapshots[-1]["messages"] if m["role"] == "toolResult")
+    assert type(json.loads(wire["content"][0]["text"])["score"]) is int
+    request_count = len(requests)
+    monkeypatch.delenv("HEBE_TEST_KEY")
+    monkeypatch.setattr(session, "_node_path", lambda: pytest.fail("No Node runtime needed"))
+    monkeypatch.setattr(session, "_sdk_path", lambda: pytest.fail("No SDK launch needed"))
+    second = session.run_durable("Inspect evidence.", checkpoint=snapshots[-1], **kwargs)
+    assert second.text == first.text
+    assert second.usage == first.usage
+    assert len(requests) == request_count
+    assert len(executions) == 1
+    with pytest.raises(ValueError, match="checkpoint identity"):
+        session.run_durable("Changed task.", checkpoint=snapshots[-1], **kwargs)
+    assert len(requests) == request_count
+    damaged = json.loads(json.dumps(snapshots[-1]))
+    native_result = next(m for m in damaged["messages"] if m["role"] == "toolResult")
+    native_result["content"][0]["text"] = json.dumps({"score": True})
+    with pytest.raises(ValueError, match="feedback differs"):
+        session.run_durable("Inspect evidence.", checkpoint=damaged, **kwargs)
+    assert len(requests) == request_count
+    damaged = json.loads(json.dumps(snapshots[-1]))
+    damaged["binding"]["identity"]["isolate_process_group"] = 1
+    with pytest.raises(ValueError, match="checkpoint identity"):
+        session.run_durable("Inspect evidence.", checkpoint=damaged, **kwargs)
+    assert len(requests) == request_count
+
+
+def test_real_pi_request_failure_remains_counted_after_durable_resume(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["mode"] = "stall"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, request_timeout_seconds=0.2)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
+    with pytest.raises(PiSessionInterrupted, match="model session failed"):
+        session.run_durable("Inspect", **kwargs)
+    assert len(requests) == 1
+    failed = snapshots[-1]
+    assert failed["messages"][-1]["stopReason"] == "error"
+    control["mode"] = "success"
+    result = session.run_durable("Inspect", checkpoint=failed, **kwargs)
+    assert len(requests) == result.usage["model_calls"] == 3
+    assert executions == [{"candidate": "c0"}]
+    assert requests[0]["messages"][0] == requests[1]["messages"][0]
+    assert [m["role"] for m in requests[1]["messages"]] == ["system", "user"]
+    assert sum(m["role"] == "assistant" for m in snapshots[-1]["messages"]) == 3
+
+
+def test_real_pi_request_timeout_fails_without_whole_session_deadline_or_retry(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["mode"] = "stall"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, request_timeout_seconds=0.2)
+    events = []
+    with pytest.raises(PiSessionInterrupted, match="model session failed"):
+        session.run("Reply", system_prompt="System", skills=[], tools=[], on_event=events.append)
+    assert len(requests) == 1
+    assert not any(e["type"] == "result" for e in events)
+
+
+@pytest.mark.parametrize(
+    "mode,error_message,retryable",
+    [
+        ("error", "denied synthetic-secret", False),
+        ("transient_error", "denied synthetic-secret", True),
+        ("configuration_error", "This model allows at most 500 tokens; reduce max_tokens.", False),
+        ("configuration_error", "Invalid request timeout parameter.", False),
+        ("error", "Credential refused: timeout is not an authorization bypass.", False),
+        ("transient_error", "Invalid request parameter reported by a temporary proxy.", True),
+    ],
+)
+def test_real_pi_only_transient_provider_failure_allows_controller_retry(
+    mode,
+    error_message,
+    retryable,
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["mode"] = mode
+    control["error_message"] = error_message
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    with pytest.raises(PiSessionError) as failure:
+        session.run_durable(
+            "Reply", system_prompt="System", skills=[], tools=[], on_checkpoint=lambda _state: None
+        )
+    assert isinstance(failure.value, OptimizerSessionInterrupted) is retryable
+    assert len(requests) == 1
+
+
+def test_real_pi_sigkill_with_saved_receipt_is_retryable_and_does_not_repeat_tool(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    original_popen = runtime.subprocess.Popen
+    processes, snapshots, executions = [], [], []
+
+    def capture(argv, **kwargs):
+        process = original_popen(argv, **kwargs)
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            processes.append(process)
+        return process
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+
+    def kill_after_receipt(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            os.killpg(processes[-1].pid, signal.SIGKILL)
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool])
+    with pytest.raises(PiSessionInterrupted):
+        session.run_durable("Inspect", on_checkpoint=kill_after_receipt, **kwargs)
+    assert processes[0].poll() is not None
+    assert executions == [{"candidate": "c0"}]
+    result = session.run_durable(
+        "Inspect", checkpoint=snapshots[-1], on_checkpoint=snapshots.append, **kwargs
+    )
+    assert "Controller evidence" in result.text
+    assert executions == [{"candidate": "c0"}]
+    assert len(requests) == 2
+
+
+def test_real_pi_long_controller_tool_is_not_bound_by_model_request_timeout(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, _, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url, request_timeout_seconds=0.2)
+
+    def slow_evidence(_args):
+        time.sleep(0.4)
+        return {"score": 0.5}
+
+    result = session.run(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[OptimizerTool("read_evidence", "Evidence", {"type": "object"}, slow_evidence)],
+    )
+    assert "Controller evidence" in result.text
+
+
+def test_real_pi_sigkill_after_receipt_replays_multiple_tools_in_original_order(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, control = model_server
+    control["mode"] = "two_tools"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    original_popen = runtime.subprocess.Popen
+    processes, snapshots, executions = [], [], []
+
+    def capture(argv, **kwargs):
+        process = original_popen(argv, **kwargs)
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            processes.append(process)
+        return process
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+
+    def kill_bridge(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            os.killpg(processes[-1].pid, signal.SIGKILL)
+            raise RuntimeError("Synthetic SIGKILL after stored result")
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args["candidate"]) or {"candidate": args["candidate"]},
+    )
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect", system_prompt="System", skills=[], tools=[tool], on_checkpoint=kill_bridge
+        )
+    assert processes[0].poll() is not None
+    assert executions == ["c0"]
+    assert len(requests) == 1
+    result = session.run_durable(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[tool],
+        checkpoint=snapshots[-1],
+        on_checkpoint=snapshots.append,
+    )
+    assert "Controller evidence" in result.text
+    assert executions == ["c0", "c1"]
+    delivered = [m["tool_call_id"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert delivered == ["call_test_1", "call_test_2"]
+
+
+def test_real_pi_controller_reconciles_side_effect_when_receipt_save_fails(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, handler_calls, operation_receipts = [], [], {}
+
+    def reconcile(args):
+        handler_calls.append(args)
+        # This represents the controller's separate durable operation store.
+        key = args["candidate"]
+        if key not in operation_receipts:
+            operation_receipts[key] = {"score": 0.5, "execution_id": "already-evaluated"}
+        return operation_receipts[key]
+
+    tool = OptimizerTool("read_evidence", "Evidence", {"type": "object"}, reconcile)
+
+    def refuse_result(snapshot):
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            raise RuntimeError("Synthetic storage failure before result commit")
+        snapshots.append(json.loads(json.dumps(snapshot)))
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect", system_prompt="System", skills=[], tools=[tool], on_checkpoint=refuse_result
+        )
+    assert len(operation_receipts) == 1
+    assert "result" not in snapshots[-1]["tool_receipts"][0]
+    session.run_durable(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[tool],
+        checkpoint=snapshots[-1],
+        on_checkpoint=snapshots.append,
+    )
+    assert len(handler_calls) == 2
+    assert len(operation_receipts) == 1
+    assert len(requests) == 2
+
+
+def test_real_pi_sigkill_after_final_result_does_not_repeat_model_turn(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    original_popen = runtime.subprocess.Popen
+    processes, snapshots, executions = [], [], []
+
+    def capture(argv, **kwargs):
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            if not processes:
+                # Keep the real bridge alive only for this exact exit boundary.
+                script = (
+                    "setInterval(() => {}, 1000); await import("
+                    + json.dumps(Path(argv[1]).as_uri())
+                    + ");"
+                )
+                argv = [argv[0], "--input-type=module", "-e", script]
+            process = original_popen(argv, **kwargs)
+            processes.append(process)
+            return process
+        return original_popen(argv, **kwargs)
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", capture)
+
+    def kill_final(event):
+        if event["type"] == "result":
+            os.killpg(processes[-1].pid, signal.SIGKILL)
+            processes[-1].wait(timeout=5)
+
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+    kwargs = dict(system_prompt="System", skills=[], tools=[tool], on_checkpoint=snapshots.append)
+    with pytest.raises(PiSessionInterrupted, match="after producing"):
+        session.run_durable("Inspect", on_event=kill_final, **kwargs)
+    assert snapshots[-1]["phase"] == "running"
+    assert snapshots[-1]["messages"][-1]["role"] == "assistant"
+    assert len(requests) == 2
+    result = session.run_durable("Inspect", checkpoint=snapshots[-1], **kwargs)
+    assert "Controller evidence" in result.text
+    assert snapshots[-1]["phase"] == "completed"
+    assert executions == [{"candidate": "c0"}]
+    assert len(requests) == result.usage["model_calls"] == 2
+
+
+def test_real_pi_restores_sdk_coerced_arguments_and_refuses_mismatched_receipt(
+    real_pi,
+    model_server,
+    monkeypatch,
+):
+    url, requests, control = model_server
+    control["arguments"] = {"candidate": 3}
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    snapshots, executions = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Evidence",
+        {
+            "type": "object",
+            "properties": {"candidate": {"type": "string"}},
+            "required": ["candidate"],
+        },
+        lambda args: executions.append(args) or {"score": 0.5},
+    )
+
+    def interrupt(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any("result" in receipt for receipt in snapshot["tool_receipts"]):
+            raise RuntimeError("Synthetic interruption")
+
+    with pytest.raises(PiSessionError):
+        session.run_durable(
+            "Inspect", system_prompt="System", skills=[], tools=[tool], on_checkpoint=interrupt
+        )
+    checkpoint = snapshots[-1]
+    receipt = checkpoint["tool_receipts"][0]
+    assert receipt["model_arguments"] == {"candidate": 3}
+    assert receipt["arguments"] == {"candidate": "3"}
+    damaged = json.loads(json.dumps(checkpoint))
+    damaged["tool_receipts"][0]["model_arguments"] = {"candidate": 4}
+    with pytest.raises(ValueError, match="receipt does not match"):
+        session.run_durable(
+            "Inspect",
+            system_prompt="System",
+            skills=[],
+            tools=[tool],
+            checkpoint=damaged,
+            on_checkpoint=snapshots.append,
+        )
+    assert len(requests) == 1
+    session.run_durable(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[tool],
+        checkpoint=checkpoint,
+        on_checkpoint=snapshots.append,
+    )
+    assert executions == [{"candidate": "3"}]
+    assert len(requests) == 2
+    assert snapshots[-1]["session_id"] == checkpoint["session_id"]
+
+
+def test_new_timeout_setting_preserves_existing_positional_config_arguments():
+    config = PiOptimizerConfig(
+        "custom",
+        "fixture",
+        "node",
+        None,
+        "HEBE_TEST_KEY",
+        None,
+        "http://localhost/v1",
+        "openai-completions",
+        "off",
+        123,
+        2048,
+        512,
+        False,
+    )
+    assert config.timeout_seconds == 123
+    assert config.context_window == 2048
+    assert config.max_tokens == 512
+    assert config.isolate_process_group is False
+    assert config.request_timeout_seconds == 300

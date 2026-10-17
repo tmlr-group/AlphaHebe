@@ -8,6 +8,7 @@ import json
 import math
 import re
 import shutil
+from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
@@ -15,6 +16,8 @@ from alphadiana.benchmarks.base import Benchmark, BenchmarkTask
 from alphadiana.benchmarks.registry import BenchmarkRegistry
 from alphadiana.scorer.base import Scorer, ScoreResult
 from alphadiana.scorer.registry import ScorerRegistry
+
+from alphahebe.integrations.diana.search_feedback import TrainingFeedback
 
 from ._source_output import complete_source_output
 
@@ -42,6 +45,10 @@ def _require_ale_bench():
             "install AlphaHebe with .[ale-bench]"
         ) from exc
     return ale_bench, data
+
+
+class ALEBenchEvaluationError(RuntimeError):
+    """An official evaluator failure is not a measured candidate reward."""
 
 
 def _package_version() -> str:
@@ -201,14 +208,15 @@ def _public_search_reward(
     """Adapt ALE's official absolute score to Diana's higher-is-better reward.
 
     Public ``Result`` objects intentionally have no relative scores. Their
-    ``overall_absolute_score`` property also owns ALE's partial-score rules via
-    ``allow_score_non_ac``. A bounded monotonic transform keeps every eligible
-    result above the configured negative failure reward for both score types.
+    absolute score sums only accepted cases. For minimization, a raw inverse
+    transform would incorrectly reward a submission that fails every case.
+    Full acceptance therefore outranks every partial result; partial credit
+    also accounts for accepted coverage.
     """
 
     judge_result = result.overall_judge_result.value
-    score_allowed = judge_result == "ACCEPTED" or bool(result.allow_score_non_ac)
-    if not score_allowed:
+    fully_accepted = judge_result == "ACCEPTED"
+    if not fully_accepted and not bool(result.allow_score_non_ac):
         return failure_score, float(result.overall_absolute_score)
 
     absolute_score = float(result.overall_absolute_score)
@@ -216,12 +224,28 @@ def _public_search_reward(
         raise ValueError("ALE-Bench official public absolute score must be finite and non-negative")
     if public_seed_count < 1:
         raise ValueError("ALE-Bench public seed count must be positive")
-    mean_score = absolute_score / public_seed_count
+    accepted_count = public_seed_count
+    if not fully_accepted:
+        cases = getattr(result, "case_results", None)
+        if (
+            not isinstance(cases, Sequence)
+            or isinstance(cases, (str, bytes))
+            or len(cases) != public_seed_count
+        ):
+            raise ValueError("Partial ALE result must describe every public seed")
+        accepted_count = sum(case.judge_result.value == "ACCEPTED" for case in cases)
+        if accepted_count == 0:
+            return failure_score, absolute_score
+    mean_score = absolute_score / accepted_count
     if score_type == "maximize":
-        return mean_score / (1.0 + mean_score), absolute_score
-    if score_type == "minimize":
-        return 1.0 / (1.0 + mean_score), absolute_score
-    raise ValueError(f"ALE-Bench has unsupported score type {score_type!r}")
+        quality = mean_score / (1.0 + mean_score)
+    elif score_type == "minimize":
+        quality = 1.0 / (1.0 + mean_score)
+    else:
+        raise ValueError(f"ALE-Bench has unsupported score type {score_type!r}")
+    if fully_accepted:
+        return 0.5 + 0.5 * quality, absolute_score
+    return 0.5 * accepted_count / public_seed_count * quality, absolute_score
 
 
 class ALEBenchScorer(Scorer):
@@ -328,14 +352,9 @@ class ALEBenchScorer(Scorer):
             correct = result.overall_judge_result.value == "ACCEPTED"
             return ScoreResult(correct, score, expected, "<submitted code>", "", metadata)
         except Exception as exc:
-            return ScoreResult(
-                False,
-                self._failure_score,
-                expected,
-                "<submitted code>",
-                f"ALE-Bench evaluation failed: {type(exc).__name__}",
-                {"error": str(exc), "evaluation_mode": self._evaluation_mode},
-            )
+            raise ALEBenchEvaluationError(
+                f"Official ALE-Bench {self._evaluation_mode} evaluation failed"
+            ) from exc
         finally:
             if session is not None:
                 session.close()
@@ -343,3 +362,57 @@ class ALEBenchScorer(Scorer):
 
 BenchmarkRegistry.register("ale_bench", ALEBenchBenchmark)
 ScorerRegistry.register("ale_bench", ALEBenchScorer)
+
+
+class ALEBenchTrainingFeedback(TrainingFeedback):
+    """Expose only official public verdicts to a source-optimization session."""
+
+    def __init__(self, collector, executor):
+        super().__init__(collector, executor)
+        configuration = executor.envelope.configuration
+        if (
+            configuration["benchmark_name"] != "ale_bench"
+            or configuration["scorer_name"] != "ale_bench"
+            or configuration.get("scorer_config", {}).get("evaluation_mode") != "public"
+        ):
+            raise ValueError("ALE training feedback requires official public evaluation")
+
+    @property
+    def identity(self):
+        return {
+            "schema": "alphahebe.ale-training-feedback.v1",
+            "authority": "search",
+            "verdict_fields": ["judge_result", "absolute_score", "score_type"],
+            "private_seed_values": "excluded",
+            "private_evaluation": "excluded",
+        }
+
+    def __call__(self, feedback):
+        projected = super().__call__(feedback)
+        evidence = self.collector.evidence[feedback.candidate_id]
+        reference = next(ref for ref in evidence.trajectory_refs if ref.startswith("diana://"))
+        result = json.loads((self.executor.root / reference[8:] / "result.json").read_text())
+        examples = []
+        evidence_ids = []
+        for row in result["records"]:
+            metadata = row.get("score_metadata", {})
+            if metadata.get("evaluation_mode") != "public":
+                raise ValueError("Non-public ALE verdict reached optimizer feedback")
+            evidence_id = f"{reference}/{row['task_id']}/{row.get('sample_index', 0)}"
+            evidence_ids.append(evidence_id)
+            examples.append(
+                {
+                    "evidence_id": evidence_id,
+                    "task_id": row["task_id"],
+                    "problem": row["problem"],
+                    "score": float(row["score"]),
+                    "judge_result": metadata.get("judge_result"),
+                    "absolute_score": metadata.get("absolute_score"),
+                    "score_type": metadata.get("score_type"),
+                }
+            )
+        return {
+            "per_task": projected["per_task"],
+            "examples": examples,
+            "evidence_ids": evidence_ids,
+        }

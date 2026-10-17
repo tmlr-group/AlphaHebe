@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+from dataclasses import asdict, replace
 from typing import Any
 
 from alphahebe._internal.deadline import Deadline
+from alphahebe._internal.json_file import digest
 from alphahebe.artifacts import (
     ArtifactVersion,
     PromptArtifactAdapter,
@@ -163,8 +165,43 @@ class _MeteredSearchTrials:
         candidate_id: str,
         parent_id: str | None = None,
         timeout_s: float | None = None,
+        batch=None,
     ) -> SearchTrialFeedback:
+        version, execution_id, deadline = self._prepare_trial(
+            candidate,
+            candidate_id=candidate_id,
+            parent_id=parent_id,
+            timeout_s=timeout_s,
+            batch=batch,
+        )
+        if batch is None:
+            evidence = _collect_evidence(
+                self._search_collector, version, execution_id, deadline=deadline
+            )
+        else:
+            evidence = self._search_collector.collect_batch(
+                version, execution_id, batch=batch, **deadline.kwargs()
+            )
+            if not isinstance(evidence, ExecutionEvidence):
+                raise TypeError("Batch collector must return ExecutionEvidence")
+            if (
+                evidence.artifact_digest != version.artifact_digest
+                or evidence.candidate_id != execution_id
+            ):
+                raise ValueError("Batch evidence identity mismatch")
+        feedback = self._trial_feedback(evidence, batch)
+        self._remember_parent(candidate_id, version)
+        return feedback
+
+    def _prepare_trial(self, candidate, *, candidate_id, parent_id, timeout_s, batch, reserve=True):
         deadline = Deadline(timeout_s)
+        if batch is not None:
+            from alphahebe.search.batches import SearchBatch
+
+            if not isinstance(batch, SearchBatch):
+                raise TypeError("batch must be SearchBatch")
+            if not callable(getattr(self._search_collector, "collect_batch", None)):
+                raise ValueError("Search collector must support actual batch execution")
         if not isinstance(candidate_id, str) or not _TRIAL_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe non-empty trial label")
         if parent_id in self._ambiguous_parents:
@@ -180,22 +217,87 @@ class _MeteredSearchTrials:
             raise TrialBudgetExceeded(
                 f"Workflow trial budget exhausted ({self._budget.max_trials})"
             )
-        self._trials_used += 1
-        execution_id = f"trial-{self._trials_used:06d}-{candidate_id}"
+        next_trial = self._trials_used + 1
+        if reserve:
+            self._trials_used = next_trial
+        execution_id = f"trial-{next_trial:06d}-{candidate_id}"
         version = _materialize_validated_workflow(
             self._adapter,
             self._parents[parent_id] if parent_id is not None else self._incumbent_version,
             candidate,
             execution_id,
         )
-        evidence = _collect_evidence(
-            self._search_collector, version, execution_id, deadline=deadline
-        )
+        return version, execution_id, deadline
+
+    def _remember_parent(self, candidate_id, version):
         if candidate_id in self._parents:
             self._ambiguous_parents.add(candidate_id)
         else:
             self._parents[candidate_id] = version
-        return SearchTrialFeedback.from_execution(evidence)
+
+    @staticmethod
+    def _trial_feedback(evidence, batch):
+        feedback = SearchTrialFeedback.from_execution(evidence)
+        if batch is not None:
+            if len(evidence.rewards) != len(batch.example_ids):
+                raise ValueError("Batch evidence must contain one reward per occurrence")
+            feedback = replace(
+                feedback,
+                diagnostics={
+                    "batch": asdict(batch),
+                    "scores": list(evidence.rewards),
+                    "evidence_ids": list(evidence.trajectory_refs),
+                },
+            )
+        return feedback
+
+    def restore_trial(
+        self, candidate, *, feedback, candidate_id, parent_id=None, timeout_s=None, batch=None
+    ):
+        """Restore a committed measurement's count and lineage without execution."""
+        version, execution_id, _ = self._prepare_trial(
+            candidate,
+            candidate_id=candidate_id,
+            parent_id=parent_id,
+            timeout_s=timeout_s,
+            batch=batch,
+            reserve=False,
+        )
+        if (
+            not isinstance(feedback, SearchTrialFeedback)
+            or feedback.candidate_id != execution_id
+            or feedback.artifact_digest != version.artifact_digest
+        ):
+            raise ValueError("Trial receipt does not match restored execution identity")
+        reconcile = getattr(self._search_collector, "reconcile", None)
+        if reconcile is not None:
+            evidence = reconcile(version, execution_id, batch=batch, consume=False)
+            if evidence is None or digest(asdict(self._trial_feedback(evidence, batch))) != digest(
+                asdict(feedback)
+            ):
+                raise ValueError("Trial receipt differs from its persisted execution evidence")
+            reconcile(version, execution_id, batch=batch)
+        self._trials_used += 1
+        self._remember_parent(candidate_id, version)
+        return feedback
+
+    def reconcile_trial(
+        self, candidate, *, candidate_id, parent_id=None, timeout_s=None, batch=None
+    ):
+        """Query the collector's receipt; never repeat an uncertain dispatch."""
+        reconcile = getattr(self._search_collector, "reconcile", None)
+        if reconcile is None:
+            return None
+        version, execution_id, _ = self._prepare_trial(
+            candidate,
+            candidate_id=candidate_id,
+            parent_id=parent_id,
+            timeout_s=timeout_s,
+            batch=batch,
+            reserve=False,
+        )
+        evidence = reconcile(version, execution_id, batch=batch, consume=False)
+        return self._trial_feedback(evidence, batch) if evidence is not None else None
 
 
 class WorkflowOptimizationController:

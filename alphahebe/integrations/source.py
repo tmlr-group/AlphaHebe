@@ -242,11 +242,7 @@ class SourceWorkspaceMaterializer:
         target = Path(destination).resolve()
         if target.exists():
             raise FileExistsError("source export destination must not already exist")
-        worktree = _containing_git_worktree(target)
-        if worktree is not None:
-            raise ValueError(
-                f"source export destination must be outside active Git worktree {worktree}"
-            )
+        self.validate_export_location(target)
         target.mkdir(parents=True)
         for relative, content in tree.files.items():
             path = target / relative
@@ -256,6 +252,15 @@ class SourceWorkspaceMaterializer:
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(content)
         return target
+
+    @staticmethod
+    def validate_export_location(destination: str | Path) -> None:
+        """Preflight location without creating files or requiring a new directory."""
+        worktree = _containing_git_worktree(Path(destination).resolve())
+        if worktree is not None:
+            raise ValueError(
+                f"source export destination must be outside active Git worktree {worktree}"
+            )
 
     def _load_git_tree(self, source: Path) -> SourceTree:
         root = source.resolve()

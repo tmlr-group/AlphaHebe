@@ -39,15 +39,41 @@ class SearchJournal:
     def _save(self):
         write_json(self.path, {"state": self.state, "digest": digest(self.state)})
 
-    def call(self, request: dict, execute: Callable[[], object]) -> object:
+    def call(
+        self,
+        request: dict,
+        execute: Callable[[], object],
+        *,
+        reconcile: Callable[[dict], dict | None] | None = None,
+    ) -> object:
+        """Replay a call, or recover its saved result through its durable owner.
+
+        A reconciler must return ``{"request": request, "result": result}`` from
+        the owner's durable records, or None when the dispatch remains unresolved.
+        It may reconstruct deterministic controller state but must not repeat an
+        unresolved external side effect. The owner validates that recovery; this
+        journal validates the matching request and the JSON result before saving.
+        """
+        if reconcile is not None and not callable(reconcile):
+            raise TypeError("Search reconciler must be callable")
         request = json.loads(json.dumps(request, allow_nan=False))
         calls = self.state["calls"]
         if self.cursor < len(calls):
             record = calls[self.cursor]
-            if record["request"] != request:
+            if digest(record["request"]) != digest(request):
                 raise ValueError("Search replay call differs from its recorded identity")
             if record["status"] != "complete":
-                raise RuntimeError("Search dispatch is unresolved; refusing to repeat it")
+                if record["status"] != "pending" or reconcile is None:
+                    raise RuntimeError("Search dispatch is unresolved; refusing to repeat it")
+                recovered = reconcile(json.loads(json.dumps(request)))
+                if recovered is None:
+                    raise RuntimeError("Search dispatch is unresolved; refusing to repeat it")
+                if not isinstance(recovered, dict) or set(recovered) != {"request", "result"}:
+                    raise ValueError("Search reconciliation requires a request and result mapping")
+                recovered = json.loads(json.dumps(recovered, allow_nan=False))
+                if digest(recovered["request"]) != digest(request):
+                    raise ValueError("Search reconciliation differs from its recorded identity")
+                return self._complete_call(record, recovered["result"])
             self.cursor += 1
             return json.loads(json.dumps(record["result"]))
         if "terminal" in self.state:
@@ -56,6 +82,9 @@ class SearchJournal:
         calls.append(record)
         self._save()
         result = execute()
+        return self._complete_call(record, result)
+
+    def _complete_call(self, record: dict, result: object) -> object:
         # Round-trip also rejects non-JSON results before they can be replayed.
         result = json.loads(json.dumps(result, allow_nan=False))
         record.update(status="complete", result=result)
