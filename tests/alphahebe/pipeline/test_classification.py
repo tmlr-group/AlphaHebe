@@ -68,6 +68,18 @@ def fixed_executor(scope, target_model):
     )
 
 
+def generic_evidence_executor(scope, target_model):
+    execute = executor(scope, target_model)
+
+    def generic(candidate, public_input, **kwargs):
+        result = execute(candidate, public_input, **kwargs)
+        result["evidence"] = {"id": kwargs["execution_id"]}
+        return result
+
+    generic.identity = copy.deepcopy(execute.identity)
+    return generic
+
+
 def failed_executor(scope, target_model):
     def execute(*args, **kwargs):
         raise TimeoutError("constructed transport failure")
@@ -318,9 +330,15 @@ def test_runtime_identity_change_prevents_receipt_reuse(tmp_path):
     assert len(CALLS) == measured
 
 
-def test_optimizer_lifecycle_uses_configured_classification_binding(tmp_path):
+@pytest.mark.parametrize("generic_evidence", [False, True])
+def test_optimizer_lifecycle_uses_configured_classification_binding(tmp_path, generic_evidence):
     pytest.importorskip("gepa")
-    _, task = bind(recipe(tmp_path))
+    value = recipe(tmp_path)
+    if generic_evidence:
+        value["execution"]["options"]["executor"]["factory"] = ref("generic_evidence_executor")
+    _, task = bind(value)
+
+    assert task.feedback_identity == {"projection": "classification-compact.v2"}
 
     class Session:
         identity = {"backend": "constructed-classification-protocol-test"}
@@ -329,6 +347,10 @@ def test_optimizer_lifecycle_uses_configured_classification_binding(tmp_path):
             handlers = {tool.name: tool.handler for tool in tools}
             handlers["evaluate_candidate"]({"candidate_id": "baseline"})
             step = handlers["begin_parent_iteration"]({"parent_id": "baseline"})
+            if generic_evidence:
+                for sample in step["evidence"]["examples"]:
+                    assert "observation" in sample["executions"][0]["evidence"]
+                    assert "calls" not in sample["executions"][0]["evidence"]
             diagnosis = handlers["record_diagnosis"](
                 {
                     "candidate_id": "baseline",

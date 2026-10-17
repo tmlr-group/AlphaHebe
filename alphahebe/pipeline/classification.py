@@ -248,7 +248,7 @@ def create_classification_task(config, context):
     if feedback_spec is None:
         feedback, feedback_identity = (
             compact_classification_feedback,
-            {"projection": "classification-compact.v1"},
+            {"projection": "classification-compact.v2"},
         )
     else:
         feedback = call_factory(feedback_spec, context)
