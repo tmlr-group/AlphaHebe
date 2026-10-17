@@ -50,7 +50,7 @@ See [integration boundaries](docs/integration.md) for pin upgrades and limitatio
 No model API key, GPU, paid endpoint or AlphaApollo checkout is required.
 
 ```bash
-python examples/offline_source.py --output runs/offline-source
+PYTHONPATH=. python examples/offline_source.py --output runs/offline-source
 python -m alphahebe.runs runs/offline-source/history inspect offline-source
 ```
 
@@ -64,6 +64,43 @@ checkout is never edited. Output must be a new directory.
 `selected/` contains the portable payload plus its manifest. Every tested source
 version is stored in the CAS, including the search trial that was not itself the
 final promotion execution.
+
+## Improver shared contracts and agent
+
+`alphahebe.improver` holds the provider-neutral observation, capability, plan
+and job records for the improver loop, plus the contract-enforcing tool
+backend, the multi-turn campaign session and the controlled execution
+fixtures. Print one complete contract walkthrough (including the required
+failure examples) or the five required agent decision scenarios:
+
+```bash
+PYTHONPATH=. python examples/improver_contract_walkthrough.py
+PYTHONPATH=. python examples/improver_agent_fixture.py
+```
+
+The live agent runs real GPT-5.6 (default reasoning effort xhigh) through Pi
+in a disposable rootless-Podman session with restricted tool permissions:
+`alphahebe/integrations/codex_loopback.py` serves the OpenAI-compatible
+model endpoint over the locally authenticated Codex account, and
+`alphahebe/integrations/improver_pi/` drives the pinned Diana native-harness
+image with an extension that registers exactly the six improver tools.
+Execution is still fixture-backed until B's integration lands; live-model
+results are labeled separately from fixture execution results:
+
+```bash
+PYTHONPATH=. ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
+```
+
+The tool backend durably records submission intent and reserves every declared
+count budget before dispatch. An interrupted or unacknowledged dispatch is
+reconciled through the original job ID; it is never automatically resubmitted.
+Unmeasured usage and unresolved jobs keep their reservations. Job-store adapters
+must return records linked to the supplied run and request identities.
+
+On hosts whose firewall rejects slirp4netns host-loopback traffic, pass
+`--network host`: the container then shares the host network namespace, which
+the run journals as an explicit isolation deviation (the extension still
+blocks every non-improver tool).
 
 ## Inspect, export and replay
 
@@ -135,6 +172,7 @@ candidate process and refuses unenforced resource limits. See the
 for setup, runtime identity, limitations, and both method commands.
 
 - [Diagnosed agent-controlled SFT/GRPO model optimization](docs/alphahebe/diagnosed-model-optimization.md)
+- [Optional diagnosis-guided optimization](docs/diagnosis.md)
 - [Architecture and provider integration](docs/integration.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
 - [Training-output repair checks and extra audits](docs/alphahebe/repair-acceptance.md)

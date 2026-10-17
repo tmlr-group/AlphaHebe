@@ -80,7 +80,9 @@ class RepositoryEvidenceCollector:
                 )
             )
             _validate_evidence_identity(evidence, version, candidate_id)
-            evidence_digest = _evidence_digest(evidence)
+            evidence_ref = self._repository.store_execution_evidence(
+                execution.execution_id, asdict(evidence)
+            )
         except BaseException as exc:
             cancelled = not isinstance(exc, Exception)
             self._repository.finish_execution(
@@ -95,14 +97,8 @@ class RepositoryEvidenceCollector:
         self._repository.finish_execution(
             execution.execution_id,
             status=status,
-            evidence_ref=(
-                f"evidence://sha256/{evidence_digest}" if self._authority == "search" else None
-            ),
-            protected_evidence_ref=(
-                f"protected-evidence://sha256/{evidence_digest}"
-                if self._authority == "promotion"
-                else None
-            ),
+            evidence_ref=(evidence_ref if self._authority == "search" else None),
+            protected_evidence_ref=(evidence_ref if self._authority == "promotion" else None),
             trajectory_refs=evidence.trajectory_refs,
             cost=asdict(evidence.cost),
             error=(evidence.error if status == "failed" else None),
