@@ -227,7 +227,7 @@ class AgentWorkflowOptimizer:
             )
         skills = (load_skill("optimize"), load_skill("diagnose"))
         identity = {
-            "schema": "alphahebe.agent-workflow.v8",
+            "schema": "alphahebe.agent-workflow.v9",
             "features": self.features.identity,
             "objective": self.objective,
             "baseline_digest": self.adapter.candidate_digest(incumbent),

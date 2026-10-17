@@ -109,16 +109,14 @@ class BatchToolState(WorkflowSearch):
             return {"members": [], "sampled_parent_id": None}
         front, scores = self._population()
         return {
-            "members": [
-                self.accepted[i]
-                for i in (
-                    self.native.frontier(front, scores)
-                    if self.owner.features.options[0].search.frontier_reduction
-                    else sorted(set().union(*front.values()))
-                )
-            ],
+            "members": [self.accepted[i] for i in self._frontier_indexes(front, scores)],
             "sampled_parent_id": self.pending["parent"] if self.pending else None,
         }
+
+    def _frontier_indexes(self, front, scores):
+        if self.owner.features.options[0].search.frontier_reduction:
+            return self.native.frontier(front, scores)
+        return sorted(set().union(*front.values()))
 
     def _state(self, args):
         result = super()._state(args)
@@ -193,11 +191,15 @@ class BatchToolState(WorkflowSearch):
                 return merge
         self.last_improved = False
         front, scores = self._population()
-        index = (
-            self.native.select(front, scores, self.rng)
-            if self.strategy.search.parent_selection == "coverage"
-            else self.accepted.index(chosen_parent)
-        )
+        if self.strategy.search.parent_selection == "coverage":
+            if self.strategy.search.frontier_reduction:
+                index = self.native.select(front, scores, self.rng)
+            else:
+                # One entry per task won retains coverage weighting without
+                # eliminating equally good, redundant parents.
+                index = self.rng.choice([i for winners in front.values() for i in sorted(winners)])
+        else:
+            index = self.accepted.index(chosen_parent)
         parent = self.accepted[index]
         if self.sampler is None:
             # Seeded sampling is independent of parent selection. Preserve its
@@ -256,7 +258,7 @@ class BatchToolState(WorkflowSearch):
         merged = self.native.merge(
             scores,
             self.rng,
-            self.native.frontier(front, scores),
+            self._frontier_indexes(front, scores),
             self.merges_performed,
             [self.rows[name]["files"] for name in self.accepted],
             parents,
@@ -269,10 +271,8 @@ class BatchToolState(WorkflowSearch):
         files, first, second, ancestor = merged
         self.merges_performed[0].append((first, second, ancestor))
         p1, p2 = self.accepted[first], self.accepted[second]
-        # Reuse the native subsampling rule; it only requires this RNG.
-        selector = SimpleNamespace(rng=self.rng)
-        ids = self.native.merge_type.select_eval_subsample_for_merged_program(
-            selector, self.rows[p1]["per_task"], self.rows[p2]["per_task"]
+        ids = self.native.merge_batch(
+            self.rng, self.rows[p1]["per_task"], self.rows[p2]["per_task"]
         )
         self.pending = {
             "iteration": self.iteration,

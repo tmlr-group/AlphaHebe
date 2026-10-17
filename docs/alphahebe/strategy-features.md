@@ -93,6 +93,9 @@ Source/schema/tool migration changes `begin_meta_iteration` to
 `begin_parent_iteration` and `select_method(method, reason)` to
 `select_strategy(strategy_id, reason)`. State/history now records effective
 features and strategy IDs; paired comparison reports `policy_would_accept`.
-Workflow run identity is v8 and pipeline configuration identity is v2. Source
+Workflow run identity is v9 and pipeline configuration identity is v2. Source
 adapters still own exact mutation permissions and runtime digests. No old
 receipt/context is silently relabeled to satisfy a new identity.
+The v9 search policy uses stable task/component ordering for merge replay,
+valid ancestor-sampling weights for signed objectives, and honors disabled
+frontier reduction. Pre-v9 active journals require their original frozen code.

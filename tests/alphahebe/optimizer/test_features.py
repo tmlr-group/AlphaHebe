@@ -192,3 +192,102 @@ def test_legacy_facade_reexports_canonical_batch_owner():
     from alphahebe.optimizer.gepa import GEPAToolState
 
     assert GEPAToolState is BatchToolState
+
+
+def test_unreduced_coverage_can_select_every_equal_task_winner():
+    pytest.importorskip("gepa")
+    selected = set()
+    for seed in range(32):
+        owner = AgentWorkflowOptimizer(
+            features=parse_features(
+                {
+                    "search": {"frontier_reduction": False},
+                    "choices": [
+                        {"id": "explore"},
+                        {"id": "coverage", "search": {"parent_selection": "coverage"}},
+                    ],
+                }
+            ),
+            batch_config=BatchSearchConfig(("train",), ("held",), 1),
+            session=None,
+            artifact_adapter=Components(),
+            objective="Keep every equal-coverage parent available",
+            seed=seed,
+        )
+        state = BatchToolState(
+            owner,
+            {"a": "seed", "b": "seed"},
+            TrialBudget(20),
+            BatchTrials(lambda candidate, task: 0.5),
+        )
+        tools = {tool.name: tool.handler for tool in state.tools()}
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        tools["select_strategy"]({"strategy_id": "explore", "reason": "Admit a measured tie"})
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
+        name = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "diagnosis_id": diagnosis(tools, step),
+                "files": {"a": "changed", "b": "seed"},
+                "rationale": "Measure another artifact",
+            }
+        )["candidate_id"]
+        assert tools["evaluate_candidate"]({"candidate_id": name})["admission"]["accepted"]
+        tools["select_strategy"]({"strategy_id": "coverage", "reason": "Sample all task winners"})
+        assert tools["read_state"]({})["frontier"]["members"] == ["baseline", name]
+        selected.add(tools["begin_iteration"]({})["parent"])
+    assert selected == {"baseline", "candidate-0001"}
+
+
+def test_unreduced_frontier_keeps_equal_winners_available_for_lineage_merge():
+    pytest.importorskip("gepa")
+    owner = AgentWorkflowOptimizer(
+        features=parse_features(
+            {
+                "search": {"frontier_reduction": False},
+                "choices": [
+                    {"id": "explore"},
+                    {
+                        "id": "merge",
+                        "search": {
+                            "parent_selection": "coverage",
+                            "admission": "strict-improvement",
+                            "merge": True,
+                        },
+                    },
+                ],
+            }
+        ),
+        batch_config=BatchSearchConfig(("train",), ("held",), 1, merge_val_overlap_floor=1),
+        session=None,
+        artifact_adapter=Components(),
+        objective="Merge equal task winners",
+    )
+
+    def measured(candidate, task):
+        changed = sum(value == "improved" for value in candidate.values())
+        return 0.1 + changed * 0.2 if task == "train" else 1.0 if changed else 0.5
+
+    state = BatchToolState(
+        owner, {"a": "seed", "b": "seed"}, TrialBudget(20), BatchTrials(measured)
+    )
+    tools = {tool.name: tool.handler for tool in state.tools()}
+    tools["evaluate_candidate"]({"candidate_id": "baseline"})
+    tools["select_strategy"]({"strategy_id": "explore", "reason": "Measure complementary siblings"})
+    for component in ("a", "b"):
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
+        files = {"a": "seed", "b": "seed", component: "improved"}
+        name = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "diagnosis_id": diagnosis(tools, step),
+                "files": files,
+                "rationale": "Measure a complementary edit",
+            }
+        )["candidate_id"]
+        assert tools["evaluate_candidate"]({"candidate_id": name})["admission"]["accepted"]
+    tools["select_strategy"]({"strategy_id": "merge", "reason": "Merge equal measured winners"})
+    merged = state._merge_step()
+    assert merged is not None
+    assert merged["parents"] == ["candidate-0001", "candidate-0002"]
+    assert state.candidates[merged["candidate_id"]] == {"a": "improved", "b": "improved"}

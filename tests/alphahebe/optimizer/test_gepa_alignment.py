@@ -921,6 +921,43 @@ def test_reflection_sibling_merge_and_separate_selection():
     assert len(result.search_record["iterations"][-1]["batch"]) == 5
 
 
+@pytest.mark.parametrize(
+    "direction,offset",
+    [("maximize", 0.0), ("maximize", -0.5), ("maximize", -1.0), ("minimize", 1.0)],
+)
+def test_merge_accepts_zero_signed_and_minimization_objectives(direction, offset):
+    from alphahebe.search.scoring import ScoringConfig
+
+    def measured(candidate, task):
+        value = score(candidate, task)
+        return offset - value if direction == "minimize" else offset + value
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        for _ in ("a", "b"):
+            step = tools["begin_iteration"]({})
+            assert step["parent"] == "baseline"
+            name = propose(tools, step)
+            assert tools["evaluate_candidate"]({"candidate_id": name})["admission"]["accepted"]
+        merge = tools["begin_iteration"]({})
+        assert merge.get("kind") == "merge", merge
+        name = merge["candidate_id"]
+        result = tools["evaluate_candidate"]({"candidate_id": name})
+        assert result["selection_score"] == measured({"a": "improved", "b": "improved"}, "0")
+        tools["finish"]({"candidate_id": name, "reason": "Best measured objective"})
+
+    result = AgentWorkflowOptimizer(
+        method="gepa",
+        session=Session(script),
+        artifact_adapter=Components(),
+        objective="Merge complementary measured candidates",
+        seed=0,
+        gepa_config=GEPASearchConfig(("train",), tuple(map(str, range(6))), 1),
+        scoring_config=ScoringConfig(quality_direction=direction),
+    ).optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(20), run_trial=BatchTrials(measured))
+    assert result.candidate_config == {"a": "improved", "b": "improved"}
+
+
 def test_minibatch_improvement_admitted_despite_lower_full_score():
     def lower_global(candidate, task):
         if task == "train":
@@ -1081,7 +1118,7 @@ def test_component_scope_and_auto_method_switching_preserve_population():
     assert result.candidate_config == {"a": "improved", "b": "improved"}
 
 
-def test_matches_pinned_native_engine_for_mutations_and_merge():
+def test_matches_pinned_native_engine_with_canonical_merge_identities():
     from gepa import optimize
     from gepa.core.adapter import EvaluationBatch
 
@@ -1105,10 +1142,12 @@ def test_matches_pinned_native_engine_for_mutations_and_merge():
             self.calls = []
 
         def evaluate(self, batch, candidate, capture_traces=False):
-            self.calls.append((dict(candidate), tuple(batch)))
+            named = {"a" if key == 0 else "b": value for key, value in candidate.items()}
+            tasks = [str(task) for task in batch]
+            self.calls.append((named, tuple(tasks)))
             return EvaluationBatch(
                 outputs=list(batch),
-                scores=[score(candidate, t) for t in batch],
+                scores=[score(named, task) for task in tasks],
                 trajectories=list(batch) if capture_traces else None,
             )
 
@@ -1119,10 +1158,12 @@ def test_matches_pinned_native_engine_for_mutations_and_merge():
             }
 
     adapter = Adapter()
+    # The boundary uses dense integer component/task identities so the pinned
+    # helper's set iteration cannot change with the Python process hash seed.
     native = optimize(
-        seed_candidate={"a": "seed", "b": "seed"},
+        seed_candidate={0: "seed", 1: "seed"},
         trainset=Loader(["train"]),
-        valset=Loader(list(map(str, range(6)))),
+        valset=Loader(list(range(6))),
         adapter=adapter,
         custom_candidate_proposer=lambda candidate, data, components: {
             k: "improved" for k in components
@@ -1135,7 +1176,9 @@ def test_matches_pinned_native_engine_for_mutations_and_merge():
         max_metric_calls=100,
     )
     aligned, trials = run(three_steps)
-    assert native.best_candidate == aligned.candidate_config
+    assert {"a" if key == 0 else "b": value for key, value in native.best_candidate.items()} == (
+        aligned.candidate_config
+    )
     assert adapter.calls == [
         (candidate, batch.example_ids) for candidate, batch, *_ in trials.calls
     ]
