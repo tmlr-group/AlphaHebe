@@ -356,6 +356,7 @@ def test_training_projection_includes_generated_source_not_scorer_placeholder(tm
                 "sample_index": 0,
                 "problem": "PUBLIC_TASK",
                 "predicted": "<submitted source>",
+                "trajectory": [{"role": "assistant", "content": "<submitted source>"}],
                 "score": 0.4,
                 "correct": True,
                 "ground_truth": "private-answer",
