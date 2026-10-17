@@ -16,6 +16,24 @@ from alphahebe.search.model.selection import SFTSelection
 
 
 @dataclass(frozen=True, slots=True)
+class ModelSearchBudget:
+    """Cumulative dispatched jobs/steps and authorized search measurements.
+
+    Trainer identities separately bind GPU allocation and each job's timeout.
+    Interrupted/failed dispatches retain their reservation; they are not free retries.
+    """
+
+    max_training_jobs: int
+    max_training_steps: int
+    max_evaluations: int
+
+    def __post_init__(self):
+        for name in ("max_training_jobs", "max_training_steps", "max_evaluations"):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 1:
+                raise ValueError(f"{name} must be a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
 class ModelTrainingRequest:
     algorithm: str
     checkpoint: ModelCheckpoint

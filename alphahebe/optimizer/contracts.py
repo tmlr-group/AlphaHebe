@@ -9,6 +9,10 @@ from typing import Any, Protocol
 from alphahebe.skills import SkillBundle
 
 
+class OptimizerSessionInterrupted(RuntimeError):
+    """A runtime-confirmed transient interruption, not an invalid tool result."""
+
+
 @dataclass(frozen=True)
 class OptimizerTool:
     name: str
@@ -36,5 +40,28 @@ class OptimizerSession(Protocol):
         system_prompt: str,
         skills: Sequence[SkillBundle],
         tools: Sequence[OptimizerTool],
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> OptimizerSessionResult: ...
+
+
+class CheckpointedOptimizerSession(OptimizerSession, Protocol):
+    """Optional runtime capability; controller storage stays provider-neutral.
+
+    ``checkpoint`` is private runtime state bound to the same session identity.
+    A runtime must synchronously call ``on_checkpoint`` before tool dispatch
+    and before acknowledging its result. It must not save credentials or load
+    ambient project context. In-flight model requests may be repeated; committed
+    controller effects are recovered through their independent tool receipts.
+    """
+
+    def run_durable(
+        self,
+        prompt: str,
+        *,
+        system_prompt: str,
+        skills: Sequence[SkillBundle],
+        tools: Sequence[OptimizerTool],
+        checkpoint: dict[str, Any] | None,
+        on_checkpoint: Callable[[dict[str, Any]], None],
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> OptimizerSessionResult: ...

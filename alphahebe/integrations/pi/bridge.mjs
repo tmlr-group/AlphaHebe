@@ -1,7 +1,8 @@
 // Trusted IPC adapter. All optimization actions are Python controller tools.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { findPackageJSON } from "node:module";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { readOnlyCodexCredentials } from "./auth.mjs";
@@ -34,6 +35,7 @@ input.on("close", () => {
 });
 
 let session;
+let interrupted = false;
 try {
   const config = await initialized;
   const manifest = JSON.parse(await readFile(join(config.sdk_path, "package.json"), "utf8"));
@@ -43,6 +45,9 @@ try {
   const {
     createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager,
   } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")).href);
+  const aiManifest = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(config.sdk_path, "dist/index.js")));
+  if (!aiManifest) throw new Error("Pinned Pi model runtime dependency is unavailable");
+  const { validateToolArguments } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
   const modelRuntime = await ModelRuntime.create({
     credentials: config.codex_access_token
       ? readOnlyCodexCredentials(process.env.HEBE_PI_API_KEY) : undefined,
@@ -106,8 +111,23 @@ try {
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
     },
   }));
+  // SDK adds cwd to the model's system prompt. It is a logical context label;
+  // all actual process and credential paths remain in the isolated workspace.
+  const contextCwd = config.durable ? "/alphahebe-controlled-context" : config.workspace;
+  const sessionManager = SessionManager.inMemory(contextCwd,
+    config.durable ? { id: config.session_id } : undefined, config.pi_entries || undefined);
+  // Failed requests did not run tools. Preserve them in the caller's snapshot,
+  // but retry from the preceding finalized input instead of an error response.
+  const restored = (config.messages || []).filter((message) =>
+    !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason))
+  );
+  const tailMessages = config.pi_entries
+    ? (config.messages || []).slice(config.pi_entries_message_count).filter((message) =>
+      !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)))
+    : restored;
+  for (const message of tailMessages) sessionManager.appendMessage(message);
   ({ session } = await createAgentSession({
-    cwd: config.workspace,
+    cwd: contextCwd,
     agentDir: config.workspace,
     modelRuntime,
     model,
@@ -115,11 +135,12 @@ try {
     resourceLoader,
     tools: customTools.map((tool) => tool.name),
     customTools,
-    sessionManager: SessionManager.inMemory(config.workspace),
+    sessionManager,
     settingsManager: SettingsManager.inMemory({
-      compaction: { enabled: false },
-      retry: { enabled: false },
-      providerRetry: { maxRetries: 0 },
+      compaction: { enabled: config.auto_compaction === true,
+        keepRecentTokens: config.compaction_keep_recent_tokens },
+      httpIdleTimeoutMs: config.request_timeout_ms,
+      retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: config.request_timeout_ms } },
       transport: "sse",
     }),
   }));
@@ -132,27 +153,126 @@ try {
   if (session.thinkingLevel !== config.thinking_level) {
     throw new Error("Pi would silently clamp the requested thinking level");
   }
+  const systemPromptDigest = createHash("sha256").update(session.systemPrompt).digest("hex");
+  if (config.rendered_system_prompt_sha256 && config.rendered_system_prompt_sha256 !== systemPromptDigest) {
+    throw new Error("Restored Pi system prompt differs from saved model context");
+  }
   emit({
     type: "session_started", tools: active, skills: skillIdentities,
+    session_id: session.sessionId,
     provider: session.model.provider, model: session.model.id,
     sdk: manifest.version, node_version: process.version, skill_loading: "explicit-inline",
-    system_prompt_sha256: createHash("sha256").update(session.systemPrompt).digest("hex"),
+    system_prompt_sha256: systemPromptDigest,
   });
+  const snapshot = () => {
+    if (config.durable) emit({ type: "context_snapshot",
+      entries: [sessionManager.getHeader(), ...sessionManager.getEntries()] });
+  };
+  // Check the provider's serialized payload, not the IPC envelope or a token estimate.
+  const stream = session.agent.streamFunction;
+  session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
+    ...options,
+    onPayload: async (payload, selectedModel) => {
+      const replacement = await options?.onPayload?.(payload, selectedModel);
+      const effective = replacement ?? payload;
+      const bytes = Buffer.byteLength(JSON.stringify(effective), "utf8");
+      emit({ type: "request_size", bytes, limit: config.max_request_bytes ?? null });
+      snapshot();
+      if (config.max_request_bytes && bytes > config.max_request_bytes) {
+        // The pinned SDK recognizes context overflow and performs one compact/retry.
+        // This guard runs before transport; unrelated provider errors are not retried.
+        throw new Error("maximum context length exceeded: AlphaHebe request byte budget");
+      }
+      return replacement;
+    },
+  });
+  let completedAssistantTurns = 0;
   session.subscribe((event) => {
+    if (event.type === "message_end" && event.message?.role === "assistant" &&
+        !["error", "aborted", "length"].includes(event.message.stopReason)) {
+      completedAssistantTurns += 1;
+    }
     // Finalized messages capture reasoning, usage, tool arguments and failures.
     // Skip token deltas: they duplicate content and can grow without bound.
     if (["message_end", "agent_start", "agent_end", "auto_retry_start", "auto_retry_end"].includes(event.type)) {
       emit({ type: "pi_event", event });
     }
+    if (["compaction_end", "auto_compaction_end"].includes(event.type)) {
+      emit({ type: "pi_event", event });
+      snapshot();
+    }
   });
-  await session.prompt(config.prompt);
+  // Native entries remain the audit trail, including failed transport attempts.
+  // As with legacy snapshots, retry from the last finalized usable input.
+  session.agent.state.messages = session.messages.filter((message) =>
+    !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)));
+  const activeMessages = session.messages;
+  if (activeMessages.length) {
+    // Agent.continue() cannot start from an assistant tool-use message. Complete
+    // the interrupted round in transcript order before asking the model again.
+    const answered = new Set(activeMessages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId));
+    for (const message of activeMessages) {
+      if (message.role !== "assistant" || ["error", "aborted", "length"].includes(message.stopReason)) continue;
+      for (const call of message.content.filter((item) => item.type === "toolCall")) {
+        if (answered.has(call.id)) continue;
+        const tool = session.agent.state.tools.find((item) => item.name === call.name);
+        if (!tool) throw new Error("Saved tool call is not authorized");
+        const args = validateToolArguments(tool, call);
+        const result = await tool.execute(call.id, args);
+        const toolResult = {
+          role: "toolResult", toolCallId: call.id, toolName: call.name,
+          content: result.content, details: result.details, isError: false, timestamp: Date.now(),
+        };
+        sessionManager.appendMessage(toolResult);
+        session.agent.state.messages.push(toolResult);
+        emit({ type: "pi_event", event: { type: "message_end", message: toolResult } });
+        answered.add(call.id);
+      }
+    }
+    const tail = session.messages.at(-1);
+    if (tail.role !== "assistant") {
+      // The pinned SDK's public prompt() owns overflow recovery, but it has no
+      // public resume API for an existing tool-result tail. Use its public
+      // native compactor only after the continued agent has settled. Long runs
+      // can overflow again after more work; permit another recovery only after
+      // a successful assistant turn. An irreducible input fails after one retry,
+      // rather than compacting forever. Never abort an active tool round or add
+      // a fake user prompt to invoke the prompt-only recovery loop.
+      let recoveredAtTurns = -1;
+      let recoveries = 0;
+      while (true) {
+        await session.agent.continue();
+        const stopped = session.messages.at(-1);
+        if (!config.auto_compaction || stopped?.stopReason !== "error" ||
+            stopped.errorMessage !== "maximum context length exceeded: AlphaHebe request byte budget" ||
+            recoveredAtTurns === completedAssistantTurns) break;
+        recoveredAtTurns = completedAssistantTurns;
+        await session.compact();
+        session.agent.state.messages = session.messages.filter((message) =>
+          !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)));
+        emit({ type: "context_recovery", source: "restored-turn-byte-guard",
+          retries: ++recoveries, completed_assistant_turns: completedAssistantTurns });
+      }
+    }
+  } else {
+    await session.prompt(config.prompt);
+  }
   const assistants = session.messages.filter((message) => message.role === "assistant");
   if (!assistants.length) throw new Error("Pi produced no assistant message");
   const last = assistants.at(-1);
   if (["error", "aborted", "length"].includes(last.stopReason)) {
+    // The pinned SDK retains provider failures as text, not structured status.
+    // Only recognizable transient request failures are eligible for recovery;
+    // authentication, configuration and runtime validation failures stay fatal.
+    const message = last.errorMessage || "";
+    const status = message.match(/^\s*(?:HTTP\s+)?([45]\d{2})(?::|\s|$)/i)?.[1];
+    interrupted = last.stopReason === "error" && (status
+      ? Number(status) >= 500 || ["408", "429"].includes(status)
+      : /timed?\s*out|timeout|connection error|fetch failed|socket hang up/i.test(message));
     throw new Error(last.errorMessage || `Pi stopped with ${last.stopReason}`);
   }
   const stats = session.getSessionStats();
+  snapshot();
   emit({
     type: "result",
     text: session.getLastAssistantText() || "",
@@ -163,7 +283,7 @@ try {
     },
   });
 } catch (error) {
-  emit({ type: "error", message: error instanceof Error ? error.message : String(error) });
+  emit({ type: "error", message: error instanceof Error ? error.message : String(error), interrupted });
   process.exitCode = 1;
 } finally {
   session?.dispose();

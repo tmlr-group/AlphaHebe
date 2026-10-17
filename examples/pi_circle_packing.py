@@ -18,8 +18,10 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.control import WorkflowOptimizationController
+from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
+from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter, canonical_bytes
 from alphahebe.integrations.diana.benchmarks.evox_problems import EvoXProblemsBenchmark
@@ -43,6 +45,7 @@ from alphahebe.integrations.source import (
 )
 from alphahebe.integrations.source_search import SourceFileAdapter
 from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
+from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
@@ -294,6 +297,7 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
         "method": args.method,
         "target": args.target,
         "iterations": args.iterations,
+        "gepa_classic": getattr(args, "gepa_classic", False),
         "search": executors[0].identity,
         "promotion": executors[1].identity,
         "optimizer": dict(session.identity),
@@ -342,6 +346,20 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
         executors[0],
         metric_keys=("sum_radii", "target_ratio", "validity", "combined_score", "eval_time"),
     )
+    search_collector, search_feedback, gepa_config = collectors[0], feedback, None
+    if getattr(args, "gepa_classic", False):
+        if args.method == "meta-harness":
+            raise ValueError("--gepa-classic requires gepa or auto")
+        leaf = (
+            collectors[0],
+            lambda evidence: {"execution": feedback(SearchTrialFeedback.from_execution(evidence))},
+        )
+        search_collector = TaskBatchCollector(
+            {"train": {task.task_id: leaf}, "selection": {task.task_id: leaf}},
+            identity=feedback.identity,
+        )
+        search_feedback = search_collector.feedback
+        gepa_config = GEPASearchConfig((task.task_id,), (task.task_id,), 1)
     mutation_instructions = (
         "Optimize the target Pi Agent's DECLARATIVE HARNESS, not its solution program. "
         "Only agent.json config.harness.system_prompt, stages and submit_description may change. "
@@ -394,17 +412,18 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
                 }
             )
         ),
-        feedback=feedback,
-        feedback_identity=feedback.identity,
+        feedback=search_feedback,
+        feedback_identity=search_collector.identity if gepa_config else feedback.identity,
+        gepa_config=gepa_config,
         journal=method_journal,
         trial_timeout_s=args.evaluation_timeout,
     )
     result = WorkflowOptimizationController(
         method,
         adapter,
-        budget=TrialBudget(args.iterations + 1),
+        budget=TrialBudget(args.iterations * (3 if gepa_config else 1) + 1),
         mutation_policy=policy,
-        search_collector=collectors[0],
+        search_collector=search_collector,
         promotion_collector=collectors[1],
         repository=repository,
         run_id=run_id,
@@ -473,7 +492,7 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", choices=("gepa", "meta-harness"), required=True)
+    parser.add_argument("--method", choices=("gepa", "meta-harness", "auto"), required=True)
     parser.add_argument("--target", choices=("program", "pi-harness"), default="program")
     parser.add_argument("--benchmark-repository", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -498,6 +517,11 @@ def main():
         help="Output cap for custom compatible endpoints only; unsupported by builtin Pi providers",
     )
     parser.add_argument("--iterations", type=int, default=2)
+    parser.add_argument(
+        "--gepa-classic",
+        action="store_true",
+        help="Use pinned classic GEPA; one public task is the batch unit",
+    )
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
         "--container-image", required=True, help="Already-built image; resolved to an immutable ID"

@@ -4,10 +4,31 @@ from __future__ import annotations
 
 import ast
 import configparser
+import subprocess
+import sys
 from pathlib import Path
 
 _REPOSITORY_ROOT = Path(__file__).parents[2]
 _ALPHAHEBE_ROOT = _REPOSITORY_ROOT / "alphahebe"
+
+
+def test_core_and_source_runtime_import_without_target_projects():
+    script = """
+import importlib.abc
+import sys
+class RejectTargets(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'alphaapollo', 'mmsearch', 'engine', 'services'}:
+            raise AssertionError('Target project imported: ' + fullname)
+sys.meta_path.insert(0, RejectTargets())
+from alphahebe.control import WorkflowOptimizationController
+from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.integrations.diana.container_source import DockerSourceRunner
+from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
+from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.artifacts.model import ModelCheckpoint
+"""
+    subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
 
 def test_diana_submodule_is_declared_at_repository_root() -> None:

@@ -155,18 +155,44 @@ prompts, ordered stages and submission-tool description: the target generates
 the program, and final evaluation calls the target again. `--target program`
 retains direct solver-source optimization as a distinct mode. Arbitrary JS/TS
 extensions and new tool implementations are not part of this declarative mode.
-The initial GEPA mode is full-batch/no-merge, not native-package parity.
+The separate `pi_source_modules.py` example demonstrates real allowlisted Python
+workflow and tool implementation edits through a generic multi-file container
+adapter; target-specific execution and scoring stay outside core search.
+The [target workspace guide](docs/alphahebe/target-workspace.md) describes explicit
+mutable/read-only scope and controlled host model services for offline Python
+containers; `service_source_smoke.py` verifies real model calls without giving
+candidate code credentials or network access.
+GEPA's `GEPASearchConfig` profile uses pinned native parent selection, epoch
+minibatches, component rotation, paired admission and ancestry-aware merges.
+Pi still drives reflection and search, not a native optimizer loop. Omitting
+the configuration retains the legacy full-batch/no-merge compatibility mode.
 The container adapter recomputes scores from bounded numeric results outside the
 candidate process and refuses unenforced resource limits. See the
 [agent-driven optimization guide](docs/alphahebe/agent-driven-optimization.md)
 for setup, runtime identity, limitations, and both method commands.
 
+- [Diagnosed agent-controlled SFT/GRPO model optimization](docs/alphahebe/diagnosed-model-optimization.md)
 - [Optional diagnosis-guided optimization](docs/diagnosis.md)
 - [Architecture and provider integration](docs/integration.md)
 - [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
+- [Training-output repair checks and extra audits](docs/alphahebe/repair-acceptance.md)
+- [Shared bounded candidate revision](docs/alphahebe/unified-candidate-acceptance.md)
+- [Diagnosed components and execution comparisons](docs/alphahebe/diagnosed-changes.md)
+- [Repeated classification and held-out validation](docs/alphahebe/repeated-classification.md)
 - [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
+- [Agent search interruption and recovery](alphahebe/optimizer/README.md)
 - [Development rules](AGENTS.md)
 
 - [Native Pi and DeepSeek Harness optimization](docs/native-harness.md)
+
+## Configurable task pipelines
+
+Use `python -m alphahebe.pipeline recipe.yaml` to compose task data, mutable
+artifact, execution bindings, optimizer/target/checkpoint model roles, search
+scoring and independent acceptance. Numeric one-instance tasks, classification
+workspaces, existing Diana envelopes and SFT/GRPO checkpoint candidates have
+separate adapters under the same declared run owner. See
+[the pipeline guide](alphahebe/pipeline/README.md) and
+[example recipes](examples/pipelines/).
