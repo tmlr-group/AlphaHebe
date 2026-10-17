@@ -1,10 +1,15 @@
 """Actual pinned GEPA helpers with constructed measurements and repeated crashes."""
 
 import copy
+import os
+import subprocess
+import sys
 from dataclasses import asdict, replace
+from pathlib import Path
 
 import pytest
 
+import alphahebe
 from tests.alphahebe.optimizer.strategy_fixture import choice_id
 
 pytest.importorskip("gepa")
@@ -296,3 +301,127 @@ def test_old_gepa_tool_checkpoint_cannot_ignore_newer_batch_receipts(tmp_path, m
             controller(path)
         assert recovery.checkpoint.path.read_bytes() == previous_checkpoint
         assert recovery.trials.path.read_bytes() == completed_trials
+
+
+def test_merge_receipt_resumes_across_python_hash_seeds(tmp_path):
+    script = """
+import os, runpy, sys, types
+from pathlib import Path
+import alphahebe
+from alphahebe.runs.search_journal import SearchJournal
+assert Path(alphahebe.__file__).resolve() == Path(sys.argv[3]).resolve()
+tests = types.ModuleType("tests")
+tests.__path__ = [str(Path(sys.argv[2]).parents[2])]
+sys.modules["tests"] = tests
+fixture = runpy.run_path(sys.argv[2])
+class AuditedTrials(fixture["BatchTrials"]):
+    def __init__(self):
+        super().__init__()
+        self.executions = []
+    def run(self, candidate, **kwargs):
+        self.executions.append(kwargs["candidate_id"])
+        return super().run(candidate, **kwargs)
+trials = AuditedTrials()
+def session(tools):
+    if sys.argv[4] == "first":
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        for _ in ("a", "b"):
+            step = tools["begin_iteration"]({})
+            name = fixture["propose"](tools, step)
+            tools["evaluate_candidate"]({"candidate_id": name})
+        assert tools["begin_iteration"]({})["kind"] == "merge"
+        os._exit(73)
+    state = tools["read_state"]({})
+    name = state["pending"]["candidate_id"]
+    tools["evaluate_candidate"]({"candidate_id": name})
+    tools["finish"]({"candidate_id": name, "reason": "Best measured candidate"})
+result, _ = fixture["run"](
+    session, runner=trials,
+    journal=SearchJournal(Path(sys.argv[1]), {}, resume=sys.argv[4] == "resume")
+)
+assert result.candidate_config == {"a": "improved", "b": "improved"}
+assert len(trials.executions) == 2, trials.executions
+"""
+    for mode, seed, expected_exit in (("first", "1", 73), ("resume", "2", 0)):
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(tmp_path / "method.json"),
+                str(Path(__file__).with_name("test_gepa_alignment.py")),
+                str(alphahebe.__file__),
+                mode,
+            ],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert child.returncode == expected_exit, child.stdout + child.stderr
+
+
+def test_merge_component_choices_are_stable_across_python_hash_seeds(tmp_path):
+    script = """
+import json, runpy, sys, types
+from pathlib import Path
+import alphahebe
+from alphahebe._internal.json_file import digest
+from alphahebe.optimizer.gepa import GEPASearchConfig, GEPAToolState
+from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.search import TrialBudget
+assert Path(alphahebe.__file__).resolve() == Path(sys.argv[2]).resolve()
+tests = types.ModuleType("tests")
+tests.__path__ = [str(Path(sys.argv[1]).parents[2])]
+sys.modules["tests"] = tests
+fixture = runpy.run_path(sys.argv[1])
+choices = []
+for seed in range(8):
+    owner = AgentWorkflowOptimizer(
+        method="gepa", session=None, artifact_adapter=fixture["Components"](),
+        objective="Merge conflicting and complementary components", seed=seed,
+        gepa_config=GEPASearchConfig(("train",), tuple(map(str, range(6))), 1),
+    )
+    baseline = {key: "seed" for key in ("a", "b", "c", "d")}
+    state = GEPAToolState(owner, baseline, TrialBudget(20), fixture["BatchTrials"]())
+    files = [baseline, {"a": "changed", "b": "seed", "c": "first", "d": "first"},
+             {"a": "seed", "b": "changed", "c": "second", "d": "second"}]
+    for index, candidate in enumerate(files):
+        name = "baseline" if index == 0 else f"candidate-{index:04d}"
+        state.candidates[name] = candidate
+        state.component_cursor[name] = 0
+        state.rows[name] = {
+            "files": candidate, "artifact_digest": digest(candidate), "status": "evaluated",
+            "parent": "baseline" if index else None, "parents": ["baseline"] if index else [],
+            "score": 0.5,
+            "per_task": {str(i): (0.5 if index == 0 else float((i < 3) == (index == 1)))
+                         for i in range(6)},
+        }
+        state.accepted.append(name)
+    merged = state._merge_step()
+    assert merged["kind"] == "merge", merged
+    choices.append({"files": state.rows[merged["candidate_id"]]["files"],
+                    "batch": merged["batch"]})
+assert any(choice["files"]["c"] != choice["files"]["d"] for choice in choices)
+print(json.dumps(choices, sort_keys=True))
+"""
+    outputs = []
+    for seed in ("1", "2", "3", "4"):
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(Path(__file__).with_name("test_gepa_alignment.py")),
+                str(alphahebe.__file__),
+            ],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        outputs.append(child.stdout)
+    assert len(set(outputs)) == 1, outputs

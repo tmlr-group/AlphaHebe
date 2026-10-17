@@ -133,9 +133,11 @@ without a complete batch of receipts leave the dispatch unresolved.
 
 Feedback projections may enrich diagnostics, but cannot replace canonical batch
 IDs, scores or evidence references, even when the aggregate mean is unchanged.
-The classic workflow identity is `alphahebe.agent-workflow.v8`, additionally bound
+The classic workflow identity is `alphahebe.agent-workflow.v9`, additionally bound
 to `durable_controller_protocol=tool-receipts-v1`. Earlier whole-session journals
 cannot be resumed by silently inventing missing controller checkpoints.
+Pre-v9 runs retain their frozen code: the v9 merge ordering, ancestor weights and
+frontier-selection semantics cannot be applied to an old active journal.
 
 ## Target neutrality and implementation-source acceptance
 
