@@ -114,7 +114,12 @@ class PiOptimizerConfig:
             raise ValueError("codex_auth_file requires the builtin openai-codex provider")
         if self.base_url:
             url = urlsplit(self.base_url)
-            if url.scheme not in {"http", "https"} or not url.netloc or url.username:
+            if (
+                url.scheme not in {"http", "https"}
+                or not url.netloc
+                or url.username is not None
+                or url.password is not None
+            ):
                 raise ValueError("base_url must be an HTTP(S) endpoint without credentials")
             if url.query or url.fragment:
                 raise ValueError("base_url must not contain query credentials or fragments")
