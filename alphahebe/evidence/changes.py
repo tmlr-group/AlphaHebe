@@ -56,6 +56,11 @@ def align_diagnosis(mapping, diagnosis, before, after):
     return {"changed_files": changed, "components": components, "causality_proven": False}
 
 
+def _execution_calls(execution):
+    evidence = execution.get("evidence")
+    return evidence.get("calls", []) if isinstance(evidence, dict) else []
+
+
 def execution_view(example, mapping):
     """Expose only supplied observations; missing call inputs remain explicitly absent."""
     result = {
@@ -63,10 +68,17 @@ def execution_view(example, mapping):
         for key in ("task_id", "public_input", "target", "training_guidance", "agreement")
         if key in example
     }
+    executions = example.get("executions", [])
+    if not isinstance(executions, list):
+        result["executions"] = copy.deepcopy(executions)
+        return result
     result["executions"] = []
     mapped_services = {s for entry in mapping.values() for s in entry["services"]}
-    for execution in example.get("executions", []):
-        calls = execution.get("evidence", {}).get("calls", [])
+    for execution in executions:
+        if not isinstance(execution, dict):
+            result["executions"].append(copy.deepcopy(execution))
+            continue
+        calls = _execution_calls(execution)
         steps = [
             {
                 "index": index,
@@ -80,19 +92,26 @@ def execution_view(example, mapping):
                     if key in call
                 },
             }
-            for index, call in enumerate(calls)
+            for index, call in enumerate(calls if isinstance(calls, list) else [])
+            if isinstance(call, dict)
         ]
-        result["executions"].append(
-            {
-                "prediction": copy.deepcopy(execution.get("prediction")),
-                "result": copy.deepcopy(execution.get("evidence", {}).get("result")),
-                "components": {
-                    name: [s for s in steps if s["service"] in entry["services"]]
-                    for name, entry in mapping.items()
-                },
-                "unmapped_steps": [s for s in steps if s["service"] not in mapped_services],
-            }
-        )
+        # Generic numeric executors return arbitrary JSON evidence, not a
+        # service trace. Retain their actual observations without inventing a
+        # prediction, result or calls envelope for absent fields.
+        observed = copy.deepcopy(execution)
+        evidence = execution.get("evidence")
+        if isinstance(evidence, dict) and "result" in evidence:
+            observed["result"] = copy.deepcopy(evidence["result"])
+        observed["components"] = {
+            name: [s for s in steps if s["service"] in entry["services"]]
+            for name, entry in mapping.items()
+        }
+        observed["unmapped_steps"] = [
+            s
+            for s in steps
+            if not isinstance(s["service"], str) or s["service"] not in mapped_services
+        ]
+        result["executions"].append(observed)
     return result
 
 
@@ -100,16 +119,20 @@ def compare_execution_steps(before, after, mapping):
     """One paired training occurrence, with honest comparability and absent-input status."""
 
     def complete(row):
+        executions = row.get("executions")
         return (
             row.get("status", "complete") == "complete"
-            and bool(row.get("executions"))
+            and isinstance(executions, list)
+            and bool(executions)
             and all(
-                execution.get("status", "complete") == "complete"
+                isinstance(execution, dict)
+                and execution.get("status", "complete") == "complete"
+                and isinstance(_execution_calls(execution), list)
                 and all(
-                    call.get("status", "complete") == "complete"
-                    for call in execution.get("evidence", {}).get("calls", [])
+                    isinstance(call, dict) and call.get("status", "complete") == "complete"
+                    for call in _execution_calls(execution)
                 )
-                for execution in row.get("executions", [])
+                for execution in executions
             )
         )
 
@@ -119,9 +142,9 @@ def compare_execution_steps(before, after, mapping):
         and "public_input" in after
         and digest(before["public_input"]) == digest(after["public_input"])
         and before.get("target") == after.get("target")
-        and len(before.get("executions", [])) == len(after.get("executions", []))
         and complete(before)
         and complete(after)
+        and len(before["executions"]) == len(after["executions"])
     )
     return {
         "comparable": comparable,

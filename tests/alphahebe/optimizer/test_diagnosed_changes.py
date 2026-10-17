@@ -407,3 +407,114 @@ def test_duplicate_occurrence_uses_original_diagnosis_not_latest_parent_feedback
     )
     assert paired["before"]["executions"][0]["prediction"] == "second-original"
     assert "selection-secret" not in str(paired)
+
+
+@pytest.mark.parametrize("evidence", [[1, 2, 3], "observation", 7, True, None, {"metric": 2}])
+def test_numeric_json_evidence_survives_public_change_comparison(evidence, tmp_path):
+    from alphahebe.pipeline.workflow import NumericTrials
+
+    adapter = Files()
+    runner = NumericTrials(
+        [{"task_id": "a", "public_input": {"size": 1}}],
+        execute=lambda candidate, public_input, **kwargs: {
+            "score": float(candidate["solver.py"][-1]),
+            "evidence": copy.deepcopy(evidence),
+        },
+        adapter=adapter,
+        repeats=1,
+        workers=1,
+        receipts=tmp_path / "receipts",
+        identity={"fixture": "generic-json-evidence"},
+    )
+
+    def script(tools):
+        tools["evaluate_candidate"]({"candidate_id": "baseline"})
+        step = tools["begin_parent_iteration"]({"parent_id": "baseline"})
+        diag = tools["record_diagnosis"](
+            {
+                "candidate_id": "baseline",
+                "evidence_ids": step["evidence"]["evidence_ids"],
+                "finding": "Numeric score is one",
+                "hypothesis": "The allowed edit raises the score",
+                "proposed_change": "Change solver.py",
+                "validation_plan": "Execute the same input",
+            }
+        )["diagnosis_id"]
+        tools["record_diagnosis_targets"](
+            {"diagnosis_id": diag, "component_ids": ["solver"], "indirect_change_reason": ""}
+        )
+        tools["record_repair_checks"](
+            {
+                "diagnosis_id": diag,
+                "checks": [
+                    {
+                        "evidence_id": step["evidence"]["evidence_ids"][0],
+                        "kind": "repair",
+                        "path": ["executions", "0", "score"],
+                        "expected": 2.0,
+                    }
+                ],
+            }
+        )
+        name = tools["propose_candidate"](
+            {
+                "parent_id": "baseline",
+                "diagnosis_id": diag,
+                "files": {"solver.py": "x=2"},
+                "rationale": "Test the measured numeric hypothesis",
+            }
+        )["candidate_id"]
+        assert tools["evaluate_candidate"]({"candidate_id": name})["status"] == "evaluated"
+        paired = tools["read_change_comparison"](
+            {"candidate_id": name, "source": "repair", "occurrence_index": 0}
+        )
+        assert paired["comparable"]
+        for side, expected in (("before", 1.0), ("after", 2.0)):
+            observed = paired[side]["executions"][0]
+            assert observed["evidence"] == evidence
+            assert observed["score"] == expected
+            assert "result" not in observed and "prediction" not in observed
+            assert observed["components"] == {"solver": []}
+            assert observed["unmapped_steps"] == []
+        tools["finish"]({"candidate_id": name, "reason": "Independent numeric improvement"})
+
+    result = AgentWorkflowOptimizer(
+        method="meta-harness",
+        session=Session(script),
+        artifact_adapter=adapter,
+        objective="Compare generic numeric observations",
+        gepa_config=GEPASearchConfig(("a",), ("a",), 1, use_merge=False),
+        component_map={"solver": {"files": ["solver.py"], "services": []}},
+    ).optimize({"solver.py": "x=1"}, budget=TrialBudget(20), run_trial=runner)
+    assert result.candidate_config == {"solver.py": "x=2"}
+
+
+@pytest.mark.parametrize("calls", [None, 3, "unknown", {}, [None], [{"service": "stage-a"}, 2]])
+def test_malformed_call_observations_are_preserved_without_claiming_complete_trace(calls):
+    row = {
+        "task_id": "a",
+        "public_input": {"size": 1},
+        "executions": [{"status": "complete", "evidence": {"calls": calls}}],
+    }
+    original = copy.deepcopy(row)
+    paired = compare_execution_steps(row, row, MAP)
+    assert not paired["comparable"]
+    observed = paired["before"]["executions"][0]
+    assert observed["evidence"] == {"calls": calls}
+    assert "result" not in observed
+    assert row == original
+    observed["evidence"]["calls"] = "changed returned copy"
+    assert row == original
+
+
+def test_generic_call_service_value_does_not_crash_change_projection():
+    row = {
+        "task_id": "a",
+        "public_input": {},
+        "executions": [{"evidence": {"calls": [{"service": ["unrecognized"], "text": "seen"}]}}],
+    }
+    paired = compare_execution_steps(row, row, MAP)
+    observed = paired["before"]["executions"][0]
+    assert observed["evidence"] == row["executions"][0]["evidence"]
+    assert observed["unmapped_steps"][0]["service"] == ["unrecognized"]
+    assert observed["unmapped_steps"][0]["outputs"] == {"text": "seen"}
