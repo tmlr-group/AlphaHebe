@@ -1,4 +1,4 @@
-"""Bounded GEPA and basic Meta-Harness composition over pinned Diana artifacts.
+"""Bounded GEPA, AFlow and Meta-Harness composition over pinned Diana artifacts.
 
 Usage: python -m alphahebe.integrations.diana.optimize CONFIG --output NEW_DIRECTORY
 """
@@ -24,7 +24,10 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.integrations.diana.search_feedback import (
+    FEEDBACK_PROJECTION_VERSION,
+    TrainingFeedback,
+)
 from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
 from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
@@ -52,15 +55,41 @@ def _envelopes(config):
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
-    if set(config) != allowed or config["method"] not in {"gepa", "meta_harness"}:
+    if set(config) != allowed or config["method"] not in {"gepa", "aflow", "meta_harness"}:
         raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
-    option_fields = (
-        {"steps", "budget", "engine", "reflection"}
-        if config["method"] == "gepa"
-        else {"iterations", "objective", "proposer"}
-    )
+    option_fields = {
+        "gepa": {"steps", "budget", "engine", "reflection", "diagnosis"},
+        "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},
+        "aflow": {
+            "root",
+            "reflection",
+            "mutable_paths",
+            "rounds",
+            "sample",
+            "validation_rounds",
+            "check_convergence",
+            "proposal_attempt_limit",
+        },
+    }[config["method"]]
+    if (
+        config["method"] == "aflow"
+        and isinstance(config["optimizer"], dict)
+        and "diagnosis" in config["optimizer"]
+    ):
+        raise ValueError("diagnosis is supported only for GEPA and Meta-Harness")
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
+    if config["method"] == "aflow":
+        if resume:
+            raise ValueError("AFlow CLI resume is not supported; use a new linked run")
+        if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
+            raise ValueError("AFlow requires an explicit trusted upstream root")
+        _aflow_policy(config["optimizer"].get("mutable_paths"))
+    diagnosis = None
+    if "diagnosis" in config["optimizer"]:
+        from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
+
+        diagnosis = diagnosis_configuration(config["optimizer"]["diagnosis"])
     envelopes = _envelopes(config)
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
@@ -72,10 +101,12 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("Optimization run is already owned by another process") from exc
-        return _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
+        return _run_locked(
+            config, output, envelopes, budget, resume, reflection, proposer, diagnosis
+        )
 
 
-def _run_locked(config, output, envelopes, budget, resume, reflection, proposer):
+def _run_locked(config, output, envelopes, budget, resume, reflection, proposer, diagnosis):
     private = output / "private"
     private.mkdir(exist_ok=True, mode=0o700)
     access_path = private / "history-access"
@@ -89,10 +120,14 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
     artifact = config["artifact"]
     options = config["optimizer"]
     executors = []
-    if run_id == "gepa":
+    if run_id in {"gepa", "aflow"}:
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
-            raise ValueError("GEPA CLI requires a configuration artifact with one prompt slot")
-        policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+            raise ValueError("Configuration search requires a configuration artifact")
+        policy = (
+            _aflow_policy(options.get("mutable_paths"))
+            if run_id == "aflow"
+            else StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+        )
         adapter = ConfigurationArtifactAdapter(repository, run_id, policy=policy, method_id=run_id)
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executors.append(DianaExecutor(private / authority, envelope))
@@ -101,9 +136,10 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
 
             reflection = OpenAIMessageLLM(**options["reflection"])
         proposer_identity = reflection.run_identity
-        from alphahebe.methods.gepa.provenance import backend_identity
+        if run_id == "gepa":
+            from alphahebe.methods.gepa.provenance import backend_identity
 
-        proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
+            proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
     else:
         from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.source import SourceArtifactAdapter
@@ -139,7 +175,10 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         "search": executors[0].identity,
         "promotion": executors[1].identity,
         "proposer": proposer_identity,
+        "search_feedback_projection_version": FEEDBACK_PROJECTION_VERSION,
     }
+    if diagnosis is not None:
+        identity["diagnosis"] = diagnosis[2]
     # Run creation is idempotent only for an exactly matching immutable manifest.
     repository.create_run(run_id, identity)
     if resume:
@@ -150,7 +189,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             source = adapter.materializer.load(artifact["workspace"])
             if set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Pi optimization requires a single self-contained extension tree")
-        baseline = adapter.seed(artifact["agent"] if run_id == "gepa" else artifact["workspace"])
+        baseline = adapter.seed(
+            artifact["agent"] if run_id in {"gepa", "aflow"} else artifact["workspace"]
+        )
         write_json(private / "baseline.json", {"version": baseline.version_id})
     journals, collectors = [], []
     for authority, executor, envelope in zip(
@@ -182,6 +223,19 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
     feedback = TrainingFeedback(collectors[0], executors[0])
+    if diagnosis is not None:
+        from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
+
+        diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
+        journals.append(diagnosis_journal)
+        feedback = DiagnosisFeedback(
+            feedback,
+            private / "diagnosis",
+            diagnosis_journal,
+            diagnosis[0],
+            diagnosis[1],
+            trace_provider=feedback.diagnostic_traces,
+        )
     if run_id == "gepa":
         from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
 
@@ -202,6 +256,20 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
             journal=method_journal,
             run_identity=identity,
             feedback=feedback,
+        )
+    elif run_id == "aflow":
+        from alphahebe.methods.aflow.optimizer import AFlowWorkflowOptimizer
+
+        method = AFlowWorkflowOptimizer(
+            artifact_adapter=adapter,
+            aflow_root=options["root"],
+            optimizer_llm=reflection,
+            workspace=private / "aflow",
+            **{
+                key: value
+                for key, value in options.items()
+                if key not in {"root", "reflection", "mutable_paths"}
+            },
         )
     else:
         from alphahebe.integrations.source_search import SourceFileAdapter
@@ -291,6 +359,25 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer)
     return summary
 
 
+def _aflow_policy(paths):
+    """Authorize target configuration fields, never model or evaluator authority."""
+    if not isinstance(paths, list) or not paths:
+        raise ValueError("AFlow mutable_paths must be a non-empty list of path lists")
+    selectors = []
+    for path in paths:
+        if (
+            not isinstance(path, list)
+            or len(path) != 2
+            or path[0] != "config"
+            or path[1] not in {"system_prompt", "max_tokens", "reasoning"}
+        ):
+            raise ValueError("AFlow mutable_paths must select supported Diana harness fields")
+        selectors.append(ConfigSelector(tuple(path)))
+    if len(set(selectors)) != len(selectors):
+        raise ValueError("AFlow mutable_paths must be unique")
+    return StructuredMutationPolicy(frozenset(selectors))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
@@ -301,6 +388,15 @@ def main():
     if "workspace" in config.get("artifact", {}):
         config["artifact"]["workspace"] = str(
             (args.config.resolve().parent / config["artifact"]["workspace"]).resolve()
+        )
+    diagnosis = config.get("optimizer", {}).get("diagnosis", {})
+    if diagnosis.get("taxonomy_path"):
+        diagnosis["taxonomy_path"] = str(
+            (args.config.resolve().parent / diagnosis["taxonomy_path"]).resolve()
+        )
+    if config.get("method") == "aflow" and "root" in config.get("optimizer", {}):
+        config["optimizer"]["root"] = str(
+            (args.config.resolve().parent / config["optimizer"]["root"]).resolve()
         )
     print(json.dumps(run(config, args.output, resume=args.resume), indent=2))
 
