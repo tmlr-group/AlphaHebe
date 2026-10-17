@@ -467,6 +467,7 @@ def test_ale_training_feedback_exposes_public_verdict_only(tmp_path):
                         "sample_index": 0,
                         "problem": "public statement",
                         "predicted": "source code",
+                        "trajectory": [{"role": "assistant", "content": "source code"}],
                         "score": 0.5,
                         "score_metadata": {
                             "evaluation_mode": "public",
