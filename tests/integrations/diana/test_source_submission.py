@@ -282,6 +282,7 @@ def test_training_metrics_projection_excludes_evaluator_internals(tmp_path, with
                 "sample_index": 0,
                 "problem": "Maximize radii",
                 "predicted": SOURCE,
+                "trajectory": [{"role": "assistant", "content": SOURCE}],
                 "score": 0.5,
                 "correct": True,
                 "ground_truth": "protected evaluator",

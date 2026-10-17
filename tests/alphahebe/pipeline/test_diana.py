@@ -408,6 +408,7 @@ def test_evox_projection_bridge_preserves_safe_metrics_and_search_authority(tmp_
         "sample_index": 0,
         "problem": "Improve numeric objective",
         "predicted": "candidate source",
+        "trajectory": [{"role": "assistant", "content": "candidate source"}],
         "score": 2.5,
         "correct": True,
         "ground_truth": "private-answer",
