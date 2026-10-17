@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import asdict
 
 import pytest
 
+from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
@@ -39,12 +41,27 @@ class _Measurements:
         self.executed = []
 
     def run(self, candidate, *, candidate_id, parent_id=None, timeout_s=None):
+        source_value, feedback = self._measurement(candidate, candidate_id)
+        self.executed.append((candidate_id, parent_id, source_value))
+        self.trials_used += 1
+        return feedback
+
+    def restore_trial(self, candidate, *, feedback, candidate_id, parent_id=None, timeout_s=None):
+        _, measured = self._measurement(candidate, candidate_id)
+        if not isinstance(feedback, SearchTrialFeedback) or digest(asdict(measured)) != digest(
+            asdict(feedback)
+        ):
+            raise ValueError(
+                "Restored measurement feedback differs from authoritative fixture data"
+            )
+        self.trials_used += 1
+        return feedback
+
+    def _measurement(self, candidate, candidate_id):
         module = ast.parse(candidate.files["candidate.py"].decode())
         source_value = ast.literal_eval(module.body[0].value)
         scores = self.measurements[source_value]
-        self.executed.append((candidate_id, parent_id, source_value))
-        self.trials_used += 1
-        return SearchTrialFeedback(
+        return source_value, SearchTrialFeedback(
             candidate_id,
             self.adapter.candidate_digest(candidate),
             sum(scores.values()) / len(scores),
@@ -63,6 +80,21 @@ class _Measurements:
                 "traces": [{"component": "comparator", "actual_output": source_value}],
             },
         )
+
+
+def test_measurement_restore_uses_fixture_data_without_running(monkeypatch):
+    port = _adapter()
+    candidate = SourceTree("a" * 40, {"candidate.py": b"value = 'seed'\n"})
+    authority = {"seed": {"a": 0.2, "b": 0.8}}
+    measured = _Measurements(port, authority).run(candidate, candidate_id="baseline")
+    restored = _Measurements(port, authority)
+    monkeypatch.setattr(
+        restored, "run", lambda *_args, **_kwargs: pytest.fail("must not run again")
+    )
+
+    assert restored.restore_trial(candidate, feedback=measured, candidate_id="baseline") == measured
+    assert restored.trials_used == 1
+    assert restored.executed == []
 
 
 class _ScriptedSession:
@@ -106,6 +138,10 @@ def test_authorized_supervision_and_actual_traces_survive_diagnosis_projection(m
     measurements = _Measurements(port, {"seed": {"a": 0.0}, "child": {"a": 1.0}})
 
     def drive(tools):
+        context = tools["read_context"]({})
+        assert context == {"files": {"contract.md": "Compare integer values."}}
+        context["files"]["contract.md"] = "tampered"
+        assert tools["read_context"]({})["files"]["contract.md"] == "Compare integer values."
         tools["evaluate_candidate"]({"candidate_id": "baseline"})
         evidence = tools["read_evidence"]({"candidate_id": "baseline"})
         assert evidence["examples"][0]["training_target"] == "right"
@@ -140,6 +176,7 @@ def test_authorized_supervision_and_actual_traces_survive_diagnosis_projection(m
         session=_ScriptedSession(drive),
         artifact_adapter=port,
         objective="Maximize the synthetic measured mean.",
+        read_only_context={"contract.md": "Compare integer values."},
     ).optimize(
         SourceTree("a" * 40, {"candidate.py": b"value = 'seed'\n"}),
         budget=TrialBudget(2),

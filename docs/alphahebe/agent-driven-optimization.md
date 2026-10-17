@@ -1,6 +1,6 @@
 # Agent-driven harness optimization
 
-AlphaHebe's Pi path loads packaged method instructions and exposes bounded
+AlphaHebe's Pi path loads packaged module-feature instructions and exposes bounded
 optimization tools to a real agent session. The agent reads evidence, diagnoses
 behavior, proposes an artifact, requests execution, and selects a search result.
 It does not call the existing native GEPA or Meta-Harness Python loop.
@@ -9,20 +9,24 @@ It does not call the existing native GEPA or Meta-Harness Python loop.
 
 | Owner | Responsibility |
 | --- | --- |
-| `alphahebe/skills/gepa/SKILL.md` | Full-batch reflective search and strict parent-relative acceptance. |
-| `alphahebe/skills/meta-harness/SKILL.md` | Hypothesis-driven population exploration and measured candidate selection. |
+| `alphahebe/skills/optimize/SKILL.md` | Feature-driven parent selection, reflection, mutation, measurement and selection protocol. |
 | `alphahebe/skills/diagnose/SKILL.md` | Evidence-linked observations, hypotheses, repair suggestions, and falsification plans. |
 | `alphahebe/optimizer/` | Provider-neutral session/tool contracts and bounded search state. |
 | `alphahebe/integrations/pi/` | The pinned Pi SDK process and its explicit tool bridge. |
 | `alphahebe/control/` and `alphahebe/runs/` | Execution authority, budgets, artifact identity, lineage, durable records, and promotion. |
 | `alphahebe/integrations/diana/` | Independent target execution and scoring. |
 
-One Pi agent uses both its method Skill and the shared diagnosis Skill. The
-diagnosis is a persisted intermediate artifact, not an untracked paragraph in a
-conversation. A second diagnosis model is not required. Method Skills own search
-decisions; diagnosis does not change sampling or acceptance rules. Deterministic
-score, frontier, and identity calculations remain tools rather than free-form
-model arithmetic.
+One optimizer agent uses the optimization and shared diagnosis skills. Diagnosis
+is persisted evidence, not an untracked conversation paragraph. Python owners
+execute the declared features; the agent cannot redefine sampling or admission.
+See [strategy interfaces and constraints](strategy-features.md).
+
+With multiple caller-authorized `strategies.choices`, the optimizer calls
+`select_strategy(strategy_id, reason)` after baseline measurement. Each candidate
+records its exact feature choice; earlier decisions are not reclassified when
+the choice changes. Population, budgets, task set and evaluation bindings remain
+shared. A measured repair boundary can switch choices while retaining the original
+comparison parent, batch, checks and component scope.
 
 These runtime Skills are package resources, separate from developer instructions
 under `.agents/skills/`. `alphahebe.skills.load_skill(name)` returns the exact
@@ -44,9 +48,10 @@ tools, ambient project instructions, or arbitrary plugin extensions.
 | `evaluate_candidate` | Independent execution of the specified artifact on the configured training set. |
 | `compare_candidates` | Matched per-task and aggregate deltas; no model-assigned score. |
 | `finish` | Request a measured search result; this is not deployment or promotion. |
+| `select_strategy` (multiple choices only) | Select an exact caller-authorized feature choice; record why and when. |
 
 The usual sequence is baseline evaluation, parent inspection, diagnosis,
-proposal, evaluation, comparison, and another method-directed step or finish.
+proposal, evaluation, comparison, and another feature-directed step or finish.
 Malformed proposals, failed evaluations, ties, and measured zeros are distinct
 outcomes. Unknown completion must not be treated as an unexecuted operation and
 blindly retried. An optimization smoke run requires an actually evaluated,
@@ -54,7 +59,162 @@ distinct non-baseline candidate; merely evaluating and returning the baseline
 does not demonstrate that the optimization path works. A completed search may
 nevertheless retain the baseline when its measured proposals do not improve it.
 
-## What “GEPA” means in this first version
+## Coverage, epoch sampling and lineage merge capabilities
+
+Pass explicit `WorkflowFeatures` and `batch_config=BatchSearchConfig(...)` to
+`AgentWorkflowOptimizer`. Coverage, epoch sampling and merge capabilities reuse
+fixed upstream helpers from commit `0632cdb5dcc052e690eab439e1b4a7e3e9cfe407`
+through the optional backend, rather than running a native optimizer loop.
+Pi executes the packaged Skill and performs reflection. The tools implement:
+
+- One shared seeded RNG, epoch-shuffled minibatches including repeated padding
+  IDs, native coverage-weighted Pareto parent selection and round-robin (or all)
+  component selection.
+- Fresh parent and proposal execution on the same ordered training minibatch;
+  strict improvement admits a reflection proposal. Full selection scores update
+  the population **after** admission, even if its aggregate score decreases.
+- Optional scheduled, common-ancestor component merges, native selection-subset
+  sampling, non-strict comparison against both parents, and two-parent lineage.
+- Final choice by full selection mean. Selection raw evidence is excluded from
+  reflection; independent promotion remains outside search authority.
+
+`train_ids` and `selection_ids` may refer to the same examples when that is the
+experiment contract. They are not automatically split. Scores are finite,
+higher-is-better, and aggregated as an unweighted mean. Weighted/class-balanced
+objectives must be explicitly represented by the authorized evaluator contract,
+not silently substituted for the paired GEPA objective.
+
+Compose existing per-example collectors with the generic batch adapter:
+
+```python
+from alphahebe.control.batching import TaskBatchCollector
+from alphahebe.optimizer.batched import BatchSearchConfig
+from alphahebe.optimizer.features import parse_features
+
+# Each value is (existing_leaf_collector, authorized_training_projection).
+# A projection accepts ExecutionEvidence and supplies necessary input, target,
+# prediction and diagnostic context. Selection projections are never invoked.
+batches = TaskBatchCollector(
+    {"train": train_collectors, "selection": selection_collectors},
+    identity=evaluator_and_dataset_identity,
+)
+config = BatchSearchConfig(
+    train_ids=tuple(train_collectors),
+    selection_ids=tuple(selection_collectors),
+    reflection_minibatch_size=3,
+)
+# Choose capabilities explicitly rather than a method name.
+features = parse_features({
+    "mutation": {"component_selection": "round_robin", "rotate_cursor": True},
+    "search": {"parent_selection": "coverage", "batch_sampling": "epoch-shuffled",
+               "frontier_reduction": True, "admission": "strict-improvement", "merge": True},
+})
+# AgentWorkflowOptimizer(..., features=features, batch_config=config, feedback=batches.feedback,
+#                        feedback_identity=batches.identity)
+# Controller search_collector: batches (or repository/journal wrappers around it).
+# Controller promotion_collector: your existing separate promotion collector.
+```
+
+The wrapper records ordered batch IDs, per-occurrence scores and evidence
+references. Repeated IDs cause repeated execution. Resume checks ordered scores,
+not merely an equal mean. A complete method journal can replay completed batch
+records. Agent-controlled search now saves each tool and measurement separately;
+interrupted sessions reconstruct the committed search state and, with a
+checkpointed runtime, continue the saved conversation. A measurement with unknown
+completion still requires a verified execution receipt, not an automatic rerun.
+See [the recovery contracts](../../alphahebe/optimizer/README.md).
+
+When batch leaves own the durable journals, `TaskBatchCollector.reconcile` peeks
+at every ordered occurrence before consuming any receipt. Repeated occurrences
+on one leaf use its `reconcile(..., consume=False, offset=N)` contract. Consumption
+restores leaf evidence caches and rebuilds the authorized training projection;
+selection projections remain disabled. Leaves without that recovery contract or
+without a complete batch of receipts leave the dispatch unresolved.
+
+Feedback projections may enrich diagnostics, but cannot replace canonical batch
+IDs, scores or evidence references, even when the aggregate mean is unchanged.
+The classic workflow identity is `alphahebe.agent-workflow.v9`, additionally bound
+to `durable_controller_protocol=tool-receipts-v1`. Earlier whole-session journals
+cannot be resumed by silently inventing missing controller checkpoints.
+Pre-v9 runs retain their frozen code: the v9 merge ordering, ancestor weights and
+frontier-selection semantics cannot be applied to an old active journal.
+
+## Target neutrality and implementation-source acceptance
+
+AlphaHebe optimizes provider-owned artifacts through adapters; neither
+AlphaApollo nor a particular evaluation application is a required target.
+Core search, diagnosis and promotion do not import consumer code. AlphaApollo
+remains an optional model-training backend, not the definition of model
+optimization. A new model backend supplies the existing model-learning contracts;
+a new harness supplies artifact materialization, execution and authorized
+feedback. Dataset fields, labels, business metrics and component names stay in
+the caller's composition. This does not mean every runtime is supported without
+writing an adapter. [Diagnosed model optimization](diagnosed-model-optimization.md)
+now exposes bounded SFT/GRPO recipes through a separate model-candidate branch.
+
+Pi preflight validates the selected Node executable against the SDK's minimum
+`22.19.0` requirement before starting a model session. Installing a suitable Node
+inside an environment does not change a system `node` selected by PATH; bind the
+intended executable explicitly through `PiOptimizerConfig.node` when needed.
+
+`DockerSourceRunner` is an additional Python multi-file runtime adapter. It
+accepts a normalized relative `.py` source mapping, a fixed entrypoint/function
+and public executor input. It reuses the resource-enforced offline container
+runner: no host source execution, credentials, host mounts or Docker socket are
+available to the candidate. Output and optional traces remain untrusted;
+scoring happens outside the candidate. Use `SourceMutationPolicy` to keep the
+entrypoint and evaluator immutable and explicitly authorize editable modules.
+This adapter does not change the separate JS/TS native-harness support claims.
+
+For a public constructed mechanism check with a real optimizer model:
+
+```bash
+python examples/pi_source_modules.py \
+  --output /tmp/hebe-source-smoke-unique \
+  --image sha256:<local-python-image-id> \
+  --provider openai-codex --model <authorized-model> \
+  --sdk-path /path/to/pi-coding-agent \
+  --codex-auth-file /path/to/private/auth.json
+```
+
+The optimizer can change both workflow control flow and a called tool's Python
+implementation. The example independently scores actual container outputs,
+retains source digests/trajectories, and requires both modules to change and pass
+separate promotion inputs. This is a small arithmetic harness (not a target LLM
+or a scientific benchmark); its purpose is to demonstrate source changes execute.
+For a deterministic live-container regression without model calls:
+
+```bash
+ALPHAHEBE_SOURCE_TEST_IMAGE=sha256:<local-python-image-id> \
+  python -m pytest tests/alphahebe/integrations/test_container_source.py
+```
+
+`TrialBudget` counts batch evaluator calls, not individual examples: baseline
+costs one; reflection normally costs parent + proposal + full selection, with
+the last omitted after rejection. Start reserves three remaining calls (also
+for merges, which use two); this is a conservative controller budget boundary,
+not upstream's metric-call stopping policy. Records expose actual occurrence
+counts as `metric_calls`. `use_merge=True` is explicit here; upstream defaults
+to disabled merging. Perfect-batch skipping is configurable and off by default.
+
+`method="auto"` can switch only between completed iterations. GEPA uses
+`begin_iteration`; Meta-Harness uses `begin_parent_iteration({parent_id})`, retaining
+its ability to choose a non-best admitted parent and change all allowed modules.
+This hybrid search is not described as an unchanged native GEPA run.
+
+The differential regression in `test_gepa_alignment.py` runs the pinned native
+engine as a **test oracle** and checks every candidate/batch execution, merge
+parents and selected result against the Skill tools. It does not prove identical
+model wording, every optional upstream strategy, or benchmark quality. Add
+`--gepa-classic` to the Circle Packing/ALE CLI with `--method gepa` or `auto`
+to enable the profile. These single-task examples use batch size one; ALE's
+public seed aggregate is one task observation, not seed-level minibatching.
+Multi-component merge coverage is tested by the differential regression, not
+claimed from a one-file benchmark. `--iterations` allocates `1 + 3*N` batch
+calls, not an exact iteration stop (rejections can leave room for more steps).
+Do not report older smoke runs as validation of this profile.
+
+## Legacy full-envelope compatibility (no `gepa_config`)
 
 This implementation is an **agent-driven, full-batch, no-merge GEPA variant**.
 It retains evidence-based reflection, a measured candidate population,
@@ -110,6 +270,15 @@ Component names, input fields, objectives, and mutation surfaces come from the
 integration. No evaluator-specific diagnosis, scoring rule, or server path belongs
 in the shared Skills. An unavailable evidence field is an interface gap to report,
 not permission to add implementation inside the consumer project.
+
+For a provider that stores one role prompt as a versioned artifact,
+`PromptFileAdapter` and `PromptWorkflowAdapter` bridge its existing read,
+validation, and materialization methods into controlled Workflow search.
+They do not own the provider's scorer or case format. If its evidence collector
+lacks the optional `timeout_s` parameter, `PostcheckDeadlineCollector` provides
+an explicit compatibility boundary. Its deadline is checked only after the
+provider call returns; it does **not** interrupt a blocked call and must not be
+reported as a hard execution timeout.
 
 Real case data, labels, evidence, and run-derived reports belong in the authorized
 run directory. Do not package them with Skills or publish them to a code-hosting
@@ -172,6 +341,15 @@ task/scorer bindings, and evaluation budgets remain outside the mutable document
 Embedding a complete solver or a memorized task answer in prompt text is not a
 valid demonstration of harness improvement. Review the measured candidate as well
 as its JSON shape: schema validation alone cannot establish semantic compliance.
+
+The separate native-source path can change explicitly allowlisted JS/TS target
+extension files, including modules that hold a target's prompt, workflow, or
+tool handlers. `SourceFileAdapter` exposes only those files to the optimizer;
+`HarnessSourceDianaExecutor` exports the versioned candidate into Diana's
+isolated target container. Entrypoint, image, dependencies, model, credentials,
+and evaluator bindings remain fixed. A multi-module boundary test verifies
+candidate files reach that executor while unlisted files remain unchanged;
+it is not a live claim that any particular tool implementation improved.
 
 The optimizer and target are separate Pi sessions with separate context. The
 target does not load optimization Skills, candidate-population history, diagnoses,
@@ -296,6 +474,10 @@ python examples/pi_circle_packing.py \
 
 Run the same command with `--method meta-harness` and a different, new output
 directory to exercise Meta-Harness under the same benchmark conditions. The
+`--method auto` option lets the optimizer select and switch between those two
+Harness Skills in one run. Supply at least two candidate iterations to exercise
+an actual switch; search history records the method used for each proposal.
+The
 output directory must be outside Git checkouts; export-location validation runs
 before evaluation to avoid discovering that restriction after paid work. Use
 `--node /absolute/path/to/node` and `--sdk-path
@@ -369,8 +551,8 @@ Check three different things separately:
    eligible final selection. A scripted fake session is useful for deterministic
    regressions but is not a live model acceptance run.
 
-Each Skill's `evals/evals.json` provides two behavioral tasks and objective
-assertions. They are evaluation definitions, not stored passing results. Run
+Packaged `evals/evals.json` files describe behavioral tasks and objective
+expectations. They are evaluation definitions, not stored passing results. Run
 these with a real tool-backed session and inspect the transcript before claiming
 the Skill improved behavior. GEPA tie handling, population parent selection,
 missing evidence, authorized training supervision, and embedded malicious trace
@@ -406,7 +588,8 @@ digests, resource limits, and independent comparison outcomes.
 
 The declarative target-harness path is narrower than issue #17's proposed
 allowlisted Target Pi extension-source mutation. It does not execute generated
-extensions in a process holding model credentials. Existing SFT/GRPO interfaces
-also remain separate: this Pi optimizer does not yet expose their full Model Tool
-loop or automatically choose between model and harness optimization. These limits
+extensions in a process holding model credentials. The separate `AgentModelOptimizer` exposes diagnosed SFT/GRPO Model Tools and
+independent promotion through `ModelOptimizationController.optimize`. The caller
+still chooses the target branch; the optimizer does not automatically route between
+model and harness optimization. These limits
 must remain explicit; a Circle Packing smoke does not close the whole issue.

@@ -9,8 +9,11 @@ from alphahebe.integrations.source import SourceMutation
 
 
 class SourceFileAdapter:
-    def __init__(self, materializer):
+    def __init__(self, materializer, validate_candidate=None):
         self.materializer = materializer
+        if validate_candidate is not None and not callable(validate_candidate):
+            raise TypeError("validate_candidate must be callable")
+        self._validate_candidate = validate_candidate
         if any(s.operation != "replace_file" for s in materializer.policy.allowed_selectors):
             raise ValueError("File search requires replace_file selectors")
 
@@ -20,7 +23,9 @@ class SourceFileAdapter:
         # the complete tree for execution and reconstruction.
         return {
             selector.path: candidate.files[selector.path].decode("utf-8")
-            for selector in self.materializer.policy.allowed_selectors
+            for selector in sorted(
+                self.materializer.policy.allowed_selectors, key=lambda item: item.path
+            )
         }
 
     def candidate_digest(self, candidate):
@@ -63,4 +68,11 @@ class SourceFileAdapter:
                 raise CandidateValidationError(str(exc)) from exc
         if self.candidate_digest(candidate) == self.candidate_digest(parent):
             raise CandidateValidationError("Proposal did not change its parent")
+        if self._validate_candidate is not None:
+            try:
+                self._validate_candidate(candidate)
+            except CandidateValidationError:
+                raise
+            except (ValueError, TypeError, KeyError) as exc:
+                raise CandidateValidationError(str(exc)) from exc
         return candidate

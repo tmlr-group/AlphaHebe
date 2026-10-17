@@ -10,6 +10,36 @@ from typing import Any
 from alphahebe.evidence.execution import ExecutionEvidence
 
 
+def training_rationale(
+    record: Mapping[str, Any], *, field: str, source: str, record_id: str
+) -> dict[str, Any]:
+    """Project a caller-authorized annotation, preserving its exact text.
+
+    The composition must join by verified task identity and attach this only to
+    training feedback after target execution, never to public task inputs.
+    ``source`` should identify the immutable dataset/version. This function does
+    not grant access to a dataset or decide whether its annotation is correct.
+    Missing annotations remain explicit; malformed annotations fail loudly.
+    """
+    if not isinstance(record, Mapping):
+        raise TypeError("annotation record must be a mapping")
+    for name, value in (("field", field), ("source", source), ("record_id", record_id)):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} must be nonempty")
+    text = record.get(field)
+    if text is not None and not isinstance(text, str):
+        raise TypeError("training rationale must be text or null")
+    status = "missing" if text is None else "present" if text.strip() else "empty"
+    return {
+        "schema": "alphahebe.training-rationale.v1",
+        "status": status,
+        "text": text,
+        "source": source,
+        "source_field": field,
+        "record_id": record_id,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class SearchTrialFeedback:
     """The deliberately narrow result exposed to an optimizer."""
@@ -52,4 +82,4 @@ class SearchTrialFeedback:
         )
 
 
-__all__ = ["SearchTrialFeedback"]
+__all__ = ["SearchTrialFeedback", "training_rationale"]

@@ -1,5 +1,6 @@
 """Offline contract tests for evaluator-owned benchmark plugins."""
 
+import json
 import subprocess
 import sys
 import time
@@ -381,8 +382,146 @@ def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
     assert invalid.score < 0
 
 
+def test_ale_minimization_never_rewards_missing_accepted_cases():
+    accepted = SimpleNamespace(judge_result=SimpleNamespace(value="ACCEPTED"))
+    wrong = SimpleNamespace(judge_result=SimpleNamespace(value="WRONG_ANSWER"))
+
+    def result(cases, absolute):
+        return SimpleNamespace(
+            overall_judge_result=SimpleNamespace(
+                value="ACCEPTED" if all(case is accepted for case in cases) else "WRONG_ANSWER"
+            ),
+            allow_score_non_ac=True,
+            overall_absolute_score=absolute,
+            case_results=cases,
+        )
+
+    full, _ = ale_bench._public_search_reward(
+        result([accepted, accepted], 100),
+        score_type="minimize",
+        public_seed_count=2,
+        failure_score=-1000,
+    )
+    partial, _ = ale_bench._public_search_reward(
+        result((accepted, wrong), 1),
+        score_type="minimize",
+        public_seed_count=2,
+        failure_score=-1000,
+    )
+    none, _ = ale_bench._public_search_reward(
+        result([wrong, wrong], 0),
+        score_type="minimize",
+        public_seed_count=2,
+        failure_score=-1000,
+    )
+    assert full > partial >= 0 > none
+
+
+def test_ale_official_session_failure_is_not_a_measured_candidate(monkeypatch):
+    from alphadiana.benchmarks.base import BenchmarkTask
+
+    def failed_start(**_kwargs):
+        raise OSError("docker down")
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=failed_start), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_failure",
+        "Public problem",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "maximize",
+            "public_seed_count": 1,
+            "public_seeds_digest": ale_bench._digest_values([1]),
+            "private_seeds_digest": ale_bench._digest_values([2]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+    with pytest.raises(ale_bench.ALEBenchEvaluationError, match="official|Official"):
+        scorer.score(task, response("int main() { return 0; }"))
+
+
+def test_ale_training_feedback_exposes_public_verdict_only(tmp_path):
+    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+
+    reference = "diana://" + "a" * 32
+    result_dir = tmp_path / ("a" * 32)
+    result_dir.mkdir()
+    (result_dir / "result.json").write_text(
+        json.dumps(
+            {
+                "runtime": {"pinned": True},
+                "records": [
+                    {
+                        "task_id": "ale_bench_public",
+                        "sample_index": 0,
+                        "problem": "public statement",
+                        "predicted": "source code",
+                        "trajectory": [{"role": "assistant", "content": "source code"}],
+                        "score": 0.5,
+                        "score_metadata": {
+                            "evaluation_mode": "public",
+                            "judge_result": "ACCEPTED",
+                            "absolute_score": 10,
+                            "score_type": "maximize",
+                            "private_seeds": [99],
+                        },
+                    }
+                ],
+            }
+        )
+    )
+    evidence = SimpleNamespace(
+        artifact_digest="b" * 64,
+        score=0.5,
+        rewards=(0.5,),
+        trajectory_refs=(reference,),
+    )
+    collector = SimpleNamespace(authority="search", evidence={"C0": evidence})
+    executor = SimpleNamespace(
+        root=tmp_path,
+        runtime={"pinned": True},
+        envelope=EvaluationEnvelope(
+            {
+                "benchmark_name": "ale_bench",
+                "scorer_name": "ale_bench",
+                "scorer_config": {"evaluation_mode": "public"},
+            }
+        ),
+    )
+    projector = ale_bench.ALEBenchTrainingFeedback(collector, executor)
+    feedback = projector(SimpleNamespace(candidate_id="C0", artifact_digest="b" * 64, score=0.5))
+    assert feedback["per_task"] == {"ale_bench_public": 0.5}
+    assert feedback["examples"][0]["judge_result"] == "ACCEPTED"
+    assert "private_seeds" not in json.dumps(feedback)
+    assert "source code" not in json.dumps(feedback)
+
+    executor.envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "ale_bench",
+            "scorer_name": "ale_bench",
+            "scorer_config": {"evaluation_mode": "private"},
+        }
+    )
+    with pytest.raises(ValueError, match="public"):
+        ale_bench.ALEBenchTrainingFeedback(collector, executor)
+
+
 def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
-    result_module = pytest.importorskip("ale_bench.result")
+    try:
+        result_module = pytest.importorskip("ale_bench.result")
+    except OSError as exc:
+        pytest.skip(f"ALE-Bench native Cairo dependency is unavailable: {exc}")
     accepted_case = result_module.CaseResult(
         judge_result=result_module.JudgeResult.ACCEPTED,
         message="",
@@ -457,7 +596,8 @@ def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
     assert accepted.metadata["relative_score"] is None
     assert accepted.metadata["absolute_score"] == 12
     assert not partial.correct
-    assert partial.score == accepted.score
+    assert 0 < partial.score < 0.5 < accepted.score
+    assert partial.metadata["absolute_score"] == 12
     assert partial.metadata["allow_score_non_ac"] is True
 
 

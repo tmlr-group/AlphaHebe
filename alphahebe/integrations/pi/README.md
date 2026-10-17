@@ -7,6 +7,7 @@ The supplied method and diagnosis Skills are fully inlined into the controlled
 system prompt. Their exact content hashes, active tools, resolved model, finalized
 messages and usage are recorded. No ambient skills, extensions, project files,
 settings or saved conversation are discovered.
+`checkpoint.py` validates saved message and receipt state without starting Node.
 
 Install Node.js >=22.19 and the exact SDK dependency in this directory:
 
@@ -28,6 +29,8 @@ Configure an explicit provider/model and exactly one credential source:
 - `codex_auth_file`: an explicitly authorized Codex auth file, only for the builtin
   `openai-codex` provider. The adapter reads its access token and requires its JWT
   expiry to cover the whole session deadline plus Pi's five-minute refresh margin.
+  When the session has no whole-run deadline, the preflight covers the next model
+  request plus that margin; it cannot promise that the token lasts indefinitely.
   An access-only, read-only OAuth credential store refuses refresh and mutation.
   It never copies/uses a refresh token,
   refreshes the login, or writes the user's credential store. Expired credentials
@@ -38,7 +41,7 @@ Configure an explicit provider/model and exactly one credential source:
 compatible endpoints, defaulting there to 16,384 and 128,000. Explicit overrides
 for builtin providers are rejected: the pinned Codex transport does not transmit
 an output-token cap. Builtin provider limits remain those of the SDK/service;
-the adapter's wall-clock timeout still applies.
+the adapter's configured whole-session timeout still applies.
 
 The tool allowlist is checked against Pi's **actual** active tools before the
 first model request. Builtin shell/filesystem tools cannot be granted through this
@@ -47,13 +50,84 @@ SDK code. Model transport still requires network access. Candidate execution nee
 the evaluator's independent isolation, not this subprocess working directory.
 
 Controller callbacks execute synchronously and must enforce their own execution
-deadlines. A session timeout kills the Pi process group but does not pretend a
+deadlines. `request_timeout_seconds` (default 300) configures the pinned SDK's
+actual `retry.provider.timeoutMs` and HTTP idle timeout. It bounds provider
+requests rather than Python tool execution; provider transport semantics still
+apply. `timeout_seconds` separately bounds the whole Pi subprocess session and
+may be `None` to remove that deadline. A session timeout kills the Pi process group but does not pretend a
 Python callback was safely cancelled. Tool-call events are delivered to the
 journal callback before controller side effects. Any exception aborts the session;
 the caller must use its durable journal to decide whether a retry is safe.
 
-Automatic Pi retries and compaction are disabled so failed calls and discarded
-context cannot silently change the experiment. A custom endpoint without pricing
+## Durable optimizer sessions
+
+`run()` retains its fresh-session contract. `run_durable()` accepts the same
+arguments plus `checkpoint` and a required synchronous `on_checkpoint` callback.
+The callback receives a JSON-serializable `alphahebe.pi-session.v1` snapshot and
+must durably save it before returning. A callback failure stops the session.
+Snapshots contain finalized authorized messages, tool intents and result receipts
+by call ID; they are bound to the exact runtime, prompt, system prompt, skills and
+tool declarations. A changed binding is refused before any model request.
+The provider session ID is preserved. Durable sessions use one stable logical cwd
+label in the SDK's rendered prompt; actual process and auth paths remain in their
+private temporary directory. The rendered system prompt hash is checked on reopen.
+Receipts retain both the model's raw arguments and the SDK-validated arguments
+actually given to the handler, since the pinned SDK can coerce schema values.
+
+The bridge restores finalized context through the pinned `SessionManager`,
+finishes an interrupted tool round in its original order, then continues without
+adding the initial prompt again. Tool intent is saved before Python execution;
+its result is saved before Pi receives its ACK. An existing result receipt is
+reused without calling the Python handler. If a finalized tool result or final
+answer was already saved, no completed tool or model turn is repeated. A completed
+snapshot returns its saved answer and usage after binding/receipt validation,
+without requiring Node, the SDK installation, or a still-valid credential. Interrupted
+model requests have no finalized response and can be requested again. Failed
+responses remain in the snapshot but are left out of the retry's model context.
+Durable usage counts all finalized assistant responses, including these failures,
+instead of only the retry's live SDK context. A request killed before a finalized
+response has unknown usage; the adapter cannot invent its cost or token count.
+`PiSessionInterrupted` also inherits the provider-neutral `OptimizerSessionInterrupted`
+and existing `PiSessionError`. It marks an initialized bridge disconnect or a
+recognizable transient provider timeout/connection/408/429/5xx failure. The pinned
+SDK only preserves provider errors as text, so unknown failures remain fatal.
+An identifiable leading HTTP status takes precedence over message text: only
+408/429 or 5xx are retryable, never a 400/401 whose body happens to mention
+"500 tokens" or "timeout". Without a status, recognizable connection/timeout
+text is the fallback.
+Authentication, configuration, checkpoint, allowlist and controller errors are
+not marked retryable. The outer controller owns the bounded recovery policy;
+there are still no hidden SDK/provider retries.
+
+There is a deliberate boundary: if a tool changed the outside world and died
+before its result receipt was saved, the adapter cannot know whether it completed.
+The controller handler must reconcile its own durable operation receipt and resume
+the operation safely. This is not a claim of exactly-once external execution.
+The callback may attach an opaque `controller_cursor` to align the transcript
+with the controller's tool ledger; Pi preserves it but does not interpret it.
+Candidate pools, RNG state, admission decisions, measurements and experiment
+budgets remain AlphaHebe controller state, not Pi session state. Keep both stores
+in the authorized run location; neither is GitHub material.
+
+This capability uses the existing `pi-coding-agent@0.85.1` dependency. It does not
+adopt the separate experimental `pi-durable` runtime or upgrade the SDK.
+
+Automatic Pi retries remain disabled. Callers can explicitly enable native
+compaction with `auto_compaction=True` and optionally set a positive
+`max_request_bytes`. The byte budget is a caller policy, not a claimed provider
+limit: it checks the actual serialized provider payload before transport and asks
+Pi's native overflow recovery to compact it. If even the summary request or
+irreducible input is too large, the session fails rather than sending it or
+silently dropping evidence. Native token-based compaction stays enabled too.
+
+Durable snapshots preserve the full recorded messages and tool receipts alongside
+Pi's native session entries, including compaction summaries and kept boundaries.
+Restore loads those entries instead of replaying the full transcript into active
+context. Compaction events and summary usage remain auditable. Changing this
+policy changes session identity; an old experiment needs an explicitly verified
+recovery/migration, not a weakened identity check or a fresh baseline run.
+
+A custom endpoint without pricing
 reports `reported_cost: null`, not zero dollars. Builtin prices are SDK catalog
 estimates, not billing receipts. Session events can contain authorized training
 data and must remain in the configured protected run store, never in GitHub.
