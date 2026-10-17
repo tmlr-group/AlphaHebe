@@ -1,3 +1,5 @@
+import copy
+
 import pytest
 
 from alphahebe._internal.json_file import digest
@@ -94,6 +96,107 @@ def test_callback_exception_is_not_swallowed():
         make(execute).measure({}, ("0",), execution_id="v", timeout_s=1)
 
 
+@pytest.mark.parametrize(
+    "evidence", [{"id": "observed"}, {}, [], [1, "fact"], "reply", 7, False, None]
+)
+def test_compact_feedback_preserves_generic_json_without_inventing_trace(evidence):
+    from alphahebe.evidence.changes import compare_execution_steps
+
+    runner = make(lambda *a, **k: {"prediction": "a", "evidence": evidence}, repeats=1)
+    measured = runner.run(
+        {}, candidate_id="parent", parent_id=None, timeout_s=1, batch=SearchBatch("train", ("0",))
+    )
+    original = copy.deepcopy(dict(measured.diagnostics))
+    projected = compact_classification_feedback(measured)
+    row = projected["examples"][0]
+    assert row["executions"][0] == {"prediction": "a", "evidence": {"observation": evidence}}
+    assert "results" not in row["summary"]
+    assert row["public_input"] == {"input": 0}
+    assert row["target"] == "a"
+    assert row["training_guidance"] == {"human_rationale": "private-note"}
+    assert row["agreement"] == 1
+    assert compare_execution_steps(row, row, {})["comparable"]
+    assert projected["evidence_ids"] == ["parent/occurrence-0"]
+    assert dict(measured.diagnostics) == original
+    row["executions"][0]["evidence"]["detached"] = True
+    assert dict(measured.diagnostics) == original
+    selection = compact_classification_feedback(
+        runner.run(
+            {},
+            candidate_id="selection",
+            parent_id=None,
+            timeout_s=1,
+            batch=SearchBatch("selection", ("0",)),
+        )
+    )
+    assert "examples" not in selection
+    assert "private-note" not in str(selection)
+
+
+@pytest.mark.parametrize("evidence", [{"result": None}, {"calls": []}])
+def test_compact_feedback_keeps_partial_structured_evidence_explicit(evidence):
+    measured = make(lambda *a, **k: {"prediction": "a", "evidence": evidence}, repeats=1).run(
+        {}, candidate_id="parent", parent_id=None, timeout_s=1, batch=SearchBatch("train", ("0",))
+    )
+    projected = compact_classification_feedback(measured)
+    row = projected["examples"][0]
+    assert row["executions"][0]["evidence"] == evidence
+    assert ("results" in row["summary"]) == ("result" in evidence)
+    if "result" in evidence:
+        assert row["summary"]["results"] == [None]
+
+
+def test_compact_feedback_retains_partial_call_facts_without_request_duplicates():
+    evidence = {
+        "calls": [{"id": "partial-call", "messages": ["rendered input"]}, "opaque-call"],
+        "metadata": {"trace_id": "observed"},
+    }
+    measured = make(lambda *a, **k: {"prediction": "a", "evidence": evidence}, repeats=1).run(
+        {}, candidate_id="parent", parent_id=None, timeout_s=1, batch=SearchBatch("train", ("0",))
+    )
+    projected = compact_classification_feedback(measured)["examples"][0]
+    assert projected["executions"][0]["evidence"] == {
+        "calls": [{"observation": {"id": "partial-call"}}, {"observation": "opaque-call"}],
+        "observation": {"metadata": {"trace_id": "observed"}},
+    }
+    assert "rendered input" not in str(projected)
+    retained = compact_classification_feedback(measured, retain_call_inputs=True)["examples"][0]
+    assert retained["executions"][0]["evidence"]["calls"][0]["request"] == {
+        "messages": ["rendered input"]
+    }
+    assert measured.diagnostics["examples"][0]["executions"][0]["evidence"] == evidence
+
+
+def test_compact_feedback_keeps_mixed_repeat_results_and_generic_repair_paths():
+    from alphahebe.evidence.repair import assess_checks, bind_checks
+
+    def execute(candidate, public, *, execution_id, timeout_s):
+        evidence = {"result": None} if execution_id.endswith("repeat-0") else {"id": "observed"}
+        return {"prediction": "a", "evidence": evidence}
+
+    measured = make(execute, repeats=2).run(
+        {}, candidate_id="parent", parent_id=None, timeout_s=1, batch=SearchBatch("train", ("0",))
+    )
+    projected = compact_classification_feedback(measured)
+    row = projected["examples"][0]
+    assert "results" not in row["summary"]
+    assert row["executions"][0]["evidence"] == {"result": None}
+    assert row["executions"][1]["evidence"] == {"observation": {"id": "observed"}}
+    checks = bind_checks(
+        [
+            {
+                "evidence_id": "parent/occurrence-0",
+                "kind": "preserve",
+                "path": ["executions", "1", "evidence", "observation", "id"],
+                "expected": "observed",
+            }
+        ],
+        projected,
+        projected["evidence_ids"],
+    )
+    assert assess_checks(checks, projected)["status"] == "passed"
+
+
 def test_compact_feedback_preserves_repair_contract_without_transport_duplicates():
     from alphahebe.evidence.repair import assess_checks, bind_checks, compare_training_outputs
 
@@ -153,6 +256,8 @@ def test_compact_feedback_preserves_repair_contract_without_transport_duplicates
     assert compact_call["response"] == {"decision": "a"}
     assert compact_call["raw_output"] == "exact output"
     assert compact_call["response_text"] == "actual reason"
+    assert "request" not in compact_call
+    assert before["examples"][0]["summary"]["results"] == [{"conclusion": "a"}]
     assert before["examples"][0]["training_guidance"]["human_rationale"] == "private-note"
     selection = compact_classification_feedback(
         runner.run(

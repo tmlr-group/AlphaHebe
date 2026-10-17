@@ -5,6 +5,14 @@ requested task occurrence `repeats` times, without reusing model outcomes. Each
 callback receives only candidate source and a deep copy of the public input;
 private labels and human guidance join the feedback after execution.
 
+The classification pipeline's default `classification-compact.v2` projection
+accepts generic JSON evidence under `executions[].evidence.observation`.
+Structured `result` and `calls` fields remain available when supplied; absent
+fields are not replaced with fabricated results or traces. `summary.results`
+appears only when every repeat supplies a result, including an explicit null.
+Service-call inputs are omitted by default and can be retained explicitly with
+`retain_call_inputs=True`; other transport schemas need a caller-owned projection.
+
 The callback must return a valid class prediction and actual execution evidence,
 enforce the supplied timeout, and persist request/result records under its unique
 execution ID. Exceptions and malformed results abort the measurement; partial

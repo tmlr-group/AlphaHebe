@@ -19,6 +19,64 @@ from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.runs.search_journal import SearchJournal
 
 
+def _compact_execution_evidence(evidence, *, retain_call_inputs):
+    if not isinstance(evidence, dict) or not {"calls", "result"} & evidence.keys():
+        # Keep the outer evidence a mapping for diagnosis consumers without
+        # claiming that arbitrary JSON contains model results or service calls.
+        return {"observation": copy.deepcopy(evidence)}
+    remaining = dict(evidence)
+    projected = {}
+    if "result" in remaining:
+        projected["result"] = copy.deepcopy(remaining.pop("result"))
+    if isinstance(remaining.get("calls"), list):
+        calls = []
+        for call in remaining.pop("calls"):
+            if not isinstance(call, dict):
+                calls.append({"observation": copy.deepcopy(call)})
+                continue
+            compact = {
+                key: copy.deepcopy(call[key]) for key in ("service", "status") if key in call
+            }
+            if retain_call_inputs:
+                supplied = {
+                    key: copy.deepcopy(call[key])
+                    for key in ("messages", "request", "input", "payload")
+                    if key in call
+                }
+                if supplied:
+                    compact["request"] = supplied
+            for source, destination in (
+                ("result", "response"),
+                ("raw_output", "raw_output"),
+                ("text", "response_text"),
+            ):
+                if source in call:
+                    compact[destination] = copy.deepcopy(call[source])
+            other = {
+                key: copy.deepcopy(value)
+                for key, value in call.items()
+                if key
+                not in {
+                    "service",
+                    "status",
+                    "messages",
+                    "request",
+                    "input",
+                    "payload",
+                    "result",
+                    "raw_output",
+                    "text",
+                }
+            }
+            if other:
+                compact["observation"] = other
+            calls.append(compact)
+        projected["calls"] = calls
+    if remaining or not projected:
+        projected["observation"] = copy.deepcopy(remaining)
+    return projected
+
+
 def compact_classification_feedback(measured, *, retain_call_inputs=False):
     """Keep complete decision evidence without duplicating rendered transports.
 
@@ -26,7 +84,10 @@ def compact_classification_feedback(measured, *, retain_call_inputs=False):
     service traces. Reflection receives the public input, human-authorized
     guidance, predictions and model results. Repeated copies of rendered
     messages and service request payloads are replaced by their responses;
-    callers should bind this projection with an explicit identity.
+    callers should bind this projection with an explicit identity. Generic JSON
+    is retained under ``evidence.observation``. Missing ``calls`` or ``result``
+    fields stay absent; summary results are included only for complete coverage
+    of the repeats, without substituting null for a missing observation.
     """
 
     if type(retain_call_inputs) is not bool:
@@ -35,45 +96,24 @@ def compact_classification_feedback(measured, *, retain_call_inputs=False):
     examples = []
     for example in diagnostics.get("examples", []):
         predictions = [row["prediction"] for row in example["executions"]]
-        results = [copy.deepcopy(row["evidence"]["result"]) for row in example["executions"]]
         summary = {
             "task_id": example["task_id"],
             "target": example["target"],
             "training_guidance": copy.deepcopy(example["training_guidance"]),
             "agreement": example["agreement"],
             "predictions": predictions,
-            "results": results,
         }
-        executions = []
-        for row in example["executions"]:
-            calls = []
-            for call in row["evidence"]["calls"]:
-                compact = {"service": call["service"], "status": call["status"]}
-                if retain_call_inputs:
-                    supplied = {
-                        key: copy.deepcopy(call[key])
-                        for key in ("messages", "request", "input", "payload")
-                        if key in call
-                    }
-                    if supplied:
-                        compact["request"] = supplied
-                for source, destination in (
-                    ("result", "response"),
-                    ("raw_output", "raw_output"),
-                    ("text", "response_text"),
-                ):
-                    if source in call:
-                        compact[destination] = copy.deepcopy(call[source])
-                calls.append(compact)
-            executions.append(
-                {
-                    "prediction": row["prediction"],
-                    "evidence": {
-                        "calls": calls,
-                        "result": copy.deepcopy(row["evidence"]["result"]),
-                    },
-                }
-            )
+        executions = [
+            {
+                "prediction": row["prediction"],
+                "evidence": _compact_execution_evidence(
+                    row["evidence"], retain_call_inputs=retain_call_inputs
+                ),
+            }
+            for row in example["executions"]
+        ]
+        if all("result" in row["evidence"] for row in executions):
+            summary["results"] = [copy.deepcopy(row["evidence"]["result"]) for row in executions]
         examples.append(
             {
                 "task_id": example["task_id"],
