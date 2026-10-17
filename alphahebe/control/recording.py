@@ -39,6 +39,16 @@ class RepositoryEvidenceCollector:
     def collect(
         self, version: ArtifactVersion, candidate_id: str, *, timeout_s: float | None = None
     ) -> ExecutionEvidence:
+        return self._collect(version, candidate_id, timeout_s=timeout_s)
+
+    def collect_batch(self, version, candidate_id, *, batch, timeout_s=None):
+        if self._authority != "search":
+            raise ValueError("Batch selection is available only to search")
+        if not callable(getattr(self._collector, "collect_batch", None)):
+            raise TypeError("Wrapped collector does not support batch execution")
+        return self._collect(version, candidate_id, batch=batch, timeout_s=timeout_s)
+
+    def _collect(self, version, candidate_id, *, batch=None, timeout_s=None):
         deadline = Deadline(timeout_s)
         reservation = self._repository.reserve_execution(
             run_id=self._run_id,
@@ -47,6 +57,7 @@ class RepositoryEvidenceCollector:
                 **self._envelope,
                 "authority": self._authority,
                 "candidate_id": candidate_id,
+                **({"batch": asdict(batch)} if batch is not None else {}),
             },
             idempotency_key=f"{self._authority}:{candidate_id}:execution",
         )
@@ -61,7 +72,13 @@ class RepositoryEvidenceCollector:
             )
         self._execution_ids[candidate_id] = execution.execution_id
         try:
-            evidence = self._collector.collect(version, candidate_id, **deadline.kwargs())
+            evidence = (
+                self._collector.collect(version, candidate_id, **deadline.kwargs())
+                if batch is None
+                else self._collector.collect_batch(
+                    version, candidate_id, batch=batch, **deadline.kwargs()
+                )
+            )
             _validate_evidence_identity(evidence, version, candidate_id)
             evidence_ref = self._repository.store_execution_evidence(
                 execution.execution_id, asdict(evidence)

@@ -108,12 +108,13 @@ held-out promotion evidence. The private seed values are never copied into the
 task metadata; only their SHA-256 digest is recorded.
 
 Official public results do not contain relative scores. Public search rewards
-therefore use `overall_absolute_score`, whose ALE `Result` implementation
-already applies `allow_score_non_ac` and accepted-case partial-score rules. The
-per-seed absolute score is converted monotonically to a bounded
-higher-is-better reward: `x / (1 + x)` for maximization and `1 / (1 + x)` for
-minimization. Ineligible results and evaluator failures receive a configured
-finite negative score, so they cannot outrank any eligible finite result.
+use `overall_absolute_score` and the accepted-case count. Fully accepted
+submissions occupy the upper half of the bounded higher-is-better range;
+partially accepted submissions occupy the lower half according to coverage and
+score quality. A submission with no accepted cases receives the configured
+negative failure reward. This avoids treating a zero sum from failed cases as
+the best minimization result. Official evaluator infrastructure failures abort
+the trial instead of becoming a candidate reward.
 
 Diana math harnesses may normalize `AgentResponse.answer` to the last scalar or
 statement fragment in a long response. For this complete-program benchmark, an

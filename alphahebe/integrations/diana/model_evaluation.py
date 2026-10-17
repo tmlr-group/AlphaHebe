@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -85,6 +86,9 @@ class DianaModelEvaluator:
         }
 
     def collect(self, version: ArtifactVersion, candidate_id: str) -> ExecutionEvidence:
+        return self._evaluate(version, candidate_id)[0]
+
+    def _evaluate(self, version: ArtifactVersion, candidate_id: str):
         if self.repository.get_version(version.version_id) != version:
             raise ValueError("model version identity differs from the repository")
         payload = self.repository.load_payload(version.version_id)
@@ -149,7 +153,7 @@ class DianaModelEvaluator:
                     }
                 )
             ).hexdigest(),
-        )
+        ), result
 
     def replay(self, execution_id: str, *, idempotency_key: str) -> ExecutionEvidence:
         original = self.repository.get_execution(execution_id)
@@ -199,6 +203,51 @@ class DianaModelEvaluator:
             ),
         )
         return evidence
+
+
+class DianaModelSearchEvaluator(DianaModelEvaluator):
+    """Explicit training-only projection; never wrap a protected task envelope.
+
+    The caller authorizes ``project(records)`` and its immutable identity. It
+    returns only ``examples`` and ``evidence_ids`` for the fixed ordered tasks.
+    Raw native records stay in the evaluator; the optimizer reads this projection.
+    """
+
+    def __init__(
+        self, repository, output_root, envelope, *, project, projection_identity, **settings
+    ):
+        if (
+            not callable(project)
+            or not isinstance(projection_identity, dict)
+            or not projection_identity
+        ):
+            raise ValueError("Model search needs an authorized projection and identity")
+        canonical_bytes(projection_identity)
+        self.project = project
+        self.projection_identity = copy.deepcopy(projection_identity)
+        self._observations = {}
+        super().__init__(repository, output_root, envelope, **settings)
+
+    @property
+    def public_identity(self):
+        return {
+            **super().public_identity,
+            "authority": "search",
+            "projection": copy.deepcopy(self.projection_identity),
+        }
+
+    def collect(self, version, candidate_id):
+        evidence, result = self._evaluate(version, candidate_id)
+        if evidence.status == "complete":
+            projected = self.project(copy.deepcopy(result["records"]))
+            self._observations[candidate_id] = (evidence, copy.deepcopy(projected))
+        return evidence
+
+    def feedback(self, evidence):
+        saved, projected = self._observations[evidence.candidate_id]
+        if saved != evidence:
+            raise ValueError("Model search projection differs from its measured evidence")
+        return copy.deepcopy(projected)
 
 
 if __name__ == "__main__":

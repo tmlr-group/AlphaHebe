@@ -298,3 +298,15 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         assert receipt["cost"] == asdict(result.cost)
         if algorithm == "sft":
             assert receipt["selection"]["selected_count"] == 1
+
+
+def test_recipe_compatibility_preflight_never_starts_a_job(tmp_path, monkeypatch):
+    request, backend = request_and_backend(tmp_path)
+    monkeypatch.setattr(
+        jobs.subprocess, "Popen", lambda *a, **k: pytest.fail("Unexpected dispatch")
+    )
+    backend.validate_request(request)
+    incompatible = replace(request, algorithm="grpo", data_selection=None)
+    with pytest.raises(ValueError, match="GRPO supports only"):
+        backend.validate_request(incompatible)
+    assert not backend.root.exists()

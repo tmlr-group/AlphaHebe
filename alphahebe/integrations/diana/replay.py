@@ -105,13 +105,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--key", required=True)
     parser.add_argument(
+        "--target-config", type=Path, help="Private Pi target runtime binding for harness replay"
+    )
+    parser.add_argument(
         "--trust-source", action="store_true", help="Allow trusted local source; not an OS sandbox"
     )
     args = parser.parse_args(argv)
     repository = RunRepository(args.repository)
     original = repository.get_execution(args.execution_id)
     envelope = EvaluationEnvelope(**yaml.safe_load(args.evaluation.read_text()))
-    if "source_revision" in original.envelope:
+    if original.envelope.get("target_executor") == "pi_target_harness":
+        from alphahebe.integrations.diana.pi_target import PiTargetDianaExecutor
+        from alphahebe.integrations.pi import PiOptimizerConfig
+
+        if args.target_config is None:
+            raise ValueError("Pi target harness replay requires --target-config")
+        target = PiOptimizerConfig(**json.loads(args.target_config.read_text()))
+        executor = PiTargetDianaExecutor(
+            args.output,
+            envelope,
+            target=target,
+            execution_context=original.envelope["execution_context"],
+        )
+    elif "source_revision" in original.envelope:
         options = dict(original.envelope["source_policy"])
         options["allowed_selectors"] = frozenset(
             SourceSelector(**dict(item)) for item in options["allowed_selectors"]
@@ -130,6 +146,18 @@ def main(argv: list[str] | None = None) -> int:
                 materializer=materializer,
                 agent=original.envelope["source_agent"],
                 entrypoint=original.envelope["source_entrypoint"],
+            )
+        elif original.envelope.get("source_executor") == "benchmark_submission":
+            from alphahebe.integrations.diana.benchmarks.source_submission import (
+                SourceSubmissionDianaExecutor,
+            )
+
+            executor = SourceSubmissionDianaExecutor(
+                args.output,
+                envelope,
+                materializer=materializer,
+                source_file=original.envelope["source_entrypoint"],
+                trusted_source=args.trust_source,
             )
         else:
             executor = SourceDianaExecutor(
