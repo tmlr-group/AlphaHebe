@@ -129,6 +129,8 @@ def run_episode(
                 "chat_template_kwargs": {"enable_thinking": False},
             },
         }
+        if native_name == "pi":
+            config["context_window"] = settings["max_model_len"]
         if "system_prompt" in settings:
             config["system_prompt"] = settings["system_prompt"]
         try:
