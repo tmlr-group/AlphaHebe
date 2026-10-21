@@ -45,6 +45,11 @@ Do not install a floating PyPI or Git version of Diana over the pinned checkout:
 execution checks the imported package's exact Git revision and clean state.
 See [integration boundaries](docs/integration.md) for pin upgrades and limitations.
 
+The evaluator-owned [measurement agent](docs/measurement-agent.md) judges solver
+answers without receiving reference answers. Its Pi and direct-call paths share
+a strict binary protocol; execution and protocol failures remain invalid
+measurements with no score. HLE calibration evidence stays private.
+
 ## Run an offline optimization
 
 No model API key, GPU, paid endpoint or AlphaApollo checkout is required.

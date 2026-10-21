@@ -140,3 +140,31 @@ def test_alphahebe_does_not_name_target_native_types_or_combined_modules() -> No
 
     assert native_type_violations == []
     assert combined_names == []
+
+
+def test_measurement_contracts_do_not_require_optional_diana() -> None:
+    script = """
+import importlib.abc
+import sys
+
+class NoDiana(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "alphadiana" or fullname.startswith("alphadiana."):
+            raise ModuleNotFoundError("Diana is unavailable", name=fullname)
+
+sys.meta_path.insert(0, NoDiana())
+from alphahebe.integrations.diana.measurement import JudgmentRequest, project_observation
+from alphahebe.integrations.diana.measurement.contracts import JudgmentRequest as Contract
+request = JudgmentRequest(
+    dataset_revision="fixture-v1", task_id="sum", sample_index=0,
+    problem="2 + 2", answer_type="exactMatch", solver_final_answer="4",
+    solver_trajectory=(),
+)
+assert Contract.from_dict(request.to_dict()) == request
+assert callable(project_observation)
+assert not any(name == "alphadiana" or name.startswith("alphadiana.") for name in sys.modules)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=30
+    )
+    assert completed.returncode == 0, completed.stderr
