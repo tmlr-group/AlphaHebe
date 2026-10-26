@@ -1,6 +1,7 @@
 """Canonical history, condition-scoped scores and append-only artifact choices."""
 
 import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
@@ -440,3 +441,13 @@ def test_source_mode_only_changes_are_visible(repository):
     change = history.diff(versions[0].version_id, versions[1].version_id)["changes"][0]
     assert change["before_mode"] == 0o644 and change["after_mode"] == 0o755
     assert history.version(versions[1].version_id)["files"]["agent.py"]["mode"] == 0o755
+
+
+@pytest.mark.parametrize("score", [1e308, -1e308])
+def test_finite_repeated_scores_have_finite_json_serializable_mean(repository, score):
+    artifact = version(repository, "large-finite")
+    first = measure(repository, artifact, "first", score=score)
+    measure(repository, artifact, "second", score=score)
+    report = RunHistory(repository).performance("run", scope=comparison_scope_id(first.envelope))
+    assert report["ranking"][0]["mean_score"] == score
+    json.dumps(report, allow_nan=False)
