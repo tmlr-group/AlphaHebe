@@ -299,3 +299,25 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     assert repository.list_executions("gepa") == executions
     assert all(p.read_bytes() == saved for p, saved in journals.items())
     assert json.loads((output / "private/search-result.json").read_text()) == checkpoint
+
+
+def test_failed_reflection_stops_before_any_more_solver_executions(tmp_path, model_endpoint):
+    pytest.importorskip("gepa")
+    endpoint, requests = model_endpoint
+
+    class BrokenReflection(Reflection):
+        def propose(self, messages):
+            self.requests_at_failure = len(requests)
+            raise ConnectionError("reflection rejected")
+
+    model = BrokenReflection()
+    output = tmp_path / "failed-reflection"
+    config = configuration(endpoint)
+    config["optimizer"]["steps"] = 2
+    with pytest.raises(RuntimeError, match="method_failed"):
+        run(config, output, reflection=model)
+    assert model.requests_at_failure > 0
+    assert len(requests) == model.requests_at_failure
+    assert not list((output / "private/promotion").glob("*/result.json"))
+    calls = json.loads((output / "private/method-calls.json").read_text())["state"]["calls"]
+    assert len(calls) == 1 and calls[0]["status"] == "pending"
