@@ -211,6 +211,7 @@ class BatchAcceptance(WorkflowAcceptance):
             state.rows[name]["measurement_label"] = label
             return projected
         except BaseException as exc:
+            state.rows[name]["status"] = "failed"
             state.fatal = exc
             raise
 
