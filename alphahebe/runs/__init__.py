@@ -1,5 +1,6 @@
 """Durable optimization records, storage, inspection, export, and replay."""
 
+from alphahebe.runs.history import RunHistory, comparison_scope_id
 from alphahebe.runs.operations import export_artifact, inspect_run, prepare_replay
 from alphahebe.runs.records import (
     PROMOTION_DECISION_SCHEMA,
@@ -23,8 +24,14 @@ from alphahebe.runs.repository import (
     RunRepository,
     UnknownRecordError,
 )
+from alphahebe.runs.restoration import fork_version, materialize_version, restore_version
 
 __all__ = [
+    "RunHistory",
+    "comparison_scope_id",
+    "fork_version",
+    "materialize_version",
+    "restore_version",
     "PROMOTION_DECISION_SCHEMA",
     "PROPOSAL_ATTEMPT_SCHEMA",
     "RUN_REPOSITORY_SCHEMA",
