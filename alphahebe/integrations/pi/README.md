@@ -74,6 +74,15 @@ synthetic transport tests cannot establish it. Do not commit the auth file or
 include it in experiment exports. A real end-to-end claim additionally needs an
 authorized model run and working candidate-container runtime.
 
+If the experiment host requires a proxy, explicitly set `http_proxy` (or the
+example's `--http-proxy`) to a credential-free HTTP(S) origin. The setting reaches
+both optimizer and target through their fixed runtime configuration, including
+Diana's isolated worker; ambient shell proxies are not inherited. The bridge
+initializes the pinned SDK's HTTP dispatcher just as its CLI does, retaining TLS
+verification. The proxy origin enters session identity, so changing it is not a
+silent resume change. Proxy credentials, paths, query strings and SOCKS URLs are
+rejected rather than stored in history or sent as model inputs.
+
 `max_tokens` and `context_window` overrides are supported only for custom
 compatible endpoints, defaulting there to 16,384 and 128,000. Explicit overrides
 for builtin providers are rejected: the pinned Codex transport does not transmit

@@ -175,6 +175,7 @@ def run(args, *, session=None):
             thinking_level=args.thinking_level,
             timeout_seconds=args.target_agent_timeout,
             max_tokens=args.max_tokens,
+            http_proxy=args.http_proxy,
             isolate_process_group=False,
         )
         if args.evaluation_timeout <= 3 * target.timeout_seconds + args.candidate_timeout + 30:
@@ -222,6 +223,7 @@ def run(args, *, session=None):
                 thinking_level=args.thinking_level,
                 timeout_seconds=args.agent_timeout,
                 max_tokens=args.max_tokens,
+                http_proxy=args.http_proxy,
             )
         )
         session.preflight()
@@ -507,6 +509,7 @@ def main():
     credentials.add_argument("--api-key-env")
     credentials.add_argument("--codex-auth-file", type=Path)
     parser.add_argument("--base-url")
+    parser.add_argument("--http-proxy", help="Explicit HTTP(S) proxy origin without credentials")
     parser.add_argument("--api", default="openai-completions")
     parser.add_argument("--thinking-level", default="off")
     parser.add_argument("--agent-timeout", type=float, default=600)

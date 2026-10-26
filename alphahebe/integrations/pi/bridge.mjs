@@ -45,6 +45,15 @@ try {
   const {
     createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager,
   } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")).href);
+  if (config.http_proxy) {
+    // The SDK entry point does not perform the CLI's network bootstrap.
+    // Use the pinned SDK's own dispatcher; retain normal TLS verification.
+    const { applyHttpProxySettings, configureHttpDispatcher } = await import(
+      pathToFileURL(join(config.sdk_path, "dist/core/http-dispatcher.js")).href
+    );
+    applyHttpProxySettings(config.http_proxy);
+    configureHttpDispatcher(config.request_timeout_ms);
+  }
   const aiManifest = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(config.sdk_path, "dist/index.js")));
   if (!aiManifest) throw new Error("Pinned Pi model runtime dependency is unavailable");
   const { validateToolArguments } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
