@@ -34,8 +34,45 @@ Configure an explicit provider/model and exactly one credential source:
   An access-only, read-only OAuth credential store refuses refresh and mutation.
   It never copies/uses a refresh token,
   refreshes the login, or writes the user's credential store. Expired credentials
-  fail before starting the model. Builtin Pi model IDs must exist in the pinned
-  catalog; there is no silent model substitution.
+  fail before starting the model. Model IDs must exist in the pinned catalog or
+  the explicit supplement below; there is no silent model substitution.
+
+### GPT-6 Luna with Codex sign-in
+
+Pi 0.85.1 predates `gpt-6-luna`. The bridge supplements that exact missing model
+under `openai-codex`, preserving the builtin Codex endpoint, OAuth and Responses
+transport. It does not route a Codex token to the Platform API or change the SDK.
+Unknown IDs still fail. `off` explicitly sends `reasoning.effort: none`; use
+`low`, `medium`, `high` or `xhigh` for reasoning. Unsupported `minimal` is rejected.
+
+```python
+PiOptimizerConfig(
+    provider="openai-codex",
+    model="gpt-6-luna",
+    codex_auth_file=Path("/private/authorized/codex-auth.json"),
+    node="/path/to/node",  # >=22.19
+    sdk_path=Path("/path/to/node_modules/@earendil-works/pi-coding-agent"),
+    thinking_level="medium",
+)
+```
+
+The supplement uses a conservative local 272,000-token context hint and the
+[model specification's](https://developers.openai.com/api/docs/models/gpt-6-luna)
+128,000-token output metadata. These are SDK planning hints, not a tested account
+entitlement or a server-enforced output cap. Supplement pricing is unknown:
+`reported_cost` is `null`, never a claim of zero subscription usage. The bridge
+digest binds these definitions into runtime/checkpoint identity.
+
+For the bounded Circle Packing harness-search example, pass
+`--target pi-harness --provider openai-codex --model gpt-6-luna`
+`--target-provider openai-codex --target-model gpt-6-luna`
+`--codex-auth-file /private/authorized/codex-auth.json --thinking-level medium`,
+together with the existing explicit Node/SDK, benchmark, container and output
+arguments. The outer optimizer and inner target remain distinct sessions. Model
+availability depends on the signed-in account/workspace; local preflight and
+synthetic transport tests cannot establish it. Do not commit the auth file or
+include it in experiment exports. A real end-to-end claim additionally needs an
+authorized model run and working candidate-container runtime.
 
 `max_tokens` and `context_window` overrides are supported only for custom
 compatible endpoints, defaulting there to 16,384 and 128,000. Explicit overrides

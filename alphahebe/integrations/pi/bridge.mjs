@@ -75,6 +75,25 @@ try {
   if (!config.codex_access_token) {
     await modelRuntime.setRuntimeApiKey(config.provider, process.env.HEBE_PI_API_KEY);
   }
+  let supplementedCodexModel = false;
+  if (config.codex_access_token && config.model === "gpt-6-luna" &&
+      !modelRuntime.getModel(config.provider, config.model)) {
+    // Pi 0.85.1 predates this exact model. Extend only its model catalog, keeping
+    // the builtin Codex OAuth, endpoint and transport. Never alias another model.
+    const provider = modelRuntime.getProvider("openai-codex");
+    modelRuntime.registerProvider("openai-codex", { models: [{
+      id: "gpt-6-luna", name: "GPT-6 Luna", api: "openai-codex-responses",
+      baseUrl: provider.baseUrl, reasoning: true, input: ["text"],
+      // Conservative local context hint, not a claim about account/service limits.
+      // Output metadata follows the model spec; Codex does not send an output cap.
+      // https://developers.openai.com/api/docs/models/gpt-6-luna
+      contextWindow: 272000, maxTokens: 128000,
+      thinkingLevelMap: { off: "none", minimal: null, xhigh: "xhigh" },
+      // Subscription usage has no configured per-token price in this supplement.
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    }] });
+    supplementedCodexModel = true;
+  }
   const model = modelRuntime.getModel(config.provider, config.model);
   if (!model) throw new Error(`Unknown explicit Pi model: ${config.provider}/${config.model}`);
   const skillIdentities = config.skills.map((skill) => {
@@ -175,6 +194,12 @@ try {
     onPayload: async (payload, selectedModel) => {
       const replacement = await options?.onPayload?.(payload, selectedModel);
       const effective = replacement ?? payload;
+      // The pinned Codex streamSimple drops "off" instead of sending "none".
+      // Set the actual payload so the declared experiment policy is honoured.
+      if (selectedModel.provider === "openai-codex" && selectedModel.id === "gpt-6-luna" &&
+          config.thinking_level === "off") {
+        effective.reasoning = { effort: "none" };
+      }
       const bytes = Buffer.byteLength(JSON.stringify(effective), "utf8");
       emit({ type: "request_size", bytes, limit: config.max_request_bytes ?? null });
       snapshot();
@@ -183,7 +208,7 @@ try {
         // This guard runs before transport; unrelated provider errors are not retried.
         throw new Error("maximum context length exceeded: AlphaHebe request byte budget");
       }
-      return replacement;
+      return effective;
     },
   });
   let completedAssistantTurns = 0;
@@ -278,8 +303,8 @@ try {
     text: session.getLastAssistantText() || "",
     usage: {
       ...stats.tokens, model_calls: stats.assistantMessages, tool_calls: stats.toolCalls,
-      reported_cost: config.base_url ? null : stats.cost,
-      cost_basis: config.base_url ? "unconfigured" : "sdk_catalog_estimate",
+      reported_cost: config.base_url || supplementedCodexModel ? null : stats.cost,
+      cost_basis: config.base_url || supplementedCodexModel ? "unconfigured" : "sdk_catalog_estimate",
     },
   });
 } catch (error) {
