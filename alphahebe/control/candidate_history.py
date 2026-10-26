@@ -110,8 +110,14 @@ class CandidateHistory:
     def record_rejection(self, tool, arguments, reason, occurrence):
         from alphahebe._internal.json_file import digest
 
-        parent = arguments.get("parent_id", arguments.get("candidate_id"))
-        version = self.versions.get(parent, self.baseline)
+        parent = (
+            arguments.get("parent_id", arguments.get("candidate_id"))
+            if isinstance(arguments, dict)
+            else None
+        )
+        version = (
+            self.versions.get(parent, self.baseline) if isinstance(parent, str) else self.baseline
+        )
         self.repository.record_attempt(
             run_id=self.run_id,
             method_id="candidate-validation",

@@ -402,3 +402,32 @@ def test_completed_journal_replay_does_not_register_or_execute_twice(setup, tmp_
     assert repository.current_version("public") == baseline.version_id
     assert not no_calls.calls
     assert repository.list_executions("public") == executions
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        None,
+        {"parent_id": [], "files": {}, "diagnosis_id": "missing", "rationale": "why"},
+    ],
+)
+def test_malformed_candidate_is_logged_and_session_can_continue(setup, arguments):
+    repository, adapter, policy, baseline = setup
+    rejections = []
+
+    def script(tools):
+        rejections.append(tools["propose_candidate"](arguments))
+        success_script()(tools)
+
+    controller, _, actual = build_controller(repository, adapter, baseline, policy, script)
+    result = controller.run(baseline)
+    assert rejections[0]["status"] == "rejected"
+    assert result.promoted and len(actual.calls) == 4
+    rejected = [
+        row for row in repository.list_attempts("public") if row.method_id == "candidate-validation"
+    ]
+    assert len(rejected) == 1
+    assert rejected[0].status == "rejected"
+    assert rejected[0].parent_version_ids == (baseline.version_id,)
+    assert rejected[0].proposal["request_digest"]
