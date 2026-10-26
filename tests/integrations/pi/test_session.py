@@ -432,6 +432,188 @@ def test_builtin_codex_resolves_access_only_oauth_without_refresh(real_pi, tmp_p
 
 
 @pytest.fixture
+def codex_transport(real_pi, tmp_path, monkeypatch):
+    """Real Pi/Codex transport, synthetic credentials, no external network."""
+    from alphahebe.integrations.pi import session as runtime
+
+    node, sdk = real_pi
+    claims = base64.urlsafe_b64encode(
+        json.dumps(
+            {
+                "exp": time.time() + 5000,
+                "https://api.openai.com/auth": {"chatgpt_account_id": "synthetic-account"},
+            }
+        ).encode()
+    ).decode()
+    auth = tmp_path / "codex-auth.json"
+    auth.write_text(json.dumps({"tokens": {"access_token": f"header.{claims}.signature"}}))
+    requests = tmp_path / "requests.jsonl"
+    control = tmp_path / "control.json"
+    control.write_text("{}")
+    hook = tmp_path / "synthetic-codex.mjs"
+    hook.write_text(
+        "import {appendFileSync, readFileSync} from 'node:fs';\n"
+        "import {zstdDecompressSync} from 'node:zlib';\n"
+        f"const requests = {json.dumps(str(requests))};\n"
+        f"const control = {json.dumps(str(control))};\n"
+        """
+        globalThis.fetch = async (url, options) => {
+          if (String(url) !== 'https://chatgpt.com/backend-api/codex/responses') {
+            throw new Error('Unexpected external request in offline fixture');
+          }
+          const headers = new Headers(options.headers);
+          const body = JSON.parse(headers.get('content-encoding') === 'zstd'
+            ? zstdDecompressSync(options.body).toString() : options.body);
+          appendFileSync(requests, JSON.stringify({body,
+            oauth: headers.get('authorization') === `Bearer ${process.env.HEBE_PI_API_KEY}`,
+            account: headers.get('chatgpt-account-id'),
+          }) + '\\n');
+          const {status} = JSON.parse(readFileSync(control, 'utf8'));
+          if (status) return new Response(JSON.stringify({error: {message: 'Synthetic denial'}}),
+            {status, headers: {'Content-Type': 'application/json'}});
+          const answered = body.input.some(item => item.type === 'function_call_output');
+          const item = answered
+            ? {id: 'msg_fixture', type: 'message', role: 'assistant', status: 'completed',
+                content: [{type: 'output_text', text: 'Synthetic completed answer.',
+                  annotations: []}]}
+            : {id: 'fc_fixture', type: 'function_call', call_id: 'call_fixture',
+                name: 'read_evidence', arguments: '{"candidate":"c0"}', status: 'completed'};
+          const events = [
+            {type: 'response.output_item.added', output_index: 0,
+              item: answered ? {...item, content: []} : {...item, arguments: ''}},
+            ...(answered ? [{type: 'response.content_part.added', output_index: 0,
+              content_index: 0, part: {type: 'output_text', text: '', annotations: []}},
+              {type: 'response.output_text.delta', output_index: 0, content_index: 0,
+                delta: item.content[0].text}] : []),
+            {type: 'response.output_item.done', output_index: 0, item},
+            {type: 'response.completed', response: {id: 'resp_fixture', status: 'completed',
+              output: [item], usage: {input_tokens: 10, output_tokens: 5, total_tokens: 15}}},
+          ];
+          return new Response(events.map(event => `data: ${JSON.stringify(event)}\\n\\n`).join(''),
+            {headers: {'Content-Type': 'text/event-stream'}});
+        };
+        """
+    )
+    original_popen = runtime.subprocess.Popen
+
+    def intercept(argv, **kwargs):
+        if len(argv) == 2 and argv[1].endswith("bridge.mjs"):
+            argv = [argv[0], "--import", str(hook), argv[1]]
+        return original_popen(argv, **kwargs)
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", intercept)
+
+    def make_session(*, model="gpt-6-luna", thinking="medium"):
+        return PiOptimizerSession(
+            PiOptimizerConfig(
+                provider="openai-codex",
+                model=model,
+                node=node,
+                sdk_path=sdk,
+                codex_auth_file=auth,
+                thinking_level=thinking,
+                timeout_seconds=30,
+            )
+        )
+
+    return make_session, auth, requests, control
+
+
+@pytest.mark.parametrize(
+    "thinking,effort",
+    [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh")],
+)
+def test_codex_luna_uses_exact_model_oauth_tools_and_durable_history(
+    codex_transport, thinking, effort
+):
+    make_session, auth, requests, _ = codex_transport
+    session = make_session(thinking=thinking)
+    original_auth = auth.read_bytes()
+    effects, snapshots = [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read public evidence",
+        {"type": "object"},
+        lambda args: effects.append(args) or {"score": 0.5},
+    )
+    result = session.run_durable(
+        "Inspect public evidence.",
+        system_prompt="Use only authorized tools.",
+        skills=[],
+        tools=[tool],
+        on_checkpoint=snapshots.append,
+    )
+    calls = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert len(calls) == 2
+    assert all(call["oauth"] and call["account"] == "synthetic-account" for call in calls)
+    assert all(call["body"]["model"] == "gpt-6-luna" for call in calls)
+    assert all(call["body"]["reasoning"]["effort"] == effort for call in calls)
+    assert [tool["name"] for tool in calls[0]["body"]["tools"]] == ["read_evidence"]
+    assert effects == [{"candidate": "c0"}]
+    assert result.text == "Synthetic completed answer."
+    assert result.identity["model"] == "gpt-6-luna"
+    assert result.usage["reported_cost"] is None
+    assert result.usage["cost_basis"] == "unconfigured"
+    assert auth.read_bytes() == original_auth
+    token = json.loads(original_auth)["tokens"]["access_token"]
+    assert token not in json.dumps(snapshots)
+    assert snapshots[-1]["phase"] == "completed"
+    # Completed replay needs neither new model calls nor live credentials.
+    auth.unlink()
+    restored = session.run_durable(
+        "Inspect public evidence.",
+        system_prompt="Use only authorized tools.",
+        skills=[],
+        tools=[tool],
+        on_checkpoint=snapshots.append,
+        checkpoint=snapshots[-1],
+    )
+    assert restored.text == result.text
+    assert len(requests.read_text().splitlines()) == 2
+    assert effects == [{"candidate": "c0"}]
+
+
+@pytest.mark.parametrize("model,thinking", [("gpt-6-luan", "medium"), ("gpt-6-luna", "minimal")])
+def test_codex_unknown_model_and_unsupported_effort_fail_without_transport(
+    codex_transport, model, thinking
+):
+    make_session, auth, requests, _ = codex_transport
+    original_auth = auth.read_bytes()
+    events = []
+    with pytest.raises(PiSessionError):
+        make_session(model=model, thinking=thinking).run(
+            "Inspect",
+            system_prompt="Only authorized tools.",
+            skills=[],
+            tools=[],
+            on_event=events.append,
+        )
+    assert not requests.exists()
+    expected = "Unknown explicit Pi model" if model != "gpt-6-luna" else "silently clamp"
+    assert any(expected in event.get("message", "") for event in events)
+    assert auth.read_bytes() == original_auth
+
+
+def test_codex_entitlement_failure_is_not_a_success_or_model_fallback(codex_transport):
+    make_session, auth, requests, control = codex_transport
+    original_auth = auth.read_bytes()
+    control.write_text('{"status":403}')
+    events = []
+    with pytest.raises(PiSessionError) as caught:
+        make_session().run(
+            "Inspect",
+            system_prompt="Only authorized tools.",
+            skills=[],
+            tools=[],
+            on_event=events.append,
+        )
+    assert not isinstance(caught.value, PiSessionInterrupted)
+    assert len(requests.read_text().splitlines()) == 1
+    assert not any(event["type"] == "result" for event in events)
+    assert auth.read_bytes() == original_auth
+
+
+@pytest.fixture
 def model_server():
     requests = []
     control = {"mode": "success"}
