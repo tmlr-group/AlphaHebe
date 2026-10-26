@@ -59,6 +59,7 @@ class WorkflowAcceptance:
             result = state.runner.run(
                 state.candidates[name],
                 candidate_id=name,
+                **({"artifact_candidate_id": name} if "version_id" in row else {}),
                 parent_id=row["parent"],
                 timeout_s=state.owner.trial_timeout_s,
             )
@@ -139,6 +140,7 @@ class BatchAcceptance(WorkflowAcceptance):
             measured = state.runner.run(
                 state.candidates[name],
                 candidate_id=label,
+                **({"artifact_candidate_id": name} if "version_id" in state.rows[name] else {}),
                 parent_id=parent_label,
                 timeout_s=state.owner.trial_timeout_s,
                 batch=batch,
@@ -209,6 +211,7 @@ class BatchAcceptance(WorkflowAcceptance):
             state.rows[name]["measurement_label"] = label
             return projected
         except BaseException as exc:
+            state.rows[name]["status"] = "failed"
             state.fatal = exc
             raise
 

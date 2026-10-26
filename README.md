@@ -184,6 +184,7 @@ for setup, runtime identity, limitations, and both method commands.
 - [Shared bounded candidate revision](docs/alphahebe/unified-candidate-acceptance.md)
 - [Diagnosed components and execution comparisons](docs/alphahebe/diagnosed-changes.md)
 - [Repeated classification and held-out validation](docs/alphahebe/repeated-classification.md)
+- [Candidate versions, scoped performance and historical restore](docs/alphahebe/version-history.md)
 - [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
 - [Source provenance and validation ledger](docs/migration.md)
 - [Package module map](alphahebe/README.md)
