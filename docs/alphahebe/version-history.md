@@ -5,6 +5,12 @@ ledger. Content-addressed payloads retain complete version bytes; a score belong
 to its exact version and evaluation conditions, not to a mutable working folder.
 A historical candidate may have zero, one or many executions.
 
+Canonical registration failures stop the search session rather than falling
+back to evaluation of an unregistered candidate. Legacy adapters can retain
+single-parent versions through their existing materialization contract; merged
+candidates require a multi-parent registration capability. Their canonical
+candidate-history detail records also supply repair links to the unified view.
+
 ## One query and operator entry point
 
 ```bash
