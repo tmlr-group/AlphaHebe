@@ -146,8 +146,20 @@ class ConfigurationArtifactAdapter:
         label: str,
         *,
         method_id: str | None = None,
+        parent_version_ids: tuple[str, ...] | None = None,
+        mutation_record: dict | None = None,
     ) -> ArtifactVersion:
-        parents = (parent.version_id,) if parent else ()
+        parents = (
+            tuple(parent_version_ids)
+            if parent_version_ids is not None
+            else ((parent.version_id,) if parent else ())
+        )
+        if parent is not None and (not parents or parents[0] != parent.version_id):
+            raise ValueError("Registration must retain its primary search parent")
+        if mutation_record is not None and {"kind", "changes", "digest"}.intersection(
+            mutation_record
+        ):
+            raise ValueError("Candidate metadata cannot override artifact mutation identity")
         payload = self.codec.dump(config)
         mutation = {"kind": "configuration", "digest": self.candidate_digest(config)}
         if parent is not None:
@@ -161,6 +173,8 @@ class ConfigurationArtifactAdapter:
                 for selector in sorted(self.policy.allowed_selectors, key=repr)
                 if self.codec.read(before, selector) != self.codec.read(config, selector)
             ]
+        if mutation_record is not None:
+            mutation.update(mutation_record)
         attempt = self.repository.record_attempt(
             run_id=self.run_id,
             method_id=(method_id or self.method_id) if parent else "baseline",
@@ -177,6 +191,17 @@ class ConfigurationArtifactAdapter:
             parent_version_ids=parents,
             mutation=mutation,
             idempotency_key=f"{label}:version",
+        )
+
+    def register_workflow(self, parent, candidate, candidate_id, *, parent_version_ids, mutation):
+        """Publish a proposed version before evaluation, retaining all search parents."""
+        self.validate_candidate(self.read_config(parent), candidate, self.policy)
+        return self._commit(
+            candidate,
+            parent,
+            candidate_id,
+            parent_version_ids=parent_version_ids,
+            mutation_record=mutation,
         )
 
     def seed(self, source: object) -> ArtifactVersion:

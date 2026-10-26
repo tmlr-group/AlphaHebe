@@ -227,7 +227,8 @@ class AgentWorkflowOptimizer:
             )
         skills = (load_skill("optimize"), load_skill("diagnose"))
         identity = {
-            "schema": "alphahebe.agent-workflow.v9",
+            "schema": "alphahebe.agent-workflow.v10",
+            "candidate_history_protocol": "proposal-registration-v1",
             "features": self.features.identity,
             "objective": self.objective,
             "baseline_digest": self.adapter.candidate_digest(incumbent),
@@ -489,6 +490,11 @@ class AgentWorkflowOptimizer:
                 measured = replay_trials.run(
                     candidates[measurement["name"]],
                     candidate_id=measurement["label"],
+                    **(
+                        {"artifact_candidate_id": measurement["name"]}
+                        if "version_id" in raw["candidates"][measurement["name"]]
+                        else {}
+                    ),
                     parent_id=measurement["parent_label"],
                     timeout_s=self.trial_timeout_s,
                     batch=SearchBatch(requested["split"], tuple(requested["example_ids"])),
@@ -506,6 +512,7 @@ class AgentWorkflowOptimizer:
                 measured = replay_trials.run(
                     candidates[name],
                     candidate_id=name,
+                    **({"artifact_candidate_id": name} if "version_id" in row else {}),
                     parent_id=row["parent"],
                     timeout_s=self.trial_timeout_s,
                 )
