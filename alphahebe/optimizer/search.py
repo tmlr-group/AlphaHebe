@@ -493,11 +493,12 @@ class WorkflowSearch:
                     record = getattr(self.runner, "record_candidate_rejection", None)
                     if callable(record):
                         record(name, arguments, str(exc), self.calls)
-            if name not in {"read_state", "read_candidate", "read_evidence", "read_context"}:
-                record = getattr(self.runner, "record_candidate_state", None)
-                if callable(record):
-                    for candidate_id, row in self.rows.items():
-                        record(candidate_id, row)
+            finally:
+                if name not in {"read_state", "read_candidate", "read_evidence", "read_context"}:
+                    record = getattr(self.runner, "record_candidate_state", None)
+                    if callable(record):
+                        for candidate_id, row in self.rows.items():
+                            record(candidate_id, row)
             event = {"kind": "tool_result", "name": name, "result": copy.deepcopy(result)}
             self.event_sink(event)
             self.events.append(event)

@@ -17,6 +17,7 @@ import math
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import asdict
+from statistics import mean
 from typing import Any
 
 from alphahebe.runs.repository import IntegrityError, RunRepository
@@ -228,9 +229,7 @@ class RunHistory:
                     "ineligible_reason": None
                     if eligible
                     else "failed_pending_or_unverified_measurement",
-                    "mean_score": sum(row["score"] for row in measurements) / len(measurements)
-                    if eligible
-                    else None,
+                    "mean_score": mean(row["score"] for row in measurements) if eligible else None,
                     "execution_ids": [row["execution"]["execution_id"] for row in measurements],
                 }
             )

@@ -281,6 +281,8 @@ def test_rejected_or_failed_execution_does_not_erase_candidate(setup, code):
     ]
     assert len(saved) == 1
     assert saved[0].status == ("failed" if code.startswith("raise") else "complete")
+    state = RunHistory(repository).version(versions[-1].version_id)["search_state"]
+    assert state["state"] == ("failed" if code.startswith("raise") else "evaluated")
     assert len(collector.calls) == 2
     assert repository.current_version("public") == baseline.version_id
 
