@@ -36,6 +36,20 @@ class JournaledTrials:
         finally:
             self._replay_only = previous
 
+    def register_candidate(self, candidate, **kwargs):
+        register = getattr(self.runner, "register_candidate", None)
+        return register(candidate, **kwargs) if callable(register) else None
+
+    def record_candidate_state(self, candidate_id, state):
+        record = getattr(self.runner, "record_candidate_state", None)
+        if callable(record):
+            record(candidate_id, state)
+
+    def record_candidate_rejection(self, *args):
+        record = getattr(self.runner, "record_candidate_rejection", None)
+        if callable(record):
+            record(*args)
+
     @property
     def trials_used(self):
         return self.runner.trials_used

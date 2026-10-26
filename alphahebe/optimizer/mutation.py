@@ -11,6 +11,33 @@ class WorkflowMutation:
     def __init__(self, state):
         self.state = state
 
+    def register(self, name):
+        state = self.state
+        register = getattr(state.runner, "register_candidate", None)
+        if not callable(register):
+            return
+        row = state.rows[name]
+        metadata = {
+            key: row[key]
+            for key in (
+                "rationale",
+                "diagnosis_id",
+                "strategy_id",
+                "proposal_kind",
+                "repair_attempt",
+            )
+            if key in row
+        }
+        version = register(
+            state.candidates[name],
+            candidate_id=name,
+            parent_ids=tuple(row.get("parents", [row["parent"]])) if row["parent"] else (),
+            repair_of=row.get("repair_of"),
+            metadata=metadata,
+        )
+        if version is not None:
+            row["version_id"] = version.version_id
+
     def read_candidate(self, args):
         state = self.state
         return {
@@ -53,6 +80,7 @@ class WorkflowMutation:
         state.rows[name].update(revision)
         row["hebe_acceptance"]["status"] = "superseded"
         row["status"] = "superseded"
+        self.register(name)
         return {"candidate_id": name, "artifact_digest": fingerprint, "repair_of": source}
 
     def store_revision(self, source, candidate, rationale):
@@ -101,6 +129,7 @@ class WorkflowMutation:
         }
         state.rows[name]["strategy"] = state.strategy.identity
         state.rows[name]["strategy_id"] = state.strategy_id
+        self.register(name)
         return {"candidate_id": name, "artifact_digest": fingerprint}
 
 
@@ -126,7 +155,9 @@ class BatchMutation(WorkflowMutation):
             if files == state.rows[parent]["files"]
             else state.owner.adapter.rebuild(state.candidates[parent], files)
         )
-        return self.store(parent, candidate, "Native system-aware component merge", None)
+        name = self.store(parent, candidate, "Native system-aware component merge", None)
+        self.register(name)
+        return name
 
     def store(self, parent, candidate, rationale, diagnosis_id):
         state = self.state
@@ -171,6 +202,7 @@ class BatchMutation(WorkflowMutation):
         name = self.store(args["parent_id"], candidate, args["rationale"], args["diagnosis_id"])
         state.rows[name]["diagnosis_alignment"] = alignment
         state.rows[name]["edit_audit"] = text_edits
+        self.register(name)
         return {
             "candidate_id": name,
             "artifact_digest": state.rows[name]["artifact_digest"],
