@@ -65,16 +65,30 @@ class RunHistory:
                 "size_bytes": len(payload.content),
             },
         }
-        states = (
-            [
-                row
-                for row in self.repository.list_attempts(version.run_id)
-                if row.method_id == "candidate-state"
-                and row.proposal.get("version_id") == version_id
-            ]
-            if version.run_id is not None
-            else []
-        )
+        attempts = self.repository.list_attempts(version.run_id) if version.run_id else ()
+        details = [
+            row
+            for row in attempts
+            if row.method_id == "candidate-history" and row.proposal.get("version_id") == version_id
+        ]
+        repair_ids = [
+            value
+            for value in (
+                version.mutation.get("repair_of"),
+                *(row.proposal.get("repair_of") for row in details),
+            )
+            if value is not None
+        ]
+        if any(not isinstance(value, str) or not value for value in repair_ids):
+            raise IntegrityError("candidate repair identity is invalid")
+        if len(set(repair_ids)) > 1:
+            raise IntegrityError("candidate has conflicting canonical repair identities")
+        result["repair_of"] = repair_ids[0] if repair_ids else None
+        states = [
+            row
+            for row in attempts
+            if row.method_id == "candidate-state" and row.proposal.get("version_id") == version_id
+        ]
         result["state_history"] = [asdict(row) for row in states]
         result["search_state"] = copy.deepcopy(dict(states[-1].proposal)) if states else None
         result["is_current"] = (

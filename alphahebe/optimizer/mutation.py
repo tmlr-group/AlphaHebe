@@ -28,13 +28,18 @@ class WorkflowMutation:
             )
             if key in row
         }
-        version = register(
-            state.candidates[name],
-            candidate_id=name,
-            parent_ids=tuple(row.get("parents", [row["parent"]])) if row["parent"] else (),
-            repair_of=row.get("repair_of"),
-            metadata=metadata,
-        )
+        try:
+            version = register(
+                state.candidates[name],
+                candidate_id=name,
+                parent_ids=tuple(row.get("parents", [row["parent"]])) if row["parent"] else (),
+                repair_of=row.get("repair_of"),
+                metadata=metadata,
+            )
+        except BaseException as exc:
+            row["status"] = "failed"
+            state.fatal = exc
+            raise
         if version is not None:
             row["version_id"] = version.version_id
 
