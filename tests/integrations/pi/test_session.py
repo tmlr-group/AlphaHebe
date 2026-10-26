@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import json
 import os
+import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -14,6 +16,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -67,6 +70,24 @@ def test_config_requires_explicit_auth_and_rejects_credential_urls():
         PiOptimizerConfig(
             provider="openai-codex", model="example", api_key_env="KEY", max_tokens=100
         )
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        "",
+        123,
+        "socks5://localhost:1",
+        "http://user:secret@localhost:1",
+        "http://localhost:1/path",
+        "http://localhost:1?token=secret",
+        "http://localhost:1#secret",
+        "http://localhost:99999",
+    ],
+)
+def test_proxy_configuration_rejects_credentials_and_non_origins(proxy):
+    with pytest.raises(ValueError, match="http_proxy"):
+        PiOptimizerConfig(provider="fixture", model="fixture", api_key_env="KEY", http_proxy=proxy)
 
 
 @pytest.mark.parametrize("userinfo", [":synthetic-password@", ":@", "@", "user@", "user:pass@"])
@@ -1382,3 +1403,75 @@ def test_new_timeout_setting_preserves_existing_positional_config_arguments():
     assert config.max_tokens == 512
     assert config.isolate_process_group is False
     assert config.request_timeout_seconds == 300
+
+
+def test_explicit_proxy_uses_real_sdk_connect_tunnel(real_pi, model_server, monkeypatch):
+    url, requests, _ = model_server
+    destination = urlsplit(url)
+    connects = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_CONNECT(self):
+            # This fixture can only reach the local synthetic model, never the Internet.
+            if self.path != destination.netloc:
+                self.send_error(403)
+                return
+            connects.append(self.path)
+            with socket.create_connection(
+                (destination.hostname, destination.port), timeout=5
+            ) as remote:
+                self.send_response(200)
+                self.end_headers()
+                peers = [self.connection, remote]
+                while True:
+                    ready, _, _ = select.select(peers, [], [], 5)
+                    if not ready:
+                        return
+                    for source in ready:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (remote if source is self.connection else self.connection).sendall(data)
+
+    proxy = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+        # Ambient proxy settings are not an authority for isolated Pi subprocesses.
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+        node, sdk = real_pi
+        proxy_url = f"http://127.0.0.1:{proxy.server_port}"
+        session = PiOptimizerSession(
+            PiOptimizerConfig(
+                provider="fixture",
+                model="fixture",
+                node=node,
+                sdk_path=sdk,
+                api_key_env="HEBE_TEST_KEY",
+                base_url=url,
+                http_proxy=proxy_url,
+                timeout_seconds=30,
+            )
+        )
+        result = session.run(
+            "Inspect",
+            system_prompt="Only controller tools.",
+            skills=[],
+            tools=[
+                OptimizerTool(
+                    "read_evidence", "Evidence", {"type": "object"}, lambda _: {"score": 0.5}
+                )
+            ],
+        )
+        assert "Controller evidence" in result.text
+        assert len(requests) == 2
+        assert connects and set(connects) == {destination.netloc}
+        assert result.identity["http_proxy"] == proxy_url
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join()

@@ -70,6 +70,7 @@ class PiOptimizerConfig:
     auto_compaction: bool = False
     max_request_bytes: int | None = None
     compaction_keep_recent_tokens: int = 20000
+    http_proxy: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.auto_compaction) is not bool:
@@ -112,6 +113,24 @@ class PiOptimizerConfig:
             raise ValueError("Specify exactly one of api_key_env or codex_auth_file")
         if self.codex_auth_file and (self.provider != "openai-codex" or self.base_url):
             raise ValueError("codex_auth_file requires the builtin openai-codex provider")
+        if self.http_proxy is not None:
+            if not isinstance(self.http_proxy, str) or not self.http_proxy.strip():
+                raise ValueError("http_proxy must be a nonempty HTTP(S) proxy URL")
+            proxy = urlsplit(self.http_proxy)
+            if (
+                proxy.scheme not in {"http", "https"}
+                or not proxy.hostname
+                or proxy.username is not None
+                or proxy.password is not None
+                or proxy.query
+                or proxy.fragment
+                or proxy.path not in {"", "/"}
+            ):
+                raise ValueError("http_proxy must be an HTTP(S) origin without credentials")
+            try:
+                _ = proxy.port  # urlsplit validates port syntax/range lazily.
+            except ValueError:
+                raise ValueError("http_proxy has an invalid port") from None
         if self.base_url:
             url = urlsplit(self.base_url)
             if (
@@ -174,6 +193,7 @@ class PiOptimizerSession:
             ).hexdigest(),
             "provider": self.config.provider,
             "model": self.config.model,
+            "http_proxy": self.config.http_proxy,
             "thinking_level": self.config.thinking_level,
             "timeout_seconds": self.config.timeout_seconds,
             "request_timeout_seconds": self.config.request_timeout_seconds,
@@ -342,6 +362,7 @@ class PiOptimizerSession:
                 "provider": self.config.provider,
                 "codex_access_token": self.config.codex_auth_file is not None,
                 "model": self.config.model,
+                "http_proxy": self.config.http_proxy,
                 "thinking_level": self.config.thinking_level,
                 "base_url": self.config.base_url,
                 "api": self.config.api,
