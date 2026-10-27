@@ -1,14 +1,26 @@
-# Native EvoX benchmarks through the unified YAML recipe
+# Pi-generated programs with native execution through a YAML recipe
 
 ```sh
 python -m alphahebe.pipeline experiment.yaml --validate
 python -m alphahebe.pipeline experiment.yaml
 ```
 
-Start from `examples/pipelines/evox-native.yaml`. `--validate` compiles the public
+Start from `examples/pipelines/pi-native-program.yaml`.
+`task.adapter: pi-native-program` selects a Pi target that generates Python programs for native
+isolated execution and original-verifier scoring. The current benchmark binding
+uses prepared EvoX catalog entries; it is not an arbitrary harness adapter.
+`--validate` compiles the public
 recipe without loading task adapters, data, credentials or models. Execution also
 validates original assets, dependencies, sandbox and effective target binding
 before optimizer calls. Compilation is not an experiment result.
+
+The example requests `thinking_level: medium` for both optimizer and target.
+This is a setting for new runs, not a reinterpretation of historical runs that
+used `off`. Changing either role's thinking level changes experiment identity.
+The earlier proposed `evox-native` adapter name and module path are replaced,
+without an alias; use a new run ID/output, and the original frozen source for
+old-run resume. The `evox-native` dependency extra and `evox_native` benchmark/scorer
+names still describe the existing dependency/data contracts, not the adapter selector.
 
 This adapter requires macOS Seatbelt, the pinned Diana/Pi runtime, and the
 `diana,evox-native` extras plus the chosen search backend and task's scientific

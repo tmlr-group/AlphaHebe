@@ -1,5 +1,6 @@
-"""Bind a prepared native EvoX catalog to the ordinary YAML/Diana pipeline.
+"""Bind Pi-generated Python programs and native execution to the YAML pipeline.
 
+Current benchmark bindings use a prepared EvoX catalog and macOS Seatbelt.
 The recipe owns experiment settings; the catalog owns original benchmark assets.
 No optimizer receives the protected evaluator or ARC final answers. Search,
 promotion, final auditing, exports and recovery retain their existing owners.
@@ -188,7 +189,7 @@ def _context(task, native, runtime):
     )
 
 
-def create_evox_native_task(config, context):
+def create_pi_native_program_task(config, context):
     options, execution = config.task["options"], config.execution
     require_keys(options, {"catalog", "benchmark"}, "native EvoX task")
     if not {"catalog", "benchmark"} <= set(options):
