@@ -30,6 +30,7 @@ from alphahebe.pipeline.task import (
     factory_identity,
     require_keys,
 )
+from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
 from alphahebe.search.scoring import ScoringConfig
@@ -47,6 +48,17 @@ def _baseline(adapter, source, *, output, resume):
         version = adapter.seed(source)
         write_json(path, {"version_id": version.version_id})
     return version
+
+
+def _verify_selected_export(repository, version, destination):
+    """Reject a missing, foreign or corrupt selected export without rewriting it."""
+    manifest = json.loads((destination / "manifest.json").read_text())
+    if manifest["version"] != json.loads(json.dumps(asdict(version))):
+        raise ValueError("Diana selected export has a different artifact version")
+    if (destination / "payload.bin").read_bytes() != repository.load_payload(
+        version.version_id
+    ).content:
+        raise ValueError("Diana selected export differs from its canonical CAS payload")
 
 
 def source_candidate(
@@ -259,7 +271,7 @@ def _projection(spec, collector, executor, context):
 def create_diana_task(config, context):
     """Bind YAML envelopes to existing adapters, durable leaves and ordered batches."""
     task, candidate = config.task["options"], config.candidate["options"]
-    require_keys(task, {"splits", "promotion"}, "Diana task")
+    require_keys(task, {"splits", "promotion", "final_audit"}, "Diana task")
     require_keys(candidate, {"setup"}, "Diana candidate")
     require_keys(config.execution["options"], set(), "Diana execution")
     require_keys(config.acceptance["options"], set(), "Diana acceptance")
@@ -272,12 +284,11 @@ def create_diana_task(config, context):
     promotion_enabled = config.acceptance["promotion"] == "independent"
     if promotion_enabled != ("promotion" in task):
         raise ValueError("Diana independent acceptance requires its own promotion envelope")
-    if promotion_enabled and set(task["promotion"]) & {
-        "projection",
-        "public_input",
-        "training_guidance",
-    }:
-        raise ValueError("Protected promotion cannot configure a training projection")
+    if "final_audit" in task and not promotion_enabled:
+        raise ValueError("Diana final_audit requires independent promotion")
+    for name in ("promotion", "final_audit"):
+        if name in task and set(task[name]) & {"projection", "public_input", "training_guidance"}:
+            raise ValueError(f"Protected {name} cannot configure a training projection")
     envelopes = {}
     for split, rows in task["splits"].items():
         for name, spec in rows.items():
@@ -292,6 +303,11 @@ def create_diana_task(config, context):
             envelopes[(split, name)] = _envelope(spec, config.execution["repeats"])
     protected = (
         _envelope(task["promotion"], config.execution["repeats"]) if promotion_enabled else None
+    )
+    final_envelope = (
+        _envelope(task["final_audit"], config.execution["repeats"])
+        if "final_audit" in task
+        else None
     )
     supplied = call_factory(candidate["setup"], context)
     if not isinstance(supplied, dict):
@@ -366,11 +382,22 @@ def create_diana_task(config, context):
         mutation_policy=supplied["mutation_policy"],
     )
     promote = None
+    resolve_selected = None
     if promotion_enabled:
         collector, _executor, promotion_identity = _leaf(
             task["promotion"], protected, context=context, authority="promotion", slot="protected"
         )
         identity["promotion"] = promotion_identity
+        audit_collector = None
+        if final_envelope is not None:
+            audit_collector, _, audit_identity = _leaf(
+                task["final_audit"],
+                final_envelope,
+                context=context,
+                authority="promotion",
+                slot="final-audit",
+            )
+            identity["final_audit"] = audit_identity
         scoring = dict(config.search["scoring"])
         for key in ("quality_bounds", "extra_quality_bounds"):
             if scoring.get(key) is not None:
@@ -387,6 +414,8 @@ def create_diana_task(config, context):
                 baseline, proposal.candidate_config, "promotion-candidate"
             )
             before = collector.collect(baseline, "incumbent")
+            if before.status != "complete":
+                raise RuntimeError("Independent Diana incumbent evaluation did not complete")
             after = collector.collect(candidate_version, "candidate")
             # Reuse every canonical gate guard; only map the explicitly declared
             # task direction on copies, retaining raw protected measurements.
@@ -400,25 +429,65 @@ def create_diana_task(config, context):
             )
             if reason == "higher_promotion_score" and scoring.quality_direction == "minimize":
                 reason = "lower_promotion_score"
+            if reason == "evaluator_mismatch":
+                raise RuntimeError(
+                    "Independent Diana evaluations have different evaluator identities"
+                )
             selected_version = candidate_version if selected == "candidate" else baseline
+            rejected = after.status != "complete"
+            outcome = (
+                "rejected" if rejected else "promoted" if selected == "candidate" else "retained"
+            )
             context["repository"].record_promotion(
                 run_id=context["run_id"],
                 incumbent_execution_id=collector.execution_id_for("incumbent"),
                 candidate_execution_id=collector.execution_id_for("candidate"),
                 selected_version_id=selected_version.version_id,
-                outcome="promoted" if selected == "candidate" else "retained",
+                outcome=outcome,
                 reason=reason,
                 idempotency_key="diana-final-promotion",
             )
             collector.journal.finish()
-            return {
-                "status": "measured",
+            destination = context["output"] / "selected"
+            if not destination.exists():
+                export_artifact(context["repository"], selected_version.version_id, destination)
+            _verify_selected_export(context["repository"], selected_version, destination)
+            decision = {
+                "status": "rejected" if rejected else "measured",
+                "completion_status": "completed_with_rejected_candidate"
+                if rejected
+                else "completed",
                 "promoted": selected == "candidate",
+                "selected": selected,
                 "reason": reason,
                 "selected_version": selected_version.version_id,
                 "before": before.score,
                 "after": after.score,
+                "candidate_status": after.status,
+                "candidate_error": after.error,
             }
+            if audit_collector is not None:
+                audit = audit_collector.collect(selected_version, "final-audit")
+                if audit.status != "complete":
+                    raise RuntimeError("Selected Diana artifact final audit did not complete")
+                audit_collector.journal.finish()
+                decision["final_audit"] = {
+                    "status": "complete",
+                    "score": audit.score,
+                    "execution_id": audit_collector.execution_id_for("final-audit"),
+                }
+            return decision
+
+        def resolve_selected(proposal, decision):
+            version = context["repository"].get_version(decision["selected_version"])
+            if version.run_id != context["run_id"]:
+                raise ValueError("Diana selected version belongs to another run")
+            if context["repository"].current_version(context["run_id"]) != version.version_id:
+                raise ValueError(
+                    "Diana selected version differs from its durable promotion decision"
+                )
+            _verify_selected_export(context["repository"], version, context["output"] / "selected")
+            return version_adapter.read_config(version)
 
     return WorkflowTask(
         incumbent,
@@ -434,4 +503,5 @@ def create_diana_task(config, context):
         identity=identity,
         selection_ids=tuple(splits["selection"]),
         candidate_kind=supplied["candidate_kind"],
+        resolve_selected=resolve_selected,
     )
