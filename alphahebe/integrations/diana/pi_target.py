@@ -2,7 +2,7 @@
 
 The candidate is the harness, not the program produced by that harness. Only
 trusted Python interprets its configuration; generated source is passed onward
-to the independent container scorer and is never imported into the host.
+to a candidate-only sandbox and is never imported into the trusted verifier.
 """
 
 from __future__ import annotations
@@ -339,8 +339,9 @@ class PiTargetDianaExecutor(DianaExecutor):
         concurrency = envelope.configuration.get("max_concurrent", 1)
         if type(concurrency) is not int or concurrency != 1:
             raise ValueError("Target Pi evaluation requires max_concurrent=1")
-        if envelope.configuration["scorer_name"] != "circle_packing_container":
-            raise ValueError("Target Pi source evaluation currently requires its container scorer")
+        scorer_name = envelope.configuration["scorer_name"]
+        if scorer_name not in {"circle_packing_container", "evox_native"}:
+            raise ValueError("Target Pi source evaluation requires a candidate-only sandbox scorer")
         if envelope.public_metadata_keys or envelope.scorer_credential_env:
             raise ValueError("Target Pi may not receive evaluator metadata or scorer credentials")
         node = shutil.which(target.node) or target.node
@@ -358,16 +359,37 @@ class PiTargetDianaExecutor(DianaExecutor):
                 )
             )
         )
-        self.container = ContainerProgramConfig(
-            **envelope.configuration["scorer_config"]["container"]
-        )
-        if (
-            envelope.timeout_seconds
-            <= 3 * target.timeout_seconds + self.container.timeout_seconds + 30
-        ):
+        self.container = None
+        if scorer_name == "circle_packing_container":
+            self.container = ContainerProgramConfig(
+                **envelope.configuration["scorer_config"]["container"]
+            )
+            candidate_timeout = self.container.timeout_seconds
+        else:
+            from alphahebe.integrations.diana.benchmarks.evox_native import validate_native_task
+            from alphahebe.integrations.diana.native_program import (
+                NativeProgramConfig,
+                NativePythonRunner,
+            )
+
+            if envelope.configuration["benchmark_name"] != "evox_native":
+                raise ValueError("Native sandbox scoring requires its validated benchmark")
+            if set(envelope.configuration["scorer_config"]) != {"native", "runtime_identity"}:
+                raise ValueError("Native scorer requires exactly native and runtime_identity")
+            benchmark = envelope.configuration["benchmark_config"]
+            if set(benchmark) != {"task", "authority"}:
+                raise ValueError("Native benchmark requires exactly task and authority")
+            validate_native_task(benchmark["task"], benchmark["authority"])
+            native = NativeProgramConfig(**envelope.configuration["scorer_config"]["native"])
+            if NativePythonRunner(native).preflight() != dict(
+                envelope.configuration["scorer_config"]["runtime_identity"]
+            ):
+                raise ValueError("Native candidate runtime changed before target dispatch")
+            candidate_timeout = native.timeout_seconds
+        if envelope.timeout_seconds <= 3 * target.timeout_seconds + candidate_timeout + 30:
             raise ValueError(
                 "Evaluation timeout must cover three target sessions "
-                "plus container execution and cleanup"
+                "plus candidate execution and cleanup"
             )
         credentials = {"api_key": target.api_key_env} if target.api_key_env else {}
         if envelope.credential_env and dict(envelope.credential_env) != credentials:
@@ -392,10 +414,17 @@ class PiTargetDianaExecutor(DianaExecutor):
                 "node": self.target.node,
                 "sdk_path": str(self.target.sdk_path) if self.target.sdk_path else None,
             },
-            execution_isolation="trusted-declarative-pi-and-candidate-container",
+            execution_isolation=(
+                "trusted-declarative-pi-and-candidate-container"
+                if self.container is not None
+                else "trusted-declarative-pi-and-candidate-seatbelt-rpc"
+            ),
             target_timeout="fixed-per-session-max-three-stages",
             execution_context=self.execution_context,
-            container_cleanup="per-execution-owned-label",
+            container_cleanup="per-execution-owned-label" if self.container is not None else None,
+            native_cleanup="controller-owned-pid-created-plus-worker-process-group"
+            if self.container is None
+            else None,
         )
         self.identity = json.loads(canonical_bytes(self.identity))
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
@@ -431,13 +460,14 @@ class PiTargetDianaExecutor(DianaExecutor):
             execution_context=self.execution_context,
             target_event_log=str(event_path),
         )
-        runner = DockerPythonRunner(self.container)
+        runner = DockerPythonRunner(self.container) if self.container is not None else None
         try:
             return self._execute_material(
                 payload, material, candidate_id=candidate_id, **deadline.kwargs()
             )
         finally:
-            runner.cleanup_owner(owner)
+            if runner is not None:
+                runner.cleanup_owner(owner)
 
 
 class PiTargetTrainingFeedback(EvoXTrainingFeedback):
