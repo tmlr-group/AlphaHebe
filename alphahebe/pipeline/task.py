@@ -28,6 +28,8 @@ class WorkflowTask:
     selection_ids: tuple[str, ...] | None = None
     candidate_kind: str | None = None
     edit_policy: dict | None = None
+    # Resolve the final artifact after acceptance without rerunning any effects.
+    resolve_selected: Callable | None = None
 
 
 @dataclass

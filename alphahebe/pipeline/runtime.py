@@ -42,6 +42,10 @@ def compose_task(config, context):
         from alphahebe.pipeline.diana import create_diana_task
 
         task = create_diana_task(config, context)
+    elif name == "evox-native":
+        from alphahebe.pipeline.evox_native import create_evox_native_task
+
+        task = create_evox_native_task(config, context)
     elif name == "model":
         from alphahebe.pipeline.model import create_model_task
 
@@ -79,6 +83,8 @@ def compose_task(config, context):
             raise ValueError("Task adapter does not support independent promotion")
         if config.acceptance["promotion"] == "disabled" and task.promotion is not None:
             raise ValueError("Task adapter configured promotion despite disabled acceptance")
+        if task.resolve_selected is not None and not callable(task.resolve_selected):
+            raise TypeError("Task selected-artifact resolver must be callable")
     digest(task.identity)
     return task
 
@@ -155,7 +161,9 @@ def _run_workflow(config, task, session, context):
         "run_id": config.run["id"],
         "candidate_kind": config.candidate["kind"],
         "selected": selected,
+        "search_selected": selected,
         "artifact_digest": task.artifact_adapter.candidate_digest(proposal.candidate_config),
+        "search_artifact_digest": task.artifact_adapter.candidate_digest(proposal.candidate_config),
         "search_score": proposal.search_record["candidates"][selected]["score"],
         "trials_used": task.run_trial.trials_used,
         "acceptance": {"status": "disabled"},
@@ -174,9 +182,16 @@ def _run_workflow(config, task, session, context):
         )
         acceptance.finish()
         summary["acceptance"] = decision
-    write_json(
-        context["output"] / "selected.json", task.artifact_adapter.files(proposal.candidate_config)
-    )
+    selected_candidate = proposal.candidate_config
+    if task.resolve_selected is not None:
+        selected_candidate = task.resolve_selected(proposal, summary["acceptance"])
+        summary["artifact_digest"] = task.artifact_adapter.candidate_digest(selected_candidate)
+        if summary["acceptance"].get("selected") == "incumbent":
+            summary["selected"] = "baseline"
+        if "selected_version" in summary["acceptance"]:
+            summary["selected_version"] = summary["acceptance"]["selected_version"]
+        summary["completion_status"] = summary["acceptance"].get("completion_status", "completed")
+    write_json(context["output"] / "selected.json", task.artifact_adapter.files(selected_candidate))
     write_json(context["output"] / "result.json", summary)
     return summary
 
