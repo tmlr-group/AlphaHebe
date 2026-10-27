@@ -490,6 +490,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         data_selection=SFTSelection(**training.selection) if algorithm == "sft" else None,
         lora=training.lora,
         max_rollout_logprob_error=training.max_rollout_logprob_error,
+        replay_rollout_routes=training.replay_rollout_routes,
     )
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     repository = _new_repository(output)

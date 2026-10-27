@@ -46,6 +46,7 @@ class DianaCollector:
         harness=None,
         micro_batch_size=1,
         world_size=1,
+        replay_rollout_routes=False,
     ):
         self.checkpoint = checkpoint
         self.plan = plan
@@ -58,6 +59,7 @@ class DianaCollector:
         if type(world_size) is not int or world_size < 1:
             raise ValueError("world_size must be a positive integer")
         self.world_size = world_size
+        self.replay_rollout_routes = replay_rollout_routes
         self.trainer = None
         self.client = None
         self.backend = None
@@ -137,6 +139,7 @@ class DianaCollector:
             publication,
             request,
             self.harness,
+            self.replay_rollout_routes,
         )
         try:
             result = ray.get(sampling, timeout=self.envelope.timeout_seconds)
@@ -208,9 +211,20 @@ class DianaCollector:
                 for sample in batch.samples
             ],
         }
+        route_rows = None
+        if self.replay_rollout_routes:
+            from alphahebe.integrations.apollo._internal.route_evidence import load_route_rows
+
+            route_rows, summary["rollout_routes"] = load_route_rows(
+                round_output / "native-calls",
+                indexed_turns,
+                publication,
+                self.prompt_length,
+                plan.max_new_tokens,
+            )
         (round_output / "identity.json").write_text(json.dumps(summary, indent=2))
         self.rounds.append(summary)
-        return stack_to_dataproto(
+        result = stack_to_dataproto(
             rows,
             provenances=[native_provenance] * len(rows),
             non_tensors={
@@ -229,6 +243,11 @@ class DianaCollector:
                 "data_source": np.array(["alphadiana"] * len(rows), dtype=object),
             },
         )
+        if route_rows is not None:
+            import torch
+
+            result.batch["routed_experts"] = torch.from_numpy(route_rows)
+        return result
 
     def _trajectories(self, batch, groups, native_provenance):
         trajectories = []

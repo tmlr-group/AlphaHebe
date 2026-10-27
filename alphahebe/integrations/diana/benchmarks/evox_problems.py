@@ -294,7 +294,14 @@ class EvoXProblemsScorer(Scorer):
                     cascade_evaluation=bool(task.metadata["cascade_evaluation"]),
                     cascade_thresholds=list(task.metadata["cascade_thresholds"]),
                 )
-                evaluator = create_evaluator(native_config, max_concurrent=1)
+                if evaluator_path.is_dir():
+                    from .._internal.evox_podman import PodmanEvaluator
+
+                    evaluator = PodmanEvaluator(
+                        str(evaluator_path), native_config, max_concurrent=1
+                    )
+                else:
+                    evaluator = create_evaluator(native_config, max_concurrent=1)
                 result = asyncio.run(
                     evaluator.evaluate_program(
                         source,
@@ -302,16 +309,11 @@ class EvoXProblemsScorer(Scorer):
                         mode=str(task.metadata["mode"]),
                     )
                 )
-            score = float(result.metrics["combined_score"])
-            if not math.isfinite(score):
-                raise ValueError("EvoX Problems evaluator returned a non-finite score")
-            failed = "error" in result.metrics or result.artifacts.get("status") in {
-                "error",
-                "timeout",
-            }
             metadata = {
                 "revision": revision,
                 "mode": task.metadata["mode"],
+                "container_runtime": "podman" if evaluator_path.is_dir() else None,
+                "evaluator_image": getattr(evaluator, "image_tag", None),
                 "metrics": {
                     key: float(value)
                     for key, value in result.metrics.items()
@@ -319,9 +321,30 @@ class EvoXProblemsScorer(Scorer):
                 },
                 "artifact_keys": sorted(result.artifacts),
             }
+            timed_out = bool(result.metrics.get("timeout")) or (
+                result.artifacts.get("status") == "timeout"
+            )
+            failed = (
+                timed_out or "error" in result.metrics or result.artifacts.get("status") == "error"
+            )
+            if failed:
+                reason = (
+                    f"EvoX Problems evaluation timed out after {native_config.timeout}s"
+                    if timed_out
+                    else "EvoX Problems evaluator reported an error"
+                )
+                metadata.update(status="timeout" if timed_out else "error", error=reason)
+                return ScoreResult(
+                    False, self._failure_score, expected, "<submitted source>", reason, metadata
+                )
+            if "combined_score" not in result.metrics:
+                raise ValueError("EvoX Problems evaluator returned no combined_score")
+            score = float(result.metrics["combined_score"])
+            if not math.isfinite(score):
+                raise ValueError("EvoX Problems evaluator returned a non-finite score")
             return ScoreResult(
-                not failed,
-                score if not failed else self._failure_score,
+                True,
+                score,
                 expected,
                 "<submitted source>",
                 "",

@@ -20,7 +20,7 @@ from alphahebe.search.model.sampling import SamplingPlan
 
 
 def run_request(request):
-    if set(request) - {"harness", "lora", "max_rollout_logprob_error"} != {
+    if set(request) - {"harness", "lora", "max_rollout_logprob_error", "replay_rollout_routes"} != {
         "checkpoint",
         "sampling_plan",
         "training_envelope",
@@ -32,6 +32,9 @@ def run_request(request):
     }:
         raise ValueError("GRPO request fields differ from the supported contract")
     tolerance = request.get("max_rollout_logprob_error", 0.05)
+    replay_routes = request.get("replay_rollout_routes", False)
+    if type(replay_routes) is not bool:
+        raise ValueError("replay_rollout_routes must be boolean")
     if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("max_rollout_logprob_error must be positive and finite")
     harness = (
@@ -277,6 +280,32 @@ def run_request(request):
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
                 "gdn_prefill_backend": native_settings["gdn_prefill_backend"]
             }
+    if replay_routes:
+        if (
+            native_settings is None
+            or native_settings.get("vllm_version") != "0.19.1"
+            or native_settings.get("inference_dtype") != "float32"
+            or native_settings.get("gdn_prefill_backend") != "torch"
+            or lora is not None
+        ):
+            raise ValueError(
+                "route replay requires native FP32 full-parameter Qwen, vLLM 0.19.1 and Torch GDN"
+            )
+        overrides.update(
+            {
+                "actor_rollout_ref.model.external_lib": (
+                    "alphahebe.integrations.apollo.replay_engine"
+                ),
+                "actor_rollout_ref.rollout.enable_rollout_routing_replay": True,
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.enable_return_routed_experts": True,
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls": (
+                    "alphahebe.integrations.diana.route_capture.RouteCaptureWorker"
+                ),
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.scheduler_cls": (
+                    "alphahebe.integrations.diana.route_capture.RouteCaptureScheduler"
+                ),
+            }
+        )
     for key, value in overrides.items():
         OmegaConf.update(
             config,
@@ -292,6 +321,8 @@ def run_request(request):
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.block_size",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.limit_mm_per_prompt",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.enable_return_routed_experts",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.scheduler_cls",
             },
         )
     OmegaConf.resolve(config)
@@ -300,6 +331,9 @@ def run_request(request):
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     env = get_ppo_ray_runtime_env()
     env.setdefault("env_vars", {})["VERL_FILE_LOGGER_PATH"] = str(output / "native-metrics.jsonl")
+    if replay_routes:
+        env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_r3"
+        env["env_vars"]["HEBE_ROUTE_AUDIT_DIR"] = str(output / "route-replay-audit")
     if (harness is not None and harness.name == "hebe_opencode") or (
         native_settings is not None and native_settings.get("inference_dtype") == "float32"
     ):

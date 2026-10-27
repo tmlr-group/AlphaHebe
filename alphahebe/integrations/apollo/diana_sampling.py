@@ -15,7 +15,16 @@ from alphahebe.integrations.diana.worker import run_request
 from alphahebe.search.model.sampling import TokenTurn
 
 
-def sample_with_diana(client, tokenizer, plan, prompt_length, publication, request, harness=None):
+def sample_with_diana(
+    client,
+    tokenizer,
+    plan,
+    prompt_length,
+    publication,
+    request,
+    harness=None,
+    replay_rollout_routes=False,
+):
     # Load benchmark/scorer plugins before registering the bound harness. The Ray
     # caller uses max_calls=1, so this registry cannot leak into a different round.
     for module in request["imports"]:
@@ -24,7 +33,14 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
     if harness is not None:
         if harness.name in {"hebe_pi", "hebe_deepseek"}:
             _register_live_native(
-                client, tokenizer, plan, prompt_length, publication, request, harness
+                client,
+                tokenizer,
+                plan,
+                prompt_length,
+                publication,
+                request,
+                harness,
+                replay_rollout_routes,
             )
             return run_request(request)
         if harness.name != "hebe_opencode":
@@ -127,7 +143,16 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
     return run_request(request)
 
 
-def _register_live_native(client, tokenizer, plan, prompt_length, publication, request, harness):
+def _register_live_native(
+    client,
+    tokenizer,
+    plan,
+    prompt_length,
+    publication,
+    request,
+    harness,
+    replay_rollout_routes=False,
+):
     """Bind the synchronized token client; Diana still owns the native episode."""
     from alphahebe.integrations.apollo.opencode_rollout import LiveChatBackend
     from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
@@ -151,6 +176,7 @@ def _register_live_native(client, tokenizer, plan, prompt_length, publication, r
         timeout=settings["timeout"],
         tool_call_parser=settings.get("tool_call_parser", "hermes"),
         vllm_version=settings.get("vllm_version", "0.12.0"),
+        replay_rollout_routes=replay_rollout_routes,
     )
     lock = threading.Lock()
 
@@ -165,6 +191,11 @@ def _register_live_native(client, tokenizer, plan, prompt_length, publication, r
         def solve(self, task, sandbox=None):
             validate_task(task, plan, sandbox)
             with lock:
+                backend.route_identity = {
+                    "task_id": task.task_id,
+                    "sample_index": task.metadata["sample_index"],
+                }
+                backend.route_turn_index = 0
                 return run_episode(
                     task,
                     plan,
