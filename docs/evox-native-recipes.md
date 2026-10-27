@@ -1,0 +1,99 @@
+# Native EvoX benchmarks through the unified YAML recipe
+
+```sh
+python -m alphahebe.pipeline experiment.yaml --validate
+python -m alphahebe.pipeline experiment.yaml
+```
+
+Start from `examples/pipelines/evox-native.yaml`. `--validate` compiles the public
+recipe without loading task adapters, data, credentials or models. Execution also
+validates original assets, dependencies, sandbox and effective target binding
+before optimizer calls. Compilation is not an experiment result.
+
+This adapter requires macOS Seatbelt, the pinned Diana/Pi runtime, and the
+`diana,evox-native` extras plus the chosen search backend and task's scientific
+dependencies. It neither starts a VM nor installs missing benchmark assets.
+
+## Settings and actual consumers
+
+| Setting | YAML owner | Consumer |
+| --- | --- | --- |
+| Benchmark | `task.options.catalog`, `benchmark` | Prepared original task and mode bindings |
+| Optimizer model | `models.optimizer` | Pi optimizer sessions |
+| Target model | `models.target` (`backend: pi`) | Every target stage; binding checked |
+| Initial harness | `candidate.options.agent` mapping or file | Validated baseline CAS version |
+| Mutable fields | `candidate.options.mutable_paths` | Bounded materializer |
+| Iterations/trial/tool budgets | `search.iterations`, `max_trials`, `max_tool_calls` | Existing controller |
+| Method/features | `search.method` or explicit `strategies` | Existing unified search compiler |
+| Search seed | `run.seed` | Search/batch sampling, not model/verifier RNG |
+| Repeated target samples | `execution.repeats` | Diana `num_samples`, averaged evidence |
+| Task retries | `execution.options.task_retries` | Diana task lifecycle |
+| Candidate limits | `execution.options.native` | Native sandbox/RPC |
+| Evaluation/trial timeout | `execution.timeout_seconds` | Diana envelope and search trial |
+| Thinking/request/session limits | Pi model role options | Actual model sessions |
+| Independent acceptance | `acceptance.promotion` | Protected comparison |
+| Output/resume | `run.output`, `run.resume` | Exclusive ownership/history/journals |
+
+Choose any prepared catalog benchmark ID; there is no fixed fourteen-job queue.
+Optimizer and target models may differ. A model must be registered in the
+selected Pi backend and available to the account; a YAML name is not evidence
+of provider entitlement. Change the configuration and use a new run ID/output
+for a new scientific setting, rather than mutating a completed run.
+
+The initial harness has one to three stages. Only `system_prompt`, `stages` and
+`submit_description` are mutable; model, credentials, permissions, verifier and
+private data are not candidate fields. Native target options must declare
+`isolate_process_group: false` and `require_tool_call: true`. Contradictions fail
+instead of being silently overridden.
+
+## Explicit capability limits
+
+- Original-verifier composition requires `workers: 1`, `max_concurrent: 1`.
+  Other values are rejected, not accepted as unimplemented parallelism.
+- Increase the evaluation deadline for repeats: it must exceed
+  `repeats * (3 * target.timeout_seconds + native.timeout_seconds + 30)`.
+  More time does not grant extra search iterations or alter the original score.
+  This is a total evaluation deadline: configured task retries share it rather
+  than resetting the wall-clock budget.
+- Candidate numeric threads remain one and JAX is CPU-only. RSS/scratch/host-floor
+  limits are reactive, not Linux cgroups or hard CPU-core quotas.
+- Custom OpenAI-compatible Completions/Responses endpoints support declared
+  `temperature`, `top_p`, `generation_seed`; these reach the actual payload and
+  enter identity. Builtin Codex and unsupported APIs reject those explicit
+  overrides. Builtin `max_tokens`/`context_window` overrides remain unsupported.
+  For a target, put these Pi fields in `models.target.options`.
+- Catalog `case_counts_and_rng`, `official_config_values` and similar fields are
+  provenance, not knobs that alter original verifier cases/RNG. New data require
+  new checksummed assets and bindings, not editing a seed description.
+
+## Assets, protected evaluation and recovery
+
+Use a prepared JSON catalog with `schema_version: 1` and unique task IDs. It pins
+the original clean Git revision, public prompt, seed source, verifier tree,
+public helpers and complete data hashes. This consumes the same prepared catalog
+as the native Mac experiments; it does not download or silently shrink tasks.
+Recipe paths belong to the YAML directory; catalog asset paths may be absolute
+or relative to its directory. External initial-agent files are loaded and bound
+to baseline material, so a content change refuses resume.
+
+ARC's `final_held_out` binding automatically requires a protected audit of the
+actual retained/promoted version after selection. Its answers and scores never
+become search feedback. A contradictory `acceptance.options.final_audit` fails.
+Math/ADRS independently reexecute their original objective; no hidden split is
+invented. A failed candidate may be rejected while retaining a measured baseline;
+failed incumbents or different evaluator identities cannot form valid promotion.
+
+`selected/manifest.json` and `payload.bin` match the final canonical CAS version;
+`selected.json` shows that same artifact, not a rejected search candidate.
+To start another configuration search from a previous selected harness, point
+`candidate.options.agent` at its UTF-8 `selected/payload.bin` export and use a
+new run ID/output. This is an explicit new baseline, not a resume with changed
+scientific settings.
+Search winner fields remain separate. Explicit resume requires the same recipe,
+assets, models, runtime and receipts, and does not redispatch completed audits
+or evaluations. Uncertain effects require reconciliation; failures are not
+rewritten as zero scores. Credential values are never copied into recipes.
+
+The old one-round example and archived experiments retain their frozen contracts.
+New experiments use this entry; do not restart the completed campaign to change
+a setting.

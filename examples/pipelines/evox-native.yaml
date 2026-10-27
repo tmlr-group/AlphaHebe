@@ -1,0 +1,98 @@
+# Asset paths belong to this YAML directory. Prepare the original catalog first.
+schema: alphahebe.pipeline.v1
+run:
+  id: native-circle-rsi
+  output: ../../runs/native-circle-rsi
+  seed: 42                 # Search sampling, not a model/verifier RNG seed.
+  resume: false
+models:
+  optimizer:
+    provider: openai-codex
+    model: gpt-6-luna
+    codex_auth_file: ~/.codex/auth.json
+    thinking_level: 'off'
+    timeout_seconds: 3600
+    request_timeout_seconds: 300
+    auto_compaction: true
+  target:
+    provider: openai-codex
+    model: gpt-6-luna
+    backend: pi
+    options:
+      codex_auth_file: ~/.codex/auth.json
+      thinking_level: 'off'
+      timeout_seconds: 240
+      request_timeout_seconds: 180
+      isolate_process_group: false
+      require_tool_call: true
+task:
+  adapter: evox-native
+  objective: >-
+    Improve the target Pi harness using measured public training feedback.
+    Preserve the exact solver interface. Change only the declared harness
+    fields, never the model, evaluator or permissions. Do not embed solver
+    programs or precomputed answers in the harness. Inspect public_task.txt
+    and execution.txt, diagnose an observed failure, and evaluate a changed
+    harness. Independent promotion owns final selection; private answers
+    and final audit evidence are never available to the optimizer.
+  options:
+    catalog: ../../benchmark-assets/evox/catalog.json
+    benchmark: circle_packing_square
+candidate:
+  kind: configuration
+  options:
+    # May instead be a path to an initial agent YAML/JSON, relative to this file.
+    agent:
+      name: hebe_pi_target
+      version: '1'
+      config:
+        harness:
+          schema: alphahebe.pi-target-harness.v1
+          system_prompt: >-
+            Solve the public task by producing a complete Python program.
+            Preserve exact function interfaces and use installed dependencies.
+            The program runs offline in a candidate-only sandbox. Evaluator
+            code, private labels, credentials and other host files are unavailable.
+            Do not read environment variables, spawn processes, use networking,
+            or alter scoring. Submit complete source without Markdown fences
+            using submit_answer. The independent verifier computes the score.
+          stages:
+            - Solve the task and submit the complete Python program.
+          submit_description: Submit complete Python source, without Markdown fences.
+    mutable_paths:
+      - [config, harness, system_prompt]
+      - [config, harness, stages]
+      - [config, harness, submit_description]
+execution:
+  repeats: 1
+  workers: 1               # Original verifier composition is deliberately serial.
+  timeout_seconds: 1800    # > repeats * (3*target timeout + native timeout +30).
+  options:
+    max_concurrent: 1      # Other values fail before model calls.
+    task_retries: 0
+    native:
+      # python omitted: use the interpreter running this command.
+      timeout_seconds: 600
+      memory_mb: 4096
+      host_free_memory_mb: 1024
+      host_free_disk_mb: 4096
+      scratch_mb: 128
+      scratch_files: 256
+      file_bytes: 33554432
+      source_bytes: 1048576
+      request_bytes: 134217728
+      output_bytes: 134217728
+search:
+  method: gepa             # Or the existing meta-harness/explicit strategies.
+  iterations: 1
+  max_trials: 4
+  max_tool_calls: 64
+  session_retry_limit: 2
+  controller_session_rollover: true
+  revision: {strategy: feedback-only, max_revisions: 0}
+  scoring: {quality_direction: maximize}
+  batches: {reflection_size: 1, extra_size: 0, use_merge: false}
+acceptance:
+  promotion: independent
+  # ARC automatically requires its catalog's post-selection final audit.
+  options: {}
