@@ -37,47 +37,85 @@ FILES = {
 }
 
 
+def _assistant(text="Done.", *, reason="stop"):
+    return {"role": "assistant", "stopReason": reason, "content": [{"type": "text", "text": text}]}
+
+
+def _submission_turn(source, call_id, *, is_error=False):
+    return [
+        {"role": "user", "content": "Constructed public task or review"},
+        {
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "content": [
+                {
+                    "type": "toolCall",
+                    "id": call_id,
+                    "name": "submit_answer",
+                    "arguments": {"text": source},
+                }
+            ],
+        },
+        {
+            "role": "toolResult",
+            "toolCallId": call_id,
+            "toolName": "submit_answer",
+            "isError": is_error,
+        },
+        _assistant(),
+    ]
+
+
 @pytest.mark.parametrize(
     ("messages", "draft", "expected"),
     [
         (
-            [
-                {
-                    "role": "assistant",
-                    "stopReason": "stop",
-                    "content": [{"type": "text", "text": "Done."}],
-                }
-            ],
-            "print('tool draft')\n",
+            _submission_turn("print('tool draft')\n", "fixture"),
+            {"source": "print('tool draft')\n", "toolCallId": "fixture"},
             "print('tool draft')\n",
         ),
         (
-            [
-                {
-                    "role": "assistant",
-                    "stopReason": "stop",
-                    "content": [{"type": "text", "text": "print('final text')\n"}],
-                }
-            ],
+            [{"role": "user", "content": "task"}, _assistant("print('final text')\n")],
             None,
             "print('final text')\n",
         ),
         ([{"role": "user", "content": "No model reply"}], None, None),
         *[
             (
-                [
-                    {
-                        "role": "assistant",
-                        "stopReason": reason,
-                        "content": [{"type": "text", "text": "partial"}],
-                    }
-                ],
-                "print('old draft')\n",
+                [{"role": "user", "content": "task"}, _assistant("partial", reason=reason)],
+                {"source": "print('old draft')\n", "toolCallId": "fixture"},
                 None,
             )
             for reason in ("error", "aborted", "length", "toolUse")
         ],
-        ([{"role": "assistant", "stopReason": "stop", "content": []}], None, None),
+        ([{"role": "user", "content": "task"}, _assistant("")], None, None),
+        (
+            _submission_turn("print('A')\n", "old")
+            + [{"role": "user", "content": "Review it"}, _assistant("print('B')\n")],
+            {"source": "print('A')\n", "toolCallId": "old"},
+            "print('B')\n",
+        ),
+        (
+            _submission_turn("print('A')\n", "old") + _submission_turn("print('C')\n", "new"),
+            {"source": "print('C')\n", "toolCallId": "new"},
+            "print('C')\n",
+        ),
+        (
+            _submission_turn("print('A')\n", "old") + [{"role": "user", "content": "Review it"}],
+            {"source": "print('A')\n", "toolCallId": "old"},
+            None,
+        ),
+        (
+            _submission_turn("print('A')\n", "fixture", is_error=True)[:-1]
+            + [_assistant("print('B')\n")],
+            {"source": "print('A')\n", "toolCallId": "fixture"},
+            "print('B')\n",
+        ),
+        (
+            _submission_turn("print('A')\n", "fixture")[:-1] + [_assistant("print('B')\n")],
+            {"source": "print('not the recorded argument')\n", "toolCallId": "fixture"},
+            "print('B')\n",
+        ),
     ],
     ids=[
         "tool-draft-stop",
@@ -88,6 +126,11 @@ FILES = {
         "length",
         "tool-use",
         "empty-stop",
+        "review-final-text-replaces-old-draft",
+        "review-new-tool-draft",
+        "review-no-assistant",
+        "errored-tool-result-not-used",
+        "tool-argument-mismatch-not-used",
     ],
 )
 def test_seed_source_example_collects_only_successful_terminal_output(messages, draft, expected):
@@ -110,7 +153,9 @@ try {
       messages: fixture.messages,
       prompt: async () => {
         calls++;
-        if (fixture.draft !== null) await tools[0].execute('fixture', {text: fixture.draft});
+        if (fixture.draft !== null) {
+          await tools[0].execute(fixture.draft.toolCallId, {text: fixture.draft.source});
+        }
       },
       dispose: async () => { disposed++; },
     }),
