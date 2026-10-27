@@ -463,8 +463,9 @@ def test_source_changes_refuse_resume_without_new_calls(
     os.environ.get("ALPHAHEBE_NATIVE_RECIPE_INTEGRATION") != "1" or sys.platform != "darwin",
     reason="Opt in to installed-package Pi source/Diana/native-Mac integration",
 )
+@pytest.mark.parametrize("layout", ["standard", "relocated-unicode-home"])
 def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
-    tmp_path, catalog, real_pi, native_sdk_provider, monkeypatch
+    tmp_path, catalog, real_pi, native_sdk_provider, monkeypatch, layout
 ):
     """Only optimizer decisions/provider responses are constructed; targets truly execute."""
     import alphahebe
@@ -472,6 +473,24 @@ def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
     if "site-packages" not in Path(alphahebe.__file__).parts:
         pytest.skip("A fresh noneditable install is required for identity-bound Diana workers")
     node, sdk = real_pi
+    if layout == "relocated-unicode-home":
+        location = tmp_path / "another account 空间 café"
+        home = location / "user home 用户"
+        scratch = location / "temporary files 临时"
+        home.mkdir(parents=True)
+        scratch.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("TMPDIR", str(scratch))
+        external_sdk = home / "runtime/node_modules/@earendil-works/pi-coding-agent"
+        external_sdk.parent.mkdir(parents=True)
+        external_sdk.symlink_to(sdk, target_is_directory=True)
+        external_node = home / "runtime/bin/node"
+        external_node.parent.mkdir(parents=True)
+        external_node.symlink_to(node)
+        node, sdk = str(external_node), external_sdk
+        tmp_path = location / "experiments 实验"
+        tmp_path.mkdir()
+        monkeypatch.chdir(location)
     endpoint, requests = native_sdk_provider
     monkeypatch.setenv("NATIVE_RECIPE_TEST_KEY", "constructed-local-provider-key")
     seed = Path(__file__).resolve().parents[3] / "examples/pi_harness"
@@ -501,6 +520,8 @@ def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
         ["git", "-C", str(workspace), "rev-parse", "HEAD"], text=True
     ).strip()
     data = source_recipe(tmp_path, catalog, (workspace, revision))
+    data["task"]["options"]["catalog"] = os.path.relpath(catalog, tmp_path)
+    data["candidate"]["options"]["workspace"] = os.path.relpath(workspace, tmp_path)
     data["candidate"]["options"]["mutable_files"] = list(baseline)
     data["models"]["target"].update(
         provider="native-target-fixture", base_url=endpoint, api_key_env="NATIVE_RECIPE_TEST_KEY"
@@ -511,6 +532,9 @@ def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
         timeout_seconds=40,
         request_timeout_seconds=10,
     )
+    if layout == "relocated-unicode-home":
+        data["models"]["target"]["options"]["node"] = os.path.relpath(node, tmp_path)
+        data["models"]["target"]["options"]["sdk_path"] = os.path.relpath(sdk, tmp_path)
     data["execution"]["options"]["harness"] = {
         "entrypoint": "main.mjs",
         "timeout_seconds": 40,
