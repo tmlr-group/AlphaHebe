@@ -83,6 +83,7 @@ _TRAINING_KEYS = {
     "micro_batch_size",
     "max_prompt_tokens",
     "max_rollout_logprob_error",
+    "replay_rollout_routes",
     "max_new_tokens",
     "temperature",
     "seed",
@@ -165,6 +166,7 @@ class TrainingSpec:
     micro_batch_size: int = 8
     max_prompt_tokens: int = 16384
     max_rollout_logprob_error: float = 0.05
+    replay_rollout_routes: bool = False
     max_new_tokens: int = 8192
     temperature: float = 1.0
     seed: int = 23
@@ -488,6 +490,9 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         else:
             lora = (lora_raw["rank"], lora_raw["alpha"])
         allocator_strategy = training_raw.get("allocator_strategy", "default")
+        replay_routes = training_raw.get("replay_rollout_routes", False)
+        if type(replay_routes) is not bool:
+            raise SpecificationError("training.replay_rollout_routes must be boolean")
         if type(allocator_strategy) is not str or allocator_strategy not in {
             "default",
             "expandable_segments",
@@ -509,6 +514,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             ),
             library_path=_optional_str(training_raw.get("library_path"), "training.library_path"),
             allocator_strategy=allocator_strategy,
+            replay_rollout_routes=replay_routes,
             max_rollout_logprob_error=_positive_float(
                 training_raw.get("max_rollout_logprob_error", 0.05),
                 "training.max_rollout_logprob_error",

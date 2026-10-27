@@ -349,3 +349,54 @@ FP32 native GRPO requires full-parameter training: the supported vLLM LoRA
 kernels require FP16/BF16 inputs. This combination is rejected before launching
 the actor/rollout workers. SFT may still train LoRA and serve its merged export.
 Do not infer target-35B or benchmark acceptance from a smaller dense-model smoke.
+
+For the target-35B FP32 logprob discrepancy, see the
+[issue #31 numerical investigation](validation/issue-31-a800-20261013/README.md).
+It includes frozen-token replay and an expert-routing counterfactual; these
+diagnostics do not enable a new training profile or relax the numerical gate.
+
+### Experimental native rollout route replay
+
+The [issue #31 acceptance report](validation/issue-31-route-replay-20261015/README.md)
+records the tested Qwen3.6 FP32 / vLLM 0.19.1 / FSDP2 / A800 TP2 profile,
+two real GRPO rounds, signed PPO clipping analysis, and independent promotion
+evaluation. Its [verified configuration](validation/issue-31-route-replay-20261015/verified-config.yaml)
+uses the default baseline entrypoint with replay explicitly enabled. This is a
+route-conditioned training path; ordinary routing still fails the numerical
+gate in the retained controls. Other precisions, TP layouts and engine versions
+are not certified by that result.
+
+The default baseline entry point accepts `training.replay_rollout_routes: true`
+for the native Qwen3.5/3.6 FP32 full-parameter GRPO investigation. This opt-in
+currently requires vLLM 0.19.1 and `gdn_prefill_backend: torch`; unsupported
+precision/backend combinations are rejected. The default remains disabled.
+
+The live vLLM generation records the top-eight expert IDs for all 40 MoE layers.
+Each private route artifact is bound to the exact Diana task, sample, model call,
+tokens, log probabilities and weight publication, with a SHA-256 digest. The
+actor replays those choices during logprob recomputation, the training forward,
+and gradient-checkpoint recomputation. Router probabilities and expert weights
+remain differentiable. Each subsequent rollout records fresh choices from the
+updated policy; expert selection is not fixed across training rounds.
+
+`integrations/diana/route_capture.py` contains the scoped vLLM 0.19.1 hybrid KV
+route-buffer correction. `integrations/apollo/replay_engine.py` uses verl's
+explicit engine extension point. Neither changes the pinned upstream checkouts.
+Token/call evidence and the differentiable replay operation live in Apollo's
+`_internal/` directory.
+
+The private numeric captures retain both replayed and ordinary actor logprobs
+against the same rollout. The 0.05 gate applies to the replayed, route-conditioned
+probability, while the ordinary actor control shows any remaining natural-routing
+disagreement. Per-rank audit files check coverage of all 40 layers, including
+backward recomputation. Captured routes or passing unit tests alone do not establish
+a successful GRPO update: acceptance also requires actual parameter changes and a
+fresh rollout after weight synchronization.
+
+Container-based EvoX evaluators run through Podman. Hebe retains the pinned
+benchmark's image recipe, evaluator, output parser and train/test mode; it changes
+only the container transport and records the evaluator image ID. The scoring
+container has no network or source-workspace mount. Podman must be available on
+the training worker's `PATH`. Validate actual benchmark scoring before a costly
+GRPO run: identical infrastructure-failure rewards produce zero advantages and
+cannot demonstrate a useful parameter update, even when logprob parity passes.

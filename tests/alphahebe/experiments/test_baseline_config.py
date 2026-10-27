@@ -94,6 +94,21 @@ def test_training_allocator_strategy_is_explicit_and_validated(checkpoint: Path)
         load_spec(config)
 
 
+def test_route_replay_is_explicit_and_does_not_relax_numeric_limit(checkpoint: Path) -> None:
+    config = ale_model_arm("grpo", checkpoint)
+    assert load_spec(config).training.replay_rollout_routes is False
+    config["training"]["replay_rollout_routes"] = True
+    spec = load_spec(config)
+    assert spec.training.replay_rollout_routes is True
+    assert spec.training.max_rollout_logprob_error == 0.05
+
+
+@pytest.mark.parametrize("value", [1, "true", None])
+def test_route_replay_requires_a_boolean(checkpoint: Path, value) -> None:
+    with pytest.raises(SpecificationError, match="replay_rollout_routes must be boolean"):
+        load_spec(ale_model_arm("grpo", checkpoint, replay_rollout_routes=value))
+
+
 def mutate(base: dict, **sections) -> dict:
     config = dict(base)
     for key, value in sections.items():

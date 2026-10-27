@@ -57,6 +57,7 @@ class LiveChatBackend:
         *,
         tool_call_parser="hermes",
         vllm_version="0.12.0",
+        replay_rollout_routes=False,
     ):
         self.request_type, self.parser_type = capture_runtime_types(vllm_version, tool_call_parser)
         self.tool_call_parser = tool_call_parser
@@ -66,6 +67,9 @@ class LiveChatBackend:
         self.publication = publication
         self.trace_directory = trace_directory
         self.timeout = timeout
+        self.replay_rollout_routes = replay_rollout_routes
+        self.route_identity = None
+        self.route_turn_index = 0
 
     def complete(self, request):
         if request["model"] != self.model_name or request.get("tool_choice", "auto") != "auto":
@@ -110,6 +114,20 @@ class LiveChatBackend:
         if native.stop_reason != "completed" or native.log_probs is None:
             raise ValueError("live token server returned incomplete likelihood evidence")
         turn = TokenTurn(ids, native.token_ids, [1] * len(native.token_ids), native.log_probs)
+        if self.replay_rollout_routes:
+            from alphahebe.integrations.apollo._internal.route_evidence import save_routes
+
+            if self.trace_directory is None or self.route_identity is None:
+                raise ValueError("route capture requires an explicit Diana episode identity")
+            save_routes(
+                self.trace_directory,
+                call_id,
+                native,
+                turn,
+                self.publication,
+                {**self.route_identity, "turn_index": self.route_turn_index},
+            )
+            self.route_turn_index += 1
         if self.trace_directory is not None:
             # Preserve actual native output before parser/eligibility validation,
             # including failed calls; only this private worker directory receives it.

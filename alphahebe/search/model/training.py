@@ -27,6 +27,7 @@ class ModelTrainingRequest:
     data_selection: SFTSelection | None = None
     lora: tuple[int, int] | None = None
     max_rollout_logprob_error: float = 0.05
+    replay_rollout_routes: bool = False
 
     def __post_init__(self):
         if self.algorithm not in {"sft", "grpo"}:
@@ -58,6 +59,10 @@ class ModelTrainingRequest:
             raise ValueError("max_rollout_logprob_error must be positive and finite")
         if self.algorithm == "sft" and self.max_rollout_logprob_error != 0.05:
             raise ValueError("max_rollout_logprob_error only applies to GRPO")
+        if type(self.replay_rollout_routes) is not bool:
+            raise ValueError("replay_rollout_routes must be boolean")
+        if self.algorithm != "grpo" and self.replay_rollout_routes:
+            raise ValueError("rollout router replay only applies to GRPO")
         if self.algorithm == "grpo" and self.sampling.group_size < 2:
             raise ValueError("GRPO requires multiple samples per group")
         if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):
