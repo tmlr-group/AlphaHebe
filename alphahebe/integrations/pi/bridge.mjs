@@ -1,11 +1,10 @@
 // Trusted IPC adapter. All optimization actions are Python controller tools.
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { readOnlyCodexCredentials } from "./auth.mjs";
+import { applyCodexThinking, createFixedModelRuntime } from "./model_runtime.mjs";
 
 const emit = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const input = createInterface({ input: process.stdin });
@@ -38,73 +37,14 @@ let session;
 let interrupted = false;
 try {
   const config = await initialized;
-  const manifest = JSON.parse(await readFile(join(config.sdk_path, "package.json"), "utf8"));
-  if (manifest.name !== "@earendil-works/pi-coding-agent" || manifest.version !== "0.85.1") {
-    throw new Error("Unexpected Pi SDK version");
-  }
   const {
-    createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager,
+    createAgentSession, createExtensionRuntime, SessionManager, SettingsManager,
   } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")).href);
-  if (config.http_proxy) {
-    // The SDK entry point does not perform the CLI's network bootstrap.
-    // Use the pinned SDK's own dispatcher; retain normal TLS verification.
-    const { applyHttpProxySettings, configureHttpDispatcher } = await import(
-      pathToFileURL(join(config.sdk_path, "dist/core/http-dispatcher.js")).href
-    );
-    applyHttpProxySettings(config.http_proxy);
-    configureHttpDispatcher(config.request_timeout_ms);
-  }
+  const { runtime: modelRuntime, model, manifest, supplementedCodexModel } =
+    await createFixedModelRuntime(config, process.env.HEBE_PI_API_KEY);
   const aiManifest = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(config.sdk_path, "dist/index.js")));
   if (!aiManifest) throw new Error("Pinned Pi model runtime dependency is unavailable");
   const { validateToolArguments } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
-  const modelRuntime = await ModelRuntime.create({
-    credentials: config.codex_access_token
-      ? readOnlyCodexCredentials(process.env.HEBE_PI_API_KEY) : undefined,
-    authPath: join(config.workspace, "auth.json"),
-    modelsPath: join(config.workspace, "models.json"),
-    allowModelNetwork: false,
-    refreshOnCreate: false,
-  });
-  if (config.base_url) {
-    modelRuntime.registerProvider(config.provider, {
-      baseUrl: config.base_url,
-      api: config.api,
-      models: [{
-        id: config.model,
-        name: config.model,
-        reasoning: config.thinking_level !== "off",
-        input: ["text"],
-        contextWindow: config.context_window,
-        maxTokens: config.max_tokens,
-        // No pricing was configured. The result reports cost=null, not free.
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      }],
-    });
-  }
-  if (!config.codex_access_token) {
-    await modelRuntime.setRuntimeApiKey(config.provider, process.env.HEBE_PI_API_KEY);
-  }
-  let supplementedCodexModel = false;
-  if (config.codex_access_token && config.model === "gpt-6-luna" &&
-      !modelRuntime.getModel(config.provider, config.model)) {
-    // Pi 0.85.1 predates this exact model. Extend only its model catalog, keeping
-    // the builtin Codex OAuth, endpoint and transport. Never alias another model.
-    const provider = modelRuntime.getProvider("openai-codex");
-    modelRuntime.registerProvider("openai-codex", { models: [{
-      id: "gpt-6-luna", name: "GPT-6 Luna", api: "openai-codex-responses",
-      baseUrl: provider.baseUrl, reasoning: true, input: ["text"],
-      // Conservative local context hint, not a claim about account/service limits.
-      // Output metadata follows the model spec; Codex does not send an output cap.
-      // https://developers.openai.com/api/docs/models/gpt-6-luna
-      contextWindow: 272000, maxTokens: 128000,
-      thinkingLevelMap: { off: "none", minimal: null, xhigh: "xhigh" },
-      // Subscription usage has no configured per-token price in this supplement.
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    }] });
-    supplementedCodexModel = true;
-  }
-  const model = modelRuntime.getModel(config.provider, config.model);
-  if (!model) throw new Error(`Unknown explicit Pi model: ${config.provider}/${config.model}`);
   const skillIdentities = config.skills.map((skill) => {
     const digest = createHash("sha256").update(skill.instructions).digest("hex");
     if (digest !== skill.sha256) throw new Error("Skill content digest mismatch");
@@ -228,10 +168,7 @@ try {
       }
       // The pinned Codex streamSimple drops "off" instead of sending "none".
       // Set the actual payload so the declared experiment policy is honoured.
-      if (selectedModel.provider === "openai-codex" && selectedModel.id === "gpt-6-luna" &&
-          config.thinking_level === "off") {
-        effective.reasoning = { effort: "none" };
-      }
+      applyCodexThinking(config, selectedModel, effective);
       const bytes = Buffer.byteLength(JSON.stringify(effective), "utf8");
       emit({ type: "request_size", bytes, limit: config.max_request_bytes ?? null });
       snapshot();
