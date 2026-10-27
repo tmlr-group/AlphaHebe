@@ -118,10 +118,26 @@ def benchmark_envelope(
     )
 
 
+def ordered_search_config(args, task_id):
+    """Bind controller rounds to the existing ordered GEPA protocol."""
+    controlled = getattr(args, "controller_termination", False)
+    return GEPASearchConfig(
+        (task_id,),
+        (task_id,),
+        1,
+        use_merge=not controlled,
+        max_iterations=args.iterations if controlled else None,
+    )
+
+
 def run(args, *, session=None):
     """Compose trusted controllers; injected sessions are for contract tests only."""
     if args.iterations < 1:
         raise ValueError("iterations must be positive")
+    if getattr(args, "controller_termination", False) and (
+        not getattr(args, "gepa_classic", False) or args.method != "gepa"
+    ):
+        raise ValueError("--controller-termination requires --method gepa --gepa-classic")
     if not math.isfinite(args.evaluation_timeout) or args.evaluation_timeout <= 0:
         raise ValueError("evaluation_timeout must be positive and finite")
     SourceWorkspaceMaterializer.validate_export_location(args.output / "selected" / "source")
@@ -224,6 +240,8 @@ def run(args, *, session=None):
                 timeout_seconds=args.agent_timeout,
                 max_tokens=args.max_tokens,
                 http_proxy=args.http_proxy,
+                auto_compaction=getattr(args, "auto_compaction", False),
+                max_request_bytes=getattr(args, "max_request_bytes", None),
             )
         )
         session.preflight()
@@ -300,6 +318,8 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
         "target": args.target,
         "iterations": args.iterations,
         "gepa_classic": getattr(args, "gepa_classic", False),
+        "controller_termination": getattr(args, "controller_termination", False),
+        "max_tool_calls": getattr(args, "max_tool_calls", 128),
         "search": executors[0].identity,
         "promotion": executors[1].identity,
         "optimizer": dict(session.identity),
@@ -361,7 +381,7 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
             identity=feedback.identity,
         )
         search_feedback = search_collector.feedback
-        gepa_config = GEPASearchConfig((task.task_id,), (task.task_id,), 1)
+        gepa_config = ordered_search_config(args, task.task_id)
     mutation_instructions = (
         "Optimize the target Pi Agent's DECLARATIVE HARNESS, not its solution program. "
         "Only agent.json config.harness.system_prompt, stages and submit_description may change. "
@@ -419,6 +439,11 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
         gepa_config=gepa_config,
         journal=method_journal,
         trial_timeout_s=args.evaluation_timeout,
+        max_tool_calls=getattr(args, "max_tool_calls", 128),
+        termination_mode="controller"
+        if getattr(args, "controller_termination", False)
+        else "agent",
+        controller_session_rollover=getattr(args, "controller_termination", False),
     )
     result = WorkflowOptimizationController(
         method,
@@ -520,6 +545,17 @@ def main():
         help="Output cap for custom compatible endpoints only; unsupported by builtin Pi providers",
     )
     parser.add_argument("--iterations", type=int, default=2)
+    parser.add_argument("--max-tool-calls", type=int, default=128)
+    parser.add_argument("--auto-compaction", action="store_true", help="Compact optimizer context")
+    parser.add_argument("--max-request-bytes", type=int, help="Requires --auto-compaction")
+    parser.add_argument(
+        "--controller-termination",
+        action="store_true",
+        help=(
+            "Require ordered GEPA controller termination after --iterations rounds; "
+            "requires --gepa-classic, disables merge and permits session rollover"
+        ),
+    )
     parser.add_argument(
         "--gepa-classic",
         action="store_true",
