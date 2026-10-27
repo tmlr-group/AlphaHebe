@@ -36,7 +36,15 @@ const submitted = [], observed = {prompts:[], disposed:false};
 await run({
   input: {problem:'CONSTRUCTED public example input'},
   createSession: async ({systemPrompt,tools}) => ({
-    messages: [{role:'assistant',stopReason:'stop',content:[]}],
+    messages: [
+      {role:'user',content:'CONSTRUCTED public example input'},
+      {role:'assistant',stopReason:'toolUse',content:[
+        {type:'toolCall',id:'constructed-tool-call',name:'submit_answer',
+          arguments:{text:'def solve(): return 1'}},
+      ]},
+      {role:'toolResult',toolCallId:'constructed-tool-call',toolName:'submit_answer',isError:false},
+      {role:'assistant',stopReason:'stop',content:[{type:'text',text:'Done.'}]},
+    ],
     prompt: async (text) => {
       observed.prompts.push(text);
       observed.systemPrompt = systemPrompt;
