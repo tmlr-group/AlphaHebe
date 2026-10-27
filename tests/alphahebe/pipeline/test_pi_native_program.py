@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 pytest.importorskip("psutil")
+pytest.importorskip("alphadiana.benchmarks.base")
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import ExecutionEvidence
@@ -688,18 +689,28 @@ def native_sdk_provider():
                     delta, reason = {"content": "Constructed search complete."}, "stop"
             else:
                 assert request["model"] in {"target-a", "target-b"}
-                submitted = any(row.get("role") == "tool" for row in request["messages"])
+                messages = request["messages"]
+                user_indices = [
+                    index for index, row in enumerate(messages) if row.get("role") == "user"
+                ]
+                assert user_indices
+                submitted = any(
+                    row.get("role") == "tool" for row in messages[user_indices[-1] + 1 :]
+                )
                 if request.get("tools") and not submitted:
                     text = json.dumps(request["messages"])
                     task = "alpha" if "PUBLIC_alpha" in text else "beta"
                     assert "PUBLIC_" + task in text
                     value = 0.8 if "Improve public checks" in text else 0.4
-                    source = f"def solve_{task}():\n    return {value}\n"
+                    source = (
+                        f"def solve_{task}():\n    return {value}\n"
+                        f"# Constructed submission for user turn {len(user_indices)}\n"
+                    )
                     delta = {
                         "tool_calls": [
                             {
                                 "index": 0,
-                                "id": "native-target-submit",
+                                "id": f"native-target-submit-{len(requests)}",
                                 "type": "function",
                                 "function": {
                                     "name": "submit_answer",
