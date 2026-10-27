@@ -253,6 +253,29 @@ def test_preflight_runs_an_actual_sandbox(runner):
     assert all(identity["isolation_probe"].values())
 
 
+def test_unicode_and_spaced_home_scratch_and_output_preserve_isolation(
+    runner, tmp_path, monkeypatch
+):
+    root = tmp_path / "machine files 圆周 café"
+    home, scratch = root / "user home 用户", root / "temporary files 临时"
+    home.mkdir(parents=True)
+    scratch.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    relocated = NativePythonRunner(runner.config, control_root=root / "execution receipts 回执")
+    assert all(relocated.preflight()["isolation_probe"].values())
+    result = relocated.run(
+        "def run():\n"
+        "    with open('public result 结果.txt', 'w') as output:\n"
+        "        output.write('constructed value')\n"
+        "    return open('public result 结果.txt').read()\n",
+        function="run",
+    )
+    assert result.candidate_error is None, result
+    assert result.value == "constructed value"
+    assert not list(relocated.control_root.glob("*.json"))
+
+
 def test_outer_process_group_deadline_reaches_candidate(runner, tmp_path):
     state = tmp_path / "synthetic-owner.json"
     code = f"""

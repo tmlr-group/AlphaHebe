@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import sys
+import tempfile
 import threading
 from dataclasses import asdict, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -162,6 +163,35 @@ def test_actual_source_pi_loop_broker_receipts_and_cleanup(runner, provider, tmp
     assert provider[1][0]["model"] == "source-test-model"
 
 
+def test_unicode_and_spaced_home_source_and_output_paths_execute(
+    runner, provider, tmp_path, monkeypatch
+):
+    root = tmp_path / "machine files 圆周 café"
+    home, scratch = root / "user home 用户", root / "temporary files 临时"
+    home.mkdir(parents=True)
+    scratch.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    configured = PiSourceTargetRunner(
+        runner.target, replace(runner.config, entrypoint="main workflow 工作.mjs")
+    )
+    source = "import { prepare } from './public helper 辅助.mjs';\n".encode() + SOURCE.replace(
+        b"session.prompt(input.problem)", b"session.prompt(prepare(input.problem))"
+    )
+    output = root / "execution receipts 回执"
+    result = configured.run(
+        {
+            "main workflow 工作.mjs": source,
+            "public helper 辅助.mjs": b"export const prepare = (problem) => problem;\n",
+        },
+        {"problem": "Constructed Unicode path test."},
+        output_root=output,
+    )
+    assert result.answer == "def solve():\n    return 0.8"
+    assert result.usage["model_calls"] == len(provider[1]) == 1
+    assert not list((output / "native-processes").glob("*.json"))
+
+
 @pytest.mark.parametrize("name", ["../harness.mjs", "/harness.mjs", "package.json", ".env"])
 def test_unsafe_source_paths_rejected_before_model(runner, provider, name):
     with pytest.raises(ValueError):
@@ -224,12 +254,19 @@ def test_js_esm_and_actual_control_flow_changes_are_executed(runner, provider):
     assert result.source_sha256 == digest({"main.js": hashlib.sha256(source).hexdigest()})
 
 
+@pytest.mark.parametrize("directory_name", ["plain", "workspace files 圆周 café"])
 def test_real_sandbox_denies_credentials_private_reads_network_fork_and_source_writes(
-    runner, provider, tmp_path
+    runner, provider, tmp_path, monkeypatch, directory_name
 ):
-    private = tmp_path / "private-verifier.txt"
+    root = tmp_path / directory_name
+    home, scratch = root / "host home", root / "temporary files"
+    home.mkdir(parents=True)
+    scratch.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    private = root / "private-verifier.txt"
     private.write_text("PRIVATE_CANARY_NOT_FOR_TARGET")
-    outside = tmp_path / "outside-write"
+    outside = root / "outside-write"
     source = b"""
 import {readFileSync,writeFileSync,symlinkSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -256,6 +293,7 @@ export default async ({input,createSession,submit}) => {
     result = runner.run(
         {"harness.mjs": source},
         {"privateFile": str(private), "outsideFile": str(outside), "endpoint": provider[0]},
+        output_root=root / "execution receipts",
     )
     messages = provider[1][0]["messages"]
     observation = json.loads(messages[-1]["content"][0]["text"])
