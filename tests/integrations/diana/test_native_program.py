@@ -17,6 +17,7 @@ psutil = pytest.importorskip("psutil")
 
 from alphahebe.integrations.diana.native_program import (  # noqa: E402
     NativeProgramConfig,
+    NativeProgramSession,
     NativePythonRunner,
     NativeRuntimeError,
     _CandidateFailure,
@@ -147,6 +148,45 @@ def test_timeout_kills_exact_candidate_and_total_session_does_not_reset(runner):
             assert session.call({"function": "run"}).value == 1
             time.sleep(0.9)
             session.call({"function": "run"})
+
+
+@pytest.mark.parametrize("stage", ["rpc", "import"])
+def test_deadline_observed_during_failure_release_remains_attributable(runner, stage):
+    """Constructed watchdog scheduling at release, not a timing-based race probe."""
+    observed_phases = []
+
+    class DeadlineObservedSession(NativeProgramSession):
+        def _watch(self):
+            # Observe synchronously at release instead of racing a background thread.
+            pass
+
+        def _exchange(self, payload, timeout, *, initialization=False):
+            if initialization == (stage == "import"):
+                self._deadline = time.monotonic() - 1
+                self._observe_deadline = True
+                raise self._deadline_failure()
+            return super()._exchange(payload, timeout, initialization=initialization)
+
+        def _release(self):
+            if getattr(self, "_observe_deadline", False) and not self._released:
+                # The watchdog can observe the phase before release stops it.
+                observed_phases.append(self._phase)
+                self._safety_error = self._deadline_failure()
+            super()._release()
+
+    with DeadlineObservedSession(runner, "def run(): return 1", {}, None) as session:
+        pid = session._process.pid
+        result = session.call({"function": "run"})
+        repeated = session.call({"function": "run"})
+        assert result.value is None and "wall-time" in result.candidate_error
+        assert repeated.candidate_error == result.candidate_error
+        if stage == "rpc":
+            assert repeated.wall_seconds == 0
+        else:
+            assert session.initialization_error == result.candidate_error
+    assert observed_phases == [stage]
+    assert not psutil.pid_exists(pid)
+    assert not list(runner.control_root.glob("*.json"))
 
 
 def test_nonfinite_values_fail_as_candidate_errors(runner):

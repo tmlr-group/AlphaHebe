@@ -519,7 +519,7 @@ class NativeProgramSession:
                     raise NativeRuntimeError(
                         "Candidate worker initialization failed: " + str(response.get("error"))
                     )
-            finally:
+            if self.initialization_error is None:
                 self._phase = "idle"
             self._initialization_seconds = time.monotonic() - started
             if self.initialization_error is not None:
@@ -694,11 +694,10 @@ class NativeProgramSession:
         started = time.monotonic()
         try:
             self._check_scratch()
-            try:
-                self._phase = "rpc"
-                response = self._exchange(payload, timeout)
-            finally:
-                self._phase = "idle"
+            self._phase = "rpc"
+            response = self._exchange(payload, timeout)
+            # Keep a failed RPC attributable while the watchdog observes cleanup.
+            self._phase = "idle"
             self._check_scratch()
             if response.get("id") != request_id or set(response) != {"id", "value", "error"}:
                 raise NativeRuntimeError("Candidate RPC response identity/schema mismatch")
