@@ -10,7 +10,7 @@ models:
     provider: openai-codex
     model: gpt-6-luna
     codex_auth_file: ~/.codex/auth.json
-    thinking_level: 'off'
+    thinking_level: medium
     timeout_seconds: 3600
     request_timeout_seconds: 300
     auto_compaction: true
@@ -20,13 +20,13 @@ models:
     backend: pi
     options:
       codex_auth_file: ~/.codex/auth.json
-      thinking_level: 'off'
+      thinking_level: medium
       timeout_seconds: 240
       request_timeout_seconds: 180
       isolate_process_group: false
       require_tool_call: true
 task:
-  adapter: evox-native
+  adapter: pi-native-program # Pi generates Python; macOS runs it in native isolation.
   objective: >-
     Improve the target Pi harness using measured public training feedback.
     Preserve the exact solver interface. Change only the declared harness

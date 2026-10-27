@@ -1,4 +1,4 @@
-"""Native EvoX recipe wiring with constructed, model-free execution evidence.
+"""Pi/native program recipe wiring with constructed, model-free execution evidence.
 
 The fixture catalog is a real clean pinned Git checkout with checked asset
 digests. The execution boundary below is constructed; these are not ARC scores
@@ -30,7 +30,7 @@ from alphahebe.integrations.diana.native_program import NativeProgramConfig
 from alphahebe.integrations.pi import PiOptimizerSession
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.pipeline import load_pipeline_config, parse_pipeline_config
-from alphahebe.pipeline.evox_native import _context
+from alphahebe.pipeline.pi_native_program import _context
 from alphahebe.pipeline.runtime import run_pipeline
 from alphahebe.runs import RunRepository
 from tests.integrations.pi.test_session import real_pi as real_pi
@@ -166,7 +166,7 @@ def recipe(tmp_path, catalog, *, benchmark="alpha", model="target-a", iterations
             },
         },
         "task": {
-            "adapter": "evox-native",
+            "adapter": "pi-native-program",
             "objective": "CONSTRUCTED harness optimization, not a real benchmark score.",
             "options": {"catalog": str(catalog), "benchmark": benchmark},
         },
@@ -291,7 +291,7 @@ class Session:
 
 @pytest.fixture
 def constructed_backend(monkeypatch):
-    from alphahebe.pipeline import evox_native as native
+    from alphahebe.pipeline import pi_native_program as native
 
     created, dispatched, preflights = [], [], []
     monkeypatch.setattr(
@@ -508,11 +508,22 @@ def test_recipe_parse_is_effect_free_even_with_absent_catalog(tmp_path, monkeypa
     monkeypatch.delenv("UNUSED_OPTIMIZER_KEY", raising=False)
     monkeypatch.delenv("UNUSED_TARGET_KEY", raising=False)
     config = parse_pipeline_config(data, base_dir=tmp_path)
-    assert config.task["adapter"] == "evox-native"
+    assert config.task["adapter"] == "pi-native-program"
     assert not (tmp_path / "run").exists()
 
 
-@pytest.mark.parametrize("changed", ["model", "benchmark", "iterations", "harness", "limits"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "model",
+        "benchmark",
+        "iterations",
+        "harness",
+        "limits",
+        "optimizer-thinking",
+        "target-thinking",
+    ],
+)
 def test_changed_experiment_settings_refuse_resume_before_effects(
     tmp_path, catalog, constructed_backend, changed
 ):
@@ -530,8 +541,12 @@ def test_changed_experiment_settings_refuse_resume_before_effects(
         data["search"]["iterations"] = 2
     elif changed == "harness":
         data["candidate"]["options"]["agent"]["config"]["harness"]["system_prompt"] += " Changed."
-    else:
+    elif changed == "limits":
         data["execution"]["options"]["native"]["memory_mb"] = 512
+    elif changed == "optimizer-thinking":
+        data["models"]["optimizer"]["thinking_level"] = "medium"
+    else:
+        data["models"]["target"]["options"]["thinking_level"] = "medium"
     with pytest.raises(ValueError, match="configuration changed"):
         run_pipeline(save_recipe(tmp_path, data), session=session)
     assert len(dispatched) == count and session.calls == 1
@@ -575,8 +590,8 @@ def test_external_initial_harness_rejects_duplicate_yaml_keys(
     assert not dispatched and not preflights
 
 
-def test_shipped_native_recipe_cli_validate_preserves_quoted_thinking_off(tmp_path):
-    path = Path(__file__).resolve().parents[3] / "examples/pipelines/evox-native.yaml"
+def test_shipped_native_recipe_cli_validate_uses_medium_for_both_model_roles(tmp_path):
+    path = Path(__file__).resolve().parents[3] / "examples/pipelines/pi-native-program.yaml"
     completed = subprocess.run(
         [sys.executable, "-m", "alphahebe.pipeline", str(path), "--validate"],
         capture_output=True,
@@ -585,10 +600,20 @@ def test_shipped_native_recipe_cli_validate_preserves_quoted_thinking_off(tmp_pa
         cwd=tmp_path,
     )
     configuration = json.loads(completed.stdout)["configuration"]
-    assert configuration["models"]["optimizer"]["thinking_level"] == "off"
-    assert configuration["models"]["target"]["options"]["thinking_level"] == "off"
-    assert configuration["task"]["adapter"] == "evox-native"
+    assert configuration["models"]["optimizer"]["thinking_level"] == "medium"
+    assert configuration["models"]["target"]["options"]["thinking_level"] == "medium"
+    assert configuration["task"]["adapter"] == "pi-native-program"
     assert not (tmp_path / "private").exists()
+
+
+def test_old_adapter_name_explains_migration_before_effects(tmp_path, catalog, constructed_backend):
+    _, dispatched, preflights = constructed_backend
+    data = recipe(tmp_path, catalog)
+    data["task"]["adapter"] = "evox-native"
+    session = Session(agent())
+    with pytest.raises(ValueError, match="renamed to pi-native-program.*new run ID/output"):
+        run_pipeline(save_recipe(tmp_path, data), session=session)
+    assert session.calls == 0 and not dispatched and not preflights
 
 
 @pytest.fixture

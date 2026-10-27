@@ -42,10 +42,15 @@ def compose_task(config, context):
         from alphahebe.pipeline.diana import create_diana_task
 
         task = create_diana_task(config, context)
-    elif name == "evox-native":
-        from alphahebe.pipeline.evox_native import create_evox_native_task
+    elif name == "pi-native-program":
+        from alphahebe.pipeline.pi_native_program import create_pi_native_program_task
 
-        task = create_evox_native_task(config, context)
+        task = create_pi_native_program_task(config, context)
+    elif name == "evox-native":
+        raise ValueError(
+            "Task adapter evox-native was renamed to pi-native-program; "
+            "use a new run ID/output, or the original frozen source to resume an old run"
+        )
     elif name == "model":
         from alphahebe.pipeline.model import create_model_task
 
