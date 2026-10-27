@@ -127,6 +127,52 @@ def export_selected(repository, version, path, adapter):
     write_json(path / "agent.json", adapter.read_config(version))
 
 
+def promotion_delivery(result):
+    """Validate the controller's terminal decision without retrying evidence.
+
+    Failed Diana evidence has a configured evaluator digest, not the resolved
+    dataset-bound digest of complete evidence. Journals already enforce its
+    execution/envelope binding; do not compare these unlike digest forms.
+    """
+    if (
+        result.candidate_version is None
+        or result.incumbent is None
+        or result.candidate is None
+        or result.incumbent.status != "complete"
+    ):
+        raise RuntimeError(f"RSI did not complete: {result.reason}; inspect private evidence")
+    selected = "candidate" if result.promoted else "incumbent"
+    expected_version = result.candidate_version if result.promoted else result.incumbent_version
+    if result.selected != selected or result.selected_version != expected_version:
+        raise RuntimeError("Controller selection contradicts its retained artifact")
+    rejected = result.reason == "candidate_failed" and result.candidate.status == "failed"
+    if rejected:
+        if result.promoted:
+            raise RuntimeError("A failed candidate cannot be promoted")
+        outcome, completion_status = "rejected", "completed_with_rejected_candidate"
+    else:
+        if (
+            result.candidate.status != "complete"
+            or result.reason not in {"higher_promotion_score", "tie", "no_improvement"}
+            or result.promoted != (result.reason == "higher_promotion_score")
+            or result.incumbent.evaluator_digest != result.candidate.evaluator_digest
+        ):
+            raise RuntimeError(f"RSI did not complete: {result.reason}; inspect private evidence")
+        outcome = "promoted" if result.promoted else "retained"
+        completion_status = "completed"
+    return (
+        selected,
+        outcome,
+        {
+            "completion_status": completion_status,
+            "incumbent_promotion_status": result.incumbent.status,
+            "candidate_promotion_status": result.candidate.status,
+            "candidate_promotion_score": result.candidate.score,
+            "candidate_promotion_error": result.candidate.error,
+        },
+    )
+
+
 def run(args):
     catalog = json.loads(args.catalog.read_text())
     task_spec = next(task for task in catalog["tasks"] if task["id"] == args.task)
@@ -269,6 +315,13 @@ def _run_locked(args, task_spec, task, native, runtime, session, target, envelop
         run_id=run_id,
     ).run(baseline)
     write_json(output / "result.json", result.to_record())
+    promotion_summary = {
+        "completion_status": "completed",
+        "incumbent_promotion_status": "complete",
+        "candidate_promotion_status": "not_run",
+        "candidate_promotion_score": None,
+        "candidate_promotion_error": None,
+    }
     if result.reason == "no_change":
         measured = collectors["promotion"].collect(baseline, "incumbent")
         if measured.status != "complete":
@@ -276,15 +329,7 @@ def _run_locked(args, task_spec, task, native, runtime, session, target, envelop
         selected_score = measured.score
         selected_execution = collectors["promotion"].execution_id_for("incumbent")
     else:
-        if (
-            result.candidate_version is None
-            or result.incumbent is None
-            or result.candidate is None
-            or result.incumbent.status != "complete"
-            or result.candidate.status != "complete"
-        ):
-            raise RuntimeError(f"RSI did not complete: {result.reason}; inspect private evidence")
-        selected = "candidate" if result.promoted else "incumbent"
+        selected, outcome, promotion_summary = promotion_delivery(result)
         selected_execution = collectors["promotion"].execution_id_for(selected)
         selected_score = result.candidate.score if result.promoted else result.incumbent.score
         repository.record_promotion(
@@ -292,7 +337,7 @@ def _run_locked(args, task_spec, task, native, runtime, session, target, envelop
             incumbent_execution_id=collectors["promotion"].execution_id_for("incumbent"),
             candidate_execution_id=collectors["promotion"].execution_id_for("candidate"),
             selected_version_id=result.selected_version.version_id,
-            outcome="promoted" if result.promoted else "retained",
+            outcome=outcome,
             reason=result.reason,
             idempotency_key="final-promotion",
         )
@@ -300,6 +345,7 @@ def _run_locked(args, task_spec, task, native, runtime, session, target, envelop
         journal.finish()
     export_selected(repository, result.selected_version, output / "selected", adapter)
     summary = {
+        **promotion_summary,
         "task": args.task,
         "iterations": 1,
         "reason": result.reason,

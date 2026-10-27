@@ -10,12 +10,17 @@ import pytest
 
 pytest.importorskip("psutil")
 
+from alphahebe.control.contracts import WorkflowOptimizationResult
+from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.control.resuming import JournalEvidenceCollector
+from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana import pi_target
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
+from alphahebe.runs.search_journal import SearchJournal
 
 
 @pytest.fixture
@@ -124,3 +129,196 @@ def test_native_binding_validates_runtime_before_target_dispatch(tmp_path, monke
             target=target,
             execution_context="fixed native contract",
         )
+
+
+def _decision_fixture(**changes):
+    baseline = SimpleNamespace(version_id="baseline")
+    challenger = SimpleNamespace(version_id="challenger")
+    values = {
+        "candidate_version": challenger,
+        "incumbent_version": baseline,
+        "incumbent": ExecutionEvidence(
+            "incumbent", "complete", evaluator_digest="resolved-config-plus-dataset", score=0.4
+        ),
+        "candidate": ExecutionEvidence(
+            "candidate",
+            "failed",
+            evaluator_digest="configured-only",
+            error="fixture provider refusal evidence; preserve literally",
+        ),
+        "selected": "incumbent",
+        "selected_version": baseline,
+        "promoted": False,
+        "reason": "candidate_failed",
+    }
+    values.update(changes)
+    return SimpleNamespace(**values)
+
+
+def test_rejected_candidate_delivers_complete_baseline_and_explicit_failure(example):
+    result = _decision_fixture()
+    selected, outcome, summary = example.promotion_delivery(result)
+    assert selected == "incumbent"
+    assert outcome == "rejected"
+    assert summary["completion_status"] == "completed_with_rejected_candidate"
+    assert summary["incumbent_promotion_status"] == "complete"
+    assert summary["candidate_promotion_status"] == "failed"
+    assert summary["candidate_promotion_score"] is None
+    assert summary["candidate_promotion_error"] == result.candidate.error
+
+
+@pytest.mark.parametrize("reason", ["evaluator_mismatch", "invalid_proposal", "method_failed"])
+def test_other_rejections_are_not_relabelled_as_completed(example, reason):
+    result = _decision_fixture(reason=reason)
+    with pytest.raises(RuntimeError, match="did not complete"):
+        example.promotion_delivery(result)
+
+
+def test_failed_incumbent_cannot_be_exported_as_completed(example):
+    result = _decision_fixture(
+        incumbent=ExecutionEvidence("incumbent", "failed", error="fixture missing baseline")
+    )
+    with pytest.raises(RuntimeError, match="did not complete"):
+        example.promotion_delivery(result)
+
+
+def test_failed_candidate_cannot_be_promoted_or_select_foreign_bytes(example):
+    result = _decision_fixture(promoted=True, selected="candidate")
+    result.selected_version = result.candidate_version
+    with pytest.raises(RuntimeError, match="cannot be promoted"):
+        example.promotion_delivery(result)
+    result = _decision_fixture(selected_version=SimpleNamespace(version_id="foreign"))
+    with pytest.raises(RuntimeError, match="contradicts"):
+        example.promotion_delivery(result)
+
+
+def test_complete_comparison_still_rejects_evaluator_mismatch(example):
+    result = _decision_fixture(
+        reason="tie",
+        candidate=ExecutionEvidence(
+            "candidate", "complete", evaluator_digest="different", score=0.4
+        ),
+    )
+    with pytest.raises(RuntimeError, match="did not complete"):
+        example.promotion_delivery(result)
+
+
+def test_cached_resume_rejects_failed_candidate_without_redispatch_and_audits_baseline_once(
+    example, tmp_path
+):
+    # Constructed receipts exercise the real journal/repository boundary. No
+    # provider, optimizer or candidate process is started by this fixture.
+    token, run_id = "fixture-protected-access", "resume-fixture"
+    repository = RunRepository(tmp_path / "history", protected_access_token=token)
+    repository.create_run(run_id, {"fixture": True})
+    adapter = ConfigurationArtifactAdapter(
+        repository,
+        run_id,
+        policy=StructuredMutationPolicy(
+            frozenset({ConfigSelector(("config", "harness", "system_prompt"))})
+        ),
+        method_id="fixture",
+    )
+    baseline = adapter.seed(example.seed_harness())
+    material = example.seed_harness()
+    material["config"]["harness"]["system_prompt"] += " Reflect on public examples."
+    challenger = adapter.materialize_workflow(baseline, material, "challenger")
+    dispatched = []
+    refusal = "fixture provider refusal evidence; preserve literally"
+
+    class Collector:
+        def collect(self, version, candidate_id, **kwargs):
+            dispatched.append((candidate_id, version.version_id))
+            failed = candidate_id == "candidate"
+            return ExecutionEvidence(
+                candidate_id,
+                "failed" if failed else "complete",
+                artifact_digest=version.artifact_digest,
+                evaluator_digest="configured-only" if failed else "resolved-config-plus-dataset",
+                score=None if failed else 0.4,
+                error=refusal if failed else None,
+            )
+
+    def collector(authority, *, resume=False, final=False):
+        label = "final-held-out" if final else authority
+        identity = {"fixture": label}
+        return JournalEvidenceCollector(
+            RepositoryEvidenceCollector(
+                Collector(),
+                repository,
+                run_id=run_id,
+                authority=authority,
+                envelope=identity,
+            ),
+            SearchJournal(tmp_path / f"{label}-calls.json", identity, resume=resume),
+            repository,
+            run_id,
+            authority,
+            access_token=token if authority == "promotion" else None,
+        )
+
+    search_requests = [
+        (baseline, "search-1"),
+        (challenger, "search-2"),
+        (baseline, "search-3"),
+        (challenger, "search-4"),
+    ]
+    first_search = collector("search")
+    for version, label in search_requests:
+        first_search.collect(version, label)
+    first_search.journal.finish()
+    first_promotion = collector("promotion")
+    first_promotion.collect(baseline, "incumbent")
+    first_promotion.collect(challenger, "candidate")
+    first_promotion.journal.finish()
+    saved_calls = list(dispatched)
+    saved_journals = {path: path.read_bytes() for path in tmp_path.glob("*-calls.json")}
+
+    resumed_search = collector("search", resume=True)
+    for version, label in search_requests:
+        resumed_search.collect(version, label)
+    resumed_search.journal.finish()
+    resumed = collector("promotion", resume=True)
+    incumbent = resumed.collect(baseline, "incumbent")
+    candidate = resumed.collect(challenger, "candidate")
+    resumed.journal.finish()
+    assert dispatched == saved_calls
+    assert len(dispatched) == 6
+    assert all(path.read_bytes() == data for path, data in saved_journals.items())
+    assert candidate.status == "failed" and candidate.score is None and candidate.error == refusal
+
+    result = WorkflowOptimizationResult(
+        selected="incumbent",
+        selected_version=baseline,
+        reason="candidate_failed",
+        method_id="fixture",
+        incumbent_version=baseline,
+        candidate_version=challenger,
+        incumbent=incumbent,
+        candidate=candidate,
+        trial_count=4,
+    )
+    selected, outcome, summary = example.promotion_delivery(result)
+    decision = repository.record_promotion(
+        run_id=run_id,
+        incumbent_execution_id=resumed.execution_id_for("incumbent"),
+        candidate_execution_id=resumed.execution_id_for("candidate"),
+        selected_version_id=result.selected_version.version_id,
+        outcome=outcome,
+        reason=result.reason,
+        idempotency_key="final-promotion",
+    )
+    assert selected == "incumbent" and decision.outcome == "rejected"
+    assert summary["candidate_promotion_error"] == refusal
+    assert summary["candidate_promotion_score"] is None
+    example.export_selected(repository, result.selected_version, tmp_path / "selected", adapter)
+    exported = json.loads((tmp_path / "selected" / "manifest.json").read_text())
+    assert exported["version"]["version_id"] == baseline.version_id
+
+    final = collector("promotion", final=True)
+    final.collect(result.selected_version, "final-held-out")
+    final.journal.finish()
+    audit = collector("promotion", resume=True, final=True)
+    audit.collect(result.selected_version, "final-held-out")
+    audit.journal.finish()
+    assert dispatched == saved_calls + [("final-held-out", baseline.version_id)]
