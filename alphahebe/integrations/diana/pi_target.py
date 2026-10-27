@@ -381,7 +381,7 @@ class PiTargetDianaExecutor(DianaExecutor):
                 raise ValueError("Native benchmark requires exactly task and authority")
             validate_native_task(benchmark["task"], benchmark["authority"])
             native = NativeProgramConfig(**envelope.configuration["scorer_config"]["native"])
-            if NativePythonRunner(native).preflight() != dict(
+            if canonical_bytes(NativePythonRunner(native).preflight()) != canonical_bytes(
                 envelope.configuration["scorer_config"]["runtime_identity"]
             ):
                 raise ValueError("Native candidate runtime changed before target dispatch")

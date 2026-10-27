@@ -90,14 +90,17 @@ def test_native_binding_validates_runtime_before_target_dispatch(tmp_path, monke
     monkeypatch.setattr(
         native_program,
         "NativePythonRunner",
-        lambda _: SimpleNamespace(preflight=lambda: {"fixed": True}),
+        lambda _: SimpleNamespace(preflight=lambda: {"fixed": True, "roots": ["/runtime"]}),
     )
     envelope = EvaluationEnvelope(
         {
             "benchmark_name": "evox_native",
             "benchmark_config": {"task": {}, "authority": "search"},
             "scorer_name": "evox_native",
-            "scorer_config": {"native": {}, "runtime_identity": {"fixed": True}},
+            "scorer_config": {
+                "native": {},
+                "runtime_identity": {"fixed": True, "roots": ["/runtime"]},
+            },
         },
         timeout_seconds=100,
     )
