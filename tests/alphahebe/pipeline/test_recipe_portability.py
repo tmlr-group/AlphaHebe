@@ -142,11 +142,13 @@ def test_installed_base_cli_compiles_without_optional_runtimes_or_credentials(di
     path = save_recipe(directories.recipes, data)
     script = """
 import importlib.abc
+import importlib.metadata
 import json
 import socket
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 blocked = {'alphadiana', 'alphaapollo', 'torch', 'psutil', 'numpy', 'scipy'}
 class NoRuntimeExtras(importlib.abc.MetaPathFinder):
@@ -155,7 +157,21 @@ class NoRuntimeExtras(importlib.abc.MetaPathFinder):
             raise AssertionError('Optional runtime imported during compile: ' + fullname)
 sys.meta_path.insert(0, NoRuntimeExtras())
 import alphahebe
-assert 'site-packages' in Path(alphahebe.__file__).parts, 'Noneditable install required'
+distribution = importlib.metadata.distribution('alphahebe')
+assert distribution.metadata['Name'] == 'alphahebe', 'Registered distribution required'
+origin = Path(alphahebe.__file__).resolve()
+installed_origin = Path(distribution.locate_file('alphahebe/__init__.py')).resolve()
+if origin != installed_origin:
+    direct = json.loads(distribution.read_text('direct_url.json') or '{}')
+    assert direct.get('dir_info', {}).get('editable') is True, 'Unregistered source import'
+    url = urlsplit(direct['url'])
+    assert url.scheme == 'file' and url.netloc in {'', 'localhost'}
+    source = Path(unquote(url.path)).resolve()
+    assert origin == source / 'alphahebe/__init__.py', 'Import differs from editable registration'
+cwd = Path.cwd().resolve()
+assert sys.flags.isolated and '' not in sys.path
+assert all(Path(entry).resolve() != cwd for entry in sys.path), 'CWD import fallback'
+assert not origin.is_relative_to(cwd), 'Package imported from unrelated working directory'
 from alphahebe.integrations.pi import PiOptimizerSession
 def no_effect(*args, **kwargs):
     raise AssertionError('Configuration compilation attempted a runtime effect')
