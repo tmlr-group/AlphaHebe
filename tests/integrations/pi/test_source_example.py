@@ -36,6 +36,7 @@ const submitted = [], observed = {prompts:[], disposed:false};
 await run({
   input: {problem:'CONSTRUCTED public example input'},
   createSession: async ({systemPrompt,tools}) => ({
+    messages: [{role:'assistant',stopReason:'stop',content:[]}],
     prompt: async (text) => {
       observed.prompts.push(text);
       observed.systemPrompt = systemPrompt;
