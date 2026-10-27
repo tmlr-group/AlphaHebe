@@ -193,6 +193,7 @@ def run(args, *, session=None):
             max_tokens=args.max_tokens,
             http_proxy=args.http_proxy,
             isolate_process_group=False,
+            require_tool_call=True,
         )
         if args.evaluation_timeout <= 3 * target.timeout_seconds + args.candidate_timeout + 30:
             raise ValueError(

@@ -107,6 +107,18 @@ the caller must use its durable journal to decide whether a retry is safe.
 
 ## Durable optimizer sessions
 
+`require_tool_call=True` is an opt-in completion contract for non-durable
+sessions. When tools are granted and the model normally stops without an
+acknowledged controller tool call, the same Pi session receives one fixed,
+neutral reminder. It must then make a real authorized tool call; ordinary text
+is never converted into a call or accepted as a submission. Original messages,
+tool receipts and both requests' usage remain in the trace, under the original
+session deadline. Model/transport failures, failed handlers and already completed
+tool calls receive no reminder. Tool-free planning stages are unchanged. The
+Circle Packing example enables this only for the target; its final stage still
+requires exactly one validated `submit_answer`. Durable sessions reject the
+option before launch because resumable reminder state is not yet supported.
+
 `run()` retains its fresh-session contract. `run_durable()` accepts the same
 arguments plus `checkpoint` and a required synchronous `on_checkpoint` callback.
 The callback receives a JSON-serializable `alphahebe.pi-session.v1` snapshot and

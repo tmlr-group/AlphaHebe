@@ -128,6 +128,8 @@ try {
     extendResources: () => { throw new Error("Runtime resource discovery is disabled"); },
     reload: async () => {},
   };
+  let completedToolCalls = 0;
+  let failedToolCall = false;
   const customTools = config.tools.map((tool) => ({
     ...tool,
     label: tool.name,
@@ -136,6 +138,9 @@ try {
         pending.set(id, { resolve, reject });
         emit({ type: "tool_call", id, name: tool.name, arguments: args });
       });
+      // Only an acknowledged controller operation counts, never assistant text
+      // or an attempted tool call whose handler failed.
+      completedToolCalls += 1;
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
     },
   }));
@@ -222,6 +227,8 @@ try {
   });
   let completedAssistantTurns = 0;
   session.subscribe((event) => {
+    if (event.type === "message_end" && event.message?.role === "toolResult" &&
+        event.message.isError === true) failedToolCall = true;
     if (event.type === "message_end" && event.message?.role === "assistant" &&
         !["error", "aborted", "length"].includes(event.message.stopReason)) {
       completedAssistantTurns += 1;
@@ -291,6 +298,19 @@ try {
   } else {
     await session.prompt(config.prompt);
   }
+  const stopped = session.messages.at(-1);
+  if (config.require_tool_call && customTools.length && completedToolCalls === 0 && !failedToolCall &&
+      stopped?.role === "assistant" && stopped.stopReason === "stop") {
+    // One fixed protocol reminder in the same real session, under the original
+    // Python deadline. The controller must still validate an actual tool call.
+    emit({ type: "required_tool_reminder", attempt: 1 });
+    await session.prompt(
+      "Your previous assistant text did not call an authorized tool. " +
+      "Complete the task by calling the appropriate authorized tool with the complete answer. " +
+      "Ordinary assistant text does not complete this task.",
+      { expandPromptTemplates: false },
+    );
+  }
   const assistants = session.messages.filter((message) => message.role === "assistant");
   if (!assistants.length) throw new Error("Pi produced no assistant message");
   const last = assistants.at(-1);
@@ -304,6 +324,9 @@ try {
       ? Number(status) >= 500 || ["408", "429"].includes(status)
       : /timed?\s*out|timeout|connection error|fetch failed|socket hang up/i.test(message));
     throw new Error(last.errorMessage || `Pi stopped with ${last.stopReason}`);
+  }
+  if (config.require_tool_call && customTools.length && completedToolCalls === 0) {
+    throw new Error("Pi finished without an acknowledged required tool call");
   }
   const stats = session.getSessionStats();
   snapshot();
