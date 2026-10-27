@@ -72,6 +72,9 @@ class PiOptimizerConfig:
     compaction_keep_recent_tokens: int = 20000
     http_proxy: str | None = None
     require_tool_call: bool = False
+    temperature: float | None = None
+    top_p: float | None = None
+    generation_seed: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.require_tool_call) is not bool:
@@ -108,6 +111,31 @@ class PiOptimizerConfig:
                 raise ValueError(f"{name} must be finite and positive")
         if self.request_timeout_seconds * 1000 > 2147483647:
             raise ValueError("request_timeout_seconds exceeds the pinned SDK timer limit")
+        for name, value, lower, upper in (
+            ("temperature", self.temperature, 0, 2),
+            ("top_p", self.top_p, 0, 1),
+        ):
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < lower
+                or value > upper
+                or (name == "top_p" and value == 0)
+            ):
+                raise ValueError(f"{name} must be finite and within its sampling range")
+        if self.generation_seed is not None and (
+            type(self.generation_seed) is not int or not 0 <= self.generation_seed <= 2**53 - 1
+        ):
+            # The bridge passes JSON through JavaScript; larger integers lose identity.
+            raise ValueError("generation_seed must be a nonnegative safe JSON integer")
+        if any(
+            value is not None for value in (self.temperature, self.top_p, self.generation_seed)
+        ) and (not self.base_url or self.api not in {"openai-completions", "openai-responses"}):
+            raise ValueError(
+                "Sampling overrides require a custom OpenAI-compatible endpoint; "
+                "builtin providers do not expose a uniform sampling contract"
+            )
         if self.thinking_level not in {"off", "minimal", "low", "medium", "high", "xhigh"}:
             raise ValueError("Unsupported Pi thinking_level")
         if self.api_key_env and not self.api_key_env.isidentifier():
@@ -116,6 +144,11 @@ class PiOptimizerConfig:
             raise ValueError("Specify exactly one of api_key_env or codex_auth_file")
         if self.codex_auth_file and (self.provider != "openai-codex" or self.base_url):
             raise ValueError("codex_auth_file requires the builtin openai-codex provider")
+        if not self.base_url and self.api != "openai-completions":
+            raise ValueError(
+                "api overrides require a custom base_url; "
+                "builtin providers use their registered API"
+            )
         if self.http_proxy is not None:
             if not isinstance(self.http_proxy, str) or not self.http_proxy.strip():
                 raise ValueError("http_proxy must be a nonempty HTTP(S) proxy URL")
@@ -211,6 +244,9 @@ class PiOptimizerSession:
             if self.config.base_url
             else None,
             "max_tokens": (self.config.max_tokens or 16384) if self.config.base_url else None,
+            "temperature": self.config.temperature,
+            "top_p": self.config.top_p,
+            "generation_seed": self.config.generation_seed,
         }
 
     def run(
@@ -375,6 +411,9 @@ class PiOptimizerSession:
                 "api": self.config.api,
                 "context_window": self.identity["context_window"],
                 "max_tokens": self.identity["max_tokens"],
+                "temperature": self.config.temperature,
+                "top_p": self.config.top_p,
+                "generation_seed": self.config.generation_seed,
                 "sdk_path": str(sdk),
                 "workspace": workspace,
                 "durable": state is not None,

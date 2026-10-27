@@ -74,6 +74,61 @@ def test_config_requires_explicit_auth_and_rejects_credential_urls():
 
 
 @pytest.mark.parametrize(
+    "api", ["builtin", "openai-responses", "anthropic-messages", "openai-codex-responses"]
+)
+def test_api_override_without_custom_endpoint_is_refused(api):
+    with pytest.raises(ValueError, match="api overrides require a custom base_url"):
+        PiOptimizerConfig(provider="openai-codex", model="fixture", api_key_env="KEY", api=api)
+
+
+def test_default_api_value_preserves_builtin_registered_api_selection():
+    config = PiOptimizerConfig(provider="openai-codex", model="fixture", api_key_env="KEY")
+    assert config.api == "openai-completions"
+    assert PiOptimizerSession(config).identity["api"] == "builtin"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"temperature": -0.1},
+        {"temperature": 2.1},
+        {"temperature": float("nan")},
+        {"temperature": True},
+        {"temperature": "0.7"},
+        {"top_p": 0},
+        {"top_p": 1.1},
+        {"top_p": float("inf")},
+        {"top_p": True},
+        {"generation_seed": -1},
+        {"generation_seed": 1.0},
+        {"generation_seed": True},
+        {"generation_seed": 2**53},
+    ],
+)
+def test_invalid_sampling_is_refused_before_runtime(options):
+    with pytest.raises(ValueError):
+        PiOptimizerConfig(
+            provider="custom",
+            model="fixture",
+            api_key_env="KEY",
+            base_url="http://localhost/v1",
+            **options,
+        )
+
+
+@pytest.mark.parametrize("options", [{"temperature": 0}, {"top_p": 0.9}, {"generation_seed": 0}])
+@pytest.mark.parametrize("endpoint", ["builtin", "anthropic-messages"])
+def test_sampling_overrides_require_a_supported_custom_endpoint(options, endpoint):
+    binding = (
+        {"provider": "openai-codex"}
+        if endpoint == "builtin"
+        else {"provider": "custom", "base_url": "http://localhost", "api": endpoint}
+    )
+    with pytest.raises(ValueError, match="Sampling overrides require a custom"):
+        PiOptimizerConfig(model="fixture", api_key_env="KEY", **binding, **options)
+
+
+@pytest.mark.parametrize(
     "proxy",
     [
         "",
@@ -678,6 +733,49 @@ def model_server():
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
+            if self.path.endswith("/responses"):
+                item = {
+                    "id": "msg_fixture",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "output_text", "text": "Synthetic answer.", "annotations": []}
+                    ],
+                }
+                events = [
+                    {
+                        "type": "response.output_item.added",
+                        "output_index": 0,
+                        "item": {**item, "content": []},
+                    },
+                    {
+                        "type": "response.content_part.added",
+                        "output_index": 0,
+                        "content_index": 0,
+                        "part": {"type": "output_text", "text": "", "annotations": []},
+                    },
+                    {
+                        "type": "response.output_text.delta",
+                        "output_index": 0,
+                        "content_index": 0,
+                        "delta": "Synthetic answer.",
+                    },
+                    {"type": "response.output_item.done", "output_index": 0, "item": item},
+                    {
+                        "type": "response.completed",
+                        "response": {
+                            "id": "response_fixture",
+                            "status": "completed",
+                            "output": [item],
+                            "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+                        },
+                    },
+                ]
+                for event in events:
+                    self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+                self.wfile.flush()
+                return
             has_result = any(message.get("role") == "tool" for message in request["messages"])
             if control["mode"] == "compaction":
                 # A request can arrive just before checkpoint interruption and
@@ -997,6 +1095,56 @@ def test_real_pi_runs_only_controller_tools_and_loads_exact_skills(
     assert started["tools"] == ["read_evidence"]
     assert started["sdk"] == "0.85.1"
     assert "synthetic-secret-never-log" not in json.dumps(events)
+
+
+@pytest.mark.parametrize("api", ["openai-completions", "openai-responses"])
+@pytest.mark.parametrize("temperature,top_p,seed", [(0, 1, 0), (0.7, 0.85, 1729)])
+def test_real_pi_serializes_sampling_and_refuses_changed_seed_resume(
+    real_pi, model_server, monkeypatch, api, temperature, top_p, seed
+):
+    node, sdk = real_pi
+    url, requests, control = model_server
+    control["mode"] = "text_only"
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    config = PiOptimizerConfig(
+        provider="custom-sampling-fixture",
+        model="sampling-fixture",
+        node=node,
+        sdk_path=sdk,
+        api_key_env="HEBE_TEST_KEY",
+        base_url=url,
+        api=api,
+        timeout_seconds=30,
+        max_tokens=512,
+        temperature=temperature,
+        top_p=top_p,
+        generation_seed=seed,
+    )
+    snapshots = []
+    result = PiOptimizerSession(config).run_durable(
+        "Reply briefly.",
+        system_prompt="Only answer the public request.",
+        skills=[],
+        tools=[],
+        on_checkpoint=snapshots.append,
+    )
+    assert result.text and len(requests) == 1
+    request = requests[0]
+    assert request["model"] == config.model
+    assert request["temperature"] == result.identity["temperature"] == temperature
+    assert request["top_p"] == result.identity["top_p"] == top_p
+    assert request["seed"] == result.identity["generation_seed"] == seed
+    assert request.get("max_output_tokens", request.get("max_completion_tokens")) == 512
+    with pytest.raises(ValueError, match="checkpoint identity"):
+        PiOptimizerSession(replace(config, generation_seed=seed + 1)).run_durable(
+            "Reply briefly.",
+            system_prompt="Only answer the public request.",
+            skills=[],
+            tools=[],
+            checkpoint=snapshots[-1],
+            on_checkpoint=lambda _: pytest.fail("Changed identity must not save a checkpoint"),
+        )
+    assert len(requests) == 1
 
 
 def test_controller_error_aborts_real_session_not_a_success(real_pi, model_server, monkeypatch):
