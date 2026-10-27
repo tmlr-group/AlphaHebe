@@ -203,11 +203,29 @@ try {
   };
   // Check the provider's serialized payload, not the IPC envelope or a token estimate.
   const stream = session.agent.streamFunction;
+  // Only these typed request fields are caller-configurable. Do not expose a
+  // generic request-body dictionary that could replace model/input/tool authority.
+  const sampling = {};
+  if (config.top_p != null) sampling.top_p = config.top_p;
+  if (config.generation_seed != null) sampling.seed = config.generation_seed;
   session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
     ...options,
+    ...(config.temperature != null ? { temperature: config.temperature } : {}),
+    ...(Object.keys(sampling).length ? {
+      samplingParams: { ...options?.samplingParams, ...sampling },
+    } : {}),
     onPayload: async (payload, selectedModel) => {
       const replacement = await options?.onPayload?.(payload, selectedModel);
       const effective = replacement ?? payload;
+      // Verify actual serialization rather than claiming that an accepted local
+      // option was honored by this provider adapter. Remote support is separate.
+      const expectedSampling = {
+        ...sampling,
+        ...(config.temperature != null ? { temperature: config.temperature } : {}),
+      };
+      for (const [key, value] of Object.entries(expectedSampling)) {
+        if (effective[key] !== value) throw new Error(`Pi did not serialize configured ${key}`);
+      }
       // The pinned Codex streamSimple drops "off" instead of sending "none".
       // Set the actual payload so the declared experiment policy is honoured.
       if (selectedModel.provider === "openai-codex" && selectedModel.id === "gpt-6-luna" &&

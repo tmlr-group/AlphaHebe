@@ -26,6 +26,9 @@ Configure an explicit provider/model and exactly one credential source:
 - `api_key_env`: the name of an existing environment variable. Only its value is
   injected into the SDK subprocess; the invoking process's other credentials are
   not inherited. `base_url` plus `api` can select a compatible custom endpoint.
+  Without `base_url`, omit `api`: the builtin model selects its registered API.
+  The legacy default `openai-completions` remains accepted in that case, but a
+  nondefault API override is rejected instead of being silently ignored.
 - `codex_auth_file`: an explicitly authorized Codex auth file, only for the builtin
   `openai-codex` provider. The adapter reads its access token and requires its JWT
   expiry to cover the whole session deadline plus Pi's five-minute refresh margin.
@@ -88,6 +91,19 @@ compatible endpoints, defaulting there to 16,384 and 128,000. Explicit overrides
 for builtin providers are rejected: the pinned Codex transport does not transmit
 an output-token cap. Builtin provider limits remain those of the SDK/service;
 the adapter's configured whole-session timeout still applies.
+
+Custom OpenAI-compatible endpoints using `openai-completions` or
+`openai-responses` may additionally declare `temperature` (`0..2`), `top_p`
+(`0 < top_p <= 1`), and `generation_seed` (a nonnegative JavaScript-safe integer).
+These values enter the runtime/checkpoint identity and the actual serialized
+request; the bridge refuses an adapter that drops them. `generation_seed` is
+distinct from a pipeline's `run.seed`, which controls search sampling, not model
+generation. The remote model/server must itself support the selected fields;
+request serialization does not establish deterministic results or service
+entitlement. Builtin providers, including Codex sign-in, and custom Anthropic
+endpoints reject these overrides before runtime rather than silently ignoring
+them. Unspecified fields are omitted, not replaced with a pretend universal
+sampling default. No arbitrary request-body override is accepted.
 
 The tool allowlist is checked against Pi's **actual** active tools before the
 first model request. Builtin shell/filesystem tools cannot be granted through this
