@@ -14,6 +14,13 @@ recipe without loading task adapters, data, credentials or models. Execution als
 validates original assets, dependencies, sandbox and effective target binding
 before optimizer calls. Compilation is not an experiment result.
 
+This example uses a configuration candidate. For actual editable Pi application
+source, use `candidate.kind: source` and
+[`pi-source-program.yaml`](../examples/pipelines/pi-source-program.yaml); see
+[source execution, authority and recovery](pi-source-program-recipes.md).
+Both forms use this same task adapter and original verifier, not a method-specific
+execution path.
+
 The example requests `thinking_level: medium` for both optimizer and target.
 This is a setting for new runs, not a reinterpretation of historical runs that
 used `off`. Changing either role's thinking level changes experiment identity.

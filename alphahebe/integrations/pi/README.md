@@ -9,6 +9,28 @@ messages and usage are recorded. No ambient skills, extensions, project files,
 settings or saved conversation are discovered.
 `checkpoint.py` validates saved message and receipt state without starting Node.
 
+`model_runtime.mjs` is the shared trusted SDK/auth/provider binding used by the
+optimizer bridge and the source target's `model_broker.mjs`. Its own content hash
+enters runtime/checkpoint identity; changing it cannot silently resume old work.
+
+## Editable source targets on macOS
+
+The source runtime is separate from the credential-bearing optimizer session:
+`source_target.py` owns a Seatbelt Node child and a trusted model broker;
+`source_worker.mjs` loads the candidate's JS/MJS modules without credentials or
+network access. Actual Pi SDK sessions use IPC to the model broker, which alone
+holds the authorized credential and fixed model/effort. Candidate logs/session
+events are untrusted; source provenance, actual broker receipts and final answer
+bytes are recorded externally. Budgets count model calls and provider-returned
+tool-call blocks, not arbitrary local JavaScript function invocations.
+
+See [the source recipe guide](../../../docs/pi-source-program-recipes.md) and
+`examples/pi_harness/` for application-level workflow/context/tool source.
+This is not permission to edit Pi's installed SDK, bootstrap, dependencies,
+authentication bridge or evaluator. Source targets require macOS Seatbelt and
+reject unsupported TypeScript; no trial-time dependency installation or container
+fallback is used. Existing trusted optimizer sessions keep the contract below.
+
 Install Node.js >=22.19 and the exact SDK dependency in this directory:
 
 ```sh
@@ -64,7 +86,7 @@ The supplement uses a conservative local 272,000-token context hint and the
 128,000-token output metadata. These are SDK planning hints, not a tested account
 entitlement or a server-enforced output cap. Supplement pricing is unknown:
 `reported_cost` is `null`, never a claim of zero subscription usage. The bridge
-digest binds these definitions into runtime/checkpoint identity.
+and shared model-runtime digests bind these definitions into runtime/checkpoint identity.
 
 For the bounded Circle Packing harness-search example, pass
 `--target pi-harness --provider openai-codex --model gpt-6-luna`
