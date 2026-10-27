@@ -17,6 +17,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -247,6 +248,56 @@ def test_native_dependency_duplicates_follow_candidate_import_root_order(tmp_pat
     second = candidate_distribution(tmp_path / "second", "numpy", "2.0")
     assert native_context([first, second], "numpy>=1")["dependencies"] == {"numpy": "1.5"}
     assert native_context([second, first], "numpy>=1")["dependencies"] == {"numpy": "2.0"}
+
+
+@pytest.mark.parametrize("declared", ["explicit", "invoking-environment"])
+def test_native_python_preserves_venv_symlink_and_its_dependency_metadata(
+    tmp_path, catalog, monkeypatch, declared
+):
+    """Constructed composition only: a symlink is not permission to change the venv."""
+    from alphahebe.pipeline import pi_native_program as native
+
+    executable = tmp_path / "selected venv 用户/bin/python"
+    executable.parent.mkdir(parents=True)
+    executable.symlink_to(Path(sys.executable).resolve())
+    site = candidate_distribution(
+        executable.parent.parent / "lib/python3.12", "portable-native-dependency", "3.2"
+    )
+    value = json.loads(catalog.read_text())
+    value["tasks"][0]["dependency_requirements"] = ["portable-native-dependency==3.2"]
+    catalog.write_text(json.dumps(value))
+    data = recipe(tmp_path, catalog)
+    if declared == "explicit":
+        data["execution"]["options"]["native"]["python"] = os.path.relpath(executable, tmp_path)
+    else:
+        del data["execution"]["options"]["native"]["python"]
+        monkeypatch.setattr(native.sys, "executable", str(executable))
+    configured = []
+
+    class CandidateRuntime:
+        def __init__(self, config):
+            configured.append(config.python)
+            self.site = Path(config.python).parent.parent / "lib/python3.12/site-packages"
+
+        def preflight(self):
+            return {"schema": "CONSTRUCTED-no-native-process", "software_roots": [str(self.site)]}
+
+    captured = {}
+
+    def compose(config, context):
+        captured["config"] = config
+        return SimpleNamespace(identity={})
+
+    monkeypatch.setattr(native, "NativePythonRunner", CandidateRuntime)
+    monkeypatch.setattr(native.PiOptimizerSession, "preflight", lambda self: None)
+    monkeypatch.setattr(native, "create_diana_task", compose)
+    native.create_pi_native_program_task(save_recipe(tmp_path, data), {"resume": False})
+    assert configured == [str(executable)]
+    leaf = captured["config"].task["options"]["splits"]["train"]["evox_alpha"]
+    assert leaf["envelope"]["configuration"]["scorer_config"]["native"]["python"] == str(executable)
+    context = json.loads(leaf["executor"]["kwargs"]["execution_context"])
+    assert context["dependencies"] == {"portable-native-dependency": "3.2"}
+    assert site == Path(configured[0]).parent.parent / "lib/python3.12/site-packages"
 
 
 class Session:

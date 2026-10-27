@@ -39,6 +39,7 @@ from alphahebe.integrations.diana.pi_target import (
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetRunner
 from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.pipeline.config import _path as _recipe_path
 from alphahebe.pipeline.config import _RecipeLoader, parse_pipeline_config
 from alphahebe.pipeline.diana import configuration_candidate, create_diana_task, source_candidate
 from alphahebe.pipeline.task import require_keys
@@ -318,7 +319,13 @@ def create_pi_native_program_task(config, context):
     if not isinstance(native_values, dict):
         raise ValueError("Native execution options.native must be a mapping")
     native_values = dict(native_values)
-    native_values["python"] = _path(native_values.get("python", sys.executable), config.base_dir)
+    # Keep the selected virtualenv path: resolving its Python symlink here would
+    # silently replace its site-packages with the base interpreter's environment.
+    native_values["python"] = _recipe_path(
+        native_values.get("python", sys.executable),
+        "execution.options.native.python",
+        config.base_dir,
+    )
     native = NativeProgramConfig(**native_values)
     harness_timeout = (
         3 * target.timeout_seconds
