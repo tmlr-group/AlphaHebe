@@ -56,6 +56,11 @@ Deterministic classification grading has no judge-model setting.
   bindings over the existing Diana collectors, artifact materialization and
   protected promotion controls. Benchmark-specific scoring stays in its
   existing integration. See `examples/pipelines/diana.yaml`.
+- `evox-native`: prepared original EvoX catalog entries with configurable Pi
+  harnesses and independent optimizer/target models. Reuses Diana search,
+  protected promotion, selected export and post-selection audit. See
+  `examples/pipelines/evox-native.yaml` and
+  [native settings](../../docs/evox-native-recipes.md).
 - `model`: SFT/GRPO recipes, bound trainer, training evaluator and independent
   promotion evaluator. See `examples/pipelines/model.yaml`; real checkpoint
   and backend bindings must be supplied by the caller.
