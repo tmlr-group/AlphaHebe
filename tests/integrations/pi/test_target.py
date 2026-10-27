@@ -288,7 +288,10 @@ def test_session_process_group_membership_and_cleanup(isolated, tmp_path, monkey
     assert launched[0].poll() is not None
 
 
-def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(tmp_path, monkeypatch):
+@pytest.mark.parametrize("needs_reminder", [False, True])
+def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(
+    tmp_path, monkeypatch, needs_reminder
+):
     node = shutil.which(os.environ.get("ALPHAHEBE_TEST_NODE") or "node")
     sdk = Path(
         os.environ.get(
@@ -309,7 +312,12 @@ def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(tmp_
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(request)
             submitted = any(m.get("role") == "tool" for m in request["messages"])
-            if request.get("tools") and not submitted:
+            first_final_request = len([row for row in requests if row.get("tools")]) == 1
+            if (
+                request.get("tools")
+                and not submitted
+                and not (needs_reminder and first_final_request)
+            ):
                 delta = {
                     "tool_calls": [
                         {
@@ -356,6 +364,7 @@ def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(tmp_
                 api_key_env="TARGET_SYNTHETIC_KEY",
                 base_url=f"http://127.0.0.1:{server.server_port}/v1",
                 isolate_process_group=False,
+                require_tool_call=True,
             )
         )
         result = TargetPiRunner(session).run("Add two public numbers.", harness(["Plan", "Answer"]))
@@ -363,8 +372,8 @@ def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(tmp_
         server.shutdown()
         server.server_close()
     assert result.answer == "def solve():\n    return 3\n"
-    assert result.usage["model_calls"] == 3 and result.usage["tool_calls"] == 1
-    assert len(requests) == 3
+    assert result.usage["model_calls"] == 3 + needs_reminder and result.usage["tool_calls"] == 1
+    assert len(requests) == 3 + needs_reminder
     assert not requests[0].get("tools")
     assert [t["function"]["name"] for t in requests[1]["tools"]] == ["submit_answer"]
     assert all("<alphahebe-skill" not in json.dumps(r) for r in requests)
@@ -373,3 +382,10 @@ def test_actual_pi_target_has_no_optimizer_context_and_submits_through_tool(tmp_
     assert result.stages[0]["session_identity"]["tools"] == []
     assert result.stages[1]["session_identity"]["skills"] == []
     assert "synthetic-target-secret" not in json.dumps(result.stages)
+    reminders = [
+        event
+        for stage in result.stages
+        for event in stage["events"]
+        if event["type"] == "required_tool_reminder"
+    ]
+    assert len(reminders) == int(needs_reminder)

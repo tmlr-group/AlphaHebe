@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -109,6 +110,8 @@ def test_config_refuses_all_url_userinfo_before_it_can_enter_session_identity(us
         {"auto_compaction": True, "max_request_bytes": 0},
         {"max_request_bytes": 1000},
         {"compaction_keep_recent_tokens": False},
+        {"require_tool_call": 1},
+        {"require_tool_call": "true"},
     ],
 )
 def test_invalid_context_policy_is_refused_before_runtime(options):
@@ -489,11 +492,15 @@ def codex_transport(real_pi, tmp_path, monkeypatch):
             oauth: headers.get('authorization') === `Bearer ${process.env.HEBE_PI_API_KEY}`,
             account: headers.get('chatgpt-account-id'),
           }) + '\\n');
-          const {status} = JSON.parse(readFileSync(control, 'utf8'));
+          const {status, mode} = JSON.parse(readFileSync(control, 'utf8'));
           if (status) return new Response(JSON.stringify({error: {message: 'Synthetic denial'}}),
             {status, headers: {'Content-Type': 'application/json'}});
           const answered = body.input.some(item => item.type === 'function_call_output');
-          const item = answered
+          const reminded = JSON.stringify(body.input).includes(
+            'Your previous assistant text did not call an authorized tool.');
+          const textOnly = answered || mode === 'text_only' ||
+            (mode === 'text_then_tool' && !reminded);
+          const item = textOnly
             ? {id: 'msg_fixture', type: 'message', role: 'assistant', status: 'completed',
                 content: [{type: 'output_text', text: 'Synthetic completed answer.',
                   annotations: []}]}
@@ -501,8 +508,8 @@ def codex_transport(real_pi, tmp_path, monkeypatch):
                 name: 'read_evidence', arguments: '{"candidate":"c0"}', status: 'completed'};
           const events = [
             {type: 'response.output_item.added', output_index: 0,
-              item: answered ? {...item, content: []} : {...item, arguments: ''}},
-            ...(answered ? [{type: 'response.content_part.added', output_index: 0,
+              item: textOnly ? {...item, content: []} : {...item, arguments: ''}},
+            ...(textOnly ? [{type: 'response.content_part.added', output_index: 0,
               content_index: 0, part: {type: 'output_text', text: '', annotations: []}},
               {type: 'response.output_text.delta', output_index: 0, content_index: 0,
                 delta: item.content[0].text}] : []),
@@ -524,7 +531,7 @@ def codex_transport(real_pi, tmp_path, monkeypatch):
 
     monkeypatch.setattr(runtime.subprocess, "Popen", intercept)
 
-    def make_session(*, model="gpt-6-luna", thinking="medium"):
+    def make_session(*, model="gpt-6-luna", thinking="medium", **options):
         return PiOptimizerSession(
             PiOptimizerConfig(
                 provider="openai-codex",
@@ -534,6 +541,7 @@ def codex_transport(real_pi, tmp_path, monkeypatch):
                 codex_auth_file=auth,
                 thinking_level=thinking,
                 timeout_seconds=30,
+                **options,
             )
         )
 
@@ -678,11 +686,15 @@ def model_server():
                 has_result = not request.get("tools") or control.get(
                     "completed_tools", 0
                 ) >= control.get("tool_rounds", 3)
-            if has_result:
+            text_only = control["mode"] in {"text_only", "length"} or (
+                control["mode"] == "text_then_tool"
+                and (len(requests) == 1 or not request.get("tools"))
+            )
+            if has_result or text_only:
                 delta = {"content": "Controller evidence confirms the candidate was evaluated."}
                 if control["mode"] == "compaction" and not request.get("tools"):
                     delta["content"] = control.get("summary_text", delta["content"])
-                reason = "stop"
+                reason = "length" if control["mode"] == "length" else "stop"
             else:
                 delta = {
                     "tool_calls": [
@@ -737,6 +749,191 @@ def model_server():
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.fixture
+def required_tool_transport(real_pi, model_server, monkeypatch):
+    node, sdk = real_pi
+    url, requests, control = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="synthetic-test",
+            model="synthetic",
+            node=node,
+            sdk_path=sdk,
+            api_key_env="HEBE_TEST_KEY",
+            base_url=url,
+            timeout_seconds=30,
+            require_tool_call=True,
+        )
+    )
+    executed = []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read the authorized evidence",
+        {"type": "object"},
+        lambda args: executed.append(args) or {"acknowledged": True},
+    )
+    return session, tool, executed, requests, control
+
+
+def test_required_tool_reminder_uses_same_real_session_and_actual_tool(required_tool_transport):
+    session, tool, executed, requests, control = required_tool_transport
+    control["mode"] = "text_then_tool"
+    result = session.run("Complete the task", system_prompt="Test", skills=[], tools=[tool])
+    assert len(requests) == 3 and len(executed) == 1
+    assert result.usage["model_calls"] == 3 and result.usage["tool_calls"] == 1
+    assert result.identity["require_tool_call"] is True
+    assert [e for e in result.events if e["type"] == "required_tool_reminder"] == [
+        {"type": "required_tool_reminder", "attempt": 1}
+    ]
+    assert len([e for e in result.events if e["type"] == "session_started"]) == 1
+    # The second actual request keeps the first response and appends a user reminder.
+    assert requests[1]["messages"][:-1] == [
+        *requests[0]["messages"],
+        {
+            "role": "assistant",
+            "content": "Controller evidence confirms the candidate was evaluated.",
+        },
+    ]
+    assert "Ordinary assistant text does not complete" in json.dumps(
+        requests[1]["messages"][-1]["content"]
+    )
+    assert len([e for e in result.events if e["type"] == "tool_result"]) == 1
+
+
+@pytest.mark.parametrize("mode,expected_requests", [("text_only", 2), ("error", 1), ("length", 1)])
+def test_required_tool_failure_stays_failure_without_unbounded_reminders(
+    required_tool_transport, mode, expected_requests
+):
+    session, tool, executed, requests, control = required_tool_transport
+    control["mode"] = mode
+    events = []
+    with pytest.raises(PiSessionError):
+        session.run(
+            "Complete the task",
+            system_prompt="Test",
+            skills=[],
+            tools=[tool],
+            on_event=events.append,
+        )
+    assert len(requests) == expected_requests and executed == []
+    assert len([e for e in events if e["type"] == "required_tool_reminder"]) == int(
+        mode == "text_only"
+    )
+    assert not any(e["type"] == "result" for e in events)
+
+
+def test_required_tool_does_not_repeat_successful_or_failed_controller_calls(
+    required_tool_transport,
+):
+    session, tool, executed, requests, _ = required_tool_transport
+    result = session.run("Complete the task", system_prompt="Test", skills=[], tools=[tool])
+    assert len(requests) == 2 and len(executed) == 1
+    assert not any(e["type"] == "required_tool_reminder" for e in result.events)
+    requests.clear()
+
+    def fail(_args):
+        raise RuntimeError("Rejected controller operation")
+
+    events = []
+    failed_tool = OptimizerTool(tool.name, tool.description, tool.parameters, fail)
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run(
+            "Complete the task",
+            system_prompt="Test",
+            skills=[],
+            tools=[failed_tool],
+            on_event=events.append,
+        )
+    assert len(requests) == 1
+    assert not any(e["type"] == "required_tool_reminder" for e in events)
+
+
+def test_required_tool_option_does_not_change_tool_free_planning(required_tool_transport):
+    session, _, executed, requests, control = required_tool_transport
+    control["mode"] = "text_only"
+    result = session.run("Plan the task", system_prompt="Test", skills=[], tools=[])
+    assert len(requests) == 1 and executed == []
+    assert not any(e["type"] == "required_tool_reminder" for e in result.events)
+
+
+def test_required_tool_schema_failure_does_not_start_a_reminder(required_tool_transport):
+    session, tool, executed, requests, control = required_tool_transport
+    control["arguments"] = {}
+    strict_tool = OptimizerTool(
+        tool.name,
+        tool.description,
+        {
+            "type": "object",
+            "properties": {"candidate": {"type": "string"}},
+            "required": ["candidate"],
+        },
+        tool.handler,
+    )
+    events = []
+    with pytest.raises(PiSessionError):
+        session.run(
+            "Complete the task",
+            system_prompt="Test",
+            skills=[],
+            tools=[strict_tool],
+            on_event=events.append,
+        )
+    assert len(requests) == 2 and executed == []
+    assert not any(e["type"] == "required_tool_reminder" for e in events)
+    assert any(
+        e.get("event", {}).get("message", {}).get("role") == "toolResult"
+        and e["event"]["message"].get("isError") is True
+        for e in events
+    )
+
+
+def test_required_tool_is_opt_in_and_bound_to_session_identity(required_tool_transport):
+    required, tool, executed, requests, control = required_tool_transport
+    session = PiOptimizerSession(replace(required.config, require_tool_call=False))
+    control["mode"] = "text_only"
+    result = session.run("Complete the task", system_prompt="Test", skills=[], tools=[tool])
+    assert len(requests) == 1 and executed == []
+    assert session.identity["require_tool_call"] is False
+    assert session.identity != required.identity
+    assert not any(e["type"] == "required_tool_reminder" for e in result.events)
+
+
+def test_required_tool_mode_refuses_durable_sessions_before_runtime(monkeypatch):
+    session = PiOptimizerSession(
+        PiOptimizerConfig(
+            provider="fixture", model="fixture", api_key_env="UNUSED", require_tool_call=True
+        )
+    )
+    monkeypatch.setattr(session, "_credential", lambda: pytest.fail("Must not read credentials"))
+    with pytest.raises(ValueError, match="unavailable for durable"):
+        session.run_durable(
+            "Task", system_prompt="Test", skills=[], tools=[], on_checkpoint=lambda _: None
+        )
+
+
+def test_codex_required_tool_reminder_preserves_oauth_model_and_real_context(codex_transport):
+    make_session, auth, requests, control = codex_transport
+    control.write_text(json.dumps({"mode": "text_then_tool"}))
+    original_auth = auth.read_bytes()
+    executed = []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read evidence",
+        {"type": "object"},
+        lambda args: executed.append(args) or {},
+    )
+    result = make_session(require_tool_call=True).run(
+        "Complete", system_prompt="Test", skills=[], tools=[tool]
+    )
+    rows = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert len(rows) == 3 and len(executed) == 1
+    assert all(row["oauth"] and row["body"]["model"] == "gpt-6-luna" for row in rows)
+    assert len(rows[1]["body"]["input"]) > len(rows[0]["body"]["input"])
+    assert result.usage["model_calls"] == 3 and result.usage["tool_calls"] == 1
+    assert auth.read_bytes() == original_auth
 
 
 def test_real_pi_runs_only_controller_tools_and_loads_exact_skills(
@@ -1403,6 +1600,7 @@ def test_new_timeout_setting_preserves_existing_positional_config_arguments():
     assert config.max_tokens == 512
     assert config.isolate_process_group is False
     assert config.request_timeout_seconds == 300
+    assert config.require_tool_call is False
 
 
 def test_explicit_proxy_uses_real_sdk_connect_tunnel(real_pi, model_server, monkeypatch):

@@ -71,8 +71,11 @@ class PiOptimizerConfig:
     max_request_bytes: int | None = None
     compaction_keep_recent_tokens: int = 20000
     http_proxy: str | None = None
+    require_tool_call: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.require_tool_call) is not bool:
+            raise ValueError("require_tool_call must be a boolean")
         if type(self.auto_compaction) is not bool:
             raise ValueError("auto_compaction must be a boolean")
         if (
@@ -194,6 +197,7 @@ class PiOptimizerSession:
             "provider": self.config.provider,
             "model": self.config.model,
             "http_proxy": self.config.http_proxy,
+            "require_tool_call": self.config.require_tool_call,
             "thinking_level": self.config.thinking_level,
             "timeout_seconds": self.config.timeout_seconds,
             "request_timeout_seconds": self.config.request_timeout_seconds,
@@ -263,6 +267,8 @@ class PiOptimizerSession:
         checkpoint=None,
         on_checkpoint=None,
     ) -> OptimizerSessionResult:
+        if on_checkpoint is not None and self.config.require_tool_call:
+            raise ValueError("require_tool_call is unavailable for durable sessions")
         if not prompt.strip() or not system_prompt.strip():
             raise ValueError("Pi prompt and system_prompt must be non-empty")
         names = [tool.name for tool in tools]
@@ -363,6 +369,7 @@ class PiOptimizerSession:
                 "codex_access_token": self.config.codex_auth_file is not None,
                 "model": self.config.model,
                 "http_proxy": self.config.http_proxy,
+                "require_tool_call": self.config.require_tool_call,
                 "thinking_level": self.config.thinking_level,
                 "base_url": self.config.base_url,
                 "api": self.config.api,
