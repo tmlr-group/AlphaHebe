@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytest.importorskip("alphadiana.benchmarks.base")
+
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import ExecutionEvidence
 from alphahebe.optimizer.contracts import OptimizerSessionResult
@@ -550,8 +552,21 @@ def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
             assert set(trace["source_files"]) == set(baseline)
             assert trace["answer_sha256"] == row["score_metadata"]["source_sha256"]
             assert trace["generated_source"].startswith("def solve_alpha():")
+            submissions = [
+                block
+                for request in trace["broker_trace"]["requests"]
+                for block in request["response"]["content"]
+                if block["type"] == "toolCall" and block["name"] == "submit_answer"
+            ]
+            assert len(submissions) == (1 if trace["usage"]["model_calls"] == 2 else 2)
+            assert len({submission["id"] for submission in submissions}) == len(submissions)
+            assert trace["generated_source"] == submissions[-1]["arguments"]["text"]
+            if len(submissions) == 2:
+                assert submissions[0]["arguments"]["text"].endswith("user turn 1\n")
+                assert trace["generated_source"].endswith("user turn 2\n")
+                assert trace["generated_source"] != submissions[0]["arguments"]["text"]
             call_counts.add(trace["usage"]["model_calls"])
-    assert call_counts == {2, 3}
+    assert call_counts == {2, 4}
     count = len(requests)
     records = repository.list_executions(data["run"]["id"])
     assert records and all(record.status == "complete" for record in records)
