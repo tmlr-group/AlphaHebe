@@ -217,7 +217,8 @@ class NativeProgramResult:
 
 
 def _literal(path):
-    return f"(literal {json.dumps(str(path))})"
+    # Seatbelt paths need literal UTF-8; JSON's ASCII-only \u escapes do not match.
+    return f"(literal {json.dumps(str(path), ensure_ascii=False)})"
 
 
 def _profile(python: Path, software_roots: tuple[Path, ...], scratch: Path):
@@ -240,13 +241,14 @@ def _profile(python: Path, software_roots: tuple[Path, ...], scratch: Path):
             '(sysctl-name "kern.hostname"))',
             "(allow file-read-metadata " + " ".join(_literal(p) for p in sorted(ancestors)) + ")",
             "(allow file-read* "
-            + " ".join(f"(subpath {json.dumps(str(p))})" for p in roots)
+            + " ".join(f"(subpath {json.dumps(str(p), ensure_ascii=False)})" for p in roots)
             + " "
             + " ".join(
                 _literal(p) for p in ("/dev/null", "/dev/random", "/dev/urandom", "/etc/localtime")
             )
             + ")",
-            f"(allow file-write* (subpath {json.dumps(str(scratch))}) {_literal('/dev/null')})",
+            f"(allow file-write* (subpath {json.dumps(str(scratch), ensure_ascii=False)}) "
+            f"{_literal('/dev/null')})",
         ]
     )
 

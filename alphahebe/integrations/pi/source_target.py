@@ -238,7 +238,8 @@ def _profile(node, software, source, bootstrap, scratch):
         ancestors.update(root.parents)
 
     def literal(path):
-        return "(literal " + json.dumps(str(path)) + ")"
+        # Seatbelt paths need literal UTF-8, not JSON's ASCII-only \u escapes.
+        return "(literal " + json.dumps(str(path), ensure_ascii=False) + ")"
 
     return "\n".join(
         [
@@ -254,12 +255,15 @@ def _profile(node, software, source, bootstrap, scratch):
             '(sysctl-name "kern.maxfilesperproc") (sysctl-name "kern.hostname"))',
             "(allow file-read-metadata " + " ".join(map(literal, sorted(ancestors))) + ")",
             "(allow file-read* "
-            + " ".join("(subpath " + json.dumps(str(root)) + ")" for root in roots)
+            + " ".join(
+                "(subpath " + json.dumps(str(root), ensure_ascii=False) + ")" for root in roots
+            )
             + " "
             + " ".join(map(literal, ("/dev/null", "/dev/random", "/dev/urandom", "/etc/localtime")))
             + ")",
-            f"(allow file-read* (subpath {json.dumps(str(scratch))}))",
-            f"(allow file-write* (subpath {json.dumps(str(scratch))}) {literal('/dev/null')})",
+            f"(allow file-read* (subpath {json.dumps(str(scratch), ensure_ascii=False)}))",
+            f"(allow file-write* (subpath {json.dumps(str(scratch), ensure_ascii=False)}) "
+            f"{literal('/dev/null')})",
         ]
     )
 
