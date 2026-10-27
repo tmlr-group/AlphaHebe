@@ -62,6 +62,10 @@ Deterministic classification grading has no judge-model setting.
   search, protected promotion, selected export and post-selection audit. See
   `examples/pipelines/pi-native-program.yaml` (both roles use medium thinking) and
   [native settings](../../docs/pi-native-program-recipes.md).
+  For editable Pi application modules instead of the three declarative fields,
+  use `candidate.kind: source` with `examples/pipelines/pi-source-program.yaml`;
+  [source settings](../../docs/pi-source-program-recipes.md) describe the separate
+  credential-free Node sandbox and trusted model broker.
 - `model`: SFT/GRPO recipes, bound trainer, training evaluator and independent
   promotion evaluator. See `examples/pipelines/model.yaml`; real checkpoint
   and backend bindings must be supplied by the caller.
