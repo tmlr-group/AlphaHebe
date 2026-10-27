@@ -198,3 +198,8 @@ rewritten as zero scores. Credential values are never copied into recipes.
 The old one-round example and archived experiments retain their frozen contracts.
 New experiments use this entry; do not restart the completed campaign to change
 a setting.
+
+See the [portability validation report](pi-native-portability-validation.md) for
+relocated installation tests, actual Codex execution evidence and the latest
+optimizer-timeout limitation; compilation or model connectivity alone is not
+a completed RSI result.
