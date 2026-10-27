@@ -27,14 +27,20 @@ from alphahebe.integrations.diana.benchmarks.evox_native import (
 )
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.native_program import NativeProgramConfig, NativePythonRunner
+from alphahebe.integrations.diana.pi_source_target import (
+    PiSourceTargetDianaExecutor,
+    PiSourceTargetTrainingFeedback,
+)
 from alphahebe.integrations.diana.pi_target import (
     PiTargetDianaExecutor,
     PiTargetTrainingFeedback,
     validate_target_artifact,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
+from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetRunner
+from alphahebe.integrations.source_search import SourceFileAdapter
 from alphahebe.pipeline.config import _RecipeLoader, parse_pipeline_config
-from alphahebe.pipeline.diana import configuration_candidate, create_diana_task
+from alphahebe.pipeline.diana import configuration_candidate, create_diana_task, source_candidate
 from alphahebe.pipeline.task import require_keys
 
 _HARNESS_FIELDS = {"system_prompt", "stages", "submit_description"}
@@ -83,11 +89,15 @@ def _asset_paths(task, base):
     return task
 
 
-def _target(model):
+def _pi_config(model):
     if not isinstance(model, dict) or model.get("backend") != "pi":
         raise ValueError("Native Pi recipes require models.target.backend=pi")
     values = {key: value for key, value in model.items() if key not in {"backend", "options"}}
-    config = PiOptimizerConfig(**{**values, **model.get("options", {})})
+    return PiOptimizerConfig(**{**values, **model.get("options", {})})
+
+
+def _target(model):
+    config = _pi_config(model)
     if config.isolate_process_group or not config.require_tool_call:
         raise ValueError(
             "Native target options require isolate_process_group=false and require_tool_call=true"
@@ -97,15 +107,48 @@ def _target(model):
     return config
 
 
+def _source_target(model):
+    config = _pi_config(model)
+    if config.isolate_process_group or config.require_tool_call:
+        raise ValueError(
+            "Source Pi target requires isolate_process_group=false and require_tool_call=false; "
+            "source submit is distinct from a model tool call"
+        )
+    if config.timeout_seconds is None:
+        raise ValueError("Source Pi requires a finite whole-target timeout_seconds")
+    return config
+
+
 def pi_native_executor(*, output_root, envelope, model, execution_context):
     return PiTargetDianaExecutor(
         output_root, envelope, target=_target(model), execution_context=execution_context
     )
 
 
+def pi_native_source_executor(
+    *, output_root, envelope, materializer, model, execution_context, harness
+):
+    return PiSourceTargetDianaExecutor(
+        output_root,
+        envelope,
+        materializer=materializer,
+        target=_source_target(model),
+        harness=PiSourceTargetConfig(**harness),
+        execution_context=execution_context,
+    )
+
+
 def pi_model_identity(*, executor, model):
     """Prove the complete effective Pi binding, including executable aliases."""
-    expected, actual = asdict(_target(model)), asdict(executor.target)
+    return _model_identity(_target(model), executor, model)
+
+
+def pi_source_model_identity(*, executor, model):
+    return _model_identity(_source_target(model), executor, model)
+
+
+def _model_identity(target, executor, model):
+    expected, actual = asdict(target), asdict(executor.target)
     for value in (expected, actual):
         value["node"] = str(Path(shutil.which(value["node"]) or value["node"]).resolve())
         for key in ("sdk_path", "codex_auth_file"):
@@ -125,6 +168,20 @@ def pi_training_projection(*, collector, executor):
     return lambda evidence: {"execution": project(SearchTrialFeedback.from_execution(evidence))}
 
 
+def pi_source_training_projection(*, collector, executor):
+    project = PiSourceTargetTrainingFeedback(collector, executor)
+
+    def public(evidence):
+        feedback = (
+            SearchTrialFeedback.from_execution(evidence)
+            if evidence.status == "complete"
+            else evidence
+        )
+        return {"execution": project(feedback)}
+
+    return public
+
+
 def harness_candidate(
     *, repository, run_id, output, resume, agent, mutable_paths, read_only_context
 ):
@@ -141,6 +198,39 @@ def harness_candidate(
     if adapter.candidate_digest(agent) != supplied["baseline"].artifact_digest:
         raise ValueError("Native initial harness changed during resume")
     supplied["artifact_adapter"] = ConfigurationFileAdapter(adapter, validate_target_artifact)
+    supplied["read_only_context"] = read_only_context
+    return supplied
+
+
+def source_harness_candidate(
+    *,
+    repository,
+    run_id,
+    output,
+    resume,
+    workspace,
+    revision,
+    mutable_files,
+    model,
+    harness,
+    read_only_context,
+):
+    supplied = source_candidate(
+        repository=repository,
+        run_id=run_id,
+        output=output,
+        resume=resume,
+        workspace=workspace,
+        revision=revision,
+        mutable_files=mutable_files,
+    )
+    runner = PiSourceTargetRunner(_source_target(model), PiSourceTargetConfig(**harness))
+    adapter = supplied["version_adapter"]
+    baseline = adapter.read_config(supplied["baseline"])
+    runner.validate_files(baseline.files)
+    supplied["artifact_adapter"] = SourceFileAdapter(
+        adapter.materializer, lambda tree: runner.validate_files(tree.files)
+    )
     supplied["read_only_context"] = read_only_context
     return supplied
 
@@ -194,49 +284,81 @@ def create_pi_native_program_task(config, context):
     require_keys(options, {"catalog", "benchmark"}, "native EvoX task")
     if not {"catalog", "benchmark"} <= set(options):
         raise ValueError("Native task requires catalog and benchmark")
-    require_keys(config.candidate["options"], {"agent", "mutable_paths"}, "native Pi candidate")
-    require_keys(
-        execution["options"], {"native", "task_retries", "max_concurrent"}, "native execution"
+    kind = config.candidate["kind"]
+    candidate = config.candidate["options"]
+    if kind not in {"configuration", "source"}:
+        raise ValueError("Native Pi requires candidate.kind=configuration or source")
+    fields = (
+        {"agent", "mutable_paths"}
+        if kind == "configuration"
+        else {"workspace", "revision", "mutable_files"}
     )
+    require_keys(candidate, fields, f"native Pi {kind} candidate")
+    if not fields <= set(candidate):
+        raise ValueError(f"Native Pi {kind} candidate requires {sorted(fields)}")
+    execution_fields = {"native", "task_retries", "max_concurrent"}
+    if kind == "source":
+        execution_fields.add("harness")
+    require_keys(execution["options"], execution_fields, "native execution")
     require_keys(config.acceptance["options"], {"final_audit"}, "native acceptance")
-    if config.candidate["kind"] != "configuration":
-        raise ValueError("Native Pi optimization requires candidate.kind=configuration")
     concurrency = execution["options"].get("max_concurrent", 1)
     if execution["workers"] != 1 or type(concurrency) is not int or concurrency != 1:
         raise ValueError("Native original-verifier composition requires workers=1/max_concurrent=1")
     retries = execution["options"].get("task_retries", 0)
     if type(retries) is not int or retries < 0:
         raise ValueError("Native task_retries must be a nonnegative integer")
-    target = _target(config.models.get("target"))
+    target = (_target if kind == "configuration" else _source_target)(config.models.get("target"))
+    harness = None
+    if kind == "source":
+        settings = execution["options"].get("harness")
+        if not isinstance(settings, dict):
+            raise ValueError("Source Pi requires execution.options.harness mapping")
+        harness = PiSourceTargetConfig(**settings)
     native_values = execution["options"].get("native", {})
     if not isinstance(native_values, dict):
         raise ValueError("Native execution options.native must be a mapping")
     native_values = dict(native_values)
     native_values["python"] = _path(native_values.get("python", sys.executable), config.base_dir)
     native = NativeProgramConfig(**native_values)
-    minimum = execution["repeats"] * (3 * target.timeout_seconds + native.timeout_seconds + 30)
+    harness_timeout = (
+        3 * target.timeout_seconds
+        if kind == "configuration"
+        else min(target.timeout_seconds, harness.timeout_seconds)
+    )
+    minimum = execution["repeats"] * (harness_timeout + native.timeout_seconds + 30)
     if execution["timeout_seconds"] <= minimum:
         raise ValueError(
             "Native evaluation timeout must cover all repeated target/candidate sessions"
         )
-    paths = config.candidate["options"].get("mutable_paths")
-    if (
-        not isinstance(paths, list)
-        or not paths
-        or any(
-            not isinstance(path, list)
-            or len(path) != 3
-            or path[:2] != ["config", "harness"]
-            or path[2] not in _HARNESS_FIELDS
-            for path in paths
-        )
-        or len({tuple(path) for path in paths}) != len(paths)
-    ):
-        raise ValueError("Native mutable_paths must uniquely select declared harness fields")
-    agent = config.candidate["options"].get("agent")
-    if isinstance(agent, str):
-        agent = yaml.load(Path(_path(agent, config.base_dir)).read_text(), Loader=_RecipeLoader)
-    agent = validate_target_artifact(agent)
+    if kind == "configuration":
+        paths = candidate["mutable_paths"]
+        if (
+            not isinstance(paths, list)
+            or not paths
+            or any(
+                not isinstance(path, list)
+                or len(path) != 3
+                or path[:2] != ["config", "harness"]
+                or path[2] not in _HARNESS_FIELDS
+                for path in paths
+            )
+            or len({tuple(path) for path in paths}) != len(paths)
+        ):
+            raise ValueError("Native mutable_paths must uniquely select declared harness fields")
+        agent = candidate["agent"]
+        if isinstance(agent, str):
+            agent = yaml.load(Path(_path(agent, config.base_dir)).read_text(), Loader=_RecipeLoader)
+        setup_name = "harness_candidate"
+        setup_values = {"agent": validate_target_artifact(agent), "mutable_paths": paths}
+    else:
+        setup_name = "source_harness_candidate"
+        setup_values = {
+            "workspace": _path(candidate["workspace"], config.base_dir),
+            "revision": candidate["revision"],
+            "mutable_files": candidate["mutable_files"],
+            "model": config.models["target"],
+            "harness": asdict(harness),
+        }
     catalog_path = Path(_path(options["catalog"], config.base_dir))
     catalog = json.loads(catalog_path.read_text())
     if (
@@ -271,19 +393,89 @@ def create_pi_native_program_task(config, context):
     if not context["resume"] or context.get("initializing", False):
         # Catch unusable target runtime/auth before paying for optimizer work.
         # Sealed replay must remain independent of current credential validity.
-        PiOptimizerSession(target).preflight()
+        if kind == "configuration":
+            PiOptimizerSession(target).preflight()
+        else:
+            PiSourceTargetRunner(target, harness).preflight()
     public_task = EvoXNativeBenchmark().load_tasks({"task": task, "authority": "search"})[0]
     public_context = _context(task, native, runtime)
+    read_only_context = {
+        "public_task.txt": public_task.problem,
+        "execution.txt": public_context,
+    }
+    if kind == "source":
+        read_only_context["source_api.txt"] = json.dumps(
+            {
+                "entrypoint": harness.entrypoint,
+                "module_contract": (
+                    "ESM default async function ({input, createSession, submit, log})"
+                ),
+                "input.problem": (
+                    "Public benchmark problem followed by the generated-Python execution contract"
+                ),
+                "createSession": {
+                    "arguments": (
+                        "Only {systemPrompt: nonempty string, tools: Pi custom-tool array}"
+                    ),
+                    "returns": (
+                        "Actual pinned Pi SDK AgentSession; await session.prompt(text) "
+                        "to run model turns"
+                    ),
+                    "tools": (
+                        "Candidate-owned Pi tool definitions and execute functions; "
+                        "no extra host permissions"
+                    ),
+                    "fixed_by_broker": [
+                        "provider",
+                        "model",
+                        "thinking_level",
+                        "credentials",
+                        "network endpoint",
+                    ],
+                },
+                "submit": (
+                    "await submit(completePythonSource) exactly once after at least one real "
+                    "brokered model invocation; return only after it is acknowledged"
+                ),
+                "log": "Debug-only text; never a score or authoritative model-call receipt",
+                "modules": (
+                    "ESM .mjs/.js and relative sibling imports; no TypeScript/JSX, package "
+                    "manifests or dependency installation"
+                ),
+                "permissions": (
+                    "No direct network, host filesystem, evaluator/private reads, process "
+                    "spawning or credential access; scratch-only writes"
+                ),
+                "solver_execution": (
+                    "Submitted Python runs later in the separate native solver sandbox and "
+                    "original verifier; source harness cannot score itself"
+                ),
+                "limits": asdict(harness),
+                "effective_whole_harness_timeout_seconds": min(
+                    target.timeout_seconds, harness.timeout_seconds
+                ),
+                "model_tool_budget": (
+                    "Counts provider-observed toolCall blocks, not ordinary local JavaScript "
+                    "function calls"
+                ),
+            },
+            sort_keys=True,
+        )
     module = __name__
     executor = {
-        "factory": module + ":pi_native_executor",
+        "factory": module
+        + (":pi_native_executor" if kind == "configuration" else ":pi_native_source_executor"),
         "kwargs": {"execution_context": public_context},
         "inject": {"output_root": "output_root", "envelope": "envelope", "model": "model"},
     }
     model_identity = {
-        "factory": module + ":pi_model_identity",
+        "factory": module
+        + (":pi_model_identity" if kind == "configuration" else ":pi_source_model_identity"),
         "inject": {"executor": "executor", "model": "model"},
     }
+    if kind == "source":
+        executor["kwargs"]["harness"] = asdict(harness)
+        executor["inject"]["materializer"] = "materializer"
 
     def leaf(authority, *, training=False):
         envelope = EvaluationEnvelope(
@@ -307,7 +499,12 @@ def create_pi_native_program_task(config, context):
         }
         if training:
             spec["projection"] = {
-                "factory": module + ":pi_training_projection",
+                "factory": module
+                + (
+                    ":pi_training_projection"
+                    if kind == "configuration"
+                    else ":pi_source_training_projection"
+                ),
                 "inject": {"collector": "collector", "executor": "executor"},
             }
         return spec
@@ -326,14 +523,10 @@ def create_pi_native_program_task(config, context):
         data["task"]["options"]["final_audit"] = leaf("final_held_out")
     data["candidate"]["options"] = {
         "setup": {
-            "factory": module + ":harness_candidate",
+            "factory": module + ":" + setup_name,
             "kwargs": {
-                "agent": agent,
-                "mutable_paths": paths,
-                "read_only_context": {
-                    "public_task.txt": public_task.problem,
-                    "execution.txt": public_context,
-                },
+                **setup_values,
+                "read_only_context": read_only_context,
             },
             "inject": {
                 "repository": "repository",
