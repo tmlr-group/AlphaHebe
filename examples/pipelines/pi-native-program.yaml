@@ -9,6 +9,8 @@ models:
   optimizer:
     provider: openai-codex
     model: gpt-6-luna
+    node: node # PATH executable, or your explicit Node >=22.19 path.
+    sdk_path: ~/.local/share/alphahebe/pi-runtime/node_modules/@earendil-works/pi-coding-agent
     codex_auth_file: ~/.codex/auth.json
     thinking_level: medium
     timeout_seconds: 3600
@@ -19,6 +21,8 @@ models:
     model: gpt-6-luna
     backend: pi
     options:
+      node: node
+      sdk_path: ~/.local/share/alphahebe/pi-runtime/node_modules/@earendil-works/pi-coding-agent
       codex_auth_file: ~/.codex/auth.json
       thinking_level: medium
       timeout_seconds: 240

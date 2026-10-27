@@ -9,6 +9,8 @@ models:
   optimizer:
     provider: openai-codex
     model: gpt-6-luna
+    node: node # PATH executable, or your explicit Node >=22.19 path.
+    sdk_path: ~/.local/share/alphahebe/pi-runtime/node_modules/@earendil-works/pi-coding-agent
     codex_auth_file: ~/.codex/auth.json
     thinking_level: medium
     timeout_seconds: 900
@@ -19,6 +21,8 @@ models:
     model: gpt-6-luna
     backend: pi
     options:
+      node: node
+      sdk_path: ~/.local/share/alphahebe/pi-runtime/node_modules/@earendil-works/pi-coding-agent
       codex_auth_file: ~/.codex/auth.json
       thinking_level: medium
       timeout_seconds: 240
@@ -29,13 +33,16 @@ task:
   adapter: pi-native-program
   objective: >-
     Improve the Pi harness application source using public measured feedback.
-    Read public_task.txt and execution.txt, diagnose an observed failure, and
+    Read public_task.txt, execution.txt and source_api.txt, diagnose an observed failure, and
     make a meaningful workflow, context, or tool implementation change in the
     allowed files. Do not merely change comments, logs, or prompt strings.
     Preserve the source-runner API. Do not embed solver programs or precomputed
     answers in the harness. Keep the exact model, permissions, evaluator and
     resource limits fixed. Evaluate the changed source. Independent acceptance
     owns the final selection; genuine no-improvement is a valid outcome.
+    Controller proposals require the complete allowlisted file mapping from
+    read_candidate, not a partial patch; retain unchanged files byte-for-byte.
+    Do not use equality to one stochastic numeric score as a preservation check.
   options:
     catalog: ../../benchmark-assets/evox/catalog.json
     benchmark: circle_packing_square

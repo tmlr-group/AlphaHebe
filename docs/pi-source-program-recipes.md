@@ -11,6 +11,13 @@ Pi harness **application code**, not the installed Pi SDK, authentication bridge
 verifier, sandbox, dependency lock or runtime bootstrap. JS/MJS are supported;
 TypeScript is explicitly rejected until a pinned isolated loader is supported.
 
+Complete [first-time runtime and original-asset setup](pi-native-program-recipes.md#first-time-setup-on-your-mac)
+before starting. Both roles in the source YAML explicitly declare your Node, pinned
+SDK directory and authorized auth-file reference; no machine-specific cache is
+discovered. The same guide supplies a no-model preparation command for an original
+Circle Packing catalog from your own pinned SkyDiscover checkout. This source
+recipe does not ship a prebuilt catalog or depend on a private benchmark overlay.
+
 ## Prepare the source baseline
 
 From the AlphaHebe checkout, create a dedicated workspace outside this checkout:
@@ -28,6 +35,8 @@ Use that exact commit in `examples/pipelines/pi-source-program.yaml`. Point its
 catalog to prepared original assets, supply existing authorized model credentials
 by reference, and use a new run ID/output. No dependency installation takes place
 during a trial. The workspace must be clean at the declared commit.
+Git must have your author name/email configured for the explicit seed commit.
+Do not edit Pi's installed SDK or create the baseline inside the AlphaHebe checkout.
 
 ```sh
 python -m alphahebe.pipeline examples/pipelines/pi-source-program.yaml --validate
