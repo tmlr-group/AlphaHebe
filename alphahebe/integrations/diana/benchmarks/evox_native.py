@@ -22,6 +22,7 @@ import sys
 import tempfile
 import types
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 
 from alphadiana.benchmarks.base import Benchmark, BenchmarkTask
@@ -93,7 +94,7 @@ def _file(value, expected, label):
 
 def validate_native_task(spec, authority="search"):
     """Resolve one prepared task before model contact and again before scoring."""
-    if authority not in _AUTHORITIES or not isinstance(spec, dict):
+    if authority not in _AUTHORITIES or not isinstance(spec, Mapping):
         raise ValueError("Native task requires a declared evidence authority")
     task = json.loads(canonical_bytes(spec))
     if not isinstance(task.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,95}", task["id"]):
