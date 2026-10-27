@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import asdict
@@ -34,6 +35,110 @@ FILES = {
     "harness.mjs": "export default async function(){ return 'baseline'; }\n",
     "tools.mjs": "export const check = () => 'baseline';\n",
 }
+
+
+@pytest.mark.parametrize(
+    ("messages", "draft", "expected"),
+    [
+        (
+            [
+                {
+                    "role": "assistant",
+                    "stopReason": "stop",
+                    "content": [{"type": "text", "text": "Done."}],
+                }
+            ],
+            "print('tool draft')\n",
+            "print('tool draft')\n",
+        ),
+        (
+            [
+                {
+                    "role": "assistant",
+                    "stopReason": "stop",
+                    "content": [{"type": "text", "text": "print('final text')\n"}],
+                }
+            ],
+            None,
+            "print('final text')\n",
+        ),
+        ([{"role": "user", "content": "No model reply"}], None, None),
+        *[
+            (
+                [
+                    {
+                        "role": "assistant",
+                        "stopReason": reason,
+                        "content": [{"type": "text", "text": "partial"}],
+                    }
+                ],
+                "print('old draft')\n",
+                None,
+            )
+            for reason in ("error", "aborted", "length", "toolUse")
+        ],
+        ([{"role": "assistant", "stopReason": "stop", "content": []}], None, None),
+    ],
+    ids=[
+        "tool-draft-stop",
+        "text-stop",
+        "no-assistant",
+        "error",
+        "aborted",
+        "length",
+        "tool-use",
+        "empty-stop",
+    ],
+)
+def test_seed_source_example_collects_only_successful_terminal_output(messages, draft, expected):
+    """Execute the real example modules; only the Pi session/model output is constructed."""
+    node = shutil.which(os.environ.get("ALPHAHEBE_TEST_NODE") or "node")
+    if node is None:
+        pytest.skip("Node is required to execute the JavaScript source example")
+    entrypoint = Path(__file__).resolve().parents[3] / "examples/pi_harness/main.mjs"
+    script = """
+import {pathToFileURL} from 'node:url';
+const {default: run} = await import(pathToFileURL(process.argv[1]));
+const fixture = JSON.parse(process.argv[2]);
+const submitted = [];
+let disposed = 0;
+let calls = 0;
+let error = null;
+try {
+  await run({input: {problem: 'Constructed public task'},
+    createSession: async ({tools}) => ({
+      messages: fixture.messages,
+      prompt: async () => {
+        calls++;
+        if (fixture.draft !== null) await tools[0].execute('fixture', {text: fixture.draft});
+      },
+      dispose: async () => { disposed++; },
+    }),
+    submit: async (answer) => { submitted.push(answer); },
+  });
+} catch (failure) { error = failure.message; }
+process.stdout.write(JSON.stringify({submitted, disposed, calls, error}));
+"""
+    result = subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            script,
+            str(entrypoint),
+            json.dumps({"messages": messages, "draft": draft}),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    observed = json.loads(result.stdout)
+    assert observed["disposed"] == 1 and observed["calls"] == 1
+    if expected is None:
+        assert observed["submitted"] == [] and observed["error"]
+    else:
+        assert observed["submitted"] == [expected] and observed["error"] is None
 
 
 @pytest.fixture
