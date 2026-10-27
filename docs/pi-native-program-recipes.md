@@ -33,6 +33,88 @@ This adapter requires macOS Seatbelt, the pinned Diana/Pi runtime, and the
 `diana,evox-native` extras plus the chosen search backend and task's scientific
 dependencies. It neither starts a VM nor installs missing benchmark assets.
 
+## First-time setup on your Mac
+
+Use the [repository installation instructions](../README.md#install) to initialize
+and install the pinned private AlphaDiana submodule. Then install native scientific
+dependencies into the same Python 3.12 environment:
+
+```sh
+python -m pip install -e '.[diana,evox-native]'
+```
+
+Install Node.js >=22.19 and pnpm before preparing the Pi SDK. Neither a global Pi
+installation nor another user's runtime cache is required. For either a wheel or
+an editable install, copy the **packaged** manifests into your own writable runtime:
+
+```sh
+python - <<'PY'
+from importlib.resources import files
+from pathlib import Path
+runtime = Path.home() / ".local/share/alphahebe/pi-runtime"
+runtime.mkdir(parents=True, exist_ok=False)
+package = files("alphahebe.integrations.pi")
+for name in ("package.json", "pnpm-lock.yaml"):
+    (runtime / name).write_bytes(package.joinpath(name).read_bytes())
+print(runtime)
+PY
+pnpm --dir "$HOME/.local/share/alphahebe/pi-runtime" install --frozen-lockfile --ignore-scripts
+```
+
+This explicitly installs the pinned dependencies **before** the experiment. Trials
+never install packages. The directory above is only a conventional default:
+`models.optimizer.sdk_path` and `models.target.options.sdk_path` may point to any
+matching dedicated runtime. Both public recipes declare the Node executable, SDK
+directory and auth reference for **both** roles. `node: node` resolves through your
+PATH; replace it with your own executable path when necessary. `~` expands to the
+invoking user's home and relative configuration paths belong to the YAML directory.
+
+Use your own authorized Codex sign-in and set both `codex_auth_file` references to
+its auth file. The exact requested model must be available to your account;
+passing configuration validation is not proof of entitlement. Tokens never belong
+in YAML. If your network needs a proxy, add the same explicit credential-free
+`http_proxy: http://localhost:PORT` to `models.optimizer` and
+`models.target.options`; shell proxy variables are intentionally not inherited.
+
+macOS Seatbelt must be available. The selected Node and Python installations must
+fit the isolated runtime/site-packages and system-library boundaries. Standalone
+runtime layouts have been exercised; Homebrew layouts with external formula
+dylibs have not been validated here and may fail preflight. Do not broaden HOME
+or host filesystem access to get around a failed sandbox check. Linux, containers
+and VMs are not fallback execution paths for this adapter.
+
+## Prepare original Circle Packing assets
+
+The repository does not contain a ready-made catalog or another user's benchmark
+overlay. Obtain a clean SkyDiscover checkout yourself, pin the revision explicitly,
+and prepare the original square Circle Packing task. For the published native
+validation revision, from the AlphaHebe checkout:
+
+```sh
+git clone --no-checkout https://github.com/skydiscover-ai/skydiscover.git ../skydiscover
+git -C ../skydiscover checkout --detach 0d932b690670a7e544388ad362e9876c8bd256a0
+python examples/prepare_evox_native.py \
+  --repository ../skydiscover \
+  --revision 0d932b690670a7e544388ad362e9876c8bd256a0 \
+  --task circle_packing_square \
+  --output benchmark-assets/evox/catalog.json
+```
+
+The explicit clone is the user's asset-download step; the preparation CLI itself
+does not download, contact a model, execute the seed/verifier or edit the checkout.
+It checks clean exact-Git provenance, supported function interfaces, original
+prompt/config, dependency declarations and complete bounded task-tree hashes.
+It refuses an existing output and writes only the new catalog. Search and
+independent promotion use the same unchanged original objective; no held-out split
+is invented. The upstream config's LLM/search settings are provenance, not overrides
+of the model and budgets in your AlphaHebe YAML.
+
+The helper currently prepares **only** `circle_packing_square`; other benchmark
+catalogs still require deliberate full asset/mode bindings. Paths in the generated
+catalog are relative to its own directory. Move the checkout and catalog together
+while preserving their relative layout, or prepare a new catalog for another layout.
+Do not reuse a completed run identity after changing resolved assets or paths.
+
 ## Settings and actual consumers
 
 | Setting | YAML owner | Consumer |
