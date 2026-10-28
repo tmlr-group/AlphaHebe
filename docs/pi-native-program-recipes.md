@@ -200,6 +200,7 @@ New experiments use this entry; do not restart the completed campaign to change
 a setting.
 
 See the [portability validation report](pi-native-portability-validation.md) for
-relocated installation tests, actual Codex execution evidence and the latest
-optimizer-timeout limitation; compilation or model connectivity alone is not
-a completed RSI result.
+relocated installation tests and the retained historical timeout, and the
+[subsequent stream/run validation](pi-codex-stream-validation.md) for the repair
+and completed no-total-time source RSI. Compilation or model connectivity alone
+is not a completed RSI result.
