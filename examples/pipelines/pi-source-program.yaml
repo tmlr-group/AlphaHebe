@@ -13,7 +13,7 @@ models:
     sdk_path: ~/.local/share/alphahebe/pi-runtime/node_modules/@earendil-works/pi-coding-agent
     codex_auth_file: ~/.codex/auth.json
     thinking_level: medium
-    timeout_seconds: 900
+    timeout_seconds: null # No optimizer-session total deadline; local limits remain below.
     request_timeout_seconds: 180
     auto_compaction: true
   target:

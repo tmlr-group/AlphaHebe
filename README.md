@@ -1,28 +1,45 @@
 # AlphaHebe
 
-Independent artifact optimization with bounded mutation, protected promotion
-evidence, and durable version history.
+**Improve agent harnesses and models through measured, versioned experiments.**
 
-AlphaHebe owns candidate search, bounded materialization, independent promotion,
-and reproducible artifact history. The pinned **AlphaDiana Git submodule** runs
-target harnesses and evaluates their results. AlphaApollo is not an installation
-or runtime dependency for ordinary artifact optimization/evaluation. The root
-`alphaapollo/` submodule is reserved for optional SFT/GRPO training. See the
-[model-learning guide](docs/model_learning.md) for real numerical evidence,
-durable versioning, independent evaluation and supported limitations.
+AlphaHebe proposes bounded changes, measures them through
+[AlphaDiana](https://example.invalid/private-reference), and retains or
+rejects each candidate using independent evaluation. Every tested version keeps
+its source/configuration, lineage and execution evidence.
 
-**Acceptance policy: final-commit self-tests, not CI completion.** Delivery requires
-actual independent installation, native Diana optimization/replay and relevant
-regression checks. GitHub CI remains enabled and its status is reported separately.
-Diana integration CI requires `ALPHADIANA_READ_TOKEN` (Contents: read on private
-alphadiana); its absence does not prevent local execution with the pinned
-dependency installed and does not block delivery after self-validation. See the
-[validation ledger](docs/migration.md). Do not paste credentials into source or chat.
+[Install](#install) · [Offline example](#run-an-offline-optimization) ·
+[Real Circle Packing RSI](#run-source-level-rsi-on-macos) ·
+[Results](#inspect-results-and-versions) · [Documentation](#documentation)
+
+## What can it improve?
+
+| Surface | Current scope |
+| --- | --- |
+| Harness configuration | Explicit prompt and workflow configuration fields. |
+| Harness source | Allowlisted application files, including workflow, context and tool implementations; not the installed agent SDK. |
+| Models | SFT/GRPO through caller-bound checkpoints, sampling, trainers and evaluators. AlphaApollo/verl is optional. |
+| Search | Pi-driven diagnosis and mutation, plus separate optional GEPA/ComBEE, TextGrad, SkillOpt and AFlow adapters and an OptimizeAnything frontend. |
+| Experiment history | Immutable artifacts, execution receipts, independent promotion, export, restoration and controlled recovery. |
+
+A method does not grant extra mutation or execution permissions. Optional method
+adapters are **not** interchangeable values for every YAML `search.method`.
+Use the [pipeline guide](alphahebe/pipeline/README.md) for agent-driven recipes
+and the [method guide](docs/method-migration.md) for native optional integrations.
+
+In a source-level RSI run:
+
+1. Hebe reads public measurements and proposes changes to allowed harness files.
+2. Diana runs an isolated copy of that candidate harness against the configured task.
+3. The unchanged evaluator scores the generated solution; private evidence stays outside optimizer feedback.
+4. Independent acceptance retains or rejects the candidate and exports the selected version.
+
+Search improvement is not final promotion. A completed run may correctly return
+`no_change`; a failed execution is not converted into a successful zero score.
 
 ## Install
 
-Both repositories are private; your GitHub identity needs read access to both.
-Use Python 3.12 for the currently locally validated runtime environment.
+Use Python **3.12** for the locally validated environment. AlphaHebe and its pinned
+AlphaDiana submodule are private: your GitHub account needs read access to both.
 
 ```bash
 git clone https://example.invalid/private-reference
@@ -34,101 +51,212 @@ python -m pip install --config-settings editable_mode=compat -e './alphadiana[ag
 python -m pip install -e '.[dev,diana]'
 ```
 
-For an existing checkout, use `git submodule update --init --recursive alphadiana`.
-The submodule lives at the repository root, `alphadiana/`. If upgrading a checkout
-that used `third_party/alphadiana`, preserve any local submodule changes first,
-then run `git submodule sync --recursive`, initialize the new path, and reinstall
-`./alphadiana[agents]` with the command above so an old editable installation does
-not point to the old path. The explicit editable mode makes the nested Python
-package importable ahead of the same-named repository-root directory.
-Do not install a floating PyPI or Git version of Diana over the pinned checkout:
-execution checks the imported package's exact Git revision and clean state.
-See [integration boundaries](docs/integration.md) for pin upgrades and limitations.
+The explicit Diana editable mode makes its nested package importable ahead of
+the repository-root directory. Execution verifies the imported checkout's exact
+Git revision and clean state. Do not replace it with a floating PyPI/Git install.
+For an existing clone, update the pinned submodule before reinstalling it.
+See [dependency boundaries](docs/integration.md) for upgrades and old
+`third_party/alphadiana` checkouts.
 
-The evaluator-owned [measurement agent](docs/measurement-agent.md) judges solver
-answers without receiving reference answers. Its Pi and direct-call paths share
-a strict binary protocol; execution and protocol failures remain invalid
-measurements with no score. HLE calibration evidence stays private.
+Ordinary harness optimization does **not** require AlphaApollo, verl or GPUs.
+Install those only for the separately configured [model-learning path](docs/model_learning.md).
 
 ## Run an offline optimization
 
-No model API key, GPU, paid endpoint or AlphaApollo checkout is required.
+Start here to check installation without a model account, GPU or paid API:
 
 ```bash
 PYTHONPATH=. python examples/offline_source.py --output runs/offline-source
 python -m alphahebe.runs runs/offline-source/history inspect offline-source
 ```
 
-This is a **constructed fixture**, not a GEPA/AFlow benchmark or a certification
-of another production framework. It uses AlphaDiana's real Runner, harness plugin
-and exact-match scorer. A bounded source edit gets one search evaluation; a
-separate held-out evaluation compares the baseline and candidate. The active
-checkout is never edited. Output must be a new directory.
+Use a new output directory. This constructed fixture exercises real Diana
+execution, a bounded source edit, separate promotion and durable export. It is
+not a scientific benchmark or evidence that a live model can solve a task.
+Its trusted Python subprocess path is not the macOS source sandbox below.
 
-`summary.json` identifies the baseline, selected artifact, execution and promotion.
-`selected/` contains the portable payload plus its manifest. Every tested source
-version is stored in the CAS, including the search trial that was not itself the
-final promotion execution.
+## Run source-level RSI on macOS
 
-## Improver shared contracts and agent
+This example runs **Codex sign-in + GPT-6-luna medium + Pi + Diana** on original
+square Circle Packing, with one source-level Meta-Harness iteration.
+It needs **no container, VM or local GPU**.
 
-`alphahebe.improver` holds the provider-neutral observation, capability, plan
-and job records for the improver loop, plus the contract-enforcing tool
-backend, the multi-turn campaign session and the controlled execution
-fixtures. Print one complete contract walkthrough (including the required
-failure examples) or the five required agent decision scenarios:
+### 1. Prepare your runtime and login
+
+Install the scientific dependencies in the same environment:
 
 ```bash
-PYTHONPATH=. python examples/improver_contract_walkthrough.py
-PYTHONPATH=. python examples/improver_agent_fixture.py
+python -m pip install -e '.[diana,evox-native]'
 ```
 
-The live agent runs real GPT-5.6 (default reasoning effort xhigh) through Pi
-in a disposable rootless-Podman session with restricted tool permissions:
-`alphahebe/integrations/codex_loopback.py` serves the OpenAI-compatible
-model endpoint over the locally authenticated Codex account, and
-`alphahebe/integrations/improver_pi/` drives the pinned Diana native-harness
-image with an extension that registers exactly the six improver tools.
-Execution is still fixture-backed until B's integration lands; live-model
-results are labeled separately from fixture execution results:
+Install Node.js **>=22.19** and pnpm, then follow the
+[pinned Pi runtime setup](docs/pi-native-program-recipes.md#first-time-setup-on-your-mac).
+It copies the packaged lockfiles into your own runtime directory and installs
+Pi **0.85.1** before the experiment. Trials never install dependencies.
+
+Use your own existing, entitled Codex login. The YAML references its auth file,
+not token values. Both optimizer and target must explicitly declare their Node,
+SDK and auth-file paths. If needed, set a credential-free `http_proxy` in both
+model roles; shell proxy settings are not inherited. Account entitlement and
+runtime compatibility are checked during execution, not by YAML compilation.
+
+This source adapter requires macOS Seatbelt. Linux/Windows and Homebrew runtimes
+with external formula dylibs are not validated fallback paths.
+
+### 2. Prepare the original benchmark
+
+From the repository root, obtain a clean pinned SkyDiscover checkout and generate
+the catalog without contacting a model:
 
 ```bash
-PYTHONPATH=. ALPHAHEBE_PI_IMAGE=sha256:... python examples/improver_agent_live.py
+git clone --no-checkout https://github.com/skydiscover-ai/skydiscover.git ../skydiscover
+git -C ../skydiscover checkout --detach 0d932b690670a7e544388ad362e9876c8bd256a0
+python examples/prepare_evox_native.py \
+  --repository ../skydiscover \
+  --revision 0d932b690670a7e544388ad362e9876c8bd256a0 \
+  --task circle_packing_square \
+  --output benchmark-assets/evox/catalog.json
 ```
 
-The tool backend durably records submission intent and reserves every declared
-count budget before dispatch. An interrupted or unacknowledged dispatch is
-reconciled through the original job ID; it is never automatically resubmitted.
-Unmeasured usage and unresolved jobs keep their reservations. Job-store adapters
-must return records linked to the supplied run and request identities.
+The clone is an explicit asset download. Preparation checks provenance and hashes;
+it does not execute the seed or verifier. The catalog must be new. This helper
+currently prepares only `circle_packing_square`; other tasks require their own
+[complete catalog bindings](docs/pi-native-program-recipes.md#prepare-original-circle-packing-assets).
 
-On hosts whose firewall rejects slirp4netns host-loopback traffic, pass
-`--network host`: the container then shares the host network namespace, which
-the run journals as an explicit isolation deviation (the extension still
-blocks every non-improver tool).
+### 3. Create the initial harness snapshot
 
-## Inspect, export and replay
-
-Replace the two IDs with values from the inspection output or `summary.json`:
+Copy the application modules to a **new workspace outside this checkout**:
 
 ```bash
-python -m alphahebe.runs runs/offline-source/history export VERSION_ID runs/exported-version
-python -m alphahebe.integrations.diana.replay \
-  runs/offline-source/history EXECUTION_ID \
-  runs/offline-source/private/promotion.json \
-  --output runs/offline-source/private/replay --key replay-1 --trust-source
+mkdir -p ../workspaces/pi-source-harness
+cp examples/pi_harness/*.mjs ../workspaces/pi-source-harness/
+git -C ../workspaces/pi-source-harness init
+git -C ../workspaces/pi-source-harness add .
+git -C ../workspaces/pi-source-harness commit -m "Seed Pi source harness"
+git -C ../workspaces/pi-source-harness rev-parse HEAD
 ```
 
-Choose a **promotion** execution for the promotion envelope above. Search trials
-need their original search envelope. Replay creates a new linked record; it does
-not overwrite the old result or silently substitute a changed runtime, dataset,
-configuration or artifact. Source replay rebuilds a temporary workspace from the
-CAS, so the original Git checkout is not needed. Exact artifact reconstruction
-does not promise identical stochastic model outputs or in-flight runtime resume.
+Configure your Git author before committing. Keep that workspace clean at the
+printed revision. Hebe snapshots it into its artifact store; trials do not edit
+the active workspace or installed Pi SDK.
 
-`private/` contains evaluator inputs and raw Diana results. Do not publish it or
-give it to optimization methods. `--trust-source` acknowledges trusted local code:
-temporary workspaces and process groups are **not an OS security sandbox**.
+### 4. Configure and launch
+
+Edit [the source recipe](examples/pipelines/pi-source-program.yaml):
+
+- Replace `candidate.options.revision` with the commit printed above.
+- Verify the workspace, catalog, both model bindings and your runtime/auth paths.
+- Choose a new `run.id` and `run.output` for each independent experiment.
+
+The key controls are:
+
+```yaml
+models:
+  optimizer:
+    provider: openai-codex
+    model: gpt-6-luna
+    thinking_level: medium
+    timeout_seconds: null       # No optimizer-session total deadline.
+    request_timeout_seconds: 180
+candidate:
+  kind: source
+  options:
+    mutable_files: [main.mjs, workflow.mjs, context.mjs, tools.mjs, prompts.mjs]
+search:
+  method: meta-harness
+  iterations: 1
+  max_trials: 6
+  max_tool_calls: 96
+acceptance:
+  promotion: independent
+```
+
+This is an excerpt, not a replacement for the complete recipe. Source mode edits
+JS/MJS application files; TypeScript and Pi SDK changes are not supported here.
+
+```bash
+python -m alphahebe.pipeline examples/pipelines/pi-source-program.yaml --validate
+python -m alphahebe.pipeline examples/pipelines/pi-source-program.yaml
+```
+
+`--validate` compiles configuration **without** loading assets, credentials or
+models. It does not prove that execution will succeed. The second command starts
+real model calls and evaluation.
+
+The optimizer session has no total deadline, but individual request, harness,
+evaluation, native-program, trial/tool-count and memory/disk limits still apply.
+The example is one iteration, not an unlimited campaign. Keep the foreground
+session open for interactive runs; use the
+[host-owned macOS launch instructions](docs/pi-source-program-recipes.md#long-runs-and-host-owned-lifetime)
+for work that must survive terminal or chat-session closure. Do not use an
+external `timeout 900` wrapper to recreate an unintended total deadline.
+
+See the [latest real-run validation](docs/pi-codex-stream-validation.md):
+a completed iteration took about **359 seconds**, exercised changed source and
+independent original-verifier scoring, and correctly retained the baseline.
+That is an engineering check, **not a demonstrated optimization gain or runtime guarantee**.
+
+## Inspect results and versions
+
+For the source recipe's default run ID/output:
+
+```bash
+python -m json.tool runs/pi-source-circle-rsi/result.json
+python -m alphahebe.runs runs/pi-source-circle-rsi/history inspect pi-source-circle-rsi
+python -m alphahebe.runs runs/pi-source-circle-rsi/history history pi-source-circle-rsi
+```
+
+| Output | Meaning |
+| --- | --- |
+| `result.json` | Completion, search selection and independent acceptance outcome. |
+| `selected.json` | Final selected canonical version/digest, not merely the last proposal. |
+| `selected/manifest.json`, `payload.bin` | Portable export of the selected artifact. |
+| `history/` | SQLite lifecycle records, content-addressed versions and evaluation receipts. |
+| `private/` | Raw execution and evaluator evidence; do not publish or feed it to optimizers. |
+
+A portable source export is not automatically an executable checkout. Use a
+version ID from the inspection output to reconstruct files into a new directory:
+
+```bash
+python -m alphahebe.runs runs/pi-source-circle-rsi/history \
+  materialize VERSION_ID runs/materialized-harness
+```
+
+Materialization does not change the current-version pointer. Manual restore,
+scientific promotion and starting a new run are separate actions; see
+[version history and rollback](docs/alphahebe/version-history.md).
+
+## Resume and change experiments
+
+Set `run.resume: true` in the same YAML and use the same pipeline command.
+Keep the original run ID/output, source, assets, model/effort, runtime and budgets.
+A sealed completed run returns its saved result without repeating model calls or
+evaluations. Uncertain dispatches require reconciliation, not silent resampling.
+Automatic model-training resume is unsupported.
+
+For a different benchmark, model, search budget or initial harness, use a new
+run ID/output. Relative paths belong to the YAML directory; `~` belongs to the
+invoking user. Do not edit the source, dependencies or configuration of an active
+experiment.
+
+## Documentation
+
+| Topic | Guide |
+| --- | --- |
+| Unified YAML and ownership of each setting | [Pipeline](alphahebe/pipeline/README.md) |
+| Native configuration-based Pi optimization | [Native recipes](docs/pi-native-program-recipes.md) |
+| Source authority, isolation, long runs and recovery | [Source recipes](docs/pi-source-program-recipes.md) |
+| Extending to other target systems | [Integration boundaries](docs/integration.md), [target workspaces](docs/alphahebe/target-workspace.md) |
+| Optional GEPA/ComBEE, OptimizeAnything, TextGrad, SkillOpt and AFlow | [Method guide](docs/method-migration.md), [capability matrix](docs/migration.md) |
+| SFT/GRPO and caller-bound training backends | [Model learning](docs/model_learning.md), [diagnosed learning](docs/alphahebe/diagnosed-model-optimization.md) |
+| Measurement and benchmark adapters | [Measurement agent](docs/measurement-agent.md), [benchmarks](docs/benchmarks.md) |
+| Agent-driven strategies and existing container examples | [Agent optimization](docs/alphahebe/agent-driven-optimization.md), [native harnesses](docs/native-harness.md) |
+| Versions, replay and restoration | [History](docs/alphahebe/version-history.md), [search recovery](alphahebe/optimizer/README.md) |
+| Runtime evidence and known limits | [Latest stream/run validation](docs/pi-codex-stream-validation.md), [portability ledger](docs/pi-native-portability-validation.md) |
+| Code ownership and development rules | [Module map](alphahebe/README.md), [AGENTS.md](AGENTS.md) |
+
+The legacy container-based examples remain separate workflows; their deployment
+requirements are not requirements for the native macOS quickstart.
 
 ## Develop
 
@@ -139,66 +267,23 @@ ruff format --check alphahebe tests examples
 python -m build
 ```
 
-GEPA/ComBEE, OptimizeAnything, TextGrad and SkillOpt keep their optional upstream
-dependencies; AFlow keeps its explicit upstream checkout contract. Base installs
-do not import these packages eagerly. See the [capability/migration matrix](docs/migration.md)
-for what is retained, what is exercised, and which integrations need explicit
-model/adapter bindings. A placeholder directory does not advertise tool optimization.
+Use a clean build directory when making a wheel: stale build artifacts can package
+deleted modules. Check installed/source parity before interpreting worker identity
+mismatches. Follow the development skills referenced in [AGENTS.md](AGENTS.md).
 
-The legacy Meta-Harness backend provides a scoped Pi/TypeScript adaptation: one Codex
-proposer searches an allowlisted extension through Hebe/Diana. It does not
-reproduce the full upstream proposer procedure, Python harness search space or
-original benchmark experiments; see the method guide for the exact boundaries.
+Acceptance depends on actual final-version self-tests, not CI completion.
+GitHub CI remains enabled; missing `ALPHADIANA_READ_TOKEN` only prevents the private
+dependency checkout in CI, not an authorized local installation. Never paste
+credentials into source, recipes, issues or chat.
 
-The separate **Pi optimizer Skill path** runs a real Pi agent with bounded Hebe
-tools and packaged GEPA, Meta-Harness, and diagnosis instructions. It does not
-invoke the legacy optimizer loops. Its Circle Packing example uses Diana,
-candidate-only containers and the pinned problem's geometry predicate, retains
-candidate/diagnosis provenance, and independently re-evaluates the selected
-artifact. `--target pi-harness` optimizes a separate target Pi Agent's declarative
-prompts, ordered stages and submission-tool description: the target generates
-the program, and final evaluation calls the target again. `--target program`
-retains direct solver-source optimization as a distinct mode. Arbitrary JS/TS
-extensions and new tool implementations are not part of this declarative mode.
-The separate `pi_source_modules.py` example demonstrates real allowlisted Python
-workflow and tool implementation edits through a generic multi-file container
-adapter; target-specific execution and scoring stay outside core search.
-The [target workspace guide](docs/alphahebe/target-workspace.md) describes explicit
-mutable/read-only scope and controlled host model services for offline Python
-containers; `service_source_smoke.py` verifies real model calls without giving
-candidate code credentials or network access.
-GEPA's `GEPASearchConfig` profile uses pinned native parent selection, epoch
-minibatches, component rotation, paired admission and ancestry-aware merges.
-Pi still drives reflection and search, not a native optimizer loop. Omitting
-the configuration retains the legacy full-batch/no-merge compatibility mode.
-The container adapter recomputes scores from bounded numeric results outside the
-candidate process and refuses unenforced resource limits. See the
-[agent-driven optimization guide](docs/alphahebe/agent-driven-optimization.md)
-for setup, runtime identity, limitations, and both method commands.
+## Related projects
 
-- [Diagnosed agent-controlled SFT/GRPO model optimization](docs/alphahebe/diagnosed-model-optimization.md)
-- [Optional diagnosis-guided optimization](docs/diagnosis.md)
-- [Architecture and provider integration](docs/integration.md)
-- [GEPA and basic Meta-Harness: run, configure, resume](docs/method-migration.md)
-- [Training-output repair checks and extra audits](docs/alphahebe/repair-acceptance.md)
-- [Shared bounded candidate revision](docs/alphahebe/unified-candidate-acceptance.md)
-- [Diagnosed components and execution comparisons](docs/alphahebe/diagnosed-changes.md)
-- [Repeated classification and held-out validation](docs/alphahebe/repeated-classification.md)
-- [Candidate versions, scoped performance and historical restore](docs/alphahebe/version-history.md)
-- [HLE-Verified, ALE-Bench and EvoX Problems](docs/benchmarks.md)
-- [Source provenance and validation ledger](docs/migration.md)
-- [Package module map](alphahebe/README.md)
-- [Agent search interruption and recovery](alphahebe/optimizer/README.md)
-- [Development rules](AGENTS.md)
+The installation → runnable example → configuration → result/recovery navigation
+is informed by [SkyDiscover](https://github.com/skydiscover-ai/skydiscover),
+[OpenEvolve](https://github.com/algorithmicsuperintelligence/openevolve) and
+[ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve). They are related systems,
+not AlphaHebe dependencies or claims of method/benchmark equivalence.
 
-- [Native Pi and DeepSeek Harness optimization](docs/native-harness.md)
+## License
 
-## Configurable task pipelines
-
-Use `python -m alphahebe.pipeline recipe.yaml` to compose task data, mutable
-artifact, execution bindings, optimizer/target/checkpoint model roles, search
-scoring and independent acceptance. Numeric one-instance tasks, classification
-workspaces, existing Diana envelopes and SFT/GRPO checkpoint candidates have
-separate adapters under the same declared run owner. See
-[the pipeline guide](alphahebe/pipeline/README.md) and
-[example recipes](examples/pipelines/).
+[Apache-2.0](LICENSE). Third-party notices remain under [third_party/licenses](third_party/licenses/).
