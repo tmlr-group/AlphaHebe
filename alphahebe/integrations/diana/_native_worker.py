@@ -4,7 +4,9 @@ import contextlib
 import importlib
 import importlib.util
 import json
+import os
 import resource
+import socket
 import sys
 from collections import deque
 from pathlib import Path
@@ -78,6 +80,32 @@ def _default_dispatch(candidate, request):
     return target(*request.get("args", []), **request.get("kwargs", {}))
 
 
+def _verify_linux_boundary():
+    """A static interpreter must not silently ignore the constructor guard."""
+    try:
+        child = os.fork()
+    except PermissionError:
+        pass
+    else:
+        if child == 0:
+            os._exit(0)
+        os.waitpid(child, 0)
+        raise RuntimeError("Linux process isolation was not established")
+    try:
+        connection = socket.socket()
+    except PermissionError:
+        pass
+    else:
+        connection.close()
+        raise RuntimeError("Linux network isolation was not established")
+    try:
+        os.kill(os.getppid(), 0)
+    except PermissionError:
+        pass
+    else:
+        raise RuntimeError("Linux parent-process isolation was not established")
+
+
 def main():
     # No candidate/helper import occurs until its controller durably records us.
     # If that controller dies before registration, stdin EOF exits harmlessly.
@@ -92,6 +120,8 @@ def main():
     output = sys.stdout
     try:
         with contextlib.redirect_stdout(sys.stderr):
+            if sys.platform == "linux":
+                _verify_linux_boundary()
             dispatch = (
                 importlib.import_module(dispatch_module).dispatch
                 if dispatch_module

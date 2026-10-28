@@ -19,6 +19,8 @@ def test_source_recipe_declares_source_authority_and_medium_roles():
     assert config.candidate["kind"] == "source"
     assert set(config.candidate["options"]) == {"workspace", "revision", "mutable_files"}
     assert config.optimizer_config.thinking_level == "medium"
+    assert config.optimizer_config.timeout_seconds is None
+    assert config.optimizer_config.request_timeout_seconds == 180
     assert config.models["target"]["options"]["thinking_level"] == "medium"
     assert config.execution["options"]["harness"]["entrypoint"] == "main.mjs"
     expected = {path.name for path in (ROOT / "examples/pi_harness").glob("*.mjs")}

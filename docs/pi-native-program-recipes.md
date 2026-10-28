@@ -29,17 +29,21 @@ without an alias; use a new run ID/output, and the original frozen source for
 old-run resume. The `evox-native` dependency extra and `evox_native` benchmark/scorer
 names still describe the existing dependency/data contracts, not the adapter selector.
 
-This adapter requires macOS Seatbelt, the pinned Diana/Pi runtime, and the
-`diana,evox-native` extras plus the chosen search backend and task's scientific
-dependencies. It neither starts a VM nor installs missing benchmark assets.
+This adapter requires the pinned Diana/Pi runtime, an enforced platform isolation
+backend, and the `diana,evox-native` extras plus the chosen search backend and
+task's scientific dependencies. It neither starts a VM nor installs missing assets.
+The same Python/YAML entry supports macOS Seatbelt and Linux bubblewrap + seccomp.
+See the [Linux validation and prerequisites](pi-linux-source-validation.md) for the
+tested x86_64 setup and limitations; Windows is unsupported.
 
-## First-time setup on your Mac
+## First-time setup
 
 Use the [repository installation instructions](../README.md#install) to initialize
 and install the pinned private AlphaDiana submodule. Then install native scientific
-dependencies into the same Python 3.12 environment:
+dependencies into the same activated Python 3.12 Conda environment:
 
 ```sh
+conda activate alphahebe
 python -m pip install -e '.[diana,evox-native]'
 ```
 
@@ -68,6 +72,8 @@ matching dedicated runtime. Both public recipes declare the Node executable, SDK
 directory and auth reference for **both** roles. `node: node` resolves through your
 PATH; replace it with your own executable path when necessary. `~` expands to the
 invoking user's home and relative configuration paths belong to the YAML directory.
+Python provides the entry point and evaluator orchestration; it does not replace
+Node, which executes Pi and the harness's JS/MJS application modules.
 
 Use your own authorized Codex sign-in and set both `codex_auth_file` references to
 its auth file. The exact requested model must be available to your account;
@@ -76,26 +82,31 @@ in YAML. If your network needs a proxy, add the same explicit credential-free
 `http_proxy: http://localhost:PORT` to `models.optimizer` and
 `models.target.options`; shell proxy variables are intentionally not inherited.
 
-macOS Seatbelt must be available. The selected Node and Python installations must
-fit the isolated runtime/site-packages and system-library boundaries. Standalone
-runtime layouts have been exercised; Homebrew layouts with external formula
-dylibs have not been validated here and may fail preflight. Do not broaden HOME
-or host filesystem access to get around a failed sandbox check. Linux, containers
-and VMs are not fallback execution paths for this adapter.
+macOS requires Seatbelt. Linux requires `bwrap`, a C compiler named `cc`, runtime
+`libseccomp.so.2` and permitted user/mount/PID/network namespaces. The packaged
+trusted guard is compiled during setup; development headers are not required.
+Both the Pi source worker and generated Python program pass kernel-boundary
+witnesses before candidate code executes. There is no VM, Docker or unisolated
+fallback. Missing tools or disallowed namespaces fail explicitly.
+The selected Node and Python installations must fit the isolated runtime,
+site-packages and system-library boundaries. Standalone macOS runtime layouts
+have been exercised; Homebrew layouts with external formula dylibs have not been
+validated here and may fail preflight. Do not broaden HOME or host filesystem
+access to get around a failed sandbox check.
 
 ## Prepare original Circle Packing assets
 
 The repository does not contain a ready-made catalog or another user's benchmark
-overlay. Obtain a clean SkyDiscover checkout yourself, pin the revision explicitly,
-and prepare the original square Circle Packing task. For the published native
-validation revision, from the AlphaHebe checkout:
+overlay. Obtain a clean SkyDiscover checkout yourself, record its exact revision,
+and prepare the original square Circle Packing task. From the AlphaHebe checkout:
 
 ```sh
-git clone --no-checkout https://github.com/skydiscover-ai/skydiscover.git ../skydiscover
-git -C ../skydiscover checkout --detach 0d932b690670a7e544388ad362e9876c8bd256a0
+git clone https://github.com/skydiscover-ai/skydiscover.git ../skydiscover
+REVISION=$(git -C ../skydiscover rev-parse HEAD)
+git -C ../skydiscover checkout --detach "$REVISION"
 python examples/prepare_evox_native.py \
   --repository ../skydiscover \
-  --revision 0d932b690670a7e544388ad362e9876c8bd256a0 \
+  --revision "$REVISION" \
   --task circle_packing_square \
   --output benchmark-assets/evox/catalog.json
 ```
@@ -108,6 +119,14 @@ It refuses an existing output and writes only the new catalog. Search and
 independent promotion use the same unchanged original objective; no held-out split
 is invented. The upstream config's LLM/search settings are provenance, not overrides
 of the model and budgets in your AlphaHebe YAML.
+
+`--revision` is required to bind the caller's exact clean checkout, not to require
+a fixed upstream release. The published validation used
+`0d932b690670a7e544388ad362e9876c8bd256a0`. To reproduce it, explicitly check out
+that commit before assigning `REVISION`; otherwise choose your own clean revision.
+Every revision must satisfy the same original task interfaces, dependency
+declarations and complete asset hashes. If upstream changes those contracts,
+preparation fails rather than silently adapting or weakening the verifier.
 
 The helper currently prepares **only** `circle_packing_square`; other benchmark
 catalogs still require deliberate full asset/mode bindings. Paths in the generated
@@ -171,8 +190,8 @@ instead of being silently overridden.
 
 Use a prepared JSON catalog with `schema_version: 1` and unique task IDs. It pins
 the original clean Git revision, public prompt, seed source, verifier tree,
-public helpers and complete data hashes. This consumes the same prepared catalog
-as the native Mac experiments; it does not download or silently shrink tasks.
+public helpers and complete data hashes. This consumes the same prepared-catalog
+schema as the recorded native experiments; it does not download or silently shrink tasks.
 Recipe paths belong to the YAML directory; catalog asset paths may be absolute
 or relative to its directory. External initial-agent files are loaded and bound
 to baseline material, so a content change refuses resume.
@@ -200,6 +219,7 @@ New experiments use this entry; do not restart the completed campaign to change
 a setting.
 
 See the [portability validation report](pi-native-portability-validation.md) for
-relocated installation tests, actual Codex execution evidence and the latest
-optimizer-timeout limitation; compilation or model connectivity alone is not
-a completed RSI result.
+relocated installation tests and the retained historical timeout, and the
+[subsequent stream/run validation](pi-codex-stream-validation.md) for the repair
+and completed no-total-time source RSI. Compilation or model connectivity alone
+is not a completed RSI result.

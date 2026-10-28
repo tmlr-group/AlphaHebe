@@ -1,6 +1,6 @@
 """Bind Pi-generated Python programs and native execution to the YAML pipeline.
 
-Current benchmark bindings use a prepared EvoX catalog and macOS Seatbelt.
+Current benchmark bindings use a prepared EvoX catalog and platform-native isolation.
 The recipe owns experiment settings; the catalog owns original benchmark assets.
 No optimizer receives the protected evaluator or ARC final answers. Search,
 promotion, final auditing, exports and recovery retain their existing owners.
