@@ -70,8 +70,15 @@ class PiOptimizerConfig:
     auto_compaction: bool = False
     max_request_bytes: int | None = None
     compaction_keep_recent_tokens: int = 20000
+    http_proxy: str | None = None
+    require_tool_call: bool = False
+    temperature: float | None = None
+    top_p: float | None = None
+    generation_seed: int | None = None
 
     def __post_init__(self) -> None:
+        if type(self.require_tool_call) is not bool:
+            raise ValueError("require_tool_call must be a boolean")
         if type(self.auto_compaction) is not bool:
             raise ValueError("auto_compaction must be a boolean")
         if (
@@ -104,6 +111,31 @@ class PiOptimizerConfig:
                 raise ValueError(f"{name} must be finite and positive")
         if self.request_timeout_seconds * 1000 > 2147483647:
             raise ValueError("request_timeout_seconds exceeds the pinned SDK timer limit")
+        for name, value, lower, upper in (
+            ("temperature", self.temperature, 0, 2),
+            ("top_p", self.top_p, 0, 1),
+        ):
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < lower
+                or value > upper
+                or (name == "top_p" and value == 0)
+            ):
+                raise ValueError(f"{name} must be finite and within its sampling range")
+        if self.generation_seed is not None and (
+            type(self.generation_seed) is not int or not 0 <= self.generation_seed <= 2**53 - 1
+        ):
+            # The bridge passes JSON through JavaScript; larger integers lose identity.
+            raise ValueError("generation_seed must be a nonnegative safe JSON integer")
+        if any(
+            value is not None for value in (self.temperature, self.top_p, self.generation_seed)
+        ) and (not self.base_url or self.api not in {"openai-completions", "openai-responses"}):
+            raise ValueError(
+                "Sampling overrides require a custom OpenAI-compatible endpoint; "
+                "builtin providers do not expose a uniform sampling contract"
+            )
         if self.thinking_level not in {"off", "minimal", "low", "medium", "high", "xhigh"}:
             raise ValueError("Unsupported Pi thinking_level")
         if self.api_key_env and not self.api_key_env.isidentifier():
@@ -112,6 +144,29 @@ class PiOptimizerConfig:
             raise ValueError("Specify exactly one of api_key_env or codex_auth_file")
         if self.codex_auth_file and (self.provider != "openai-codex" or self.base_url):
             raise ValueError("codex_auth_file requires the builtin openai-codex provider")
+        if not self.base_url and self.api != "openai-completions":
+            raise ValueError(
+                "api overrides require a custom base_url; "
+                "builtin providers use their registered API"
+            )
+        if self.http_proxy is not None:
+            if not isinstance(self.http_proxy, str) or not self.http_proxy.strip():
+                raise ValueError("http_proxy must be a nonempty HTTP(S) proxy URL")
+            proxy = urlsplit(self.http_proxy)
+            if (
+                proxy.scheme not in {"http", "https"}
+                or not proxy.hostname
+                or proxy.username is not None
+                or proxy.password is not None
+                or proxy.query
+                or proxy.fragment
+                or proxy.path not in {"", "/"}
+            ):
+                raise ValueError("http_proxy must be an HTTP(S) origin without credentials")
+            try:
+                _ = proxy.port  # urlsplit validates port syntax/range lazily.
+            except ValueError:
+                raise ValueError("http_proxy has an invalid port") from None
         if self.base_url:
             url = urlsplit(self.base_url)
             if (
@@ -169,11 +224,16 @@ class PiOptimizerSession:
             "auth_bridge_sha256": hashlib.sha256(
                 (_MODULE_DIR / "auth.mjs").read_bytes()
             ).hexdigest(),
+            "model_runtime_sha256": hashlib.sha256(
+                (_MODULE_DIR / "model_runtime.mjs").read_bytes()
+            ).hexdigest(),
             "runtime_lock_sha256": hashlib.sha256(
                 (_MODULE_DIR / "pnpm-lock.yaml").read_bytes()
             ).hexdigest(),
             "provider": self.config.provider,
             "model": self.config.model,
+            "http_proxy": self.config.http_proxy,
+            "require_tool_call": self.config.require_tool_call,
             "thinking_level": self.config.thinking_level,
             "timeout_seconds": self.config.timeout_seconds,
             "request_timeout_seconds": self.config.request_timeout_seconds,
@@ -187,6 +247,9 @@ class PiOptimizerSession:
             if self.config.base_url
             else None,
             "max_tokens": (self.config.max_tokens or 16384) if self.config.base_url else None,
+            "temperature": self.config.temperature,
+            "top_p": self.config.top_p,
+            "generation_seed": self.config.generation_seed,
         }
 
     def run(
@@ -243,6 +306,8 @@ class PiOptimizerSession:
         checkpoint=None,
         on_checkpoint=None,
     ) -> OptimizerSessionResult:
+        if on_checkpoint is not None and self.config.require_tool_call:
+            raise ValueError("require_tool_call is unavailable for durable sessions")
         if not prompt.strip() or not system_prompt.strip():
             raise ValueError("Pi prompt and system_prompt must be non-empty")
         names = [tool.name for tool in tools]
@@ -342,11 +407,16 @@ class PiOptimizerSession:
                 "provider": self.config.provider,
                 "codex_access_token": self.config.codex_auth_file is not None,
                 "model": self.config.model,
+                "http_proxy": self.config.http_proxy,
+                "require_tool_call": self.config.require_tool_call,
                 "thinking_level": self.config.thinking_level,
                 "base_url": self.config.base_url,
                 "api": self.config.api,
                 "context_window": self.identity["context_window"],
                 "max_tokens": self.identity["max_tokens"],
+                "temperature": self.config.temperature,
+                "top_p": self.config.top_p,
+                "generation_seed": self.config.generation_seed,
                 "sdk_path": str(sdk),
                 "workspace": workspace,
                 "durable": state is not None,

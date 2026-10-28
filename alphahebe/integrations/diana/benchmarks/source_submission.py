@@ -185,6 +185,7 @@ class EvoXTrainingFeedback(TrainingFeedback):
         if executor.envelope.configuration["scorer_name"] not in {
             "evox_problems",
             "circle_packing_container",
+            "evox_native",
         }:
             raise ValueError("EvoX training projection requires its declared scorer")
         if (

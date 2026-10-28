@@ -3,6 +3,7 @@
 import hashlib
 import json
 import subprocess
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -50,6 +51,162 @@ def changed_envelope_executor(*, envelope, output_root):
     from dataclasses import replace
 
     return NumericExecutor(replace(envelope, timeout_seconds=envelope.timeout_seconds + 1))
+
+
+class FinalizationExecutor(NumericExecutor):
+    """Constructed failures/scores; no benchmark, model or private data is used."""
+
+    calls = []
+
+    def execute(self, payload, *, candidate_id, timeout_s=None):
+        evidence = super().execute(payload, candidate_id=candidate_id, timeout_s=timeout_s)
+        name = self.envelope.configuration["benchmark_name"]
+        mode = self.envelope.configuration.get("scorer_config", {}).get("fixture_mode")
+        if name == "independent-private":
+            if mode == "baseline-failed" and candidate_id == "incumbent":
+                return replace(evidence, status="failed", score=None, error="MOCK baseline failure")
+            if mode == "candidate-failed" and candidate_id == "candidate":
+                return replace(evidence, status="failed", score=None, error="MOCK provider refusal")
+            if mode == "mismatch" and candidate_id == "candidate":
+                return replace(evidence, evaluator_digest="MOCK changed evaluator")
+            if mode == "retained":
+                return replace(evidence, score=5 if candidate_id == "incumbent" else 10)
+        if name == "private-post-selection" and mode == "audit-failed":
+            return replace(evidence, status="failed", score=None, error="MOCK audit failure")
+        return evidence
+
+
+def finalization_executor(*, envelope, output_root):
+    return FinalizationExecutor(envelope)
+
+
+def finalization_recipe(tmp_path, mode="promoted"):
+    data = recipe(tmp_path)
+    options = data["task"]["options"]
+    options["final_audit"] = leaf("private-post-selection")
+    for spec in [
+        *options["splits"]["train"].values(),
+        *options["splits"]["selection"].values(),
+        options["promotion"],
+        options["final_audit"],
+    ]:
+        spec["executor"] = executor_binding(f"{__name__}:finalization_executor")
+        spec["envelope"]["configuration"]["scorer_config"] = {"fixture_mode": mode}
+    return data
+
+
+@pytest.mark.parametrize(
+    "mode,expected_value", [("promoted", 20), ("retained", 90), ("candidate-failed", 90)]
+)
+def test_diana_final_audit_and_export_follow_actual_selection_and_resume_once(
+    tmp_path, mode, expected_value
+):
+    FinalizationExecutor.calls = []
+    data = finalization_recipe(tmp_path, mode)
+    result = run_pipeline(save_recipe(tmp_path, data), session=Session([20, 30]))
+    decision = result["acceptance"]
+    assert result["search_selected"] == "candidate-0001"
+    assert result["selected"] == ("candidate-0001" if mode == "promoted" else "baseline")
+    assert decision["promoted"] == (mode == "promoted")
+    assert decision["final_audit"]["score"] == expected_value
+    assert FinalizationExecutor.calls[-1] == (
+        "final-audit",
+        expected_value,
+        "private-post-selection",
+    )
+    assert sum(name == "private-post-selection" for _, _, name in FinalizationExecutor.calls) == 1
+    if mode == "candidate-failed":
+        assert result["completion_status"] == "completed_with_rejected_candidate"
+        assert decision["after"] is None and decision["candidate_status"] == "failed"
+        assert decision["candidate_error"] == "MOCK provider refusal"
+    output = tmp_path / "run"
+    selected = json.loads((output / "selected.json").read_text())
+    assert json.loads(selected["agent.json"])["config"]["system_prompt"] == str(expected_value)
+    manifest = json.loads((output / "selected/manifest.json").read_text())
+    payload = (output / "selected/payload.bin").read_bytes()
+    assert manifest["version"]["version_id"] == result["selected_version"]
+    assert manifest["version"]["artifact_digest"] == result["artifact_digest"]
+    assert hashlib.sha256(payload).hexdigest() == result["artifact_digest"]
+    assert json.loads(payload)["config"]["system_prompt"] == str(expected_value)
+    token = (output / "private/history-access").read_text()
+    repository = RunRepository(output / "history", protected_access_token=token)
+    assert repository.current_version("diana-yaml") == result["selected_version"]
+    promotions = repository.list_promotions("diana-yaml")
+    assert len(promotions) == 1
+    assert promotions[0].outcome == ("rejected" if mode == "candidate-failed" else mode)
+    audit = repository.get_execution(decision["final_audit"]["execution_id"])
+    assert audit.artifact_version_id == result["selected_version"]
+    assert audit.evidence_ref is None and audit.protected_evidence_ref is None
+    assert "private-post-selection" not in (output / "private/search-result.json").read_text()
+    saved_calls = list(FinalizationExecutor.calls)
+    executions = repository.list_executions("diana-yaml")
+    saved_export = {path: path.read_bytes() for path in (output / "selected").iterdir()}
+    data["run"]["resume"] = True
+    assert run_pipeline(save_recipe(tmp_path, data), session=Session([])) == result
+    assert FinalizationExecutor.calls == saved_calls
+    assert repository.list_executions("diana-yaml") == executions
+    assert repository.list_promotions("diana-yaml") == promotions
+    assert all(path.read_bytes() == content for path, content in saved_export.items())
+
+
+@pytest.mark.parametrize(
+    "mode,match",
+    [
+        ("baseline-failed", "incumbent"),
+        ("mismatch", "different evaluator"),
+        ("audit-failed", "final audit"),
+    ],
+)
+def test_diana_finalization_failures_do_not_publish_a_success(tmp_path, mode, match):
+    FinalizationExecutor.calls = []
+    with pytest.raises(RuntimeError, match=match):
+        run_pipeline(
+            save_recipe(tmp_path, finalization_recipe(tmp_path, mode)), session=Session([20, 30])
+        )
+    assert not (tmp_path / "run/result.json").exists()
+
+
+@pytest.mark.parametrize("field", ["projection", "public_input", "training_guidance"])
+def test_final_audit_cannot_project_protected_evidence_into_search(tmp_path, field):
+    data = finalization_recipe(tmp_path)
+    data["task"]["options"]["final_audit"][field] = {}
+    FinalizationExecutor.calls = []
+    with pytest.raises(ValueError, match="training projection"):
+        run_pipeline(save_recipe(tmp_path, data), session=Session([20, 30]))
+    assert FinalizationExecutor.calls == []
+
+
+def test_final_audit_requires_independent_promotion(tmp_path):
+    data = finalization_recipe(tmp_path)
+    data["acceptance"]["promotion"] = "disabled"
+    del data["task"]["options"]["promotion"]
+    FinalizationExecutor.calls = []
+    with pytest.raises(ValueError, match="requires independent promotion"):
+        run_pipeline(save_recipe(tmp_path, data), session=Session([20, 30]))
+    assert FinalizationExecutor.calls == []
+
+
+@pytest.mark.parametrize("change", ["configuration", "payload", "version"])
+def test_finalized_diana_resume_rejects_changed_audit_or_export(tmp_path, change):
+    FinalizationExecutor.calls = []
+    data = finalization_recipe(tmp_path)
+    run_pipeline(save_recipe(tmp_path, data), session=Session([20, 30]))
+    saved_calls = list(FinalizationExecutor.calls)
+    data["run"]["resume"] = True
+    if change == "configuration":
+        data["task"]["options"]["final_audit"]["envelope"]["configuration"]["scorer_config"][
+            "fixture_mode"
+        ] = "changed"
+    elif change == "payload":
+        (tmp_path / "run/selected/payload.bin").write_bytes(b"MOCK corrupted bytes")
+    else:
+        path = tmp_path / "run/selected/manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest["version"]["version_id"] = "foreign-version"
+        path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="configuration changed|selected export"):
+        run_pipeline(save_recipe(tmp_path, data), session=Session([]))
+    assert FinalizationExecutor.calls == saved_calls
 
 
 class Session:

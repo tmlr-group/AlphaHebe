@@ -437,8 +437,18 @@ class WorkflowSearch:
                     "properties": {
                         **properties,
                         **(
-                            {"edit_justifications": EDIT_JUSTIFICATIONS_SCHEMA}
+                            {
+                                "edit_justifications": {
+                                    "type": "object",
+                                    "properties": {
+                                        path: EDIT_JUSTIFICATIONS_SCHEMA["additionalProperties"]
+                                        for path in self.owner.edit_policy.text_files
+                                    },
+                                    "additionalProperties": False,
+                                }
+                            }
                             if name in {"propose_candidate", "revise_candidate"}
+                            and self.owner.edit_policy.text_files
                             else {}
                         ),
                     },

@@ -9,6 +9,28 @@ messages and usage are recorded. No ambient skills, extensions, project files,
 settings or saved conversation are discovered.
 `checkpoint.py` validates saved message and receipt state without starting Node.
 
+`model_runtime.mjs` is the shared trusted SDK/auth/provider binding used by the
+optimizer bridge and the source target's `model_broker.mjs`. Its own content hash
+enters runtime/checkpoint identity; changing it cannot silently resume old work.
+
+## Editable source targets on macOS
+
+The source runtime is separate from the credential-bearing optimizer session:
+`source_target.py` owns a Seatbelt Node child and a trusted model broker;
+`source_worker.mjs` loads the candidate's JS/MJS modules without credentials or
+network access. Actual Pi SDK sessions use IPC to the model broker, which alone
+holds the authorized credential and fixed model/effort. Candidate logs/session
+events are untrusted; source provenance, actual broker receipts and final answer
+bytes are recorded externally. Budgets count model calls and provider-returned
+tool-call blocks, not arbitrary local JavaScript function invocations.
+
+See [the source recipe guide](../../../docs/pi-source-program-recipes.md) and
+`examples/pi_harness/` for application-level workflow/context/tool source.
+This is not permission to edit Pi's installed SDK, bootstrap, dependencies,
+authentication bridge or evaluator. Source targets require macOS Seatbelt and
+reject unsupported TypeScript; no trial-time dependency installation or container
+fallback is used. Existing trusted optimizer sessions keep the contract below.
+
 Install Node.js >=22.19 and the exact SDK dependency in this directory:
 
 ```sh
@@ -26,6 +48,9 @@ Configure an explicit provider/model and exactly one credential source:
 - `api_key_env`: the name of an existing environment variable. Only its value is
   injected into the SDK subprocess; the invoking process's other credentials are
   not inherited. `base_url` plus `api` can select a compatible custom endpoint.
+  Without `base_url`, omit `api`: the builtin model selects its registered API.
+  The legacy default `openai-completions` remains accepted in that case, but a
+  nondefault API override is rejected instead of being silently ignored.
 - `codex_auth_file`: an explicitly authorized Codex auth file, only for the builtin
   `openai-codex` provider. The adapter reads its access token and requires its JWT
   expiry to cover the whole session deadline plus Pi's five-minute refresh margin.
@@ -34,14 +59,73 @@ Configure an explicit provider/model and exactly one credential source:
   An access-only, read-only OAuth credential store refuses refresh and mutation.
   It never copies/uses a refresh token,
   refreshes the login, or writes the user's credential store. Expired credentials
-  fail before starting the model. Builtin Pi model IDs must exist in the pinned
-  catalog; there is no silent model substitution.
+  fail before starting the model. Model IDs must exist in the pinned catalog or
+  the explicit supplement below; there is no silent model substitution.
+
+### GPT-6 Luna with Codex sign-in
+
+Pi 0.85.1 predates `gpt-6-luna`. The bridge supplements that exact missing model
+under `openai-codex`, preserving the builtin Codex endpoint, OAuth and Responses
+transport. It does not route a Codex token to the Platform API or change the SDK.
+Unknown IDs still fail. `off` explicitly sends `reasoning.effort: none`; use
+`low`, `medium`, `high` or `xhigh` for reasoning. Unsupported `minimal` is rejected.
+
+```python
+PiOptimizerConfig(
+    provider="openai-codex",
+    model="gpt-6-luna",
+    codex_auth_file=Path("/private/authorized/codex-auth.json"),
+    node="/path/to/node",  # >=22.19
+    sdk_path=Path("/path/to/node_modules/@earendil-works/pi-coding-agent"),
+    thinking_level="medium",
+)
+```
+
+The supplement uses a conservative local 272,000-token context hint and the
+[model specification's](https://developers.openai.com/api/docs/models/gpt-6-luna)
+128,000-token output metadata. These are SDK planning hints, not a tested account
+entitlement or a server-enforced output cap. Supplement pricing is unknown:
+`reported_cost` is `null`, never a claim of zero subscription usage. The bridge
+and shared model-runtime digests bind these definitions into runtime/checkpoint identity.
+
+For the bounded Circle Packing harness-search example, pass
+`--target pi-harness --provider openai-codex --model gpt-6-luna`
+`--target-provider openai-codex --target-model gpt-6-luna`
+`--codex-auth-file /private/authorized/codex-auth.json --thinking-level medium`,
+together with the existing explicit Node/SDK, benchmark, container and output
+arguments. The outer optimizer and inner target remain distinct sessions. Model
+availability depends on the signed-in account/workspace; local preflight and
+synthetic transport tests cannot establish it. Do not commit the auth file or
+include it in experiment exports. A real end-to-end claim additionally needs an
+authorized model run and working candidate-container runtime.
+
+If the experiment host requires a proxy, explicitly set `http_proxy` (or the
+example's `--http-proxy`) to a credential-free HTTP(S) origin. The setting reaches
+both optimizer and target through their fixed runtime configuration, including
+Diana's isolated worker; ambient shell proxies are not inherited. The bridge
+initializes the pinned SDK's HTTP dispatcher just as its CLI does, retaining TLS
+verification. The proxy origin enters session identity, so changing it is not a
+silent resume change. Proxy credentials, paths, query strings and SOCKS URLs are
+rejected rather than stored in history or sent as model inputs.
 
 `max_tokens` and `context_window` overrides are supported only for custom
 compatible endpoints, defaulting there to 16,384 and 128,000. Explicit overrides
 for builtin providers are rejected: the pinned Codex transport does not transmit
 an output-token cap. Builtin provider limits remain those of the SDK/service;
 the adapter's configured whole-session timeout still applies.
+
+Custom OpenAI-compatible endpoints using `openai-completions` or
+`openai-responses` may additionally declare `temperature` (`0..2`), `top_p`
+(`0 < top_p <= 1`), and `generation_seed` (a nonnegative JavaScript-safe integer).
+These values enter the runtime/checkpoint identity and the actual serialized
+request; the bridge refuses an adapter that drops them. `generation_seed` is
+distinct from a pipeline's `run.seed`, which controls search sampling, not model
+generation. The remote model/server must itself support the selected fields;
+request serialization does not establish deterministic results or service
+entitlement. Builtin providers, including Codex sign-in, and custom Anthropic
+endpoints reject these overrides before runtime rather than silently ignoring
+them. Unspecified fields are omitted, not replaced with a pretend universal
+sampling default. No arbitrary request-body override is accepted.
 
 The tool allowlist is checked against Pi's **actual** active tools before the
 first model request. Builtin shell/filesystem tools cannot be granted through this
@@ -60,6 +144,18 @@ journal callback before controller side effects. Any exception aborts the sessio
 the caller must use its durable journal to decide whether a retry is safe.
 
 ## Durable optimizer sessions
+
+`require_tool_call=True` is an opt-in completion contract for non-durable
+sessions. When tools are granted and the model normally stops without an
+acknowledged controller tool call, the same Pi session receives one fixed,
+neutral reminder. It must then make a real authorized tool call; ordinary text
+is never converted into a call or accepted as a submission. Original messages,
+tool receipts and both requests' usage remain in the trace, under the original
+session deadline. Model/transport failures, failed handlers and already completed
+tool calls receive no reminder. Tool-free planning stages are unchanged. The
+Circle Packing example enables this only for the target; its final stage still
+requires exactly one validated `submit_answer`. Durable sessions reject the
+option before launch because resumable reminder state is not yet supported.
 
 `run()` retains its fresh-session contract. `run_durable()` accepts the same
 arguments plus `checkpoint` and a required synchronous `on_checkpoint` callback.

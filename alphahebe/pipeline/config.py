@@ -169,7 +169,7 @@ def _pi_model(value, label, base):
     for name in ("provider", "model", "node", "api", "thinking_level"):
         if name in value:
             _text(value[name], f"{label}.{name}")
-    for name in ("api_key_env", "base_url"):
+    for name in ("api_key_env", "base_url", "http_proxy"):
         if name in value and value[name] is not None:
             _text(value[name], f"{label}.{name}")
     if value.get("base_url") is not None:

@@ -290,6 +290,16 @@ class DianaExecutor:
                             except ProcessLookupError:
                                 pass
                     finally:
+                        if self.envelope.configuration["scorer_name"] == "evox_native":
+                            from alphahebe.integrations.diana.native_program import (
+                                cleanup_native_processes,
+                            )
+
+                            # Seatbelt blocks new processes but macOS still
+                            # permits setsid/setpgid. The private worker records
+                            # PID+creation time before candidate import, so a
+                            # detached candidate cannot escape outer cleanup.
+                            cleanup_native_processes(destination / "native-processes")
                         if material["name"] in {"pi", "deepseek_harness"}:
                             from alphadiana.harness._internal.podman_agent import cleanup_execution
 

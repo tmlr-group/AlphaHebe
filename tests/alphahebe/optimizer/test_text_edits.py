@@ -98,6 +98,28 @@ class Runner:
     trials_used = 1
 
 
+@pytest.mark.parametrize("text_files", [(), ("instructions.txt",), tuple(BEFORE)])
+def test_mutation_schema_exposes_only_declared_text_justifications(text_files):
+    owner = AgentWorkflowOptimizer(
+        method="meta-harness",
+        session=None,
+        artifact_adapter=Files(),
+        objective="Improve declared artifacts",
+        edit_policy={"text_files": text_files},
+    )
+    state = WorkflowSearch(owner, BEFORE, TrialBudget(10), Runner())
+    for tool in state.tools():
+        if tool.name not in {"propose_candidate", "revise_candidate"}:
+            continue
+        properties = tool.parameters["properties"]
+        assert ("edit_justifications" in properties) is bool(text_files)
+        if text_files:
+            schema = properties["edit_justifications"]
+            assert set(schema["properties"]) == set(text_files)
+            assert schema["additionalProperties"] is False
+            assert "edit_justifications" not in tool.parameters["required"]
+
+
 @pytest.mark.parametrize("method", ["gepa", "meta-harness"])
 def test_real_proposal_tool_checks_editing_contract_without_limiting_code(method):
     owner = AgentWorkflowOptimizer(

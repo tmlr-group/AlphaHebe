@@ -1,11 +1,10 @@
 // Trusted IPC adapter. All optimization actions are Python controller tools.
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { readOnlyCodexCredentials } from "./auth.mjs";
+import { applyCodexThinking, createFixedModelRuntime } from "./model_runtime.mjs";
 
 const emit = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const input = createInterface({ input: process.stdin });
@@ -38,45 +37,14 @@ let session;
 let interrupted = false;
 try {
   const config = await initialized;
-  const manifest = JSON.parse(await readFile(join(config.sdk_path, "package.json"), "utf8"));
-  if (manifest.name !== "@earendil-works/pi-coding-agent" || manifest.version !== "0.85.1") {
-    throw new Error("Unexpected Pi SDK version");
-  }
   const {
-    createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager,
+    createAgentSession, createExtensionRuntime, SessionManager, SettingsManager,
   } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")).href);
+  const { runtime: modelRuntime, model, manifest, supplementedCodexModel } =
+    await createFixedModelRuntime(config, process.env.HEBE_PI_API_KEY);
   const aiManifest = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(config.sdk_path, "dist/index.js")));
   if (!aiManifest) throw new Error("Pinned Pi model runtime dependency is unavailable");
   const { validateToolArguments } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
-  const modelRuntime = await ModelRuntime.create({
-    credentials: config.codex_access_token
-      ? readOnlyCodexCredentials(process.env.HEBE_PI_API_KEY) : undefined,
-    authPath: join(config.workspace, "auth.json"),
-    modelsPath: join(config.workspace, "models.json"),
-    allowModelNetwork: false,
-    refreshOnCreate: false,
-  });
-  if (config.base_url) {
-    modelRuntime.registerProvider(config.provider, {
-      baseUrl: config.base_url,
-      api: config.api,
-      models: [{
-        id: config.model,
-        name: config.model,
-        reasoning: config.thinking_level !== "off",
-        input: ["text"],
-        contextWindow: config.context_window,
-        maxTokens: config.max_tokens,
-        // No pricing was configured. The result reports cost=null, not free.
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      }],
-    });
-  }
-  if (!config.codex_access_token) {
-    await modelRuntime.setRuntimeApiKey(config.provider, process.env.HEBE_PI_API_KEY);
-  }
-  const model = modelRuntime.getModel(config.provider, config.model);
-  if (!model) throw new Error(`Unknown explicit Pi model: ${config.provider}/${config.model}`);
   const skillIdentities = config.skills.map((skill) => {
     const digest = createHash("sha256").update(skill.instructions).digest("hex");
     if (digest !== skill.sha256) throw new Error("Skill content digest mismatch");
@@ -100,6 +68,8 @@ try {
     extendResources: () => { throw new Error("Runtime resource discovery is disabled"); },
     reload: async () => {},
   };
+  let completedToolCalls = 0;
+  let failedToolCall = false;
   const customTools = config.tools.map((tool) => ({
     ...tool,
     label: tool.name,
@@ -108,6 +78,9 @@ try {
         pending.set(id, { resolve, reject });
         emit({ type: "tool_call", id, name: tool.name, arguments: args });
       });
+      // Only an acknowledged controller operation counts, never assistant text
+      // or an attempted tool call whose handler failed.
+      completedToolCalls += 1;
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
     },
   }));
@@ -170,11 +143,32 @@ try {
   };
   // Check the provider's serialized payload, not the IPC envelope or a token estimate.
   const stream = session.agent.streamFunction;
+  // Only these typed request fields are caller-configurable. Do not expose a
+  // generic request-body dictionary that could replace model/input/tool authority.
+  const sampling = {};
+  if (config.top_p != null) sampling.top_p = config.top_p;
+  if (config.generation_seed != null) sampling.seed = config.generation_seed;
   session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
     ...options,
+    ...(config.temperature != null ? { temperature: config.temperature } : {}),
+    ...(Object.keys(sampling).length ? {
+      samplingParams: { ...options?.samplingParams, ...sampling },
+    } : {}),
     onPayload: async (payload, selectedModel) => {
       const replacement = await options?.onPayload?.(payload, selectedModel);
       const effective = replacement ?? payload;
+      // Verify actual serialization rather than claiming that an accepted local
+      // option was honored by this provider adapter. Remote support is separate.
+      const expectedSampling = {
+        ...sampling,
+        ...(config.temperature != null ? { temperature: config.temperature } : {}),
+      };
+      for (const [key, value] of Object.entries(expectedSampling)) {
+        if (effective[key] !== value) throw new Error(`Pi did not serialize configured ${key}`);
+      }
+      // The pinned Codex streamSimple drops "off" instead of sending "none".
+      // Set the actual payload so the declared experiment policy is honoured.
+      applyCodexThinking(config, selectedModel, effective);
       const bytes = Buffer.byteLength(JSON.stringify(effective), "utf8");
       emit({ type: "request_size", bytes, limit: config.max_request_bytes ?? null });
       snapshot();
@@ -183,11 +177,13 @@ try {
         // This guard runs before transport; unrelated provider errors are not retried.
         throw new Error("maximum context length exceeded: AlphaHebe request byte budget");
       }
-      return replacement;
+      return effective;
     },
   });
   let completedAssistantTurns = 0;
   session.subscribe((event) => {
+    if (event.type === "message_end" && event.message?.role === "toolResult" &&
+        event.message.isError === true) failedToolCall = true;
     if (event.type === "message_end" && event.message?.role === "assistant" &&
         !["error", "aborted", "length"].includes(event.message.stopReason)) {
       completedAssistantTurns += 1;
@@ -257,6 +253,19 @@ try {
   } else {
     await session.prompt(config.prompt);
   }
+  const stopped = session.messages.at(-1);
+  if (config.require_tool_call && customTools.length && completedToolCalls === 0 && !failedToolCall &&
+      stopped?.role === "assistant" && stopped.stopReason === "stop") {
+    // One fixed protocol reminder in the same real session, under the original
+    // Python deadline. The controller must still validate an actual tool call.
+    emit({ type: "required_tool_reminder", attempt: 1 });
+    await session.prompt(
+      "Your previous assistant text did not call an authorized tool. " +
+      "Complete the task by calling the appropriate authorized tool with the complete answer. " +
+      "Ordinary assistant text does not complete this task.",
+      { expandPromptTemplates: false },
+    );
+  }
   const assistants = session.messages.filter((message) => message.role === "assistant");
   if (!assistants.length) throw new Error("Pi produced no assistant message");
   const last = assistants.at(-1);
@@ -271,6 +280,9 @@ try {
       : /timed?\s*out|timeout|connection error|fetch failed|socket hang up/i.test(message));
     throw new Error(last.errorMessage || `Pi stopped with ${last.stopReason}`);
   }
+  if (config.require_tool_call && customTools.length && completedToolCalls === 0) {
+    throw new Error("Pi finished without an acknowledged required tool call");
+  }
   const stats = session.getSessionStats();
   snapshot();
   emit({
@@ -278,8 +290,8 @@ try {
     text: session.getLastAssistantText() || "",
     usage: {
       ...stats.tokens, model_calls: stats.assistantMessages, tool_calls: stats.toolCalls,
-      reported_cost: config.base_url ? null : stats.cost,
-      cost_basis: config.base_url ? "unconfigured" : "sdk_catalog_estimate",
+      reported_cost: config.base_url || supplementedCodexModel ? null : stats.cost,
+      cost_basis: config.base_url || supplementedCodexModel ? "unconfigured" : "sdk_catalog_estimate",
     },
   });
 } catch (error) {
