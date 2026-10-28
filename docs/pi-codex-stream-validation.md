@@ -124,7 +124,7 @@ This completed run does not certify other accounts, operating systems, binary
 layouts, benchmarks, interrupted in-flight recovery or repeatable quality gains.
 It does not retroactively establish the missing old response's exact root cause.
 For setup, interpretation, history and recovery, start at the
-[README](../README.md#run-source-level-rsi-on-macos) and
+[README](../README.md#run-source-level-rsi) and
 [source recipe guide](pi-source-program-recipes.md).
 
 ## README publication checks

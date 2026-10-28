@@ -15,7 +15,7 @@ No personal username, email, home/workspace directory, proxy endpoint or credent
 was found hardcoded in the PR additions. Public project URLs and Git attribution
 are not deployment defaults. Recipes use caller-owned Node/SDK/auth references;
 paths are relative to the recipe/catalog or expand against the invoking HOME.
-The [setup guide](pi-native-program-recipes.md#first-time-setup-on-your-mac)
+The [setup guide](pi-native-program-recipes.md#first-time-setup)
 now includes pinned SDK installation and original Circle Packing catalog
 preparation from a caller-owned clean upstream checkout.
 

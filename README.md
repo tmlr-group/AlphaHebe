@@ -8,7 +8,7 @@ rejects each candidate using independent evaluation. Every tested version keeps
 its source/configuration, lineage and execution evidence.
 
 [Install](#install) · [Offline example](#run-an-offline-optimization) ·
-[Real Circle Packing RSI](#run-source-level-rsi-on-macos) ·
+[Real Circle Packing RSI](#run-source-level-rsi) ·
 [Results](#inspect-results-and-versions) · [Documentation](#documentation)
 
 ## What can it improve?
@@ -38,15 +38,15 @@ Search improvement is not final promotion. A completed run may correctly return
 
 ## Install
 
-Use Python **3.12** for the locally validated environment. AlphaHebe and its pinned
-AlphaDiana submodule are private: your GitHub account needs read access to both.
+Use a Conda environment with Python **3.12**. AlphaHebe and its pinned AlphaDiana
+submodule are private: your GitHub account needs read access to both.
 
 ```bash
 git clone https://example.invalid/private-reference
 cd AlphaHebe
 git submodule update --init --recursive alphadiana
-python3.12 -m venv .venv
-source .venv/bin/activate
+conda create -n alphahebe python=3.12 -y
+conda activate alphahebe
 python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
 python -m pip install -e '.[dev,diana]'
 ```
@@ -73,9 +73,9 @@ python -m alphahebe.runs runs/offline-source/history inspect offline-source
 Use a new output directory. This constructed fixture exercises real Diana
 execution, a bounded source edit, separate promotion and durable export. It is
 not a scientific benchmark or evidence that a live model can solve a task.
-Its trusted Python subprocess path is not the macOS source sandbox below.
+Its trusted Python subprocess path is not the isolated source sandbox below.
 
-## Run source-level RSI on macOS
+## Run source-level RSI
 
 This example runs **Codex sign-in + GPT-6-luna medium + Pi + Diana** on original
 square Circle Packing, with one source-level Meta-Harness iteration.
@@ -90,7 +90,7 @@ python -m pip install -e '.[diana,evox-native]'
 ```
 
 Install Node.js **>=22.19** and pnpm, then follow the
-[pinned Pi runtime setup](docs/pi-native-program-recipes.md#first-time-setup-on-your-mac).
+[pinned Pi runtime setup](docs/pi-native-program-recipes.md#first-time-setup).
 It copies the packaged lockfiles into your own runtime directory and installs
 Pi **0.85.1** before the experiment. Trials never install dependencies.
 
@@ -100,8 +100,13 @@ SDK and auth-file paths. If needed, set a credential-free `http_proxy` in both
 model roles; shell proxy settings are not inherited. Account entitlement and
 runtime compatibility are checked during execution, not by YAML compilation.
 
-This source adapter requires macOS Seatbelt. Linux/Windows and Homebrew runtimes
-with external formula dylibs are not validated fallback paths.
+Python owns the CLI and evaluation orchestration; Node is still required because
+Pi and the editable harness application run JavaScript. The same command selects
+macOS Seatbelt or Linux bubblewrap + seccomp isolation. Linux requires `bwrap`,
+`cc`, runtime `libseccomp.so.2` and permitted host namespaces; missing prerequisites
+fail preflight rather than falling back to unisolated execution. Linux x86_64 and
+macOS have been exercised; Windows is unsupported. Homebrew runtimes with external
+formula dylibs remain unvalidated. See the [Linux validation and prerequisites](docs/pi-linux-source-validation.md).
 
 ### 2. Prepare the original benchmark
 
@@ -109,11 +114,12 @@ From the repository root, obtain a clean pinned SkyDiscover checkout and generat
 the catalog without contacting a model:
 
 ```bash
-git clone --no-checkout https://github.com/skydiscover-ai/skydiscover.git ../skydiscover
-git -C ../skydiscover checkout --detach 0d932b690670a7e544388ad362e9876c8bd256a0
+git clone https://github.com/skydiscover-ai/skydiscover.git ../skydiscover
+REVISION=$(git -C ../skydiscover rev-parse HEAD)
+git -C ../skydiscover checkout --detach "$REVISION"
 python examples/prepare_evox_native.py \
   --repository ../skydiscover \
-  --revision 0d932b690670a7e544388ad362e9876c8bd256a0 \
+  --revision "$REVISION" \
   --task circle_packing_square \
   --output benchmark-assets/evox/catalog.json
 ```
@@ -122,6 +128,10 @@ The clone is an explicit asset download. Preparation checks provenance and hashe
 it does not execute the seed or verifier. The catalog must be new. This helper
 currently prepares only `circle_packing_square`; other tasks require their own
 [complete catalog bindings](docs/pi-native-program-recipes.md#prepare-original-circle-packing-assets).
+The exact revision is mandatory, but no particular SkyDiscover commit is required.
+The recorded validation used `0d932b690670a7e544388ad362e9876c8bd256a0`;
+check out that commit before setting `REVISION` only when reproducing that result.
+Another clean revision must still pass the same interface, asset and dependency checks.
 
 ### 3. Create the initial harness snapshot
 
@@ -187,14 +197,14 @@ The optimizer session has no total deadline, but individual request, harness,
 evaluation, native-program, trial/tool-count and memory/disk limits still apply.
 The example is one iteration, not an unlimited campaign. Keep the foreground
 session open for interactive runs; use the
-[host-owned macOS launch instructions](docs/pi-source-program-recipes.md#long-runs-and-host-owned-lifetime)
+[host-owned lifetime guidance](docs/pi-source-program-recipes.md#long-runs-and-host-owned-lifetime)
 for work that must survive terminal or chat-session closure. Do not use an
 external `timeout 900` wrapper to recreate an unintended total deadline.
 
-See the [latest real-run validation](docs/pi-codex-stream-validation.md):
-a completed iteration took about **359 seconds**, exercised changed source and
-independent original-verifier scoring, and correctly retained the baseline.
-That is an engineering check, **not a demonstrated optimization gain or runtime guarantee**.
+See the [macOS real-run validation](docs/pi-codex-stream-validation.md) and
+[Linux validation](docs/pi-linux-source-validation.md) for measured execution,
+source changes, original-verifier scoring and recovery checks. These are engineering
+checks, **not demonstrated optimization gains or runtime guarantees**.
 
 ## Inspect results and versions
 
@@ -252,15 +262,20 @@ experiment.
 | Measurement and benchmark adapters | [Measurement agent](docs/measurement-agent.md), [benchmarks](docs/benchmarks.md) |
 | Agent-driven strategies and existing container examples | [Agent optimization](docs/alphahebe/agent-driven-optimization.md), [native harnesses](docs/native-harness.md) |
 | Versions, replay and restoration | [History](docs/alphahebe/version-history.md), [search recovery](alphahebe/optimizer/README.md) |
-| Runtime evidence and known limits | [Latest stream/run validation](docs/pi-codex-stream-validation.md), [portability ledger](docs/pi-native-portability-validation.md) |
+| Runtime evidence and known limits | [macOS stream/run validation](docs/pi-codex-stream-validation.md), [Linux validation](docs/pi-linux-source-validation.md), [portability ledger](docs/pi-native-portability-validation.md) |
 | Code ownership and development rules | [Module map](alphahebe/README.md), [AGENTS.md](AGENTS.md) |
 
 The legacy container-based examples remain separate workflows; their deployment
-requirements are not requirements for the native macOS quickstart.
+requirements are not requirements for this native quickstart.
 
 ## Develop
 
+The full regression suite also exercises the pinned optional GEPA/classification
+path. From a clean Git checkout with the Conda environment active, install its
+test dependencies first; these are not additional requirements for Meta-Harness RSI:
+
 ```bash
+python -m pip install -e '.[dev,diana,evox-native,gepa]'
 python -m pytest tests -q -rs
 ruff check alphahebe tests examples
 ruff format --check alphahebe tests examples

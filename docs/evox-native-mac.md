@@ -11,7 +11,7 @@ evaluator assets, explicitly public helper modules, data files, prompts and thei
 digests. Missing data or incompatible declared dependencies must be repaired
 before contacting the optimizer model; do not silently reduce a benchmark.
 
-New users should start with the [portable YAML setup guide](pi-native-program-recipes.md#first-time-setup-on-your-mac).
+New users should start with the [portable YAML setup guide](pi-native-program-recipes.md#first-time-setup).
 It installs a user-owned pinned Pi runtime and prepares the original Circle Packing
 catalog directly from a caller-provided clean SkyDiscover checkout using
 `examples/prepare_evox_native.py`. That helper needs no model credential, performs
