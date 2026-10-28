@@ -43,7 +43,12 @@ def _controller_progress_marker(state):
         getattr(state, "iteration", -1),
         len(state.candidates),
         len(getattr(state, "measurements", ())),
-        digest(getattr(state, "pending", None)),
+        digest(
+            {
+                "pending": getattr(state, "pending", None),
+                "diagnoses": state.diagnoses,
+            }
+        ),
         getattr(state, "strategy_id", None),
         getattr(state, "termination_reason", None),
     )
@@ -239,6 +244,7 @@ class AgentWorkflowOptimizer:
             "trial_timeout_s": self.trial_timeout_s,
             "termination_mode": self.termination_mode,
             "controller_session_rollover": self.controller_session_rollover,
+            "controller_progress_protocol": "pending-and-diagnoses-v2",
             "seed": self.seed,
             "evaluation_unit": "complete-search-envelope",
             "feedback_projection": self.feedback_identity,
@@ -392,6 +398,10 @@ class AgentWorkflowOptimizer:
                             "Call read_state first. If pending is non-null, resume that exact "
                             "iteration: inspect its authorized evidence, record a diagnosis, "
                             "propose and evaluate its candidate before beginning another step. "
+                            "When pending has no candidate_id, no candidate has been proposed "
+                            "for that iteration: use pending.parent and a diagnosis from that "
+                            "iteration to propose_candidate, then evaluate the returned new "
+                            "candidate_id. Do not re-evaluate the parent as the new candidate. "
                             "Do not re-evaluate the baseline or discard the existing population."
                         )
                     state.event_sink({"kind": "agent_session_segment_start", "segment": segment})

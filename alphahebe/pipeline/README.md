@@ -56,6 +56,16 @@ Deterministic classification grading has no judge-model setting.
   bindings over the existing Diana collectors, artifact materialization and
   protected promotion controls. Benchmark-specific scoring stays in its
   existing integration. See `examples/pipelines/diana.yaml`.
+- `pi-native-program`: a Pi harness generates Python programs, executed in native
+  macOS isolation and scored by the original verifier. Currently binds prepared
+  EvoX catalog entries, with independent optimizer/target models. Reuses Diana
+  search, protected promotion, selected export and post-selection audit. See
+  `examples/pipelines/pi-native-program.yaml` (both roles use medium thinking) and
+  [native settings](../../docs/pi-native-program-recipes.md).
+  For editable Pi application modules instead of the three declarative fields,
+  use `candidate.kind: source` with `examples/pipelines/pi-source-program.yaml`;
+  [source settings](../../docs/pi-source-program-recipes.md) describe the separate
+  credential-free Node sandbox and trusted model broker.
 - `model`: SFT/GRPO recipes, bound trainer, training evaluator and independent
   promotion evaluator. See `examples/pipelines/model.yaml`; real checkpoint
   and backend bindings must be supplied by the caller.

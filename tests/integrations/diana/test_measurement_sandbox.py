@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import shlex
 import sys
 import threading
 import time
@@ -150,9 +151,21 @@ def test_tool_server_enforces_call_limit_and_absolute_deadline():
         assert server.run("result = 2") == {"ok": False, "error": "python_tool_call_limit"}
 
 
-def test_attached_writer_honors_deadline_when_child_never_reads_stdin(tmp_path):
+@pytest.mark.parametrize("use_interpreter_alias", [False, True], ids=["current", "unicode-space"])
+def test_attached_writer_honors_deadline_when_child_never_reads_stdin(
+    tmp_path, use_interpreter_alias
+):
+    interpreter = sys.executable
+    if use_interpreter_alias:
+        alias = tmp_path / "interpreter files 用户" / "python executable"
+        alias.parent.mkdir()
+        alias.symlink_to(sys.executable)
+        interpreter = str(alias)
     child = tmp_path / "no-reader"
-    child.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(5)\n")
+    # Kernel shebang parsing cannot quote interpreter paths containing spaces.
+    child.write_text(
+        f"#!/bin/sh\nexec {shlex.quote(interpreter)} -c 'import time; time.sleep(5)'\n"
+    )
     child.chmod(0o755)
 
     class _CLI:
