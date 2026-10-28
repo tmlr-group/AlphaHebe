@@ -1,17 +1,21 @@
-# Source-level Pi harness optimization on macOS
+# Source-level Pi harness optimization
 
 The `pi-native-program` YAML adapter supports two distinct candidate forms:
 configuration search over declared fields, and source search over allowlisted
 files in a clean pinned Git workspace. `search.method` chooses a strategy, not
 extra source or execution permissions. The source example uses Meta-Harness.
 
-This path requires macOS Seatbelt, the fixed Node/Pi runtime and the original
-prepared benchmark catalog. It does not require Docker, Podman or a VM. It edits
+This path requires an enforced platform isolation backend, the fixed Node/Pi
+runtime and the original prepared benchmark catalog. The same Python/YAML entry
+selects macOS Seatbelt or Linux bubblewrap + seccomp. Linux requires `bwrap`, `cc`,
+runtime `libseccomp.so.2` and permitted namespaces; see the
+[tested Linux setup and limitations](pi-linux-source-validation.md). Windows is
+unsupported. This path does not require Docker, Podman or a VM. It edits
 Pi harness **application code**, not the installed Pi SDK, authentication bridge,
 verifier, sandbox, dependency lock or runtime bootstrap. JS/MJS are supported;
 TypeScript is explicitly rejected until a pinned isolated loader is supported.
 
-Complete [first-time runtime and original-asset setup](pi-native-program-recipes.md#first-time-setup-on-your-mac)
+Complete [first-time runtime and original-asset setup](pi-native-program-recipes.md#first-time-setup)
 before starting. Both roles in the source YAML explicitly declare your Node, pinned
 SDK directory and authorized auth-file reference; no machine-specific cache is
 discovered. The same guide supplies a no-model preparation command for an original
@@ -45,7 +49,7 @@ python -m alphahebe.pipeline examples/pipelines/pi-source-program.yaml
 
 The second command runs in the foreground. Keep that terminal open, or use the
 optional host-owned launch below instead. Never launch a foreground run and a
-LaunchAgent against the same recipe/output. `--validate` has no effects; each
+background owner against the same recipe/output. `--validate` has no effects; each
 actual run needs one owner.
 
 `--validate` compiles YAML without loading assets or contacting a model. Actual
@@ -54,8 +58,14 @@ A compiled configuration is not an experiment result.
 
 ## Long runs and host-owned lifetime
 
-For a run that must survive the initiating terminal or chat session, use a
-user-level LaunchAgent. After installation, asset preparation, baseline setup and
+For a run that must survive the initiating terminal or chat session, use one
+host-owned supervisor. On Linux, use the server's existing scheduler or supervisor
+with an explicit environment interpreter, working directory, recipe and private
+logs; disable automatic retries and verify survival independently. Do not reuse
+the macOS plist below on Linux or assume that SSH detachment establishes ownership.
+
+On macOS, a user-level LaunchAgent can own the run. After installation, asset
+preparation, baseline setup and
 configuration validation, run this generator from your AlphaHebe checkout with
 the intended Python environment active. It only creates a private plist and log;
 it does not launch the experiment. All paths come from your environment, not a
@@ -72,7 +82,7 @@ from uuid import uuid4
 
 cwd = Path.cwd().resolve()
 recipe = (cwd / "examples/pipelines/pi-source-program.yaml").resolve(strict=True)
-interpreter = Path(sys.executable).absolute()  # Preserve the selected virtualenv.
+interpreter = Path(sys.executable).absolute()  # Preserve the selected Conda environment.
 directory = cwd / "runs" / f"pi-source-owner-{uuid4().hex}"
 directory.mkdir(parents=True, mode=0o700)
 log = directory / "owner.log"
@@ -165,8 +175,10 @@ it to a scored zero. Configured repair checks do not waive that distinction.
 
 The optimizer proposes complete replacements of the allowed source files.
 Hebe retains source versions and parent lineage; each target sample loads an
-isolated copy of that exact source. The source runs under Seatbelt with no real
-credential, host HOME, direct model networking or private evaluator access.
+isolated copy of that exact source. The source must pass the platform's isolation
+preflight before execution: macOS uses Seatbelt, Linux uses bubblewrap + seccomp.
+The isolated process has no real credential, host HOME, direct model networking
+or private evaluator access.
 Existing Codex login is consumed only by a separate trusted model broker, which
 owns actual model/effort selection and request validation. The candidate talks
 to it over bounded IPC, not an exposed network proxy.
