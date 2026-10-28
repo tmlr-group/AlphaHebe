@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readOnlyCodexCredentials } from "./auth.mjs";
+import { coalesceCodexToolArguments } from "./codex_stream.mjs";
 
 export function applyCodexThinking(config, model, payload) {
   if (model.provider === "openai-codex" && model.id === "gpt-6-luna" &&
@@ -56,5 +57,18 @@ export async function createFixedModelRuntime(config, credential) {
   }
   const model = runtime.getModel(config.provider, config.model);
   if (!model) throw new Error(`Unknown explicit Pi model: ${config.provider}/${config.model}`);
+  if (model.api === "openai-codex-responses") {
+    const provider = runtime.getProvider(config.provider);
+    runtime.registerProvider(config.provider, {
+      api: model.api,
+      streamSimple(requestModel, context, options = {}) {
+        const fetchResponse = options.fetch ?? globalThis.fetch;
+        return provider.streamSimple(requestModel, context, {
+          ...options,
+          fetch: async (...args) => coalesceCodexToolArguments(await fetchResponse(...args)),
+        });
+      },
+    });
+  }
   return { runtime, model, manifest, supplementedCodexModel };
 }

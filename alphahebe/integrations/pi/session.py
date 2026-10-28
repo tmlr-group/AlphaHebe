@@ -227,6 +227,9 @@ class PiOptimizerSession:
             "model_runtime_sha256": hashlib.sha256(
                 (_MODULE_DIR / "model_runtime.mjs").read_bytes()
             ).hexdigest(),
+            "codex_stream_sha256": hashlib.sha256(
+                (_MODULE_DIR / "codex_stream.mjs").read_bytes()
+            ).hexdigest(),
             "runtime_lock_sha256": hashlib.sha256(
                 (_MODULE_DIR / "pnpm-lock.yaml").read_bytes()
             ).hexdigest(),

@@ -430,6 +430,7 @@ def test_bridge_content_change_invalidates_resume_before_model_call(tmp_path, mo
     (tmp_path / "bridge.mjs").write_text("// synthetic bridge revision one\n")
     (tmp_path / "auth.mjs").write_text("// synthetic auth revision one\n")
     (tmp_path / "model_runtime.mjs").write_text("// synthetic model runtime revision one\n")
+    (tmp_path / "codex_stream.mjs").write_text("// synthetic stream revision one\n")
     (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
     session = PiOptimizerSession(
         PiOptimizerConfig(provider="local", model="fixture", api_key_env="UNUSED_KEY")
@@ -448,6 +449,8 @@ def test_bridge_content_change_invalidates_resume_before_model_call(tmp_path, mo
     assert session.identity["auth_bridge_sha256"] != original["auth_bridge_sha256"]
     (tmp_path / "model_runtime.mjs").write_text("// changed model runtime\n")
     assert session.identity["model_runtime_sha256"] != original["model_runtime_sha256"]
+    (tmp_path / "codex_stream.mjs").write_text("// changed stream adapter\n")
+    assert session.identity["codex_stream_sha256"] != original["codex_stream_sha256"]
     with pytest.raises(ValueError, match="identity changed"):
         SearchJournal(tmp_path / "journal.json", {"session": session.identity}, resume=True)
 
