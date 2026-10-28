@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -23,7 +24,11 @@ from alphahebe.integrations.pi.source_target import (  # noqa: E402
 )
 from tests.integrations.pi.test_session import real_pi as real_pi  # noqa: E402
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="Requires macOS Seatbelt")
+pytestmark = pytest.mark.skipif(
+    sys.platform not in {"darwin", "linux"}
+    or (sys.platform == "linux" and os.environ.get("ALPHAHEBE_LINUX_INTEGRATION") != "1"),
+    reason="Requires macOS Seatbelt or explicit Linux bubblewrap integration opt-in",
+)
 
 
 @pytest.fixture
@@ -136,6 +141,33 @@ export default async ({input,createSession,submit}) => {
 def test_preflight_loads_real_pi_in_credential_free_sandbox_without_model(runner, provider):
     assert runner.preflight() == runner.identity
     assert provider[1] == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux constructor witness")
+def test_ignored_linux_constructor_fails_before_candidate_or_model(runner, provider, monkeypatch):
+    runner._runtime()
+    command = runner._linux.command
+
+    def ignored_loader(*args, **kwargs):
+        argv = command(*args, **kwargs)
+        index = argv.index("LD_PRELOAD")
+        argv[index + 1] = "/missing-guard.so"
+        return argv
+
+    monkeypatch.setattr(runner._linux, "command", ignored_loader)
+    events = []
+    with pytest.raises(
+        PiSourceTargetError, match="Source protocol/module load or entrypoint failed"
+    ):
+        runner.run(
+            {"harness.mjs": b"throw new Error('CANDIDATE_MUST_NOT_IMPORT');"},
+            {"problem": "Constructed canary"},
+            on_event=events.append,
+        )
+    assert provider[1] == []
+    assert any(
+        event.get("message") == "Linux source kernel isolation preflight failed" for event in events
+    )
 
 
 def test_actual_source_pi_loop_broker_receipts_and_cleanup(runner, provider, tmp_path):

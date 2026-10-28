@@ -95,6 +95,28 @@ try {
     sessions.push(session);
     return session;
   };
+  if (config.linux_boundary) {
+    // A static/secure-exec interpreter can ignore LD_PRELOAD. Witness the
+    // actual kernel policy before any candidate import or paid model call.
+    const { execFileSync } = await import("node:child_process");
+    const { writeFileSync } = await import("node:fs");
+    const { createConnection } = await import("node:net");
+    const denied = (operation) => {
+      try { operation(); return false; }
+      catch (error) { return ["EPERM", "EACCES", "EROFS"].includes(error.code); }
+    };
+    const noProcess = denied(() => execFileSync(process.execPath, ["--version"],
+      { stdio: "pipe", timeout: 1000 }));
+    const noRootWrite = denied(() => writeFileSync("/hebe-preflight-write", "canary"));
+    const noNetwork = await new Promise((resolve) => {
+      const socket = createConnection({ host: "127.0.0.1", port: 9 });
+      socket.on("error", (error) => resolve(["EPERM", "EACCES"].includes(error.code)));
+      socket.on("connect", () => { socket.destroy(); resolve(false); });
+    });
+    if (!noProcess || !noRootWrite || !noNetwork || process.env.HEBE_SOURCE_TOKEN) {
+      throw new Error("Linux source kernel isolation preflight failed");
+    }
+  }
   if (config.preflight) {
     const session = await createSession({ systemPrompt: "No model call during preflight.", tools: [] });
     await session.dispose();

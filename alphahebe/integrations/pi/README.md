@@ -13,10 +13,10 @@ settings or saved conversation are discovered.
 optimizer bridge and the source target's `model_broker.mjs`. Its own content hash
 enters runtime/checkpoint identity; changing it cannot silently resume old work.
 
-## Editable source targets on macOS
+## Editable source targets
 
 The source runtime is separate from the credential-bearing optimizer session:
-`source_target.py` owns a Seatbelt Node child and a trusted model broker;
+`source_target.py` owns an isolated Node child and a trusted model broker;
 `source_worker.mjs` loads the candidate's JS/MJS modules without credentials or
 network access. Actual Pi SDK sessions use IPC to the model broker, which alone
 holds the authorized credential and fixed model/effort. Candidate logs/session
@@ -27,9 +27,15 @@ tool-call blocks, not arbitrary local JavaScript function invocations.
 See [the source recipe guide](../../../docs/pi-source-program-recipes.md) and
 `examples/pi_harness/` for application-level workflow/context/tool source.
 This is not permission to edit Pi's installed SDK, bootstrap, dependencies,
-authentication bridge or evaluator. Source targets require macOS Seatbelt and
-reject unsupported TypeScript; no trial-time dependency installation or container
-fallback is used. Existing trusted optimizer sessions keep the contract below.
+authentication bridge or evaluator. Source targets use macOS Seatbelt or Linux
+bubblewrap with the shared `integrations/_linux_sandbox.py` boundary. Linux also
+requires a C compiler and `libseccomp.so.2`; its packaged constructor installs
+thread-only process/network restrictions after interpreter exec and before any
+candidate import. Both Node and Python verify the actual restrictions on every
+worker, failing closed if the loader ignored them. The compiled policy and
+launcher are identity-bound. Unsupported TypeScript and Windows fail explicitly;
+no trial-time dependency installation or unsandboxed fallback is used. Existing
+trusted optimizer sessions keep the contract below.
 
 Install Node.js >=22.19 and the exact SDK dependency in this directory:
 
@@ -142,6 +148,17 @@ may be `None` to remove that deadline. A session timeout kills the Pi process gr
 Python callback was safely cancelled. Tool-call events are delivered to the
 journal callback before controller side effects. Any exception aborts the session;
 the caller must use its durable journal to decide whether a retry is safe.
+
+For Codex SSE, the shared trusted runtime coalesces provisional JSON tool
+arguments. Pi 0.85.1 otherwise reparses the growing prefix on every delta, which
+can consume substantial CPU for source edits. Interim events retain their cadence
+with empty argument deltas; the provider's full final arguments remain
+authoritative and unchanged. Missing final arguments fail closed before response
+completion. Text, reasoning, usage, errors and cancellation are not suppressed.
+This applies to both optimizer sessions and source-target model calls, without
+changing the installed SDK, request payload, or session/request deadlines. The
+adapter's hash is part of both runtime identities, so old runs cannot silently
+resume under changed streaming behavior.
 
 ## Durable optimizer sessions
 

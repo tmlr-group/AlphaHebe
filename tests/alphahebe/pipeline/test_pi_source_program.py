@@ -460,8 +460,9 @@ def test_source_changes_refuse_resume_without_new_calls(
 
 
 @pytest.mark.skipif(
-    os.environ.get("ALPHAHEBE_NATIVE_RECIPE_INTEGRATION") != "1" or sys.platform != "darwin",
-    reason="Opt in to installed-package Pi source/Diana/native-Mac integration",
+    os.environ.get("ALPHAHEBE_NATIVE_RECIPE_INTEGRATION") != "1"
+    or sys.platform not in {"darwin", "linux"},
+    reason="Opt in to installed-package Pi source/Diana/native integration",
 )
 @pytest.mark.parametrize("layout", ["standard", "relocated-unicode-home"])
 def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
