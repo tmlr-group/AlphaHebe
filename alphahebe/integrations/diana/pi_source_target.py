@@ -474,7 +474,7 @@ class PiSourceTargetDianaExecutor(DianaExecutor):
             source_target_runtime=self.source_runtime,
             source_target=_config_record(self.target),
             execution_context=execution_context,
-            execution_isolation="candidate-source-seatbelt-model-broker-and-solver-seatbelt-rpc",
+            execution_isolation="candidate-source-native-model-broker-and-solver-native-rpc",
             native_cleanup="controller-owned-pid-created-plus-worker-process-group",
             cost_coverage={
                 "wall_seconds": "measured",

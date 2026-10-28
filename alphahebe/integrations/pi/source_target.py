@@ -1,4 +1,4 @@
-"""Untrusted Pi application source on macOS, with a credential-owning model broker.
+"""Isolated Pi application source with a separate credential-owning model broker.
 
 The source process has no network, credentials or evaluator reads. Its messages
 are requests, not evidence: only the parent records broker responses and the
@@ -280,10 +280,16 @@ class PiSourceTargetRunner:
             raise ValueError("Pi source targets require a finite timeout_seconds")
         self.target, self.config = target, config
         self._session = PiOptimizerSession(target)
+        self._linux = None
 
     def _runtime(self):
-        if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
-            raise PiSourceTargetError("Pi source execution requires macOS Seatbelt")
+        if sys.platform == "linux":
+            if self._linux is None:
+                from alphahebe.integrations._linux_sandbox import LinuxSandbox
+
+                self._linux = LinuxSandbox()
+        elif sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
+            raise PiSourceTargetError("Pi source requires macOS Seatbelt or Linux bubblewrap")
         node = Path(shutil.which(self.target.node) or self.target.node).resolve(strict=True)
         sdk = self._session._sdk_path()
         software = (node.parent.parent, _sdk_root(sdk))
@@ -332,7 +338,9 @@ class PiSourceTargetRunner:
                     "auth.mjs",
                 )
             },
-            "isolation": "seatbelt-no-network-no-credentials-source-readonly-scratch-writable",
+            "isolation": self._linux.identity
+            if self._linux is not None
+            else "seatbelt-no-network-no-credentials-source-readonly-scratch-writable",
             "tool_budget": "provider-observed-toolCall-blocks-not-local-javascript-functions",
         }
 
@@ -485,7 +493,13 @@ class PiSourceTargetRunner:
                 if processes:
                     try:
                         owner = processes[-1].owner
-                        rss = owner.memory_info().rss if owner is not None else 0
+                        rss = 0
+                        if owner is not None:
+                            for child in (owner, *owner.children(recursive=True)):
+                                try:
+                                    rss += child.memory_info().rss
+                                except psutil.NoSuchProcess:
+                                    pass
                     except psutil.NoSuchProcess:
                         rss = 0
                     if rss > limits.memory_mb * 1024**2:
@@ -602,20 +616,32 @@ class PiSourceTargetRunner:
                     )
                 ):
                     raise PiSourceTargetError("Trusted model broker could not establish binding")
-                worker = launch(
-                    [
+                worker_env = {
+                    **base_env,
+                    "HOME": str(scratch),
+                    "TMPDIR": str(scratch),
+                    "PI_CODING_AGENT_DIR": str(scratch),
+                }
+                worker_command = (
+                    self._linux.command(
+                        node,
+                        [str(bootstrap / "source_worker.mjs")],
+                        readonly=(*software, source, bootstrap),
+                        scratch=scratch,
+                        environment=worker_env,
+                    )
+                    if self._linux is not None
+                    else [
                         "/usr/bin/sandbox-exec",
                         "-f",
                         str(profile),
                         str(node),
                         str(bootstrap / "source_worker.mjs"),
-                    ],
-                    {
-                        **base_env,
-                        "HOME": str(scratch),
-                        "TMPDIR": str(scratch),
-                        "PI_CODING_AGENT_DIR": str(scratch),
-                    },
+                    ]
+                )
+                worker = launch(
+                    worker_command,
+                    worker_env,
                 )
                 send(
                     worker,
@@ -626,6 +652,7 @@ class PiSourceTargetRunner:
                         "entrypoint": limits.entrypoint,
                         "public_input": public,
                         "preflight": preflight,
+                        "linux_boundary": self._linux is not None,
                         "model": self.target.model,
                         "thinking_level": self.target.thinking_level,
                         "context_window": ready["context_window"],

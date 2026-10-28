@@ -801,8 +801,9 @@ def native_sdk_provider():
 
 
 @pytest.mark.skipif(
-    os.environ.get("ALPHAHEBE_NATIVE_RECIPE_INTEGRATION") != "1" or sys.platform != "darwin",
-    reason="Opt in to the installed-package, real-Pi/native-Mac integration check",
+    os.environ.get("ALPHAHEBE_NATIVE_RECIPE_INTEGRATION") != "1"
+    or sys.platform not in {"darwin", "linux"},
+    reason="Opt in to the installed-package, real-Pi/native integration check",
 )
 @pytest.mark.parametrize("benchmark,model", [("alpha", "target-a"), ("beta", "target-b")])
 def test_real_pi_native_recipe_switches_benchmark_model_and_repeated_samples(

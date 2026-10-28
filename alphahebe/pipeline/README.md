@@ -57,7 +57,8 @@ Deterministic classification grading has no judge-model setting.
   protected promotion controls. Benchmark-specific scoring stays in its
   existing integration. See `examples/pipelines/diana.yaml`.
 - `pi-native-program`: a Pi harness generates Python programs, executed in native
-  macOS isolation and scored by the original verifier. Currently binds prepared
+  macOS Seatbelt or Linux bubblewrap/seccomp isolation and scored by the original
+  verifier. Currently binds prepared
   EvoX catalog entries, with independent optimizer/target models. Reuses Diana
   search, protected promotion, selected export and post-selection audit. See
   `examples/pipelines/pi-native-program.yaml` (both roles use medium thinking) and

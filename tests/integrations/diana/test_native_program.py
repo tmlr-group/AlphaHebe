@@ -1,5 +1,6 @@
-"""Real macOS Seatbelt checks with synthetic code and non-secret canaries."""
+"""Real native isolation checks with synthetic code and non-secret canaries."""
 
+import errno
 import json
 import os
 import signal
@@ -27,12 +28,33 @@ from alphahebe.integrations.diana.native_program import (  # noqa: E402
     cleanup_native_processes,
 )
 
+_HIDDEN_FILE_ERRNOS = (errno.EPERM, errno.EACCES) + (
+    (errno.ENOENT,) if sys.platform == "linux" else ()
+)
+_READONLY_WRITE_ERRNOS = _HIDDEN_FILE_ERRNOS + ((errno.EROFS,) if sys.platform == "linux" else ())
+
 
 @pytest.fixture
 def runner():
-    if sys.platform != "darwin":
-        pytest.skip("Requires macOS Seatbelt")
+    if sys.platform == "linux":
+        if os.environ.get("ALPHAHEBE_LINUX_INTEGRATION") != "1":
+            pytest.skip("Opt in to Linux bubblewrap/seccomp checks")
+    elif sys.platform != "darwin":
+        pytest.skip("Requires macOS Seatbelt or Linux bubblewrap/seccomp")
     return NativePythonRunner(NativeProgramConfig(sys.executable, timeout_seconds=15))
+
+
+def _assert_owned_processes_stopped(processes):
+    deadline = time.monotonic() + 3
+    for process in processes:
+        while process.is_running():
+            try:
+                if process.status() == psutil.STATUS_ZOMBIE:
+                    break
+            except psutil.NoSuchProcess:
+                break
+            assert time.monotonic() < deadline, f"Owned process {process.pid} survived"
+            time.sleep(0.02)
 
 
 def test_persistent_calls_and_numpy_conversion(runner):
@@ -48,7 +70,8 @@ def run(x=1):
         assert session.call({"function": "run"}).value == [1, 2]
         assert session.call({"function": "run", "kwargs": {"x": 3}}).value == [4, 5]
         pid = session._process.pid
-        assert os.getpgid(pid) == os.getpgrp()
+        if sys.platform == "darwin":
+            assert os.getpgid(pid) == os.getpgrp()
     assert not psutil.pid_exists(pid)
 
 
@@ -59,20 +82,20 @@ def test_private_and_home_canaries_network_fork_and_parent_signals_are_denied(ru
         home_canary = Path(directory) / "synthetic-secret"
         home_canary.write_text("constructed home value; never a credential")
         source = f"""
-import os, socket
-def denied(fn):
+import errno, os, socket
+def denied(fn, errors=(errno.EPERM, errno.EACCES)):
     try:
         fn()
-    except PermissionError:
-        return True
+    except OSError as error:
+        return error.errno in errors
     return False
 def connect():
     with socket.socket() as client:
         client.connect(('127.0.0.1', 9))
 def run():
     return {{
-        'home': denied(lambda: open({str(home_canary)!r}).read()),
-        'private': denied(lambda: open({str(private)!r}).read()),
+        'home': denied(lambda: open({str(home_canary)!r}).read(), {_HIDDEN_FILE_ERRNOS!r}),
+        'private': denied(lambda: open({str(private)!r}).read(), {_HIDDEN_FILE_ERRNOS!r}),
         'network': denied(connect),
         'fork': denied(os.fork),
         'parent_signal': denied(lambda: os.kill(os.getppid(), 0)),
@@ -114,8 +137,8 @@ def run():
     for path in [{str(destination)!r}, {str(runner.site_packages[0] / "forbidden")!r}]:
         try:
             open(path, 'w').close()
-        except PermissionError:
-            denied.append(True)
+        except OSError as error:
+            denied.append(error.errno in {_READONLY_WRITE_ERRNOS!r})
     return len(denied) == 2 and open('scratch-result').read() == 'permitted'
 """
     result = runner.run(source, function="run")
@@ -148,6 +171,19 @@ def test_timeout_kills_exact_candidate_and_total_session_does_not_reset(runner):
             assert session.call({"function": "run"}).value == 1
             time.sleep(0.9)
             session.call({"function": "run"})
+
+
+def test_idle_expiry_is_synchronous_when_watchdog_has_not_observed_it(runner):
+    session = runner.start("def run(): return 1")
+    try:
+        assert session.call({"function": "run"}).value == 1
+        session._stop.set()
+        session._watchdog.join(timeout=2)
+        session._deadline = time.monotonic() - 1
+        with pytest.raises(NativeRuntimeError, match="candidate idle"):
+            session.call({"function": "run"})
+    finally:
+        session.close()
 
 
 @pytest.mark.parametrize("stage", ["rpc", "import"])
@@ -211,10 +247,13 @@ def test_trusted_helper_failure_is_an_infrastructure_error(runner):
 
 
 def test_host_memory_floor_is_never_an_attributable_candidate_zero(runner, monkeypatch):
-    with runner.start("def run(): return 1") as session:
+    session = runner.start("def run(): return 1")
+    try:
         monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=0))
         with pytest.raises(NativeRuntimeError, match="Host available memory"):
             session.call({"function": "run"})
+    finally:
+        session.close()
 
 
 def test_invalid_rpc_protocol_is_infrastructure_failure_not_zero(runner):
@@ -296,13 +335,14 @@ with runner.start('def run(): return 1') as session:
             time.sleep(0.02)
         assert state.exists()
         candidate = psutil.Process(json.loads(state.read_text())["pid"])
-        assert os.getpgid(candidate.pid) == outer.pid
+        owned = [candidate, *candidate.children(recursive=True)]
+        if sys.platform == "darwin":
+            assert os.getpgid(candidate.pid) == outer.pid
         os.killpg(outer.pid, signal.SIGKILL)
         outer.wait(timeout=5)
-        deadline = time.monotonic() + 2
-        while candidate.is_running() and candidate.status() != psutil.STATUS_ZOMBIE:
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        # Linux's sandbox child starts a separate session. Parent-death handling
+        # must release it as well as the bubblewrap process in the outer group.
+        _assert_owned_processes_stopped(owned)
     finally:
         if outer.poll() is None:
             os.killpg(outer.pid, signal.SIGKILL)
@@ -335,8 +375,8 @@ def run():
     try:
         os.symlink({str(private)!r}, 'private-link')
         open('private-link').read()
-    except PermissionError:
-        return True
+    except OSError as error:
+        return error.errno in {_HIDDEN_FILE_ERRNOS!r}
     return False
 """
     result = runner.run(source, function="run")
@@ -369,10 +409,13 @@ def test_aggregate_scratch_breaches_are_attributable_and_sticky(runner, settings
 
 
 def test_host_free_disk_floor_is_infrastructure_failure(runner, monkeypatch):
-    with runner.start("def run(): return 1") as session:
+    session = runner.start("def run(): return 1")
+    try:
         monkeypatch.setattr(psutil, "disk_usage", lambda _: SimpleNamespace(free=0))
         with pytest.raises(NativeRuntimeError, match="Host scratch filesystem free space"):
             session.call({"function": "run"})
+    finally:
+        session.close()
 
 
 def test_disk_floor_prevents_starting_a_candidate(runner, monkeypatch):
@@ -445,8 +488,14 @@ def test_registry_is_private_and_identity_does_not_depend_on_its_path(runner, tm
         assert records[0].stat().st_mode & 0o077 == 0
         source = "def run(path):\n    return open(path).read()"
         with explicit.start(source) as reader:
+            assert records[0].is_file()
             result = reader.call({"function": "run", "args": [str(records[0])]})
-            assert "PermissionError" in result.candidate_error
+            diagnostic = json.loads(result.candidate_error)
+            expected = {"PermissionError"}
+            if sys.platform == "linux":
+                expected.add("FileNotFoundError")
+            assert diagnostic["exception_type"] in expected
+            assert records[0].is_file()
     assert not list(explicit.control_root.glob("*.json"))
 
 
@@ -454,24 +503,38 @@ def test_worker_eof_before_bootstrap_never_imports_candidate(runner, tmp_path):
     from alphahebe.integrations.diana import _native_worker
 
     scratch = tmp_path / "pre-bootstrap"
-    scratch.mkdir()
+    scratch.mkdir(mode=0o700)
     (scratch / "candidate.py").write_text("open('candidate-executed', 'w').close()")
     (scratch / "worker.py").write_bytes(Path(_native_worker.__file__).read_bytes())
     (scratch / "sandbox.sb").write_text(_profile(runner.python, runner.software_roots, scratch))
-    process = subprocess.Popen(
-        [
+    arguments = [
+        "-I",
+        "-S",
+        "-B",
+        str(scratch / "worker.py"),
+        json.dumps([str(path) for path in runner.site_packages]),
+        "",
+        str(runner.config.file_bytes),
+    ]
+    command = (
+        runner._linux.command(
+            runner.python,
+            arguments,
+            readonly=runner.software_roots,
+            scratch=scratch,
+            environment=_environment(scratch),
+        )
+        if runner._linux is not None
+        else [
             "/usr/bin/sandbox-exec",
             "-f",
             str(scratch / "sandbox.sb"),
             str(runner.python),
-            "-I",
-            "-S",
-            "-B",
-            str(scratch / "worker.py"),
-            json.dumps([str(path) for path in runner.site_packages]),
-            "",
-            str(runner.config.file_bytes),
-        ],
+            *arguments,
+        ]
+    )
+    process = subprocess.Popen(
+        command,
         cwd=scratch,
         env=_environment(scratch),
         stdin=subprocess.PIPE,
@@ -495,7 +558,10 @@ def test_registry_cleanup_reaches_detached_candidate_after_owner_sigkill(runner,
     state, control = tmp_path / "owner-state.json", tmp_path / "native-processes"
     temporary = tmp_path / "temporary"
     temporary.mkdir()
-    source = "import os, time\ndef run():\n    os.setsid()\n    time.sleep(10)\n"
+    # Seatbelt permits the worker to detach; Linux already has a private session
+    # and deliberately forbids a candidate from changing that process boundary.
+    detach = "    os.setsid()\n" if sys.platform == "darwin" else ""
+    source = "import os, time\ndef run():\n" + detach + "    time.sleep(10)\n"
     code = f"""
 import json, tempfile
 from pathlib import Path
@@ -509,6 +575,7 @@ with runner.start({source!r}) as session:
 """
     owner = subprocess.Popen([sys.executable, "-I", "-B", "-c", code], start_new_session=True)
     candidate = None
+    owned = []
     try:
         deadline = time.monotonic() + 5
         while not state.exists() and time.monotonic() < deadline:
@@ -516,15 +583,22 @@ with runner.start({source!r}) as session:
             time.sleep(0.02)
         assert state.exists()
         candidate = psutil.Process(json.loads(state.read_text())["pid"])
-        while os.getsid(candidate.pid) != candidate.pid:
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        owned = [candidate, *candidate.children(recursive=True)]
+        if sys.platform == "darwin":
+            while os.getsid(candidate.pid) != candidate.pid:
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+        else:
+            assert any(os.getsid(process.pid) != os.getsid(owner.pid) for process in owned)
         owner.kill()
         owner.wait(timeout=3)
-        assert candidate.is_running()
+        if sys.platform == "darwin":
+            assert candidate.is_running()
         result = cleanup_native_processes(control)
-        assert candidate.pid in result["terminated_pids"]
-        assert not candidate.is_running() or candidate.status() == psutil.STATUS_ZOMBIE
+        if sys.platform == "darwin":
+            assert candidate.pid in result["terminated_pids"]
+        assert result["records_removed"] == 1
+        _assert_owned_processes_stopped(owned)
         assert not list(control.glob("*.json"))
     finally:
         if owner.poll() is None:
