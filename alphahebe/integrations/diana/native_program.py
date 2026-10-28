@@ -1,7 +1,8 @@
-"""Candidate-only macOS Seatbelt execution with bounded, untrusted JSON RPC.
+"""Candidate-only isolated Python execution with bounded, untrusted JSON RPC.
 
 The original verifier must run outside this process. Seatbelt denies host reads,
-network, fork, and cross-process authority; it is not a Linux container. Memory
+network, fork, and cross-process authority. Linux uses bubblewrap plus a trusted
+post-exec seccomp boundary with the same authority restrictions. Memory
 and host-free-memory checks are reactive, not cgroup hard limits. Scratch byte,
 entry-count, and free-disk checks are reactive, not a kernel filesystem quota.
 Numeric thread environment settings are requests to libraries, not a CPU-core allocation.
@@ -325,13 +326,20 @@ def _scratch_usage(directory, byte_limit, entry_limit):
 
 class NativePythonRunner:
     def __init__(self, config: NativeProgramConfig, *, control_root=None):
-        if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
-            raise NativeRuntimeError("NativePythonRunner requires macOS Seatbelt")
+        self._linux = None
+        if sys.platform == "linux":
+            from alphahebe.integrations._linux_sandbox import LinuxSandbox
+
+            self._linux = LinuxSandbox()
+        elif sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
+            raise NativeRuntimeError("Native Python requires macOS Seatbelt or Linux bubblewrap")
         self.config = config
         self.python = Path(config.python).resolve(strict=True)
         self.environment = Path(config.python).parent.parent.resolve()
         self.runtime = self.python.parent.parent
-        sites = sorted((self.environment / "lib").glob("python*/site-packages"))
+        sites = sorted(
+            {path.resolve() for path in (self.environment / "lib").glob("python*/site-packages")}
+        )
         if len(sites) != 1:
             raise NativeRuntimeError(
                 "Python environment must expose exactly one site-packages directory"
@@ -370,7 +378,9 @@ class NativePythonRunner:
                 Path(__file__).with_name("_native_worker.py").read_bytes()
             ).hexdigest(),
             "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-            "isolation": "macos-seatbelt-deny-default-no-fork-no-network",
+            "isolation": self._linux.identity
+            if self._linux is not None
+            else "macos-seatbelt-deny-default-no-fork-no-network",
             "memory_enforcement": "reactive-rss-and-host-available-memory",
             "cpu_enforcement": "library-thread-environment-not-hard-core-cap",
             "scratch_enforcement": "reactive-bytes-entries-and-host-free-disk-no-kernel-quota",
@@ -387,7 +397,7 @@ class NativePythonRunner:
 import os, socket
 def denied(fn):
     try: fn()
-    except PermissionError: return True
+    except (PermissionError, FileNotFoundError): return True
     return False
 def connect():
     with socket.socket() as client: client.connect(('127.0.0.1', 9))
@@ -480,20 +490,34 @@ class NativeProgramSession:
                 self._check_scratch()
             except _CandidateFailure as exc:
                 raise NativeRuntimeError("Trusted scratch setup exceeds configured quota") from exc
-            self._process = subprocess.Popen(
-                [
+            arguments = [
+                "-I",
+                "-S",
+                "-B",
+                str(self.scratch / "worker.py"),
+                json.dumps([str(path) for path in runner.site_packages]),
+                dispatch_module or "",
+                str(self.config.file_bytes),
+            ]
+            command = (
+                runner._linux.command(
+                    runner.python,
+                    arguments,
+                    readonly=runner.software_roots,
+                    scratch=self.scratch,
+                    environment=_environment(self.scratch),
+                )
+                if runner._linux is not None
+                else [
                     "/usr/bin/sandbox-exec",
                     "-f",
                     str(self.scratch / "sandbox.sb"),
                     str(runner.python),
-                    "-I",
-                    "-S",
-                    "-B",
-                    str(self.scratch / "worker.py"),
-                    json.dumps([str(path) for path in runner.site_packages]),
-                    dispatch_module or "",
-                    str(self.config.file_bytes),
-                ],
+                    *arguments,
+                ]
+            )
+            self._process = subprocess.Popen(
+                command,
                 cwd=self.scratch,
                 env=_environment(self.scratch),
                 stdin=subprocess.PIPE,
@@ -678,6 +702,15 @@ class NativeProgramSession:
                 self._stderr.decode(errors="replace"),
                 self.peak_rss_bytes,
             )
+        # Observe an idle expiry before changing phase to RPC. A busy host's
+        # watchdog may be late; verifier idle time must not become candidate fault.
+        if self._phase == "idle" and time.monotonic() >= self._deadline:
+            if self._safety_error is None:
+                self._safety_error = self._deadline_failure()
+            if isinstance(self._safety_error, NativeRuntimeError):
+                error = self._safety_error
+                self.close()
+                raise error
         timeout = self.config.timeout_seconds if timeout_seconds is None else timeout_seconds
         if (
             isinstance(timeout, bool)

@@ -37,6 +37,7 @@ license-files = ["LICENSE", "third_party/licenses/*.txt"]
 
 [tool.setuptools.package-data]
 "*" = ["README.md"]
+"alphahebe.integrations" = ["_linux_restrict.c"]
 "alphahebe.integrations.diana" = ["pin.json", "container_program.Dockerfile"]
 "alphahebe.integrations.diana.measurement" = ["pi_extension.ts"]
 "alphahebe.integrations.apollo" = ["pin.json"]
