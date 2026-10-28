@@ -328,6 +328,7 @@ class PiSourceTargetRunner:
                     "source_worker.mjs",
                     "model_broker.mjs",
                     "model_runtime.mjs",
+                    "codex_stream.mjs",
                     "auth.mjs",
                 )
             },

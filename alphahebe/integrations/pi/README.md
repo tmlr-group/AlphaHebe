@@ -143,6 +143,17 @@ Python callback was safely cancelled. Tool-call events are delivered to the
 journal callback before controller side effects. Any exception aborts the session;
 the caller must use its durable journal to decide whether a retry is safe.
 
+For Codex SSE, the shared trusted runtime coalesces provisional JSON tool
+arguments. Pi 0.85.1 otherwise reparses the growing prefix on every delta, which
+can consume substantial CPU for source edits. Interim events retain their cadence
+with empty argument deltas; the provider's full final arguments remain
+authoritative and unchanged. Missing final arguments fail closed before response
+completion. Text, reasoning, usage, errors and cancellation are not suppressed.
+This applies to both optimizer sessions and source-target model calls, without
+changing the installed SDK, request payload, or session/request deadlines. The
+adapter's hash is part of both runtime identities, so old runs cannot silently
+resume under changed streaming behavior.
+
 ## Durable optimizer sessions
 
 `require_tool_call=True` is an opt-in completion contract for non-durable

@@ -40,7 +40,7 @@ license-files = ["LICENSE", "third_party/licenses/*.txt"]
 "alphahebe.integrations.diana" = ["pin.json", "container_program.Dockerfile"]
 "alphahebe.integrations.diana.measurement" = ["pi_extension.ts"]
 "alphahebe.integrations.apollo" = ["pin.json"]
-"alphahebe.integrations.pi" = ["bridge.mjs", "auth.mjs", "model_runtime.mjs", "model_broker.mjs", "source_worker.mjs", "package.json", "pnpm-lock.yaml"]
+"alphahebe.integrations.pi" = ["bridge.mjs", "auth.mjs", "model_runtime.mjs", "codex_stream.mjs", "model_broker.mjs", "source_worker.mjs", "package.json", "pnpm-lock.yaml"]
 "alphahebe.skills" = ["*/SKILL.md", "*/evals/*.json"]
 "alphahebe.integrations.improver_pi" = ["extension_template.ts"]
 
