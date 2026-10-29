@@ -108,12 +108,13 @@ held-out promotion evidence. The private seed values are never copied into the
 task metadata; only their SHA-256 digest is recorded.
 
 Official public results do not contain relative scores. Public search rewards
-therefore use `overall_absolute_score`, whose ALE `Result` implementation
-already applies `allow_score_non_ac` and accepted-case partial-score rules. The
-per-seed absolute score is converted monotonically to a bounded
-higher-is-better reward: `x / (1 + x)` for maximization and `1 / (1 + x)` for
-minimization. Ineligible results and evaluator failures receive a configured
-finite negative score, so they cannot outrank any eligible finite result.
+use `overall_absolute_score` and the accepted-case count. Fully accepted
+submissions occupy the upper half of the bounded higher-is-better range;
+partially accepted submissions occupy the lower half according to coverage and
+score quality. A submission with no accepted cases receives the configured
+negative failure reward. This avoids treating a zero sum from failed cases as
+the best minimization result. Official evaluator infrastructure failures abort
+the trial instead of becoming a candidate reward.
 
 Diana math harnesses may normalize `AgentResponse.answer` to the last scalar or
 statement fragment in a long response. For this complete-program benchmark, an
@@ -159,6 +160,41 @@ As with ALE-Bench, an explicit fenced `raw_output` takes priority over a
 normalized answer fragment. The selected complete model output is then parsed
 by the pinned SkyDiscover checkout's own `parse_full_rewrite()` implementation
 before evaluation.
+
+At SkyDiscover `700711ec4c37d0be677456f66d38461310c0bcf8`, distinguish
+evaluator-returned candidate verdicts from evaluator machinery failures:
+
+- Returned textual errors (invalid shapes, candidate timeout, invalid Python)
+  are measured candidate failures: `correct=False`, the finite `combined_score`
+  when present, otherwise configured `failure_score`. The message is retained
+  as `score_metadata.candidate_error`, not the reserved scorer-exception key
+  `score_metadata.error`. Validity zero also makes `correct=False`.
+- The original container `wrapper.py` moves returned text errors into artifacts
+  and sets `status=error`. This returned-verdict case is still a candidate score.
+  Raised wrapper exceptions include `traceback`; non-dict returns use the
+  explicit `evaluate() returned ...` protocol error. Those are not candidate scores.
+- Numeric `metrics.error` is the machinery sentinel (outer timeout, exhausted
+  retries, disk failures). It, other non-success statuses, malformed/non-finite
+  results, exceptions and propagated cleanup failures raise `EvoXEvaluationError`
+  (`verifier_error`), without a reward. These checks precede candidate verdicts.
+  Partial responses retain `metadata.evox_evaluation` for diagnosis.
+
+This follows the pinned evaluator/wrapper contract, not error-message keyword
+guessing such as treating any occurrence of "timeout" as infrastructure failure.
+An evaluator that catches an internal fault and reports it exactly as a candidate
+verdict cannot be distinguished by this adapter; upstream attribution would need
+to change. Empty candidates retain their existing low score.
+
+Historical `artifact_keys` alone cannot distinguish wrapper failures from
+returned candidate errors. Do not infer machinery failure from the key name;
+rerun ambiguous rows when their original attribution is required.
+
+Neither validated path supplies independent train/test evidence. The Python
+backend explicitly ignores `mode` (including `circle_packing/evaluator.py`), and
+`third_autocorr_ineq/evaluator/evaluate.sh` ignores it too. Changing `train` to
+`test` merely repeats the same objective, not an independent held-out split.
+No mode-respecting replacement is certified here; approve a separate split
+protocol before final promotion.
 
 The current adapter handles single-file program or prompt tasks. Resolver-based,
 Harbor, GPU, and multi-file tasks need a task-specific adapter and dependencies;

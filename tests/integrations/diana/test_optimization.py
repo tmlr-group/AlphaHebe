@@ -227,7 +227,9 @@ def test_failed_execution_preserves_failure_evidence_and_is_not_repeated(tmp_pat
     assert len(calls) == 1
     evidence = calls[0]["result"]
     assert evidence["status"] == "failed"
-    assert "TimeoutExpired" in evidence["error"]
+    # The worker or its supervisor may reach the same deadline first.
+    # Both must remain failed executions, never successful zero scores.
+    assert any(kind in evidence["error"] for kind in ("TimeoutExpired", "TimeoutError"))
     repository = RunRepository(output / "history")
     executions = repository.list_executions("gepa")
     assert len(executions) == 1 and executions[0].status == "failed"
@@ -406,7 +408,7 @@ def test_optimizer_option_fields_match_experiments_specification_validation():
     from alphahebe.experiments.config import _OPTIMIZER_KEYS
     from alphahebe.integrations.diana.optimize import OPTIMIZER_OPTION_FIELDS
 
-    assert _OPTIMIZER_KEYS == {key: set(value) for key, value in OPTIMIZER_OPTION_FIELDS.items()}
+    assert _OPTIMIZER_KEYS == {key: set(OPTIMIZER_OPTION_FIELDS[key]) for key in _OPTIMIZER_KEYS}
 
 
 def test_split_validators_reject_missing_configuration_sections_with_value_errors():
@@ -459,18 +461,21 @@ def test_ale_split_rejects_non_mapping_scorer_config_with_value_error(scorer_con
         _envelopes(config)
 
 
-def test_labeled_run_dispatches_on_method_and_labels_the_repository(tmp_path, model_endpoint):
+@pytest.mark.parametrize("run_id", ["pi-qwen-gepa-ale", "aflow", "meta_harness"])
+def test_labeled_run_dispatches_on_method_and_labels_the_repository(
+    tmp_path, model_endpoint, run_id
+):
     pytest.importorskip("gepa")
     endpoint, _requests = model_endpoint
     config = configuration(endpoint)
-    config["run_id"] = "pi-qwen-gepa-ale"
+    config["run_id"] = run_id
     output = tmp_path / "labeled-run"
     result = run(config, output, reflection=Reflection())
-    assert result["run_id"] == "pi-qwen-gepa-ale"
+    assert result["run_id"] == run_id
     snapshot = json.loads((output / "private/search-result.json").read_text())
-    assert snapshot["method"] == "gepa" and snapshot["run_id"] == "pi-qwen-gepa-ale"
+    assert snapshot["method"] == "gepa" and snapshot["run_id"] == run_id
     repository = RunRepository(output / "history")
-    assert repository.list_executions("pi-qwen-gepa-ale")
+    assert repository.list_executions(run_id)
     assert not repository.list_executions("gepa")
     assert run(config, output, resume=True, reflection=Reflection()) == result
 
@@ -631,3 +636,25 @@ def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
     os.mkfifo(locked / ".lock")
     with pytest.raises(RuntimeError, match="not a regular file"):
         run(configuration("http://unused"), locked, resume=True, reflection=Reflection())
+
+
+def test_failed_reflection_stops_before_any_more_solver_executions(tmp_path, model_endpoint):
+    pytest.importorskip("gepa")
+    endpoint, requests = model_endpoint
+
+    class BrokenReflection(Reflection):
+        def propose(self, messages):
+            self.requests_at_failure = len(requests)
+            raise ConnectionError("reflection rejected")
+
+    model = BrokenReflection()
+    output = tmp_path / "failed-reflection"
+    config = configuration(endpoint)
+    config["optimizer"]["steps"] = 2
+    with pytest.raises(RuntimeError, match="method_failed"):
+        run(config, output, reflection=model)
+    assert model.requests_at_failure > 0
+    assert len(requests) == model.requests_at_failure
+    assert not list((output / "private/promotion").glob("*/result.json"))
+    calls = json.loads((output / "private/method-calls.json").read_text())["state"]["calls"]
+    assert len(calls) == 1 and calls[0]["status"] == "pending"

@@ -363,3 +363,27 @@ def test_dependency_preflight_failure_does_not_start_sampling(tmp_path, monkeypa
             }
         )
     assert not list(output.iterdir())
+
+
+def test_recipe_compatibility_preflight_never_starts_a_job(tmp_path, monkeypatch):
+    request, backend = request_and_backend(tmp_path)
+    monkeypatch.setattr(
+        jobs.subprocess, "Popen", lambda *a, **k: pytest.fail("Unexpected dispatch")
+    )
+    backend.validate_request(request)
+    incompatible = replace(request, algorithm="grpo", data_selection=None)
+    with pytest.raises(ValueError, match="supported native-token"):
+        backend.validate_request(incompatible)
+    assert not backend.root.exists()
+
+
+@pytest.mark.parametrize("harness_name", ["hebe_opencode", "hebe_pi", "hebe_deepseek"])
+def test_grpo_native_harness_preflight_never_starts_a_job(tmp_path, monkeypatch, harness_name):
+    request, backend = request_and_backend(tmp_path)
+    request = replace(request, algorithm="grpo", data_selection=None)
+    backend.harness = ModelHarnessConfig(harness_name)
+    monkeypatch.setattr(
+        jobs.subprocess, "Popen", lambda *a, **k: pytest.fail("Unexpected dispatch")
+    )
+    backend.validate_request(request)
+    assert not backend.root.exists()

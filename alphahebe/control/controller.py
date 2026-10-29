@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+from dataclasses import asdict, replace
 from typing import Any
 
 from alphahebe._internal.deadline import Deadline
+from alphahebe._internal.json_file import digest
 from alphahebe.artifacts import (
     ArtifactVersion,
     PromptArtifactAdapter,
@@ -13,6 +15,7 @@ from alphahebe.artifacts import (
     WorkflowArtifactAdapter,
     WorkflowCandidateProposal,
 )
+from alphahebe.control.candidate_history import CandidateHistory
 from alphahebe.control.contracts import (
     EvidenceCollector,
     PromptOptimizationResult,
@@ -48,6 +51,9 @@ class PromptOptimizationController:
         self._run_id = run_id
 
     def run(self, incumbent_version: ArtifactVersion) -> PromptOptimizationResult:
+        previous_selected = (
+            self._repository.current_version(self._run_id) if self._repository else None
+        )
         incumbent_text = self._adapter.read_prompt(incumbent_version, self._method.target)
         try:
             proposal = self._method.propose(incumbent_text)
@@ -86,6 +92,15 @@ class PromptOptimizationController:
         candidate = self._collect(candidate_version, "candidate")
         selected, reason = gate_decision(incumbent, candidate)
         selected_version = candidate_version if selected == "candidate" else incumbent_version
+        _record_selected_version(
+            self._repository,
+            self._run_id,
+            selected_version,
+            previous_selected=previous_selected,
+            reason=reason,
+            decision_candidate=candidate_version.version_id,
+            controller="prompt",
+        )
         return PromptOptimizationResult(
             selected=selected,
             selected_version=selected_version,
@@ -141,6 +156,8 @@ class _MeteredSearchTrials:
         search_collector: EvidenceCollector,
         budget: TrialBudget,
         mutation_policy: object,
+        repository: RunRepository | None = None,
+        run_id: str | None = None,
     ) -> None:
         self._incumbent_version = incumbent_version
         self._incumbent_config = incumbent_config
@@ -151,6 +168,27 @@ class _MeteredSearchTrials:
         self._trials_used = 0
         self._parents: dict[str, ArtifactVersion] = {}
         self._ambiguous_parents: set[str] = set()
+        self._history = (
+            CandidateHistory(repository, run_id, adapter, incumbent_version, mutation_policy)
+            if repository is not None
+            else None
+        )
+
+    def register_candidate(self, candidate, **kwargs):
+        if self._history is None:
+            return None
+        return self._history.register(candidate, **kwargs)
+
+    def record_candidate_state(self, candidate_id, state):
+        if self._history is not None:
+            self._history.record_state(candidate_id, state)
+
+    def record_candidate_rejection(self, tool, arguments, reason, occurrence):
+        if self._history is not None:
+            self._history.record_rejection(tool, arguments, reason, occurrence)
+
+    def registered_version(self, candidate, label=None):
+        return self._history.selected(candidate, label) if self._history else None
 
     @property
     def trials_used(self) -> int:
@@ -163,8 +201,55 @@ class _MeteredSearchTrials:
         candidate_id: str,
         parent_id: str | None = None,
         timeout_s: float | None = None,
+        batch=None,
+        artifact_candidate_id=None,
     ) -> SearchTrialFeedback:
+        version, execution_id, deadline = self._prepare_trial(
+            candidate,
+            candidate_id=candidate_id,
+            parent_id=parent_id,
+            timeout_s=timeout_s,
+            batch=batch,
+            artifact_candidate_id=artifact_candidate_id,
+        )
+        if batch is None:
+            evidence = _collect_evidence(
+                self._search_collector, version, execution_id, deadline=deadline
+            )
+        else:
+            evidence = self._search_collector.collect_batch(
+                version, execution_id, batch=batch, **deadline.kwargs()
+            )
+            if not isinstance(evidence, ExecutionEvidence):
+                raise TypeError("Batch collector must return ExecutionEvidence")
+            if (
+                evidence.artifact_digest != version.artifact_digest
+                or evidence.candidate_id != execution_id
+            ):
+                raise ValueError("Batch evidence identity mismatch")
+        feedback = self._trial_feedback(evidence, batch)
+        self._remember_parent(candidate_id, version)
+        return feedback
+
+    def _prepare_trial(
+        self,
+        candidate,
+        *,
+        candidate_id,
+        parent_id,
+        timeout_s,
+        batch,
+        reserve=True,
+        artifact_candidate_id=None,
+    ):
         deadline = Deadline(timeout_s)
+        if batch is not None:
+            from alphahebe.search.batches import SearchBatch
+
+            if not isinstance(batch, SearchBatch):
+                raise TypeError("batch must be SearchBatch")
+            if not callable(getattr(self._search_collector, "collect_batch", None)):
+                raise ValueError("Search collector must support actual batch execution")
         if not isinstance(candidate_id, str) or not _TRIAL_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe non-empty trial label")
         if parent_id in self._ambiguous_parents:
@@ -180,22 +265,109 @@ class _MeteredSearchTrials:
             raise TrialBudgetExceeded(
                 f"Workflow trial budget exhausted ({self._budget.max_trials})"
             )
-        self._trials_used += 1
-        execution_id = f"trial-{self._trials_used:06d}-{candidate_id}"
-        version = _materialize_validated_workflow(
-            self._adapter,
-            self._parents[parent_id] if parent_id is not None else self._incumbent_version,
-            candidate,
-            execution_id,
-        )
-        evidence = _collect_evidence(
-            self._search_collector, version, execution_id, deadline=deadline
-        )
+        next_trial = self._trials_used + 1
+        if reserve:
+            self._trials_used = next_trial
+        execution_id = f"trial-{next_trial:06d}-{candidate_id}"
+        if artifact_candidate_id is not None:
+            if self._history is None:
+                raise ValueError("Registered artifact requires a canonical history binding")
+            version = self._history.resolve(candidate, artifact_candidate_id)
+        else:
+            version = _materialize_validated_workflow(
+                self._adapter,
+                self._parents[parent_id] if parent_id is not None else self._incumbent_version,
+                candidate,
+                execution_id,
+            )
+        return version, execution_id, deadline
+
+    def _remember_parent(self, candidate_id, version):
         if candidate_id in self._parents:
             self._ambiguous_parents.add(candidate_id)
         else:
             self._parents[candidate_id] = version
-        return SearchTrialFeedback.from_execution(evidence)
+
+    @staticmethod
+    def _trial_feedback(evidence, batch):
+        feedback = SearchTrialFeedback.from_execution(evidence)
+        if batch is not None:
+            if len(evidence.rewards) != len(batch.example_ids):
+                raise ValueError("Batch evidence must contain one reward per occurrence")
+            feedback = replace(
+                feedback,
+                diagnostics={
+                    "batch": asdict(batch),
+                    "scores": list(evidence.rewards),
+                    "evidence_ids": list(evidence.trajectory_refs),
+                },
+            )
+        return feedback
+
+    def restore_trial(
+        self,
+        candidate,
+        *,
+        feedback,
+        candidate_id,
+        parent_id=None,
+        timeout_s=None,
+        batch=None,
+        artifact_candidate_id=None,
+    ):
+        """Restore a committed measurement's count and lineage without execution."""
+        version, execution_id, _ = self._prepare_trial(
+            candidate,
+            candidate_id=candidate_id,
+            parent_id=parent_id,
+            timeout_s=timeout_s,
+            batch=batch,
+            reserve=False,
+            artifact_candidate_id=artifact_candidate_id,
+        )
+        if (
+            not isinstance(feedback, SearchTrialFeedback)
+            or feedback.candidate_id != execution_id
+            or feedback.artifact_digest != version.artifact_digest
+        ):
+            raise ValueError("Trial receipt does not match restored execution identity")
+        reconcile = getattr(self._search_collector, "reconcile", None)
+        if reconcile is not None:
+            evidence = reconcile(version, execution_id, batch=batch, consume=False)
+            if evidence is None or digest(asdict(self._trial_feedback(evidence, batch))) != digest(
+                asdict(feedback)
+            ):
+                raise ValueError("Trial receipt differs from its persisted execution evidence")
+            reconcile(version, execution_id, batch=batch)
+        self._trials_used += 1
+        self._remember_parent(candidate_id, version)
+        return feedback
+
+    def reconcile_trial(
+        self,
+        candidate,
+        *,
+        candidate_id,
+        parent_id=None,
+        timeout_s=None,
+        batch=None,
+        artifact_candidate_id=None,
+    ):
+        """Query the collector's receipt; never repeat an uncertain dispatch."""
+        reconcile = getattr(self._search_collector, "reconcile", None)
+        if reconcile is None:
+            return None
+        version, execution_id, _ = self._prepare_trial(
+            candidate,
+            candidate_id=candidate_id,
+            parent_id=parent_id,
+            timeout_s=timeout_s,
+            batch=batch,
+            reserve=False,
+            artifact_candidate_id=artifact_candidate_id,
+        )
+        evidence = reconcile(version, execution_id, batch=batch, consume=False)
+        return self._trial_feedback(evidence, batch) if evidence is not None else None
 
 
 class WorkflowOptimizationController:
@@ -228,6 +400,9 @@ class WorkflowOptimizationController:
         self._run_id = run_id
 
     def run(self, incumbent_version: ArtifactVersion) -> WorkflowOptimizationResult:
+        previous_selected = (
+            self._repository.current_version(self._run_id) if self._repository else None
+        )
         incumbent_config = self._adapter.read_config(incumbent_version)
         if self._adapter.candidate_digest(incumbent_config) != incumbent_version.artifact_digest:
             raise ValueError("incumbent candidate does not match its module version")
@@ -239,6 +414,8 @@ class WorkflowOptimizationController:
             search_collector=self._search_collector,
             budget=self._budget,
             mutation_policy=self._mutation_policy,
+            repository=self._repository,
+            run_id=self._run_id,
         )
         try:
             proposal = self._method.optimize(
@@ -291,12 +468,16 @@ class WorkflowOptimizationController:
             )
 
         try:
-            candidate_version = _materialize_validated_workflow(
-                self._adapter,
-                incumbent_version,
-                proposal.candidate_config,
-                "candidate",
+            candidate_version = trials.registered_version(
+                proposal.candidate_config, proposal.search_record.get("selected")
             )
+            if candidate_version is None:
+                candidate_version = _materialize_validated_workflow(
+                    self._adapter,
+                    incumbent_version,
+                    proposal.candidate_config,
+                    "candidate",
+                )
         except Exception as exc:  # noqa: BLE001 - materialization boundary fails closed
             return self._rejected(
                 incumbent_version,
@@ -313,6 +494,16 @@ class WorkflowOptimizationController:
             self._promotion_collector, candidate_version, "candidate"
         )
         selected, reason = gate_decision(incumbent, candidate)
+        selected_version = candidate_version if selected == "candidate" else incumbent_version
+        _record_selected_version(
+            self._repository,
+            self._run_id,
+            selected_version,
+            previous_selected=previous_selected,
+            reason=reason,
+            decision_candidate=candidate_version.version_id,
+            controller="workflow",
+        )
         return WorkflowOptimizationResult(
             selected=selected,
             selected_version=(candidate_version if selected == "candidate" else incumbent_version),
@@ -396,6 +587,37 @@ def _validate_history_binding(
         raise TypeError("repository must be a RunRepository")
     if run_id is not None and (not isinstance(run_id, str) or not run_id.strip()):
         raise ValueError("run_id must be non-empty")
+
+
+def _record_selected_version(
+    repository, run_id, version, *, previous_selected, reason, decision_candidate, controller
+):
+    """Replay the original choice without overriding a later explicit artifact switch."""
+    if repository is None:
+        return
+    metadata = {
+        "kind": "controller-decision",
+        "controller": controller,
+        "decision_candidate_version_id": decision_candidate,
+    }
+    for selection in repository.list_selections(run_id):
+        if selection["metadata"] != metadata:
+            continue
+        if (
+            selection["status"] != "complete"
+            or selection["selected_version_id"] != version.version_id
+            or selection["reason"] != reason
+        ):
+            raise ValueError("Controller decision changed during replay")
+        return
+    repository.record_selection(
+        run_id=run_id,
+        selected_version_id=version.version_id,
+        expected_previous_version_id=previous_selected,
+        reason=reason,
+        idempotency_key=f"{controller}-selection:{decision_candidate}",
+        metadata=metadata,
+    )
 
 
 def _collect_evidence(

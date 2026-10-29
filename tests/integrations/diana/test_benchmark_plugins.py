@@ -1,11 +1,14 @@
 """Offline contract tests for evaluator-owned benchmark plugins."""
 
+import json
 import subprocess
 import sys
 import time
 from types import SimpleNamespace
 
 import pytest
+from alphadiana.analysis.io.result_store import ResultStore
+from alphadiana.analysis.report import ReportGenerator
 from alphadiana.benchmarks.base import BenchmarkTask
 from alphadiana.harness.direct_llm import DirectLLMAgent
 
@@ -389,8 +392,146 @@ def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
     assert invalid.score < 0
 
 
+def test_ale_minimization_never_rewards_missing_accepted_cases():
+    accepted = SimpleNamespace(judge_result=SimpleNamespace(value="ACCEPTED"))
+    wrong = SimpleNamespace(judge_result=SimpleNamespace(value="WRONG_ANSWER"))
+
+    def result(cases, absolute):
+        return SimpleNamespace(
+            overall_judge_result=SimpleNamespace(
+                value="ACCEPTED" if all(case is accepted for case in cases) else "WRONG_ANSWER"
+            ),
+            allow_score_non_ac=True,
+            overall_absolute_score=absolute,
+            case_results=cases,
+        )
+
+    full, _ = ale_bench._public_search_reward(
+        result([accepted, accepted], 100),
+        score_type="minimize",
+        public_seed_count=2,
+        failure_score=-1000,
+    )
+    partial, _ = ale_bench._public_search_reward(
+        result((accepted, wrong), 1),
+        score_type="minimize",
+        public_seed_count=2,
+        failure_score=-1000,
+    )
+    none, _ = ale_bench._public_search_reward(
+        result([wrong, wrong], 0),
+        score_type="minimize",
+        public_seed_count=2,
+        failure_score=-1000,
+    )
+    assert full > partial >= 0 > none
+
+
+def test_ale_official_session_failure_is_not_a_measured_candidate(monkeypatch):
+    from alphadiana.benchmarks.base import BenchmarkTask
+
+    def failed_start(**_kwargs):
+        raise OSError("docker down")
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=failed_start), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_failure",
+        "Public problem",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "maximize",
+            "public_seed_count": 1,
+            "public_seeds_digest": ale_bench._digest_values([1]),
+            "private_seeds_digest": ale_bench._digest_values([2]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+    with pytest.raises(ale_bench.ALEBenchEvaluationError, match="official|Official"):
+        scorer.score(task, response("int main() { return 0; }"))
+
+
+def test_ale_training_feedback_exposes_public_verdict_only(tmp_path):
+    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+
+    reference = "diana://" + "a" * 32
+    result_dir = tmp_path / ("a" * 32)
+    result_dir.mkdir()
+    (result_dir / "result.json").write_text(
+        json.dumps(
+            {
+                "runtime": {"pinned": True},
+                "records": [
+                    {
+                        "task_id": "ale_bench_public",
+                        "sample_index": 0,
+                        "problem": "public statement",
+                        "predicted": "source code",
+                        "trajectory": [{"role": "assistant", "content": "source code"}],
+                        "score": 0.5,
+                        "score_metadata": {
+                            "evaluation_mode": "public",
+                            "judge_result": "ACCEPTED",
+                            "absolute_score": 10,
+                            "score_type": "maximize",
+                            "private_seeds": [99],
+                        },
+                    }
+                ],
+            }
+        )
+    )
+    evidence = SimpleNamespace(
+        artifact_digest="b" * 64,
+        score=0.5,
+        rewards=(0.5,),
+        trajectory_refs=(reference,),
+    )
+    collector = SimpleNamespace(authority="search", evidence={"C0": evidence})
+    executor = SimpleNamespace(
+        root=tmp_path,
+        runtime={"pinned": True},
+        envelope=EvaluationEnvelope(
+            {
+                "benchmark_name": "ale_bench",
+                "scorer_name": "ale_bench",
+                "scorer_config": {"evaluation_mode": "public"},
+            }
+        ),
+    )
+    projector = ale_bench.ALEBenchTrainingFeedback(collector, executor)
+    feedback = projector(SimpleNamespace(candidate_id="C0", artifact_digest="b" * 64, score=0.5))
+    assert feedback["per_task"] == {"ale_bench_public": 0.5}
+    assert feedback["examples"][0]["judge_result"] == "ACCEPTED"
+    assert "private_seeds" not in json.dumps(feedback)
+    assert "source code" not in json.dumps(feedback)
+
+    executor.envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "ale_bench",
+            "scorer_name": "ale_bench",
+            "scorer_config": {"evaluation_mode": "private"},
+        }
+    )
+    with pytest.raises(ValueError, match="public"):
+        ale_bench.ALEBenchTrainingFeedback(collector, executor)
+
+
 def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
-    result_module = pytest.importorskip("ale_bench.result")
+    try:
+        result_module = pytest.importorskip("ale_bench.result")
+    except OSError as exc:
+        pytest.skip(f"ALE-Bench native Cairo dependency is unavailable: {exc}")
     accepted_case = result_module.CaseResult(
         judge_result=result_module.JudgeResult.ACCEPTED,
         message="",
@@ -465,7 +606,8 @@ def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
     assert accepted.metadata["relative_score"] is None
     assert accepted.metadata["absolute_score"] == 12
     assert not partial.correct
-    assert partial.score == accepted.score
+    assert 0 < partial.score < 0.5 < accepted.score
+    assert partial.metadata["absolute_score"] == 12
     assert partial.metadata["allow_score_non_ac"] is True
 
 
@@ -639,44 +781,57 @@ def _git(root, *args):
 
 @pytest.mark.parametrize("containerized", [False, True])
 @pytest.mark.parametrize(
-    "metrics,artifacts,failure_status,error",
+    ("metrics", "artifacts", "failure_stage", "close_raises"),
     [
-        pytest.param({"combined_score": 1.25}, {"status": "success"}, None, None, id="success"),
-        pytest.param({"error": 0.0, "timeout": True}, {}, "timeout", None, id="native-timeout"),
-        pytest.param({"timeout": True}, {}, "timeout", None, id="timeout-only"),
-        pytest.param({}, {"status": "timeout"}, "timeout", None, id="artifact-timeout"),
-        pytest.param(
-            {"combined_score": 1.25, "timeout": True},
+        ({"combined_score": 1.25}, {"status": "success"}, None, False),
+        ({"combined_score": 0.0}, {}, None, False),
+        ({"combined_score": 0.0, "error": "invalid-source-smoke"}, {}, None, False),
+        ({"combined_score": -3.5, "error": "candidate failed"}, {}, None, False),
+        ({"validity": 0.0, "error": "Invalid shapes"}, {}, None, False),
+        ({"validity": 0.0, "combined_score": 0.0, "error": "Timeout"}, {}, None, False),
+        ({"combined_score": 0.0, "error": "invalid syntax"}, {}, None, False),
+        ({"combined_score": 0.0, "validity": 0.0}, {}, None, False),
+        ({"combined_score": 0.0}, {"error": "failed", "status": "error"}, None, False),
+        (
+            {"combined_score": 0.0},
+            {"error": "failed", "status": "error", "traceback": "wrapper exception"},
+            "result",
+            False,
+        ),
+        (
+            {"combined_score": 0.0},
+            {"error": "evaluate() returned list, expected dict", "status": "error"},
+            "result",
+            False,
+        ),
+        ({"error": 0.0, "timeout": True}, {}, "result", False),
+        ({"timeout": True}, {}, "result", False),
+        ({}, {"status": "timeout"}, "result", False),
+        ({"combined_score": 1.25, "timeout": True}, {}, "result", False),
+        (
+            {"combined_score": 0.0, "timeout": True, "error": "Timeout"},
             {},
-            "timeout",
-            None,
-            id="timeout-with-score",
+            "result",
+            False,
         ),
-        pytest.param({"error": 0.0}, {}, "error", None, id="native-error"),
-        pytest.param(
-            {"combined_score": 1.25, "error": 0.0}, {}, "error", None, id="error-with-score"
-        ),
-        pytest.param(
-            {},
-            {"status": "error", "stderr": "protected evaluator detail"},
-            "error",
-            None,
-            id="artifact-error",
-        ),
-        pytest.param(
-            {}, {}, None, "EvoX Problems evaluator returned no combined_score", id="missing-score"
-        ),
-        pytest.param(
-            {"combined_score": "nan"},
-            {},
-            None,
-            "EvoX Problems evaluator returned a non-finite score",
-            id="non-finite-score",
-        ),
+        ({"error": 0.0, "disk_space_error": True}, {}, "result", False),
+        ({"combined_score": 0.0, "error": 0.0}, {}, "result", False),
+        ({"combined_score": 0.0}, {"status": "error"}, "result", False),
+        ({"combined_score": 0.0}, {"exit_code": "1"}, "result", False),
+        ({"combined_score": 0.0}, {"raw_output": "not-json"}, "result", False),
+        ({"combined_score": 0.0}, {"status": "timeout"}, "result", False),
+        ({"combined_score": 0.0}, {"status": "timeout", "error": "Timeout"}, "result", False),
+        ({"combined_score": 0.0}, {"status": "unknown"}, "result", False),
+        ({"combined_score": 0.0}, {"error": ""}, None, False),
+        ({"combined_score": 0.0}, {"error": None}, "result", False),
+        ({"combined_score": "nan", "error": "candidate failed"}, {}, "execution", False),
+        ({"combined_score": "nan"}, {}, "execution", False),
+        ({}, {}, "execution", False),
+        ({"combined_score": 1.25}, {}, "cleanup", True),
     ],
 )
 def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
-    monkeypatch, tmp_path, containerized, metrics, artifacts, failure_status, error
+    monkeypatch, tmp_path, containerized, metrics, artifacts, failure_stage, close_raises
 ):
     root = tmp_path / "skydiscover-checkout"
     problem = root / "benchmarks" / "fixture"
@@ -729,6 +884,7 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
         "        return Result()\n"
         "    def close(self):\n"
         "        self.closed = True\n"
+        f"        if {close_raises!r}: raise RuntimeError('cleanup failed')\n"
         "def create_evaluator(config, max_concurrent=1):\n"
         "    assert config.timeout == 17\n"
         "    return Evaluator()\n"
@@ -776,37 +932,57 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
             "```python\ndef evaluate():\n    result = 10\n    return result\n```",
         )
         assert agent_response.answer == "10"
-        result = scorer.score(task, agent_response)
+        if failure_stage:
+            with pytest.raises(evox_problems.EvoXEvaluationError) as caught:
+                scorer.score(task, agent_response)
+            assert caught.value.error_type == "verifier_error"
+            assert caught.value.stage == failure_stage
+            assert caught.value.partial_response is agent_response
+            assert agent_response.metadata["evox_evaluation"]["valid_evaluation"] is False
+            assert "protected evaluator detail" not in str(caught.value)
+            if metrics.get("timeout") or artifacts.get("status") == "timeout":
+                assert agent_response.metadata["evox_evaluation"]["timed_out"] is True
+                assert agent_response.metadata["evox_evaluation"]["timeout_seconds"] == 17
+            store = ResultStore(str(tmp_path / "results"), "failed-evaluation")
+            store.append_error(
+                task,
+                error={"error_type": caught.value.error_type, "message": str(caught.value)},
+                response=caught.value.partial_response,
+            )
+            row = store.load()[0]
+            assert row["score"] is None
+            assert row["score_status"] == "verifier_error"
+            summary = ReportGenerator().generate(store)
+            assert summary.failed == 1 and summary.valid_scored == 0
+        else:
+            result = scorer.score(task, agent_response)
+            returned_error = "error" in metrics or "error" in artifacts
+            assert result.correct is (not returned_error and metrics.get("validity", 1) != 0)
+            assert result.score == metrics.get("combined_score", scorer._failure_score)
+            assert result.metadata["mode"] == "train"
+            assert result.predicted == "<submitted source>"
+            assert result.metadata["revision"] == revision
+            assert result.metadata["artifact_keys"] == sorted(artifacts)
+            assert result.metadata["container_runtime"] == ("podman" if containerized else None)
+            assert result.metadata["evaluator_image"] == (
+                "sha256:fixture" if containerized else None
+            )
+            assert "error" not in result.metadata
+            if returned_error:
+                assert result.metadata["candidate_error"] == metrics.get(
+                    "error", artifacts.get("error")
+                )
+            store = ResultStore(str(tmp_path / "results"), "candidate-result")
+            store.append(task, agent_response, result)
+            row = store.load()[0]
+            assert row["score_status"] == "valid_scored"
+            assert row["score"] == result.score
         assert sys.modules["skydiscover.evaluation"].instances[0].closed
+        assert podman_calls == ([(str(problem / "evaluator"), 1)] if containerized else [])
     finally:
         for name in list(sys.modules):
             if name == "skydiscover" or name.startswith("skydiscover."):
                 sys.modules.pop(name, None)
-    assert result.predicted == "<submitted source>"
-    assert "protected evaluator detail" not in str(result)
-    assert "KeyError" not in result.rationale
-    assert podman_calls == ([(str(problem / "evaluator"), 1)] if containerized else [])
-    if error:
-        assert not result.correct and result.score == -123.0
-        assert result.metadata["error"] == error
-        return
-    if failure_status:
-        assert not result.correct and result.score == -123.0
-        assert result.metadata["status"] == failure_status
-        assert result.rationale == result.metadata["error"]
-        assert result.rationale == (
-            "EvoX Problems evaluation timed out after 17s"
-            if failure_status == "timeout"
-            else "EvoX Problems evaluator reported an error"
-        )
-    else:
-        assert result.correct and result.score == 1.25
-    assert result.metadata["revision"] == revision
-    assert result.metadata["mode"] == "train"
-    assert result.metadata["metrics"] == metrics
-    assert result.metadata["artifact_keys"] == sorted(artifacts)
-    assert result.metadata["container_runtime"] == ("podman" if containerized else None)
-    assert result.metadata["evaluator_image"] == ("sha256:fixture" if containerized else None)
 
 
 def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
@@ -827,3 +1003,21 @@ def test_evox_problem_rejects_dirty_or_unpinned_checkout(tmp_path):
         evox_problems.EvoXProblemsBenchmark().load_tasks(
             {"repository_path": str(root), "revision": revision, "problems": ["tracked"]}
         )
+
+
+def test_evox_checkout_failure_raises_instead_of_returning_reward(monkeypatch):
+    def unavailable(*args):
+        raise RuntimeError("checkout is unavailable")
+
+    monkeypatch.setattr(evox_problems, "_verify_checkout", unavailable)
+    task = BenchmarkTask("fixture", "public", "private", {"repository_path": "x", "revision": "x"})
+    with pytest.raises(evox_problems.EvoXEvaluationError) as caught:
+        evox_problems.EvoXProblemsScorer().score(task, response("print(1)"))
+    assert caught.value.error_type == "verifier_error"
+    assert caught.value.stage == "execution"
+
+
+@pytest.mark.parametrize("failure_score", [float("nan"), float("inf"), -float("inf")])
+def test_evox_failure_score_must_be_finite(failure_score):
+    with pytest.raises(ValueError, match="finite"):
+        evox_problems.EvoXProblemsScorer().setup({"failure_score": failure_score})

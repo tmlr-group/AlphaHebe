@@ -57,6 +57,14 @@ _DEFAULT_OBJECTIVE = (
 )
 
 
+class _GEPAReflectionAbort(BaseException):
+    """Escape GEPA's proposal-level exception handler on provider failure."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
 class _GEPABudgetAbort(BaseException):
     """Escape GEPA's proposal-level ``except Exception`` budget swallowing."""
 
@@ -122,12 +130,16 @@ class _GEPAReflectionModel:
             return self._reflection.propose(_messages(prompt))
         except ComputeBudgetExceeded as exc:
             raise _GEPABudgetAbort(exc) from exc
+        except Exception as exc:
+            raise _GEPAReflectionAbort(exc) from exc
 
     def batch_complete(self, messages: list[list[dict[str, Any]]]) -> list[str]:
         try:
             return self._reflection.propose_batch([_messages(prompt) for prompt in messages])
         except ComputeBudgetExceeded as exc:
             raise _GEPABudgetAbort(exc) from exc
+        except Exception as exc:
+            raise _GEPAReflectionAbort(exc) from exc
 
 
 class _BestObserver:
@@ -622,6 +634,8 @@ def optimize_text(
             config=config,
         )
         best_text = _candidate_text(result.best_candidate)
+    except _GEPAReflectionAbort as exc:
+        raise exc.error from exc
     except (_GEPABudgetAbort, ComputeBudgetExceeded) as exc:
         error = exc.error if isinstance(exc, _GEPABudgetAbort) else exc
         stop_reason = f"budget_exceeded: {error}"

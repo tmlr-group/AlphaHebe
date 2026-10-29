@@ -85,9 +85,8 @@ class ApolloTrainingBackend:
             "harness_digest": self.harness.digest if self.harness is not None else None,
         }
 
-    def train(self, request: ModelTrainingRequest, *, job_id: str) -> ModelTrainingResult:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", job_id):
-            raise ValueError("training job ID must be a safe label")
+    def validate_request(self, request: ModelTrainingRequest) -> None:
+        """Check recipe/harness compatibility without starting a training process."""
         request.checkpoint.verify()
         if request.algorithm == "sft" and self.harness is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
@@ -100,6 +99,11 @@ class ApolloTrainingBackend:
             )
         ):
             raise ValueError("GRPO requires a supported native-token sampling adapter")
+
+    def train(self, request: ModelTrainingRequest, *, job_id: str) -> ModelTrainingResult:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", job_id):
+            raise ValueError("training job ID must be a safe label")
+        self.validate_request(request)
         output = self.root / job_id
         if output.resolve().is_relative_to(Path(request.checkpoint.directory).resolve()):
             raise ValueError("training must not write into its baseline model")

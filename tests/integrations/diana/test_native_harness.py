@@ -15,8 +15,10 @@ from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecut
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
+    SourceTree,
     SourceWorkspaceMaterializer,
 )
+from alphahebe.integrations.source_search import SourceFileAdapter
 from alphahebe.runs import RunRepository
 
 IMAGE = os.environ.get("ALPHADIANA_NATIVE_IMAGE")
@@ -61,6 +63,49 @@ def test_native_mutation_policy_cannot_change_dependencies(tmp_path, path):
         HarnessSourceDianaExecutor(
             tmp_path, envelope(), materializer=materializer, agent=agent(), entrypoint="entry.ts"
         )
+
+
+def test_native_harness_accepts_allowlisted_prompt_workflow_and_tool_modules(tmp_path, monkeypatch):
+    revision = "a" * 40
+    source = {
+        "entry.ts": b'import {prompt} from "./prompt.js";\n',
+        "prompt.ts": b'export const prompt = "baseline";\n',
+        "workflow.ts": b'export const stages = ["baseline"];\n',
+        "tools.ts": b'export const tool = () => "baseline";\n',
+        "package.json": b'{"name":"fixed-runtime"}\n',
+    }
+    allowed = {"prompt.ts", "workflow.ts", "tools.ts"}
+    materializer = SourceWorkspaceMaterializer(
+        revision,
+        SourceMutationPolicy(frozenset(SourceSelector(name, "replace_file") for name in allowed)),
+    )
+    baseline = SourceTree(revision, source)
+    proposal = SourceFileAdapter(materializer).files(baseline)
+    assert list(proposal) == sorted(allowed)
+    for name in allowed:
+        proposal[name] = proposal[name].replace("baseline", "candidate")
+    candidate = SourceFileAdapter(materializer).rebuild(baseline, proposal)
+    assert candidate.files["entry.ts"] == baseline.files["entry.ts"]
+    assert candidate.files["package.json"] == baseline.files["package.json"]
+
+    executor = HarnessSourceDianaExecutor(
+        tmp_path,
+        envelope(),
+        materializer=materializer,
+        agent=agent(),
+        entrypoint="entry.ts",
+    )
+
+    def inspect(_payload, material, *, candidate_id):
+        assert candidate_id == "multi-module"
+        root = Path(material["config"]["candidate_root"])
+        assert all("candidate" in (root / name).read_text() for name in allowed)
+        assert (root / "entry.ts").read_bytes() == source["entry.ts"]
+        assert (root / "package.json").read_bytes() == source["package.json"]
+        return "exported"
+
+    monkeypatch.setattr(executor, "_execute_material", inspect)
+    assert executor.execute(materializer.dump(candidate), candidate_id="multi-module") == "exported"
 
 
 def load_demo():

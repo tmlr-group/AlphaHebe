@@ -1,4 +1,4 @@
-"""Bounded configuration serialization and optional real AFlow controller smoke."""
+"""Bounded configuration serialization and optional upstream AFlow adapter smoke."""
 
 import copy
 import json
@@ -7,6 +7,7 @@ import os
 import pytest
 
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.optimize import _aflow_policy, run
 from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.methods.aflow.contracts import AFlowTrialResult
 from alphahebe.methods.aflow.search import run_aflow_search
@@ -51,6 +52,131 @@ def test_serialized_configuration_proposals_preserve_authority(configuration):
     for invalid in ('"/tmp/private-config.json"', "[]", "null"):
         with pytest.raises(ValueError, match="requires exactly"):
             adapter.deserialize_artifact(invalid)
+
+
+def test_aflow_configuration_policy_covers_native_harness_slots():
+    policy = _aflow_policy([["config", "system_prompt"], ["config", "max_tokens"]])
+    assert len(policy.allowed_selectors) == 2
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        None,
+        [],
+        "config.system_prompt",
+        [["config"]],
+        [["config", "model"]],
+        [["name"]],
+        [["config", "system_prompt"]] * 2,
+    ],
+)
+def test_aflow_configuration_rejects_unsafe_or_ambiguous_paths(paths):
+    with pytest.raises(ValueError, match="mutable_paths"):
+        _aflow_policy(paths)
+
+
+def test_aflow_resume_rejected_before_any_side_effect(tmp_path):
+    config = {
+        "method": "aflow",
+        "artifact": {},
+        "search": {},
+        "promotion": {},
+        "optimizer": {},
+        "max_trials": 2,
+    }
+    with pytest.raises(ValueError, match="resume is not supported"):
+        run(config, tmp_path / "new", resume=True)
+    assert not (tmp_path / "new").exists()
+
+
+@pytest.mark.parametrize("run_id", ["aflow", "gepa", "pi-aflow-evox"])
+def test_aflow_cli_composition_records_versions_and_independent_promotion(
+    tmp_path, monkeypatch, run_id
+):
+    from alphahebe.artifacts.workflow import WorkflowCandidateProposal
+    from alphahebe.evidence import ExecutionEvidence
+    from alphahebe.integrations.diana import optimize
+    from alphahebe.methods.aflow import optimizer
+
+    seen = []
+
+    class Executor:
+        def __init__(self, path, envelope):
+            self.identity = {"authority": path.name}
+
+    class Collector:
+        def __init__(self, repository, executor):
+            self.repository, self.executor = repository, executor
+
+        def collect(self, version, candidate_id):
+            candidate = json.loads(self.repository.load_payload(version.version_id).content)
+            seen.append(self.executor.identity["authority"])
+            return ExecutionEvidence(
+                candidate_id,
+                "complete",
+                artifact_digest=version.artifact_digest,
+                score=float(candidate["config"]["system_prompt"] == "improved"),
+            )
+
+    class Method:
+        method_id = "aflow"
+
+        def __init__(self, **kwargs):
+            self.adapter = kwargs["artifact_adapter"]
+            assert kwargs["aflow_root"] == "trusted-upstream"
+
+        def optimize(self, incumbent, *, budget, run_trial):
+            child = copy.deepcopy(incumbent)
+            child["config"]["system_prompt"] = "improved"
+            run_trial.run(incumbent, candidate_id="initial")
+            run_trial.run(child, candidate_id="child")
+            return WorkflowCandidateProposal(
+                "aflow", self.adapter.artifact_digest(incumbent), child
+            )
+
+    class Reflection:
+        run_identity = {"provider": "fixture"}
+
+    def envelope(task):
+        return {
+            "configuration": {
+                "benchmark_name": "custom",
+                "scorer_name": "exact_match",
+                "benchmark_config": {"problems": [{"id": task, "problem": task, "answer": "5"}]},
+            }
+        }
+
+    monkeypatch.setattr(optimize, "DianaExecutor", Executor)
+    monkeypatch.setattr(optimize, "DianaEvidenceCollector", Collector)
+    monkeypatch.setattr(optimizer, "AFlowWorkflowOptimizer", Method)
+    config = {
+        "method": "aflow",
+        "run_id": run_id,
+        "artifact": {
+            "kind": "configuration",
+            "agent": {
+                "name": "direct_llm",
+                "version": "fixture",
+                "config": {"system_prompt": "seed"},
+            },
+        },
+        "search": envelope("train"),
+        "promotion": envelope("heldout"),
+        "max_trials": 2,
+        "optimizer": {"root": "trusted-upstream", "mutable_paths": [["config", "system_prompt"]]},
+    }
+    result = run(config, tmp_path / "run", reflection=Reflection())
+    assert result["promoted"]
+    assert result["run_id"] == run_id
+    assert seen == ["search", "search", "promotion", "promotion"]
+    assert (tmp_path / "run/selected/payload.bin").exists()
+    repository = RunRepository(tmp_path / "run/history")
+    assert len(repository.list_promotions(run_id)) == 1
+    assert {record.method_id for record in repository.list_attempts(run_id)} == {
+        "baseline",
+        "aflow",
+    }
 
 
 def test_pinned_official_aflow_configuration_smoke(configuration, tmp_path):

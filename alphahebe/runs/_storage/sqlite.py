@@ -582,6 +582,56 @@ class RunRepository:
             )
         return self.get_execution(execution_id)
 
+    def store_execution_evidence(self, execution_id: str, evidence: Mapping[str, object]) -> str:
+        """Persist complete evidence before its execution is finalized.
+
+        Protected evidence is never placed in the public artifact blob store.
+        Read access remains disabled unless the repository was created with a
+        protected credential; writing does not silently enable protected reads.
+        """
+        execution = self.get_execution(execution_id)
+        if execution.status != "pending":
+            raise IdempotencyConflict("evidence may only be stored for a pending execution")
+        authority = execution.envelope.get("authority")
+        if authority not in {"search", "promotion"}:
+            raise ValueError("execution must declare search or promotion authority")
+        content = _canonical_json(dict(evidence)).encode()
+        digest = hashlib.sha256(content).hexdigest()
+        if authority == "promotion":
+            private = self.root / "protected"
+            private.mkdir(exist_ok=True, mode=0o700)
+            private.chmod(0o700)
+            store = ContentAddressedBlobStore(private / "sha256")
+            prefix = "protected-evidence"
+        else:
+            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
+            prefix = "evidence"
+        store.write(digest, content)
+        return f"{prefix}://sha256/{digest}"
+
+    def load_execution_evidence(
+        self, execution_id: str, *, access_token: str | None = None
+    ) -> Mapping[str, object]:
+        """Resolve a recorded evidence reference after reopening the repository."""
+        execution = self.get_execution(execution_id)
+        if execution.envelope.get("authority") == "promotion":
+            self._authorize_protected_access(access_token)
+            execution = self.get_protected_execution(execution_id, access_token=access_token)
+            reference = execution.protected_evidence_ref
+            store = ContentAddressedBlobStore(self.root / "protected" / "sha256")
+            prefix = "protected-evidence://sha256/"
+        else:
+            reference = execution.evidence_ref
+            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
+            prefix = "evidence://sha256/"
+        if not reference or not reference.startswith(prefix):
+            raise IntegrityError("execution has no supported persisted evidence")
+        try:
+            content = store.read(reference.removeprefix(prefix))
+        except BlobIntegrityError as exc:
+            raise IntegrityError(str(exc)) from exc
+        return json.loads(content)
+
     def get_execution(
         self,
         execution_id: str,
@@ -797,6 +847,130 @@ class RunRepository:
                 )
             ]
         return tuple(self.get_promotion(record_id) for record_id in ids)
+
+    def current_version(self, run_id: str) -> str | None:
+        """Return the latest recorded artifact choice, not deployment status."""
+        with self._connection() as connection:
+            self.get_run(run_id, connection=connection)
+            return self._current_version(connection, run_id)
+
+    def _current_version(self, connection: sqlite3.Connection, run_id: str) -> str | None:
+        rows = connection.execute(
+            "SELECT event_type, payload_json FROM lifecycle_events "
+            "WHERE run_id = ? AND event_type IN ('selection.recorded', 'promotion.recorded') "
+            "ORDER BY sequence DESC",
+            (run_id,),
+        )
+        for row in rows:
+            value = json.loads(row["payload_json"])
+            if row["event_type"] == "selection.recorded" and value["status"] != "complete":
+                continue
+            selected = value["selected_version_id"]
+            self._require_versions(connection, run_id, (selected,))
+            return selected
+        baseline = connection.execute(
+            "SELECT version_id FROM artifact_versions "
+            "WHERE run_id = ? AND parent_ids_json = '[]' ORDER BY sequence LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        return baseline["version_id"] if baseline is not None else None
+
+    def record_selection(
+        self,
+        *,
+        run_id: str,
+        selected_version_id: str,
+        expected_previous_version_id: str | None,
+        reason: str,
+        idempotency_key: str,
+        metadata: Mapping[str, Any] | None = None,
+        status: str = "complete",
+    ) -> dict[str, Any]:
+        """Append an artifact choice; no evaluation or promotion is implied.
+
+        A completed choice uses compare-and-swap against canonical current state.
+        A failed restore can be recorded after a concurrent choice; it records
+        the observed version without moving it. Repeated keys reuse the original
+        record even if later choices have changed the current version.
+        """
+        for value, name in (
+            (run_id, "run_id"),
+            (selected_version_id, "selected_version_id"),
+            (reason, "reason"),
+            (idempotency_key, "idempotency_key"),
+        ):
+            _require_text(value, name)
+        if expected_previous_version_id is not None:
+            _require_text(expected_previous_version_id, "expected_previous_version_id")
+        if status not in {"complete", "failed"}:
+            raise ValueError("selection status must be complete or failed")
+        request = {
+            "schema_version": "alphahebe.artifact-selection.v1",
+            "run_id": run_id,
+            "previous_version_id": expected_previous_version_id,
+            "selected_version_id": selected_version_id,
+            "reason": reason,
+            "status": status,
+            "metadata": json.loads(_canonical_json(dict(metadata or {}))),
+        }
+        scope = _idempotency_scope("artifact_selection", run_id)
+        record_id = _stable_id(
+            "selection", "artifact-selection", {**request, "key": idempotency_key}
+        )
+        with self._transaction() as connection:
+            self.get_run(run_id, connection=connection)
+            existing = self._idempotent_record(connection, scope, idempotency_key, request)
+            if existing is not None:
+                return self._selection(connection, existing)
+            self._require_versions(connection, run_id, (selected_version_id,))
+            if status == "complete":
+                self.load_payload(selected_version_id)
+            if expected_previous_version_id is not None:
+                self._require_versions(connection, run_id, (expected_previous_version_id,))
+            actual = self._current_version(connection, run_id)
+            if status == "complete" and actual != expected_previous_version_id:
+                raise RepositoryError(
+                    "selected artifact changed; refresh expected previous version"
+                )
+            record = {
+                **request,
+                "selection_id": record_id,
+                "observed_previous_version_id": actual,
+            }
+            sequence = self._append_event(
+                connection, run_id, "selection.recorded", record_id, record
+            )
+            self._remember_idempotency(connection, scope, idempotency_key, request, record_id)
+        return {**record, "sequence": sequence}
+
+    @staticmethod
+    def _selection(connection: sqlite3.Connection, record_id: str) -> dict[str, Any]:
+        row = connection.execute(
+            "SELECT payload_json, sequence FROM lifecycle_events "
+            "WHERE event_type = 'selection.recorded' AND record_id = ?",
+            (record_id,),
+        ).fetchone()
+        if row is None:
+            raise IntegrityError("selection idempotency record has no lifecycle event")
+        value = json.loads(row["payload_json"])
+        _expect_schema(
+            value.get("schema_version"), "alphahebe.artifact-selection.v1", "artifact selection"
+        )
+        return {**value, "sequence": row["sequence"]}
+
+    def list_selections(self, run_id: str) -> tuple[dict[str, Any], ...]:
+        """Read append-only selection attempts, including failed restores."""
+        with self._connection() as connection:
+            self.get_run(run_id, connection=connection)
+            ids = [
+                row["record_id"]
+                for row in connection.execute(
+                    "SELECT record_id FROM lifecycle_events "
+                    "WHERE run_id = ? AND event_type = 'selection.recorded' ORDER BY sequence",
+                    (run_id,),
+                )
+            ]
+            return tuple(self._selection(connection, value) for value in ids)
 
     def link_method_checkpoint(
         self,
