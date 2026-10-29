@@ -753,11 +753,11 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
     return spec
 
 
-# Must stay identical to alphahebe.integrations.diana.optimize's
-# OPTIMIZER_OPTION_FIELDS; tests/integrations/diana/test_optimization.py pins it.
+# For the methods supported by experiments, keep these option keys aligned
+# with alphahebe.integrations.diana.optimize.OPTIMIZER_OPTION_FIELDS.
 _OPTIMIZER_KEYS = {
-    "gepa": {"steps", "budget", "engine", "reflection"},
-    "meta_harness": {"iterations", "objective", "proposer"},
+    "gepa": {"steps", "budget", "engine", "reflection", "diagnosis"},
+    "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},
 }
 
 

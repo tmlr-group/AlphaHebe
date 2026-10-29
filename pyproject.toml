@@ -12,10 +12,12 @@ requires-python = ">=3.10"
 dependencies = ["pyyaml>=6,<7"]
 
 [project.optional-dependencies]
+adamast = ["adamast==0.2.2.2"]
 dev = ["pytest>=8,<10", "ruff==0.15.6", "build>=1,<2"]
 diana = ["datasets>=2,<6", "httpx>=0.24,<1", "requests>=2.28,<3", "openai>=1,<4"]
 ale-bench = ["ale_bench @ git+https://github.com/SakanaAI/ALE-Bench.git@f7d927906dc1dcd860ee086e4560d576438b1354"]
 evox-problems = ["skydiscover @ git+https://github.com/skydiscover-ai/skydiscover.git@700711ec4c37d0be677456f66d38461310c0bcf8"]
+evox-native = ["psutil>=7,<8", "packaging>=24,<27", "numpy>=2,<3", "scipy>=1.14,<2"]
 textgrad = ["textgrad==0.1.8"]
 gepa = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407", "cloudpickle==3.1.2"]
 optimize-anything = ["gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407", "cloudpickle==3.1.2"]
@@ -28,14 +30,20 @@ Repository = "https://example.invalid/private-reference"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["alphahebe*"]
+exclude = ["alphahebe.integrations.pi.node_modules", "alphahebe.integrations.pi.node_modules.*"]
 
 [tool.setuptools]
 license-files = ["LICENSE", "third_party/licenses/*.txt"]
 
 [tool.setuptools.package-data]
 "*" = ["README.md"]
-"alphahebe.integrations.diana" = ["pin.json"]
+"alphahebe.integrations" = ["_linux_restrict.c"]
+"alphahebe.integrations.diana" = ["pin.json", "container_program.Dockerfile"]
+"alphahebe.integrations.diana.measurement" = ["pi_extension.ts"]
 "alphahebe.integrations.apollo" = ["pin.json"]
+"alphahebe.integrations.pi" = ["bridge.mjs", "auth.mjs", "model_runtime.mjs", "codex_stream.mjs", "model_broker.mjs", "source_worker.mjs", "package.json", "pnpm-lock.yaml"]
+"alphahebe.skills" = ["*/SKILL.md", "*/evals/*.json"]
+"alphahebe.integrations.improver_pi" = ["extension_template.ts"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --import-mode=importlib"

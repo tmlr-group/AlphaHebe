@@ -1,5 +1,8 @@
 # SFT / GRPO model optimization
 
+For agent-controlled diagnosis, bounded recipe selection, repair validation and
+independent promotion, see [diagnosed model optimization](alphahebe/diagnosed-model-optimization.md).
+
 For checkpoint-bound multi-turn tool trajectories, see
 [OpenCode SFT](opencode_sft.md) and [on-policy OpenCode GRPO](opencode_grpo.md).
 GRPO defaults to its existing single-turn path; an explicit OpenCode harness

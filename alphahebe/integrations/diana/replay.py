@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
@@ -20,6 +21,36 @@ from alphahebe.integrations.source import (
 )
 from alphahebe.runs import RunRepository
 from alphahebe.runs.records import ReproductionReport, ReproductionStatus
+
+
+class _PipelineSourceReplay:
+    """Retain a pipeline leaf envelope after checking its concrete source executor."""
+
+    def __init__(self, executor, recorded, requested):
+        from alphahebe.pipeline.pi_native_program import pi_source_model_identity
+        from alphahebe.pipeline.task import factory_identity
+
+        if canonical_bytes(recorded["executor"]) != canonical_bytes(
+            executor.identity
+        ) or canonical_bytes(recorded["envelope"]) != canonical_bytes(requested.public_identity()):
+            raise ValueError("Pipeline source replay executor/evaluation identity differs")
+        for field in ("binding", "model_identity_binding", "projection"):
+            if field in recorded:
+                declared = recorded[field]
+                if factory_identity(declared["reference"]) != declared:
+                    raise ValueError("Pipeline source replay binding implementation differs")
+        pi_source_model_identity(
+            executor=executor, model=json.loads(canonical_bytes(recorded["target_model"]))
+        )
+        self.identity = {
+            key: value
+            for key, value in recorded.items()
+            if key not in {"authority", "candidate_id"}
+        }
+        self.executor = executor
+
+    def execute(self, *args, **kwargs):
+        return self.executor.execute(*args, **kwargs)
 
 
 def replay_execution(
@@ -105,42 +136,98 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--key", required=True)
     parser.add_argument(
+        "--target-config", type=Path, help="Private Pi target runtime binding for harness replay"
+    )
+    parser.add_argument(
         "--trust-source", action="store_true", help="Allow trusted local source; not an OS sandbox"
     )
     args = parser.parse_args(argv)
     repository = RunRepository(args.repository)
     original = repository.get_execution(args.execution_id)
+    if "batch" in original.envelope:
+        raise ValueError(
+            "Aggregate batches cannot be replayed as one Diana execution; select a leaf"
+        )
     envelope = EvaluationEnvelope(**yaml.safe_load(args.evaluation.read_text()))
-    if "source_revision" in original.envelope:
-        options = dict(original.envelope["source_policy"])
+    binding, pipeline_leaf = original.envelope, None
+    if (
+        isinstance(binding.get("executor"), Mapping)
+        and binding["executor"].get("source_executor") == "pi_native_source"
+    ):
+        pipeline_leaf, binding = binding, binding["executor"]
+    if binding.get("target_executor") == "pi_target_harness":
+        from alphahebe.integrations.diana.pi_target import PiTargetDianaExecutor
+        from alphahebe.integrations.pi import PiOptimizerConfig
+
+        if args.target_config is None:
+            raise ValueError("Pi target harness replay requires --target-config")
+        target = PiOptimizerConfig(**json.loads(args.target_config.read_text()))
+        executor = PiTargetDianaExecutor(
+            args.output,
+            envelope,
+            target=target,
+            execution_context=binding["execution_context"],
+        )
+    elif "source_revision" in binding:
+        options = dict(binding["source_policy"])
         options["allowed_selectors"] = frozenset(
             SourceSelector(**dict(item)) for item in options["allowed_selectors"]
         )
         options["protected_patterns"] = tuple(options["protected_patterns"])
         options["secret_patterns"] = tuple(options["secret_patterns"])
         materializer = SourceWorkspaceMaterializer(
-            original.envelope["source_revision"], SourceMutationPolicy(**options)
+            binding["source_revision"], SourceMutationPolicy(**options)
         )
-        if original.envelope.get("source_executor") == "native_harness":
+        if binding.get("source_executor") == "pi_native_source":
+            from alphahebe.integrations.diana.pi_source_target import PiSourceTargetDianaExecutor
+            from alphahebe.integrations.pi import PiOptimizerConfig
+            from alphahebe.integrations.pi.source_target import PiSourceTargetConfig
+
+            if args.target_config is None:
+                raise ValueError("Native Pi source replay requires --target-config")
+            target = PiOptimizerConfig(**json.loads(args.target_config.read_text()))
+            executor = PiSourceTargetDianaExecutor(
+                args.output,
+                envelope,
+                materializer=materializer,
+                target=target,
+                harness=PiSourceTargetConfig(**binding["source_harness"]),
+                execution_context=binding["execution_context"],
+            )
+        elif binding.get("source_executor") == "native_harness":
             from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
 
             executor = HarnessSourceDianaExecutor(
                 args.output,
                 envelope,
                 materializer=materializer,
-                agent=original.envelope["source_agent"],
-                entrypoint=original.envelope["source_entrypoint"],
+                agent=binding["source_agent"],
+                entrypoint=binding["source_entrypoint"],
+            )
+        elif binding.get("source_executor") == "benchmark_submission":
+            from alphahebe.integrations.diana.benchmarks.source_submission import (
+                SourceSubmissionDianaExecutor,
+            )
+
+            executor = SourceSubmissionDianaExecutor(
+                args.output,
+                envelope,
+                materializer=materializer,
+                source_file=binding["source_entrypoint"],
+                trusted_source=args.trust_source,
             )
         else:
             executor = SourceDianaExecutor(
                 args.output,
                 envelope,
                 materializer=materializer,
-                argv=tuple(original.envelope["source_argv"]),
+                argv=tuple(binding["source_argv"]),
                 trusted_source=args.trust_source,
             )
     else:
         executor = DianaExecutor(args.output, envelope)
+    if pipeline_leaf is not None:
+        executor = _PipelineSourceReplay(executor, pipeline_leaf, envelope)
     result = replay_execution(repository, args.execution_id, executor, idempotency_key=args.key)
     print(json.dumps(asdict(result), indent=2))
     return 0 if result.status == "complete" else 1

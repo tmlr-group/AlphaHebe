@@ -4,10 +4,31 @@ from __future__ import annotations
 
 import ast
 import configparser
+import subprocess
+import sys
 from pathlib import Path
 
 _REPOSITORY_ROOT = Path(__file__).parents[2]
 _ALPHAHEBE_ROOT = _REPOSITORY_ROOT / "alphahebe"
+
+
+def test_core_and_source_runtime_import_without_target_projects():
+    script = """
+import importlib.abc
+import sys
+class RejectTargets(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'alphaapollo', 'mmsearch', 'engine', 'services'}:
+            raise AssertionError('Target project imported: ' + fullname)
+sys.meta_path.insert(0, RejectTargets())
+from alphahebe.control import WorkflowOptimizationController
+from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.integrations.diana.container_source import DockerSourceRunner
+from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
+from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.artifacts.model import ModelCheckpoint
+"""
+    subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
 
 def test_diana_submodule_is_declared_at_repository_root() -> None:
@@ -140,3 +161,31 @@ def test_experiments_keeps_apollo_imports_lazy() -> None:
             ):
                 violations.append(str(path.relative_to(_ALPHAHEBE_ROOT)))
     assert violations == []
+
+
+def test_measurement_contracts_do_not_require_optional_diana() -> None:
+    script = """
+import importlib.abc
+import sys
+
+class NoDiana(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "alphadiana" or fullname.startswith("alphadiana."):
+            raise ModuleNotFoundError("Diana is unavailable", name=fullname)
+
+sys.meta_path.insert(0, NoDiana())
+from alphahebe.integrations.diana.measurement import JudgmentRequest, project_observation
+from alphahebe.integrations.diana.measurement.contracts import JudgmentRequest as Contract
+request = JudgmentRequest(
+    dataset_revision="fixture-v1", task_id="sum", sample_index=0,
+    problem="2 + 2", answer_type="exactMatch", solver_final_answer="4",
+    solver_trajectory=(),
+)
+assert Contract.from_dict(request.to_dict()) == request
+assert callable(project_observation)
+assert not any(name == "alphadiana" or name.startswith("alphadiana.") for name in sys.modules)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=30
+    )
+    assert completed.returncode == 0, completed.stderr

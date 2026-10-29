@@ -169,13 +169,15 @@ def test_optimize_config_gepa_satisfies_the_frozen_split_contract() -> None:
     from alphahebe.integrations.diana.optimize import _envelopes
 
     config = resolved_none_config()
-    config["algorithm"] = {"name": "gepa", "optimizer": {"steps": 2}}
+    diagnosis = {"provider": "openai", "model": "diagnosis-fixture"}
+    config["algorithm"] = {"name": "gepa", "optimizer": {"steps": 2, "diagnosis": diagnosis}}
     config["proposer"] = {"model": "gpt-5.6", "api_base": BASE}
     spec = load_spec(config)
     optimize_config = _optimize_config(spec)
     assert optimize_config["method"] == "gepa"
     assert optimize_config["artifact"] == {"kind": "configuration", "agent": _agent_material(spec)}
     assert optimize_config["optimizer"]["reflection"]["model"] == "gpt-5.6"
+    assert optimize_config["optimizer"]["diagnosis"] == diagnosis
     assert _envelopes(optimize_config) == [
         EvaluationEnvelope(**optimize_config["search"]),
         EvaluationEnvelope(**optimize_config["promotion"]),
