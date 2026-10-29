@@ -29,6 +29,7 @@ harness:
   image_env: PI_HARNESS_IMAGE
   config:
     timeout: 3600
+    max_turns: 20
     max_tokens: 32768
     system_prompt: >-
       Improve the provided seed program for the stated objective. Return the

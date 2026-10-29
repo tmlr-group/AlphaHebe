@@ -19,6 +19,7 @@ harness:
   image_env: DEEPSEEK_HARNESS_IMAGE
   config:
     timeout: 3600
+    max_turns: 20
     max_tokens: 32768
     system_prompt: >-
       Solve the competitive programming task. Return a complete contest
