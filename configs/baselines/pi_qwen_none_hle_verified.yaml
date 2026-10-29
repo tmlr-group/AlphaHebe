@@ -1,0 +1,48 @@
+# HLE-Verified final-audit arm: unchanged Pi harness + original Qwen3.6-35B-A3B.
+# HLE-Verified keeps its protected final-audit role; optimization and training
+# arms are rejected for this benchmark by the entrypoint itself.
+#
+# Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY (target),
+# HF_TOKEN if the gated dataset requires it;
+# the semantic judge reads its key from the same proposer credential reference.
+#
+# python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
+#   --algorithm none --benchmark hle_verified \
+#   --config configs/baselines/pi_qwen_none_hle_verified.yaml \
+#   --output runs/pi_qwen_none_hle_verified
+
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-none-hle
+
+harness:
+  name: pi
+  image_env: PI_HARNESS_IMAGE
+  config:
+    timeout: 1800
+    max_tokens: 32768
+    system_prompt: >-
+      Answer the question. Reason step by step, then give the final answer
+      exactly in the requested format.
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+
+proposer:
+  # The HLE arm reads only the judge credential reference here. The judge
+  # model and endpoint come from benchmark.scorer_config (judge_model/api_base).
+  api_key_env: OPENAI_API_KEY
+
+benchmark:
+  name: hle_verified
+  config:
+    answer_types: [exactMatch, multipleChoice]
+    max_tasks: 100
+  scorer_config:
+    judge_model: gpt-5-mini
+  timeout_seconds: 14400
+  num_samples: 1
+
+algorithm:
+  name: none

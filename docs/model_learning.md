@@ -7,6 +7,9 @@ For checkpoint-bound multi-turn tool trajectories, see
 [OpenCode SFT](opencode_sft.md) and [on-policy OpenCode GRPO](opencode_grpo.md).
 GRPO defaults to its existing single-turn path; an explicit OpenCode harness
 enables complete multi-turn episodes with native episode-level advantage mapping.
+An explicit `hebe_pi` harness uses the pinned Diana Pi container for native
+multi-turn SFT or GRPO sampling. The trainer still belongs to Apollo/verl;
+Diana owns the tool loop, token capture, grouping and training reward.
 
 The native SFT and GRPO training paths and durable Diana evaluation lifecycle
 have real offline smoke evidence and local regression/clean-install verification.
@@ -47,11 +50,12 @@ earlier baseline implementation, not a substitute for testing these changes.
   dispatches groups; per-task/sample generators avoid shared random state.
 - `integrations/huggingface.py`: verified full safetensors loading, without hub
   downloads, remote code, pickle weights, or implicit adapter merging.
-- `integrations/apollo/sft.py` and `sft_dataset.py`: a single-GPU torchrun entry
-  delegating to Apollo's SFT trainer and its custom dataset hook. Native token
+- `integrations/apollo/sft.py` and `sft_dataset.py`: a torchrun entry (one
+  process per selected GPU) delegating to Apollo's SFT trainer and its custom
+  dataset hook. Native token
   boundaries/loss masks are retained, truncation is rejected. Native file-logger
   metrics establish each completed step.
-- `integrations/apollo/grpo.py`: isolated single-GPU Ray job and strict GRPO
+- `integrations/apollo/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
   configuration. `grpo_runner.py` delegates fit/advantage/loss/update to the pinned
   Apollo trainer, exporting the real actor checkpoint after every update.
 - `integrations/apollo/diana_collector.py` and `diana_sampling.py`: a one-shot
@@ -91,9 +95,11 @@ SFT updates on A800 with the exact pins below, torch 2.6.0+cu124, transformers
 to 2.2663302; maximum actual parameter change was 0.0020014. Both checkpoints
 loaded through fresh Diana processes on separate held-out tasks. Held-out scores
 were both zero: this is execution/correctness evidence, not a quality improvement
-claim. The first SFT adapter is single-GPU, full-weight, text-only self-SFT using
-an explicitly authorized token-native batch from its bound base policy; external
-teacher distillation, adapters and training resume are not claimed.
+claim. The first SFT adapter is a torchrun (multi-GPU capable), full-weight,
+text-only self-SFT using an explicitly authorized token-native batch from its
+bound base policy; optional LoRA adapters merge back into the full-weight
+export on save. External teacher distillation and training resume are not
+claimed.
 
 ## Native GRPO verification
 
@@ -104,7 +110,7 @@ per task. There are no pretrained downloads or paid calls. The tested GRPO
 environment used torch 2.9.0, transformers 4.57.6, vLLM 0.12.0, TensorDict 0.10.0
 and torchdata 0.11.0; this is separate from the tested SFT environment above.
 
-The two-round numerical run on 2026-09-09 established:
+The earlier two-round numerical run on 2026-09-09 established:
 
 - Nondegenerate rewards in every group and 32 nonzero advantage tokens each round.
 - Native actor gradient norms 4.2150 and 5.5375; actual maximum parameter change
@@ -117,12 +123,14 @@ The two-round numerical run on 2026-09-09 established:
 - Round two used the actual round-one saved weights with a new native publication,
   unchanged tokenizer/template identity, then produced a different final checkpoint.
 
-This proves numerical execution, not held-out quality improvement. The production
+This proves numerical execution for the earlier single-turn adapter, not held-out
+quality improvement or the later Pi path. The production
 boundary rejects rollout/old-policy discrepancies above 0.05 log units; this is
-an explicit rejection bound, not a bitwise equivalence claim. The first adapter
-supports full-weight, text-only, one-call samples, complete synchronous groups,
-one GPU, and no KL/reference model. Unsupported multimodal, tool/sandbox, partial
-or stale rollout and training resume paths fail closed.
+an explicit rejection bound, not a bitwise equivalence claim. The default path
+retains the earlier single-turn behavior; `hebe_pi` supports text-only multi-turn
+tool samples and complete synchronous groups on explicitly selected GPUs. It
+does not support partial or stale rollout, a KL/reference model, or training
+resume; unsupported paths fail closed.
 
 The entry point is `python -m alphahebe.integrations.apollo.grpo request.json`;
 the example writes a complete request and resolved configuration. Select an idle
@@ -225,6 +233,12 @@ result = ModelOptimizationController(repository, trainer, evaluator).run("run-00
 For a Conda-based trainer, pass its required `library_path` explicitly; never
 modify global loader settings. Only the selected GPU and a restricted environment
 enter the worker; ambient credentials and PYTHONPATH are not inherited.
+For a memory-constrained multi-GPU run, set
+`training.allocator_strategy: expandable_segments` in the experiment YAML (or
+pass `allocator_strategy="expandable_segments"` to `ApolloTrainingBackend`).
+This records the choice in training identity and sets only
+`PYTORCH_ALLOC_CONF=expandable_segments:True` for the owned worker. The default
+does not set a PyTorch allocator override.
 
 To inspect or export a committed version:
 
@@ -292,9 +306,20 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `6d1be0e1fe3b5235b10554b0ab2ad5fef06e8aae`; its own verl gitlink
-is `74cebc50d424d91a0de967291cf070907c05a47b`. Initialize the optional training
-source with `git submodule update --init --recursive alphaapollo` only when needed.
+Apollo is pinned at `d0fe2ce8af12833c8026bb035e4aaa995efc4d79`; its own verl
+submodule uses the unmodified official v0.9.1 release
+`1876b06d0a3e4e71e06230be10af14492ca8a75b` from
+`https://github.com/verl-project/verl.git`. No personal fork is required.
+The official release preserves full-precision rollout weight synchronization,
+explicit false vLLM CLI settings, and supports NumPy 2. Apollo adapts to the
+release's V0 task-runner extension boundary without switching training pipelines.
+Hebe initializes training models in FP32 to preserve Qwen's RoPE buffers, and
+sets published full-weight export dtype metadata from the actual tensors before
+capturing their identity. Raw trainer evidence is retained unchanged. This
+increases initialization memory; see [the isolated training profile](baselines.md)
+for installation constraints and the distinction between serving and training.
+Initialize the optional training source with
+`git submodule update --init --recursive alphaapollo` only when needed.
 Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
 require private Apollo checkout permission or a second independent verl pin.
 
@@ -312,3 +337,69 @@ next Diana group, and agree with the pinned trainer's group/mask/loss semantics.
 Both paths need durable model lineage, independent promotion, failure cleanup,
 new-process reload/replay, full regression tests and documented runnable examples.
 CI completion is not a gate; self-tests on the final commit are required.
+
+### Native precision selection
+
+Checkpoint-bound Pi and DeepSeek harnesses accept `inference_dtype: float32`
+(default: `bfloat16`). For GRPO this also selects FP32 actor parameters/reductions,
+SDPA on the actor, and FLEX attention with TF32 disabled on the owned vLLM server.
+SFT still uses its separate trainer precision; the field selects its sampling and
+independent evaluation server precision. The resolved harness configuration is
+part of execution/replay identity. Likelihood checks remain mandatory at 0.05.
+FP32 is a precision-validation profile for supported dense models; the Qwen3.5
+Gated DeltaNet Triton inference kernel requires BF16 and cannot use this profile.
+FP32 native GRPO requires full-parameter training: the supported vLLM LoRA
+kernels require FP16/BF16 inputs. This combination is rejected before launching
+the actor/rollout workers. SFT may still train LoRA and serve its merged export.
+Do not infer target-35B or benchmark acceptance from a smaller dense-model smoke.
+
+For the target-35B FP32 logprob discrepancy, see the
+[issue #31 numerical investigation](validation/issue-31-a800-20261013/README.md).
+It includes frozen-token replay and an expert-routing counterfactual; these
+diagnostics do not enable a new training profile or relax the numerical gate.
+
+### Experimental native rollout route replay
+
+The [issue #31 acceptance report](validation/issue-31-route-replay-20261015/README.md)
+records the tested Qwen3.6 FP32 / vLLM 0.19.1 / FSDP2 / A800 TP2 profile,
+two real GRPO rounds, signed PPO clipping analysis, and independent promotion
+evaluation. Its [verified configuration](validation/issue-31-route-replay-20261015/verified-config.yaml)
+uses the default baseline entrypoint with replay explicitly enabled. This is a
+route-conditioned training path; ordinary routing still fails the numerical
+gate in the retained controls. Other precisions, TP layouts and engine versions
+are not certified by that result.
+
+The default baseline entry point accepts `training.replay_rollout_routes: true`
+for the native Qwen3.5/3.6 FP32 full-parameter GRPO investigation. This opt-in
+currently requires vLLM 0.19.1 and `gdn_prefill_backend: torch`; unsupported
+precision/backend combinations are rejected. The default remains disabled.
+
+The live vLLM generation records the top-eight expert IDs for all 40 MoE layers.
+Each private route artifact is bound to the exact Diana task, sample, model call,
+tokens, log probabilities and weight publication, with a SHA-256 digest. The
+actor replays those choices during logprob recomputation, the training forward,
+and gradient-checkpoint recomputation. Router probabilities and expert weights
+remain differentiable. Each subsequent rollout records fresh choices from the
+updated policy; expert selection is not fixed across training rounds.
+
+`integrations/diana/route_capture.py` contains the scoped vLLM 0.19.1 hybrid KV
+route-buffer correction. `integrations/apollo/replay_engine.py` uses verl's
+explicit engine extension point. Neither changes the pinned upstream checkouts.
+Token/call evidence and the differentiable replay operation live in Apollo's
+`_internal/` directory.
+
+The private numeric captures retain both replayed and ordinary actor logprobs
+against the same rollout. The 0.05 gate applies to the replayed, route-conditioned
+probability, while the ordinary actor control shows any remaining natural-routing
+disagreement. Per-rank audit files check coverage of all 40 layers, including
+backward recomputation. Captured routes or passing unit tests alone do not establish
+a successful GRPO update: acceptance also requires actual parameter changes and a
+fresh rollout after weight synchronization.
+
+Container-based EvoX evaluators run through Podman. Hebe retains the pinned
+benchmark's image recipe, evaluator, output parser and train/test mode; it changes
+only the container transport and records the evaluator image ID. The scoring
+container has no network or source-workspace mount. Podman must be available on
+the training worker's `PATH`. Validate actual benchmark scoring before a costly
+GRPO run: identical infrastructure-failure rewards produce zero advantages and
+cannot demonstrate a useful parameter update, even when logprob parity passes.

@@ -301,8 +301,18 @@ def test_reference_free_scorer_is_registered_and_runs_through_diana_runner(
     assert row["ground_truth"] == PRIVATE_GOLD
     assert row["task_metadata"]["private_sentinel"] == PRIVATE_SENTINEL
     assert (output / "runner-run" / "run_manifest.json").exists()
-    traces = list((tmp_path / "scorer-private").rglob("normalized_trace.json"))
-    assert len(traces) == 1
+    measurement = row["metadata"]["reference_free_measurement"]
+    private_row = persisted_row(tmp_path / "scorer-private")
+    trace = (
+        tmp_path
+        / "scorer-private"
+        / measurement["execution_id"]
+        / "judgment"
+        / "artifacts"
+        / private_row["artifact_manifest"]["files"]["normalized_trace"]
+    )
+    assert Path(measurement["trace_ref"]) == trace
+    assert trace.is_file()
 
 
 @pytest.mark.parametrize(

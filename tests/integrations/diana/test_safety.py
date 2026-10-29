@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -122,9 +123,18 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
     assert not list((tmp_path / "private").rglob("request.json"))
     assert pid_file.exists(), "The owned descendant was not started; cleanup was not exercised"
     pid = int(pid_file.read_text())
-    observed = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
-    # A killed orphan can briefly remain as a zombie until its OS reaper runs.
-    assert not observed.stdout.strip() or observed.stdout.strip().startswith("Z"), observed.stdout
+    # SIGKILL delivery to another process is asynchronous. Wait briefly for
+    # termination, while accepting a zombie until its OS reaper collects it.
+    deadline = time.monotonic() + 2
+    while True:
+        observed = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True
+        )
+        state = observed.stdout.strip()
+        if not state or state.startswith("Z") or time.monotonic() >= deadline:
+            break
+        time.sleep(0.02)
+    assert not state or state.startswith("Z"), state
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from alphaapollo.learning.rollout_contract import (
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.apollo.diana_sampling import sample_with_diana
+from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.provenance import implementation_identity, plugin_identity
 from alphahebe.integrations.diana.sampling import project_training_batch
@@ -43,6 +45,8 @@ class DianaCollector:
         prompt_length: int,
         harness=None,
         micro_batch_size=1,
+        world_size=1,
+        replay_rollout_routes=False,
     ):
         self.checkpoint = checkpoint
         self.plan = plan
@@ -52,6 +56,10 @@ class DianaCollector:
         self.prompt_length = prompt_length
         self.harness = harness
         self.micro_batch_size = micro_batch_size
+        if type(world_size) is not int or world_size < 1:
+            raise ValueError("world_size must be a positive integer")
+        self.world_size = world_size
+        self.replay_rollout_routes = replay_rollout_routes
         self.trainer = None
         self.client = None
         self.backend = None
@@ -108,11 +116,19 @@ class DianaCollector:
                 "config": {"sampling_plan": asdict(plan)},
             },
             "output_dir": str(round_output / "diana"),
-            "execution_id": f"grpo-step-{step}",
+            "execution_id": uuid.uuid4().hex,
             "public_metadata_keys": sorted(
                 set(self.envelope.public_metadata_keys) | {"sample_index"}
             ),
         }
+        # Ray preserves frozen tuples/mappings, unlike the JSON subprocess
+        # transport. Give benchmark plugins the same JSON configuration on both
+        # paths, including nested problem lists and scorer options.
+        request["evaluation"] = json.loads(canonical_bytes(request["evaluation"]))
+        if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+            from alphahebe.integrations.diana._internal.native_training import record_execution
+
+            record_execution(round_output, request["execution_id"], settings=self.harness.config)
         # A dedicated one-shot process makes the entire Diana round cancellable,
         # including a scorer that hangs after generation. It never updates weights.
         sampling = ray.remote(num_cpus=1, max_calls=1)(sample_with_diana).remote(
@@ -123,6 +139,7 @@ class DianaCollector:
             publication,
             request,
             self.harness,
+            self.replay_rollout_routes,
         )
         try:
             result = ray.get(sampling, timeout=self.envelope.timeout_seconds)
@@ -130,7 +147,11 @@ class DianaCollector:
             ray.cancel(sampling, force=True)
             raise
         finally:
-            if self.harness is not None:
+            if self.harness is not None and self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+                from alphahebe.integrations.diana._internal.native_training import cleanup_execution
+
+                cleanup_execution(round_output)
+            elif self.harness is not None:
                 from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                 cleanup_worker(round_output)
@@ -153,8 +174,10 @@ class DianaCollector:
             for sample in batch.samples
             for index, turn in enumerate(sample.turns)
         ]
-        if len(indexed_turns) % self.micro_batch_size:
-            raise ValueError("complete multi-turn rows must divide microbatches; no row padding")
+        if len(indexed_turns) % (self.micro_batch_size * self.world_size):
+            raise ValueError(
+                "complete multi-turn rows must divide global microbatches; no row padding"
+            )
         rows = [
             build_rollout_row(
                 prompt_ids=turn.prompt_token_ids,
@@ -188,9 +211,20 @@ class DianaCollector:
                 for sample in batch.samples
             ],
         }
+        route_rows = None
+        if self.replay_rollout_routes:
+            from alphahebe.integrations.apollo._internal.route_evidence import load_route_rows
+
+            route_rows, summary["rollout_routes"] = load_route_rows(
+                round_output / "native-calls",
+                indexed_turns,
+                publication,
+                self.prompt_length,
+                plan.max_new_tokens,
+            )
         (round_output / "identity.json").write_text(json.dumps(summary, indent=2))
         self.rounds.append(summary)
-        return stack_to_dataproto(
+        result = stack_to_dataproto(
             rows,
             provenances=[native_provenance] * len(rows),
             non_tensors={
@@ -209,6 +243,11 @@ class DianaCollector:
                 "data_source": np.array(["alphadiana"] * len(rows), dtype=object),
             },
         )
+        if route_rows is not None:
+            import torch
+
+            result.batch["routed_experts"] = torch.from_numpy(route_rows)
+        return result
 
     def _trajectories(self, batch, groups, native_provenance):
         trajectories = []

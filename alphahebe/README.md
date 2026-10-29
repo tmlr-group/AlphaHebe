@@ -13,6 +13,8 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `control/`: fixed proposal, materialization, comparison, promotion, and durable
   evidence-recording lifecycle.
 - `evidence/`: immutable search feedback and complete execution evidence.
+- `experiments/`: frozen baseline-experiment specifications and the unified
+  none/SFT/GRPO/GEPA/Meta-Harness arm runner behind `scripts/run_baseline.py`.
 - `evidence/diagnosis.py`: evidence-linked observations and testable search hypotheses.
 - `optimizer/`: provider-neutral Agent sessions, bounded tools, and candidate search state.
 - `optimizer/diagnosis.py`, `mutation.py`, `acceptance.py`, `search.py`: the four

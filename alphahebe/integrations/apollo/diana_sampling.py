@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import importlib
 import json
+import threading
 from dataclasses import asdict
+from pathlib import Path
 
 from alphadiana.harness.base import Agent, AgentResponse
 from alphadiana.harness.registry import AgentRegistry
@@ -13,14 +15,36 @@ from alphahebe.integrations.diana.worker import run_request
 from alphahebe.search.model.sampling import TokenTurn
 
 
-def sample_with_diana(client, tokenizer, plan, prompt_length, publication, request, harness=None):
+def sample_with_diana(
+    client,
+    tokenizer,
+    plan,
+    prompt_length,
+    publication,
+    request,
+    harness=None,
+    replay_rollout_routes=False,
+):
     # Load benchmark/scorer plugins before registering the bound harness. The Ray
     # caller uses max_calls=1, so this registry cannot leak into a different round.
     for module in request["imports"]:
         importlib.import_module(module)
 
     if harness is not None:
-        from pathlib import Path
+        if harness.name in {"hebe_pi", "hebe_deepseek"}:
+            _register_live_native(
+                client,
+                tokenizer,
+                plan,
+                prompt_length,
+                publication,
+                request,
+                harness,
+                replay_rollout_routes,
+            )
+            return run_request(request)
+        if harness.name != "hebe_opencode":
+            raise ValueError("unsupported live-token training harness")
 
         from alphahebe.integrations.apollo.opencode_rollout import register_live_opencode
         from alphahebe.integrations.diana.opencode_worker import record_worker
@@ -117,3 +141,72 @@ def sample_with_diana(client, tokenizer, plan, prompt_length, publication, reque
 
     AgentRegistry.register(BoundTokenHarness.name, BoundTokenHarness)
     return run_request(request)
+
+
+def _register_live_native(
+    client,
+    tokenizer,
+    plan,
+    prompt_length,
+    publication,
+    request,
+    harness,
+    replay_rollout_routes=False,
+):
+    """Bind the synchronized token client; Diana still owns the native episode."""
+    from alphahebe.integrations.apollo.opencode_rollout import LiveChatBackend
+    from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
+    from alphahebe.integrations.diana._internal.native_training import (
+        run_episode,
+        validate_task,
+    )
+
+    settings = checkpoint_settings(harness.config)
+    if settings["max_model_len"] < prompt_length + plan.max_new_tokens:
+        raise ValueError("Native context limit is smaller than the training sequence bound")
+    traces = Path(request["output_dir"]).parent / "native-calls"
+    traces.mkdir(mode=0o700, exist_ok=False)
+    backend = LiveChatBackend(
+        client,
+        tokenizer,
+        plan,
+        prompt_length,
+        publication,
+        traces,
+        timeout=settings["timeout"],
+        tool_call_parser=settings.get("tool_call_parser", "hermes"),
+        vllm_version=settings.get("vllm_version", "0.12.0"),
+        replay_rollout_routes=replay_rollout_routes,
+    )
+    lock = threading.Lock()
+
+    class LiveNative(Agent):
+        name = "hebe_training_client"
+        version = "1"
+
+        def setup(self, config):
+            if config != {"sampling_plan": asdict(plan)}:
+                raise ValueError("Diana live harness sampling configuration changed")
+
+        def solve(self, task, sandbox=None):
+            validate_task(task, plan, sandbox)
+            with lock:
+                backend.route_identity = {
+                    "task_id": task.task_id,
+                    "sample_index": task.metadata["sample_index"],
+                }
+                backend.route_turn_index = 0
+                return run_episode(
+                    task,
+                    plan,
+                    settings,
+                    backend,
+                    native_name={"hebe_pi": "pi", "hebe_deepseek": "deepseek_harness"}[
+                        harness.name
+                    ],
+                    execution_id=request["execution_id"],
+                    complete=backend.complete,
+                    publication=publication,
+                )
+
+    AgentRegistry.register(LiveNative.name, LiveNative)

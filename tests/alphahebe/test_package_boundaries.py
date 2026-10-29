@@ -142,6 +142,27 @@ def test_alphahebe_does_not_name_target_native_types_or_combined_modules() -> No
     assert combined_names == []
 
 
+def test_experiments_keeps_apollo_imports_lazy() -> None:
+    """Ordinary evaluation must not require the optional training backend."""
+    experiments_root = _ALPHAHEBE_ROOT / "experiments"
+    violations = []
+    for path in experiments_root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            imported: list[str] = []
+            if isinstance(node, ast.Import):
+                imported.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                imported.append(node.module or "")
+            if any(
+                module == "alphahebe.integrations.apollo"
+                or module.startswith("alphahebe.integrations.apollo.")
+                for module in imported
+            ):
+                violations.append(str(path.relative_to(_ALPHAHEBE_ROOT)))
+    assert violations == []
+
+
 def test_measurement_contracts_do_not_require_optional_diana() -> None:
     script = """
 import importlib.abc

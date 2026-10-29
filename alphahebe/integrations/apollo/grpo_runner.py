@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import shutil
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
+import ray
 import torch
 from alphaapollo.learning.on_policy.task_runner import AlphaApolloTaskRunner
 from alphaapollo.learning.on_policy.trainer import AlphaApolloRayPPOTrainer
@@ -14,11 +15,14 @@ from omegaconf import OmegaConf
 from torch.utils.data import Dataset
 from transformers import AutoTokenizer
 from verl.utils.config import validate_config
+from verl.workers.rollout.vllm_rollout import vllm_async_server
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.apollo.diana_collector import DianaCollector
+from alphahebe.integrations.apollo.export_precision import preserve_export_precision
 from alphahebe.integrations.apollo.grpo_evidence import record_training_boundary
 from alphahebe.integrations.apollo.grpo_rows import episode_advantages
+from alphahebe.integrations.apollo.lora_export import export_lora_checkpoint
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
@@ -38,13 +42,81 @@ class SamplingTaskDataset(Dataset):
         return {"dummy_tensor": torch.zeros(1), "task_id": self.task_ids[index]}
 
 
+class HebeVLLMHttpServer(vllm_async_server.vLLMHttpServer):
+    """Expose an explicit engine close before Ray disposes its server actor."""
+
+    async def launch_server(self, *args, **kwargs):
+        engine = self.config.get("engine_kwargs", {}).get("vllm", {})
+        capture = (
+            engine.get("worker_cls")
+            == "alphahebe.integrations.diana.route_capture.RouteCaptureWorker"
+        )
+        if not capture:
+            return await super().launch_server(*args, **kwargs)
+        if not self.config.enable_rollout_routing_replay or not engine.get(
+            "enable_return_routed_experts"
+        ):
+            raise ValueError("native route capture requires both engine and response flags")
+        # The pinned version guard correctly rejects unpatched 0.19.1. This
+        # explicit worker/scheduler pair fixes both sides of its hybrid buffer.
+        # The engine flag remains enabled; restore the response flag before use.
+        original_config = self.config
+        self.config = replace(original_config, enable_rollout_routing_replay=False)
+        try:
+            return await super().launch_server(*args, **kwargs)
+        finally:
+            self.config = original_config
+
+    async def shutdown_engine(self):
+        engine = getattr(self, "engine", None)
+        if engine is not None:
+            engine.shutdown()
+            self.engine = None
+
+
+class HebeVLLMReplica(vllm_async_server.vLLMReplica):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.server_class = ray.remote(HebeVLLMHttpServer)
+
+
 class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
     def init_workers(self):
-        super().init_workers()
+        # This job runs in its own process. Limit the override to construction;
+        # the pinned verl manager otherwise has no engine-shutdown method.
+        original = vllm_async_server.vLLMReplica
+        vllm_async_server.vLLMReplica = HebeVLLMReplica
+        try:
+            super().init_workers()
+        finally:
+            vllm_async_server.vLLMReplica = original
         self.traj_collector.bind(self)
+
+    def shutdown_rollout_engine(self):
+        manager = getattr(self, "llm_server_manager", None)
+        if manager is not None:
+            ray.get([server.shutdown_engine.remote() for server in manager.server_handles])
 
     def _validate(self, *args, **kwargs):
         raise RuntimeError("independent model evaluation must run through Hebe/Diana")
+
+    def _sync_rollout_weights(self):
+        if self.config.alphahebe.get("replay_rollout_routes", False):
+            # Apollo can synchronize twice without an intervening rollout.
+            # verl's naive transfer requires sleeping replicas so KV cache does
+            # not overlap the actor's temporary full-parameter gathers.
+            self.checkpoint_manager.sleep_replicas()
+        return super()._sync_rollout_weights()
+
+    def _compute_old_log_prob(self, batch):
+        if self.config.alphahebe.get("replay_rollout_routes", False):
+            batch.meta_info["hebe_route_mode"] = "native"
+            try:
+                control, _ = super()._compute_old_log_prob(batch)
+                batch.batch["unreplayed_log_probs"] = control.batch["old_log_probs"]
+            finally:
+                batch.meta_info["hebe_route_mode"] = "replay"
+        return super()._compute_old_log_prob(batch)
 
     def _compute_advantage(self, batch, batch_idx, metrics):
         # Delegate the actual algorithm unchanged; this hook only validates and
@@ -64,6 +136,7 @@ class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
                 batch,
                 self.traj_collector.rounds[-1],
                 self.traj_collector.output / f"numeric-step-{self.global_steps}.npz",
+                max_logprob_error=self.config.alphahebe.get("max_rollout_logprob_error", 0.05),
             )
         )
         return batch
@@ -71,17 +144,26 @@ class DianaGRPOTrainer(AlphaApolloRayPPOTrainer):
     def _save_checkpoint(self):
         super()._save_checkpoint()
         output = self.traj_collector.output
-        original = capture_checkpoint(
+        native_export = (
             output / "checkpoints" / f"global_step_{self.global_steps}" / "actor" / "huggingface"
         )
         baseline = self.traj_collector.checkpoint
         baseline.verify()
         destination = output / "models" / f"step-{self.global_steps}"
+        destination.parent.mkdir(parents=True, exist_ok=True)
         # Export actual native weights with the exact tokenizer used by the live
         # collector. save_pretrained may otherwise rewrite tokenizer metadata.
-        shutil.copytree(original.verify(), destination)
-        for name in set(original.tokenizer_files) | set(original.template_files):
-            (destination / name).unlink()
+        lora = self.config.alphahebe.get("lora")
+        if lora is not None:
+            export_lora_checkpoint(
+                baseline, native_export, destination, task_root=output, lora=tuple(lora)
+            )
+        else:
+            original = capture_checkpoint(native_export)
+            shutil.copytree(original.verify(), destination)
+            preserve_export_precision(destination)
+            for name in set(original.tokenizer_files) | set(original.template_files):
+                (destination / name).unlink()
         for name in set(baseline.tokenizer_files) | set(baseline.template_files):
             target = destination / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -137,6 +219,8 @@ class DianaTaskRunner(AlphaApolloTaskRunner):
             if request.get("harness") is not None
             else None,
             micro_batch_size=request["micro_batch_size"],
+            world_size=config.trainer.n_gpus_per_node * config.trainer.nnodes,
+            replay_rollout_routes=request.get("replay_rollout_routes", False),
         )
         tasks = SamplingTaskDataset(plan.task_ids)
         # Native verl requires a nonempty diagnostic loader even when disabled.
@@ -155,6 +239,9 @@ class DianaTaskRunner(AlphaApolloTaskRunner):
             envs=None,
             val_envs=None,
         )
-        trainer.init_workers()
-        trainer.fit()
+        try:
+            trainer.init_workers()
+            trainer.fit()
+        finally:
+            trainer.shutdown_rollout_engine()
         (collector.output / "rounds.json").write_text(json.dumps(collector.rounds, indent=2))

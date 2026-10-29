@@ -220,6 +220,12 @@ class HLEVerifiedScorer(Scorer):
         self._api_base = str(config.get("api_base", self._api_base)).rstrip("/")
         self._judge_model = str(config.get("judge_model", self._judge_model))
         self._timeout = float(config.get("timeout", self._timeout))
+
+    def _judge(self, task: Any, predicted: str) -> ScoreResult:
+        if not self._api_key:
+            raise RuntimeError(
+                "HLE-Verified semantic grading requires scorer_credential_env={'api_key': ...}"
+            )
         self._semantic_scorer.setup(
             {
                 "api_key": self._api_key,
@@ -229,11 +235,6 @@ class HLEVerifiedScorer(Scorer):
             }
         )
 
-    def _judge(self, task: Any, predicted: str) -> ScoreResult:
-        if not self._api_key:
-            raise RuntimeError(
-                "HLE-Verified semantic grading requires scorer_credential_env={'api_key': ...}"
-            )
         context = json.dumps(
             {
                 "answer_type": task.metadata.get("answer_type", "exactMatch"),

@@ -8,12 +8,12 @@ import pytest
 pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
+from alphahebe.integrations.diana._internal.native_config import validate_settings
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.opencode_training import OpenCodeHarness
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
-from alphahebe.integrations.diana.vllm_server import validate_settings
 from alphahebe.search.model.sampling import SamplingPlan
 
 

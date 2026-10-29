@@ -42,7 +42,21 @@ def setup():
             )
 
     client = Client()
-    backend = LiveChatBackend(client, tokenizer, plan, 4096, "step-1-sync-1")
+    parser = os.environ.get("ALPHAHEBE_TEST_TOOL_CALL_PARSER", "hermes")
+    if parser == "qwen3_coder":
+        client.output = (
+            "<tool_call>\n<function=bash>\n<parameter=command>echo 42</parameter>\n"
+            "</function>\n</tool_call>"
+        )
+    backend = LiveChatBackend(
+        client,
+        tokenizer,
+        plan,
+        4096,
+        "step-1-sync-1",
+        tool_call_parser=parser,
+        vllm_version=os.environ.get("ALPHAHEBE_TEST_VLLM_VERSION", "0.12.0"),
+    )
     capture = NativeCapture(plan, "task", 0, backend.model_name, 4, require_logprobs=True)
     request = {
         "model": backend.model_name,

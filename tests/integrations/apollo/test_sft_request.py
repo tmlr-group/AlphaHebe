@@ -17,7 +17,17 @@ def request():
         "micro_batch_size": 2,
         "max_sequence_length": 64,
         "seed": 0,
+        "lora": None,
     }
+
+
+@pytest.mark.parametrize(
+    "lora",
+    [True, 0, [0, 8], [8], [8, "16"], {"rank": 8, "alpha": 16}],
+)
+def test_invalid_lora_settings_fail_before_runtime(lora):
+    with pytest.raises(ValueError, match="lora"):
+        run_request({**request(), "lora": lora})
 
 
 @pytest.mark.parametrize(
@@ -47,3 +57,26 @@ def test_plain_python_launch_is_rejected(monkeypatch):
     monkeypatch.delenv("RANK", raising=False)
     with pytest.raises(RuntimeError, match="torchrun"):
         run_request(request())
+
+
+def test_global_microbatch_is_checked_before_runtime(monkeypatch):
+    monkeypatch.setenv("RANK", "0")
+    monkeypatch.setenv("WORLD_SIZE", "3")
+    monkeypatch.setenv("TORCHELASTIC_RUN_ID", "fresh-launch")
+    with pytest.raises(ValueError, match="per-GPU microbatches"):
+        run_request(request())
+
+
+def test_late_rank_joins_same_launch_after_sibling_writes(tmp_path):
+    from alphahebe.integrations.apollo.sft import _prepare_output
+
+    output = tmp_path / "training"
+    _prepare_output(output, request(), 0, "launch-one")
+    (output / "batch.rank0.json").write_text("rank zero is already preparing")
+    _prepare_output(output, request(), 1, "launch-one")
+    with pytest.raises(ValueError, match="different launch"):
+        _prepare_output(output, request(), 1, "launch-two")
+    with pytest.raises(ValueError, match="different launch"):
+        _prepare_output(output, {**request(), "seed": 1}, 1, "launch-one")
+    with pytest.raises(ValueError, match="new or empty"):
+        _prepare_output(output, request(), 0, "launch-two")

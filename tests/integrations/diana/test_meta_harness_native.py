@@ -1,4 +1,4 @@
-"""Basic Meta-Harness on actual Pi containers; optional live Codex proposer."""
+"""Native containers with fixture, live Codex or live Qwen source proposals."""
 
 import json
 import os
@@ -15,14 +15,20 @@ from tests.integrations.diana.test_native_harness import IMAGE, load_demo
 
 
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real Pi integration")
-@pytest.mark.parametrize("live_codex", [False, True])
-def test_native_population_search_resume_and_source_free_replay(tmp_path, live_codex):
+@pytest.mark.parametrize("mode", ["fixture", "codex", "structured", "qwen"])
+@pytest.mark.parametrize("harness", ["pi", "deepseek_harness"])
+def test_native_population_search_resume_and_source_free_replay(
+    tmp_path, mode, harness, monkeypatch
+):
+    live_codex = mode == "codex"
     if live_codex and not os.environ.get("ALPHAHEBE_CODEX_SMOKE"):
         pytest.skip("Set ALPHAHEBE_CODEX_SMOKE=1 to spend one bounded Codex proposal")
+    if mode == "qwen" and not os.environ.get("ALPHAHEBE_QWEN_BASE_URL"):
+        pytest.skip("Set ALPHAHEBE_QWEN_BASE_URL and ALPHAHEBE_QWEN_MODEL for a real proposal")
     demo = load_demo()
     source = tmp_path / "source"
     source.mkdir()
-    original = demo.module_source("pi", "BASELINE")
+    original = demo.module_source(harness, "BASELINE")
     (source / "candidate.ts").write_text(original)
     demo.git(source, "init")
     demo.git(source, "add", "candidate.ts")
@@ -74,24 +80,64 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
             assert set(request.population) == {"baseline"}
             return CodeProposal(
                 "baseline",
-                {"candidate.ts": demo.module_source("pi", "CANDIDATE_GOOD")},
+                {"candidate.ts": demo.module_source(harness, "CANDIDATE_GOOD")},
                 "Change marker to satisfy training requirement",
                 {},
             )
 
-    proposer = None if live_codex else FixtureProposer()
+    model_calls = []
+    if mode == "structured":
+        from types import SimpleNamespace
+
+        import openai
+
+        class FixtureModel:
+            def __init__(self, **kwargs):
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+            def close(self):
+                pass
+
+            def create(self, **kwargs):
+                messages = kwargs["messages"]
+                assert "heldout" not in json.dumps(messages)
+                assert "tools" not in kwargs
+                model_calls.append(messages)
+                content = json.dumps(
+                    {
+                        "parent": "baseline",
+                        "files": {"candidate.ts": demo.module_source(harness, "CANDIDATE_GOOD")},
+                        "rationale": "Constructed marker fixture; no model quality claim",
+                    }
+                )
+                return openai.types.chat.ChatCompletion(
+                    id="fixture",
+                    created=0,
+                    model="local",
+                    object="chat.completion",
+                    choices=[
+                        dict(
+                            index=0,
+                            finish_reason="stop",
+                            message=dict(role="assistant", content=content),
+                        )
+                    ],
+                )
+
+        monkeypatch.setattr(openai, "OpenAI", FixtureModel)
+    proposer = FixtureProposer() if mode == "fixture" else None
     output = tmp_path / "run"
     with demo.fixture_server() as (endpoint, requests):
         config = {
             "method": "meta_harness",
-            "max_trials": 2 if live_codex else 3,
+            "max_trials": 3 if mode == "fixture" else 2,
             "artifact": {
                 "kind": "source",
                 "workspace": str(source),
                 "revision": demo.git(source, "rev-parse", "HEAD"),
                 "entrypoint": "candidate.ts",
                 "agent": {
-                    "name": "pi",
+                    "name": harness,
                     "version": "fixture-v1",
                     "config": {
                         "image": IMAGE,
@@ -105,10 +151,11 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
             "search": evaluation("train"),
             "promotion": evaluation("heldout"),
             "optimizer": {
-                "iterations": 1 if live_codex else 2,
-                "objective": "Improve this Pi extension: in session_start write CANDIDATE_GOOD "
-                "to /work/marker.txt. Only candidate.ts may change. "
-                "Keep the extension valid; the evaluator runs externally.",
+                "iterations": 2 if mode == "fixture" else 1,
+                "objective": "This is a constructed integration fixture, not an optimization "
+                "benchmark. Change the marker written to /work/marker.txt to CANDIDATE_GOOD. "
+                "Only candidate.ts may change. Preserve the existing native hook interface "
+                "and exports; the evaluator runs externally.",
                 "proposer": {
                     "model": os.environ.get("ALPHAHEBE_CODEX_MODEL", "gpt-5.6-sol"),
                     "base_url": os.environ.get(
@@ -120,6 +167,24 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
                 },
             },
         }
+        if mode == "structured":
+            config["optimizer"]["proposer"] = {
+                "kind": "structured_chat",
+                "model": "fixture",
+                "base_url": "http://unused/v1",
+                "api_key_env": "FIXTURE_KEY",
+                "timeout_seconds": 30,
+            }
+        if mode == "qwen":
+            config["optimizer"]["proposer"] = {
+                "kind": "structured_chat",
+                "model": os.environ["ALPHAHEBE_QWEN_MODEL"],
+                "base_url": os.environ["ALPHAHEBE_QWEN_BASE_URL"],
+                "api_key_env": "ALPHAHEBE_QWEN_API_KEY",
+                "enable_thinking": False,
+                "max_tokens": 2048,
+                "timeout_seconds": 180,
+            }
         if live_codex and os.environ.get("ALPHAHEBE_CODEX_AUTH_FILE"):
             options = config["optimizer"]["proposer"]
             options.pop("base_url")
@@ -140,6 +205,8 @@ def test_native_population_search_resume_and_source_free_replay(tmp_path, live_c
         assert len(requests) == before
         if proposer:
             assert proposer.calls == 2
+        if mode == "structured":
+            assert len(model_calls) == 1
         replay = subprocess.run(
             [
                 sys.executable,

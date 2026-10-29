@@ -70,6 +70,18 @@ class LocalModelHarness(Agent):
         prompt = self.tokenizer.apply_chat_template(
             messages, tokenize=True, add_generation_prompt=True
         )
+        # transformers 4.x returns a plain id list for tokenize=True; 5.x
+        # returns a BatchEncoding (and may yield tensors). The sampling loop
+        # concatenates ids, so normalize once here.
+        if hasattr(prompt, "keys") and "input_ids" in prompt:
+            prompt = prompt["input_ids"]
+        if hasattr(prompt, "tolist"):
+            prompt = prompt.tolist()
+        if prompt and isinstance(prompt[0], (list, tuple)):
+            if len(prompt) != 1:
+                raise ValueError("chat template must produce exactly one prompt")
+            prompt = prompt[0]
+        prompt = [int(token) for token in prompt]
         if not prompt:
             raise ValueError("chat template produced an empty context")
         seed_material = json.dumps(
@@ -111,18 +123,37 @@ class LocalModelHarness(Agent):
         response, probabilities = [], []
         eos = self.model.generation_config.eos_token_id
         eos_ids = set(eos if isinstance(eos, list) else [eos])
+        device = self.model.device
         with torch.inference_mode():
+            # Incremental decoding with the KV cache: each step forwards only
+            # the new token. The sampled logits sequence is identical to the
+            # full-recompute loop, so seeds, temperatures and outputs match
+            # within floating-point kernel differences - only the quadratic recompute is gone.
+            input_ids = torch.tensor([prompt], dtype=torch.long, device=device)
+            attention_mask = torch.ones_like(input_ids)
+            out = self.model(input_ids=input_ids, attention_mask=attention_mask, use_cache=True)
+            past = out.past_key_values
+            logits = out.logits[0, -1]
             for _ in range(self.plan.max_new_tokens):
-                ids = torch.tensor([prompt + response], dtype=torch.long, device=self.model.device)
-                logits = self.model(
-                    input_ids=ids, attention_mask=torch.ones_like(ids), use_cache=False
-                ).logits[0, -1]
                 log_probs = torch.log_softmax(logits.float() / self.plan.temperature, dim=-1)
                 token = int(torch.multinomial(log_probs.exp(), 1, generator=generator).item())
                 response.append(token)
                 probabilities.append(float(log_probs[token].item()))
                 if token in eos_ids:
                     break
+                input_ids = torch.tensor([[token]], dtype=torch.long, device=device)
+                attention_mask = torch.cat(
+                    [attention_mask, torch.ones((1, 1), dtype=torch.long, device=device)],
+                    dim=1,
+                )
+                out = self.model(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    past_key_values=past,
+                    use_cache=True,
+                )
+                past = out.past_key_values
+                logits = out.logits[0, -1]
         return TokenTurn(tuple(prompt), tuple(response), (1,) * len(response), tuple(probabilities))
 
     def teardown(self) -> None:

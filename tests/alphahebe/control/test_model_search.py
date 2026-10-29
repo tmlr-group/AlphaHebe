@@ -234,6 +234,8 @@ def test_full_diagnose_train_failed_acceptance_revise_and_protect_promotion(pipe
     result = p.run(script)
     assert result.decision.outcome == "promoted"
     assert len(result.training_execution_ids) == 2
+    assert result.incumbent_score == 0.0
+    assert result.candidate_score == 1.0
     assert len(result.candidate_versions) == 2
     first, second = result.candidate_versions
     assert second.parent_version_id == first.version_id

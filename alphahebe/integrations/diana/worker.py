@@ -43,7 +43,7 @@ def run_request(request: dict) -> dict:
             raise ValueError("Scorer credentials may not override configured evaluator fields")
         scorer_config.update(scorer_credentials)
     material = request["agent"]
-    if material["name"] in {"pi", "deepseek_harness"}:
+    if material["name"] in {"pi", "deepseek_harness", "hebe_pi", "hebe_deepseek"}:
         material["config"]["_execution_id"] = request["execution_id"]
     if material["name"] == "hebe_opencode":
         from alphahebe.integrations.diana.opencode_worker import record_worker
@@ -63,6 +63,32 @@ def run_request(request: dict) -> dict:
 
         if AgentRegistry.get("hebe_opencode") is not OpenCodeHarness:
             raise ValueError("hebe_opencode is reserved for the checkpoint-bound adapter")
+    if material["name"] in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.diana.deepseek_training import DeepSeekCheckpointHarness
+        from alphahebe.integrations.diana.model_config import validate_checkpoint_harness
+        from alphahebe.integrations.diana.pi_training import PiCheckpointHarness
+
+        expected = {"hebe_pi": PiCheckpointHarness, "hebe_deepseek": DeepSeekCheckpointHarness}[
+            material["name"]
+        ]
+        if AgentRegistry.get(material["name"]) is not expected:
+            raise ValueError(
+                f"{material['name']} is reserved for the checkpoint-bound native adapter"
+            )
+        validate_checkpoint_harness(expected, material)
+        execution_id = request["execution_id"]
+        if not isinstance(execution_id, str) or not re.fullmatch(r"[0-9a-f]{32}", execution_id):
+            raise ValueError(
+                "Native execution identity must contain exactly 32 lowercase hex digits"
+            )
+        lease = Path(request["output_dir"]).parent / "native-execution.json"
+        expected_lease = {"execution_id": execution_id}
+        if material["config"].get("runtime") == "process":
+            expected_lease.update(
+                runtime="process", process_root=material["config"]["process_root"]
+            )
+        if json.loads(lease.read_text()) != expected_lease:
+            raise ValueError("Native cleanup lease differs from the dispatched execution")
     config = ExperimentConfig(
         **native,
         agent_name=material["name"],
