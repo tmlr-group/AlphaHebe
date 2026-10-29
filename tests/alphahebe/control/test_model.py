@@ -156,6 +156,9 @@ def test_versions_training_and_promotion_are_durable(training_request, tmp_path,
     controller = ModelOptimizationController(repository, trainer, ConstructedEvaluator(score))
     result = controller.run("run", training_request)
     assert result.decision.outcome == outcome
+    assert result.incumbent_score == 0.0
+    assert result.candidate_score == score
+    assert result.training_execution_ids == (result.training_execution_id,)
     assert result.selected_version == (
         result.candidate_versions[-1] if outcome == "promoted" else result.baseline_version
     )
@@ -200,6 +203,8 @@ def test_candidate_evaluation_failure_records_rejection(training_request, tmp_pa
     ).run("run", training_request)
     assert result.decision.outcome == "rejected"
     assert result.selected_version == result.baseline_version
+    assert result.incumbent_score == 0.0
+    assert result.candidate_score is None
 
 
 def test_protected_task_overlap_fails_before_training(training_request, tmp_path):

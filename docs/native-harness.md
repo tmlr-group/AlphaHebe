@@ -1,12 +1,74 @@
 # Native Pi and DeepSeek Harness optimization
 
-Both harnesses execute through the pinned AlphaDiana Runner in **rootless
-Podman**. AlphaHebe retains source/configuration artifacts, search feedback,
+Both harnesses execute through the pinned AlphaDiana Runner. Rootless Podman
+remains the default; trusted host tasks can select `runtime: process` explicitly.
+AlphaHebe retains source/configuration artifacts, search feedback,
 independent promotion and replay history. No Pi or DeepSeek runtime is imported
 by Hebe core. Harbor/TB2 and benchmark-specific patch scoring are outside this
 integration's scope.
 
 ## Runtime preparation
+
+### Host process execution
+
+Use Hebe's PR #15 branch `feat/unified-baseline` with its pinned Diana commit,
+which is published on Diana's `release`. Do not substitute either repository's
+latest `main`, or update the submodule to a floating branch tip.
+
+Fetch the Hebe branch and initialize its exact pins:
+
+```bash
+git fetch origin feat/unified-baseline
+git switch feat/unified-baseline
+git pull --ff-only origin feat/unified-baseline
+git submodule update --init alphadiana
+# Only model training needs Apollo and its pinned verl:
+git submodule update --init --recursive alphaapollo
+python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
+python -m pip install '.[diana,ale-bench,evox-problems,gepa]'
+```
+
+Install the host harnesses separately in caller-owned environments. Use an
+installed Node runtime compatible with Pi (Node 22 or newer for this profile):
+
+```bash
+npm install --prefix /absolute/host/pi --no-audit --no-fund \
+  @earendil-works/pi-coding-agent@0.85.1
+/absolute/sdk-env/bin/python -m pip install \
+  deepseek-harness-sdk==0.1.2rc1 deepseek-harness-runtime-bin==0.1.2rc1
+mkdir -p /absolute/host/processes
+chmod 700 /absolute/host/processes
+```
+
+Keep the existing benchmark, model, endpoint, credentials and algorithm settings.
+For ordinary arms, remove `harness.image`/`harness.image_env` and set:
+
+```yaml
+harness:
+  name: pi
+  config:
+    runtime: process
+    pi_bin: /absolute/host/pi/node_modules/.bin/pi
+    process_root: /absolute/host/processes
+```
+
+For DeepSeek, use `name: deepseek_harness` and replace `pi_bin` with
+`dsh_python: /absolute/sdk-env/bin/python`; never declare both executables.
+For SFT/GRPO, put these same fields in `training.harness_config`, remove its
+`image`, retain `inference_python`, and select `training.harness: hebe_pi` or
+`hebe_deepseek`. Both interpreters must load the same Hebe code and Diana pin.
+
+Run through the existing `scripts/run_baseline.py` entry, with a fresh output per
+arm. See the [process smoke guide](process-smoke-guide.md) for template migration,
+two-step budgets and the benchmark checklist. A process workspace is not an OS
+permission sandbox: the CLI, SDK and tools retain the caller's host permissions.
+Use trusted tasks and candidates. Host dependencies must be versioned and
+recorded; the executable path alone is not a complete dependency fingerprint.
+ALE and individual EvoX verifiers may still require Docker even though the
+harness itself does not. The current custom arithmetic runs do not establish
+official ALE/EvoX/HLE acceptance.
+
+### Podman execution
 
 Install Hebe/Diana as described in the root README, then build the fixed image:
 
@@ -129,8 +191,8 @@ ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
   python -m pytest tests/integrations/diana/test_native_harness.py -q
 ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
   python -m pytest tests -q -rs
-ruff check alphahebe tests examples
-ruff format --check alphahebe tests examples
+ruff check alphahebe tests examples scripts
+ruff format --check alphahebe tests examples scripts
 ```
 
 Without `ALPHADIANA_NATIVE_IMAGE`, real container tests explicitly skip. Delivery

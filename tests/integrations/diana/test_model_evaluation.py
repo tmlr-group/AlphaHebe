@@ -38,7 +38,7 @@ def evaluator_fixture(tmp_path, monkeypatch):
         wrong_policy = False
         wrong_tasks = False
 
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             pass
 
         def _run_material(self, payload, material, *, candidate_id):
@@ -147,6 +147,60 @@ def test_training_execution_cannot_be_replayed_as_protected_evaluation(evaluator
     with pytest.raises(ValueError, match="original protected"):
         evaluator.replay(original.execution_id, idempotency_key="not-allowed")
     assert len(repository.list_executions("run")) == 1
+
+
+def test_model_evaluator_binds_the_configured_runtime(tmp_path):
+    """The evaluator's executor and public identity record the bound runtime."""
+    import json
+
+    from alphahebe.integrations.diana.execution import DianaExecutor
+    from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+    from alphahebe.integrations.diana.provenance import (
+        implementation_identity,
+        verify_runtime,
+    )
+
+    expected = implementation_identity()
+    report = json.dumps(
+        {
+            "runtime": {**verify_runtime(), "runtime": "stub"},
+            "implementation": {**expected, "python": "9.9.stub"},
+            "plugin_code": {},
+        }
+    )
+    interpreter = tmp_path / "venv-python"
+    interpreter.write_text(f"#!/bin/sh\nprintf '%s' {json.dumps(report)}\n")
+    interpreter.chmod(0o755)
+    envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {"problems": [{"id": "heldout", "problem": "p", "answer": "a"}]},
+        }
+    )
+    repository = RunRepository(tmp_path / "history")
+    evaluator = DianaModelEvaluator(
+        repository,
+        tmp_path / "evaluation",
+        envelope,
+        task_ids=("heldout",),
+        max_new_tokens=8,
+        python=interpreter,
+        gpu="3",
+        library_path="/opt/model-libs",
+    )
+    assert isinstance(evaluator.executor, DianaExecutor)
+    assert evaluator.executor.python == interpreter.absolute()
+    assert evaluator.executor.gpu == "3"
+    assert evaluator.executor.library_path == "/opt/model-libs"
+    assert evaluator.public_identity["model_runtime"] == {
+        "python": str(interpreter),
+        "gpu": "3",
+        "library_path": "/opt/model-libs",
+    }
+    assert evaluator.executor.identity["implementation"]["python"] == "9.9.stub"
+    assert evaluator.executor.runtime["commit"] == verify_runtime()["commit"]
+    assert evaluator.executor.identity["implementation"]["code_digest"] == expected["code_digest"]
 
 
 def test_search_projection_is_explicit_detached_and_identity_bound(evaluator_fixture, tmp_path):

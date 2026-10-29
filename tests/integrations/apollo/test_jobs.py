@@ -91,6 +91,37 @@ def test_native_failure_is_not_a_completed_result(tmp_path, monkeypatch):
         backend.train(request, job_id="failed-job")
 
 
+def test_explicit_allocator_strategy_reaches_training_child(tmp_path, monkeypatch):
+    request, backend = request_and_backend(tmp_path)
+    backend.allocator_strategy = "expandable_segments"
+    observed = {}
+
+    def spawn(args, **kwargs):
+        observed.update(kwargs["env"])
+        return SimpleNamespace(pid=123, wait=lambda **k: 1, poll=lambda: 1)
+
+    monkeypatch.setenv("PRIVATE_TOKEN", "must-not-leak")
+    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
+    monkeypatch.setattr(jobs.os, "killpg", lambda *args: None)
+    with pytest.raises(RuntimeError, match="failed"):
+        backend.train(request, job_id="allocator-test")
+    assert observed["PYTORCH_ALLOC_CONF"] == "expandable_segments:True"
+    assert "PRIVATE_TOKEN" not in observed
+    assert backend.public_identity["allocator_strategy"] == "expandable_segments"
+
+
+def test_rejects_unknown_allocator_strategy(tmp_path):
+    _, backend = request_and_backend(tmp_path)
+    with pytest.raises(ValueError, match="allocator strategy"):
+        jobs.ApolloTrainingBackend(
+            backend.python,
+            backend.root,
+            backend.envelope,
+            gpu="0",
+            allocator_strategy="unknown",
+        )
+
+
 def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeypatch):
     from alphahebe.integrations.diana import opencode_worker
 
@@ -166,6 +197,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
         ),
     )
     monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker, "preflight_training", lambda _, **kwargs: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *args, **kwargs: batch)
     monkeypatch.setattr(
         job_worker.subprocess, "run", lambda *args, **kwargs: pytest.fail("trainer must not launch")
@@ -225,6 +257,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     clock = iter((10.0, 12.5))
     monkeypatch.setattr(job_worker, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker, "preflight_training", lambda _, **kwargs: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *a, **k: batch)
 
     def native_result():
@@ -300,6 +333,38 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
             assert receipt["selection"]["selected_count"] == 1
 
 
+def test_dependency_preflight_failure_does_not_start_sampling(tmp_path, monkeypatch):
+    from alphahebe.integrations.apollo import job_worker, provenance
+
+    request, backend = request_and_backend(tmp_path)
+    output = tmp_path / "preflight-job"
+    output.mkdir()
+    monkeypatch.chdir(output)
+    monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+
+    def broken_import(name):
+        raise ImportError("FlashAttention built against a different Torch")
+
+    monkeypatch.setattr(provenance, "import_module", broken_import)
+    monkeypatch.setattr(
+        job_worker.DianaTrainingSampler,
+        "sample",
+        lambda *a, **k: pytest.fail("sampling must not start with a broken trainer"),
+    )
+    with pytest.raises(RuntimeError, match="before sampling"):
+        job_worker.run_job(
+            {
+                "schema": "alphahebe.training-job.v2",
+                "job_id": "preflight-test",
+                "request": asdict(request),
+                "training_envelope": asdict(backend.envelope),
+                "output_dir": str(output),
+                "harness": asdict(backend.harness),
+            }
+        )
+    assert not list(output.iterdir())
+
+
 def test_recipe_compatibility_preflight_never_starts_a_job(tmp_path, monkeypatch):
     request, backend = request_and_backend(tmp_path)
     monkeypatch.setattr(
@@ -307,6 +372,18 @@ def test_recipe_compatibility_preflight_never_starts_a_job(tmp_path, monkeypatch
     )
     backend.validate_request(request)
     incompatible = replace(request, algorithm="grpo", data_selection=None)
-    with pytest.raises(ValueError, match="GRPO supports only"):
+    with pytest.raises(ValueError, match="supported native-token"):
         backend.validate_request(incompatible)
+    assert not backend.root.exists()
+
+
+@pytest.mark.parametrize("harness_name", ["hebe_opencode", "hebe_pi", "hebe_deepseek"])
+def test_grpo_native_harness_preflight_never_starts_a_job(tmp_path, monkeypatch, harness_name):
+    request, backend = request_and_backend(tmp_path)
+    request = replace(request, algorithm="grpo", data_selection=None)
+    backend.harness = ModelHarnessConfig(harness_name)
+    monkeypatch.setattr(
+        jobs.subprocess, "Popen", lambda *a, **k: pytest.fail("Unexpected dispatch")
+    )
+    backend.validate_request(request)
     assert not backend.root.exists()

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -632,3 +633,282 @@ def test_exhausted_hle_judge_failure_invalidates_private_evidence(
     assert record["error"]["error_type"] == "hle_judge_unavailable"
     assert record["metadata"]["hle_judge"]["valid_evaluation"] is False
     assert "502" in record["metadata"]["hle_judge"]["error"]
+
+
+def _stub_worker_interpreter(path, *, commit=None, code_digest=None, python="9.9.stub"):
+    """An executable answering the identity probe like a foreign worker env.
+
+    Defaults keep the invoking package's Diana pin and Hebe implementation
+    contract while differing in Python version - the legitimate
+    cross-environment case; override ``commit``/``code_digest`` to simulate
+    a stale worker installation.
+    """
+    import json as _json
+
+    from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
+
+    expected = implementation_identity()
+    report = _json.dumps(
+        {
+            "runtime": {
+                "commit": commit if commit is not None else verify_runtime()["commit"],
+                "package": "alphadiana",
+                "runtime": "stub",
+            },
+            "implementation": {
+                "package": expected["package"],
+                "version": expected["version"],
+                "code_digest": code_digest if code_digest is not None else expected["code_digest"],
+                "python": python,
+                "dependencies": {},
+            },
+            "plugin_code": {},
+        }
+    )
+    path.write_text(f"#!/bin/sh\nprintf '%s' {_json.dumps(report)}\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
+    """Protected evaluation launches the configured interpreter and GPU scope.
+
+    With the parent confined to GPU 7 and the executor configured for GPU 3,
+    the worker command must use the bound interpreter, GPU 3 and the
+    configured library path — never the parent runtime or inherited device.
+    """
+    import alphahebe.integrations.diana.execution as execution_module
+    from alphahebe.artifacts import ArtifactPayload
+
+    interpreter = _stub_worker_interpreter(tmp_path / "venv-python")
+    executor = DianaExecutor(
+        tmp_path / "bound", envelope(), python=interpreter, gpu="3", library_path="/opt/model-libs"
+    )
+    assert executor.identity["launch"] == {
+        "python": str(interpreter),
+        "gpu": "3",
+        "library_path": "/opt/model-libs",
+    }
+    assert executor.identity["implementation"]["python"] == "9.9.stub"
+    assert executor.identity["runtime"] == executor.runtime
+
+    captured = {}
+
+    def fake_popen(argv, **kwargs):
+        captured["argv"] = list(argv)
+        captured["env"] = dict(kwargs["env"])
+        captured["request"] = json.loads(Path(argv[3]).read_text())
+        raise RuntimeError("launch-probe")
+
+    monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
+    payload = ArtifactPayload(
+        b"probe",
+        artifact_kind="agent-config",
+        provider="test",
+        media_type="application/json",
+        schema_version="1",
+        codec="diana",
+        codec_version="1",
+    )
+    evidence, result = executor._run_material(
+        payload, {"name": "probe-agent", "config": {}}, candidate_id="probe"
+    )
+    assert evidence.status == "failed"
+    assert result is None
+    assert captured["argv"][:3] == [
+        str(interpreter),
+        "-m",
+        "alphahebe.integrations.diana.worker",
+    ]
+    assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "3"
+    assert captured["env"]["LD_LIBRARY_PATH"] == "/opt/model-libs"
+    # The request the worker validates itself against carries the identity the
+    # configured (stub) environment reported, not the parent's.
+    assert captured["request"]["implementation"]["python"] == "9.9.stub"
+    assert captured["request"]["plugin_code"] == {}
+
+
+def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch):
+    """Without a configured runtime the parent interpreter and GPU stay."""
+    import alphahebe.integrations.diana.execution as execution_module
+    from alphahebe.artifacts import ArtifactPayload
+
+    executor = DianaExecutor(tmp_path / "default", envelope())
+    assert executor.python is None and executor.gpu is None
+    captured = {}
+
+    def fake_popen(argv, **kwargs):
+        captured["argv"] = list(argv)
+        captured["env"] = dict(kwargs["env"])
+        raise RuntimeError("launch-probe")
+
+    monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "5")
+    payload = ArtifactPayload(
+        b"probe",
+        artifact_kind="agent-config",
+        provider="test",
+        media_type="application/json",
+        schema_version="1",
+        codec="diana",
+        codec_version="1",
+    )
+    evidence, _ = executor._run_material(
+        payload, {"name": "probe-agent", "config": {}}, candidate_id="probe"
+    )
+    assert evidence.status == "failed"
+    assert captured["argv"][0] == sys.executable
+    assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "5"
+    assert "LD_LIBRARY_PATH" not in captured["env"]
+
+
+def test_executor_rejects_invalid_runtime_selection(tmp_path):
+    with pytest.raises(ValueError, match="installed executable"):
+        DianaExecutor(tmp_path / "missing-python", envelope(), python=tmp_path / "absent")
+    with pytest.raises(ValueError, match="physical GPU indices"):
+        DianaExecutor(tmp_path / "bad-gpu", envelope(), gpu="all")
+    with pytest.raises(ValueError, match="physical GPU indices"):
+        DianaExecutor(tmp_path / "dup-gpu", envelope(), gpu="3,3")
+
+
+def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path):
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    executor = DianaExecutor(tmp_path / "x", envelope(), python=None, gpu="5")
+    env = executor._launch_environment()
+    assert env["HTTP_PROXY"] == "http://proxy.example:3128"
+    for name in ("NO_PROXY", "no_proxy"):
+        assert set(env[name].split(",")) >= {"localhost", "127.0.0.1", "::1"}
+
+
+def test_hle_dataset_token_reaches_only_hle_execution_worker(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_TOKEN", "private-dataset-token")
+    hle = DianaExecutor(
+        tmp_path / "hle",
+        EvaluationEnvelope({"benchmark_name": "hle_verified", "scorer_name": "hle_verified"}),
+    )
+    assert "HF_TOKEN" not in hle._launch_environment()
+    assert hle._launch_environment(for_execution=True)["HF_TOKEN"] == "private-dataset-token"
+    other = DianaExecutor(tmp_path / "other", envelope())
+    assert "HF_TOKEN" not in other._launch_environment(for_execution=True)
+
+
+def test_executor_identity_comes_from_the_configured_environment(tmp_path):
+    """A configured interpreter's own report is the frozen identity, so the
+    worker handshake matches across distinct parent/worker environments."""
+    from alphahebe.integrations.diana.provenance import (
+        implementation_identity,
+        verify_runtime,
+    )
+
+    interpreter = _stub_worker_interpreter(tmp_path / "venv-python")
+    executor = DianaExecutor(tmp_path / "cross-env", envelope(), python=interpreter)
+    assert executor.identity["implementation"]["python"] == "9.9.stub"
+    assert executor.identity["implementation"]["python"] != implementation_identity()["python"]
+    assert executor.identity["plugin_code"] == {}
+    assert executor.runtime["package"] == "alphadiana"
+    assert executor.runtime["commit"] == verify_runtime()["commit"]
+
+
+def test_executor_preflight_rejects_a_broken_configured_interpreter(tmp_path):
+    broken = tmp_path / "broken-python"
+    broken.write_text("#!/bin/sh\necho 'traceback of doom' >&2\nexit 3\n")
+    broken.chmod(0o755)
+    with pytest.raises(ValueError, match="traceback of doom"):
+        DianaExecutor(tmp_path / "broken", envelope(), python=broken)
+
+    garbage = tmp_path / "garbage-python"
+    garbage.write_text("#!/bin/sh\nprintf 'not-json'\n")
+    garbage.chmod(0o755)
+    with pytest.raises(ValueError, match="unusable worker identity"):
+        DianaExecutor(tmp_path / "garbage", envelope(), python=garbage)
+
+
+def test_worker_still_rejects_a_stale_recorded_identity():
+    """The provenance check itself must stay strict across environments."""
+    from alphahebe.integrations.diana import worker
+    from alphahebe.integrations.diana.provenance import implementation_identity, plugin_identity
+
+    request = {
+        "implementation": {**implementation_identity(), "python": "0.0.0-foreign"},
+        "plugin_code": plugin_identity(()),
+        "imports": [],
+    }
+    with pytest.raises(RuntimeError, match="identity was recorded"):
+        worker.run_request(request)
+
+
+def test_executor_rejects_a_stale_worker_installation(tmp_path):
+    """A foreign Diana pin or Hebe build in the configured environment is a
+    preflight failure even though the child validates against itself."""
+    stale_pin = _stub_worker_interpreter(tmp_path / "stale-pin", commit="a3fb5a11" + "0" * 32)
+    with pytest.raises(ValueError, match="supported submodule pin"):
+        DianaExecutor(tmp_path / "stale-pin-out", envelope(), python=stale_pin)
+
+    stale_hebe = _stub_worker_interpreter(tmp_path / "stale-hebe", code_digest="f" * 64)
+    with pytest.raises(ValueError, match="different Hebe implementation"):
+        DianaExecutor(tmp_path / "stale-hebe-out", envelope(), python=stale_hebe)
+
+
+def test_executor_probes_from_the_neutral_executor_root(tmp_path, monkeypatch):
+    """The probe must resolve imports from the executor's private root, not
+    the caller's working directory (which can shadow an installed package
+    with a source checkout)."""
+    import subprocess as subprocess_module
+
+    import alphahebe.integrations.diana.execution as execution_module
+    from alphahebe.integrations.diana.provenance import (
+        implementation_identity,
+        verify_runtime,
+    )
+
+    captured = {}
+    real_run = execution_module.subprocess.run
+
+    def fake_run(argv, **kwargs):
+        if "-c" not in argv or "implementation_identity" not in str(argv[argv.index("-c") + 1]):
+            return real_run(argv, **kwargs)
+        captured["cwd"] = kwargs.get("cwd")
+        captured["env"] = dict(kwargs["env"])
+        report = json.dumps(
+            {
+                "runtime": verify_runtime(),
+                "implementation": implementation_identity(),
+                "plugin_code": {},
+            }
+        )
+        return subprocess_module.CompletedProcess(argv, 0, stdout=report, stderr="")
+
+    monkeypatch.setattr(execution_module.subprocess, "run", fake_run)
+    interpreter = tmp_path / "venv-python"
+    interpreter.write_text("#!/bin/sh\ntrue\n")
+    interpreter.chmod(0o755)
+    executor = DianaExecutor(tmp_path / "neutral", envelope(), python=interpreter)
+    assert captured["cwd"] == executor.root
+    assert captured["cwd"] != Path.cwd()
+    assert captured["env"]["PATH"]
+
+
+def test_executor_probe_executes_under_a_real_interpreter(tmp_path):
+    """The probe program itself must run: a syntax or import mistake in
+    _IDENTITY_PROBE would otherwise ship green behind echo-stub tests."""
+    import sys as _sys
+
+    from alphahebe.integrations.diana.provenance import (
+        implementation_identity,
+        verify_runtime,
+    )
+
+    executor = DianaExecutor(tmp_path / "real-probe", envelope(), python=_sys.executable)
+    assert executor.identity["implementation"] == implementation_identity()
+    assert executor.identity["runtime"] == verify_runtime()
+
+
+def test_executor_preflight_cleans_up_a_freshly_created_root(tmp_path):
+    stale = _stub_worker_interpreter(tmp_path / "stale", commit="dead" * 10)
+    root = tmp_path / "fresh-root"
+    with pytest.raises(ValueError, match="supported submodule pin"):
+        DianaExecutor(root, envelope(), python=stale)
+    assert not root.exists()

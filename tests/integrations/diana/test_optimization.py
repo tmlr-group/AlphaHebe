@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import subprocess
 import sys
 
@@ -299,6 +300,342 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     assert repository.list_executions("gepa") == executions
     assert all(p.read_bytes() == saved for p, saved in journals.items())
     assert json.loads((output / "private/search-result.json").read_text()) == checkpoint
+
+
+def ale_configuration(
+    search_mode, promotion_mode, *, search_problems=None, promotion_problems=None
+):
+    def evaluation(mode, problems):
+        return {
+            "configuration": {
+                "benchmark_name": "ale_bench",
+                "scorer_name": "ale_bench",
+                "benchmark_config": {
+                    "lite_version": True,
+                    "problem_ids": problems or ["ahc027"],
+                    "code_language": "cpp20",
+                },
+                "scorer_config": {"evaluation_mode": mode},
+            },
+            "imports": ("alphahebe.integrations.diana.benchmarks.ale_bench",),
+        }
+
+    return {
+        "search": evaluation(search_mode, search_problems),
+        "promotion": evaluation(promotion_mode, promotion_problems),
+    }
+
+
+def evox_configuration(search_mode, promotion_mode):
+    def evaluation(mode):
+        return {
+            "configuration": {
+                "benchmark_name": "evox_problems",
+                "scorer_name": "evox_problems",
+                "benchmark_config": {
+                    "repository_path": "/opt/skydiscover",
+                    "revision": "700711ec4c37d0be677456f66d38461310c0bcf8",
+                    "problems": [
+                        {
+                            "id": "third_autocorr_ineq",
+                            "path": "benchmarks/math/third_autocorr_ineq",
+                            "mode": mode,
+                        }
+                    ],
+                },
+            },
+            "imports": ("alphahebe.integrations.diana.benchmarks.evox_problems",),
+        }
+
+    return {"search": evaluation(search_mode), "promotion": evaluation(promotion_mode)}
+
+
+def test_ale_bench_split_accepts_public_search_and_private_promotion():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    search, promotion = _envelopes(ale_configuration("public", "private"))
+    assert search.configuration["scorer_config"]["evaluation_mode"] == "public"
+    assert promotion.configuration["scorer_config"]["evaluation_mode"] == "private"
+
+
+def test_ale_bench_split_rejects_matching_modes_and_problem_drift():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    with pytest.raises(ValueError, match="public-seed search"):
+        _envelopes(ale_configuration("public", "public"))
+    with pytest.raises(ValueError, match="same problem set"):
+        _envelopes(
+            ale_configuration(
+                "public", "private", promotion_problems=["ahc026"], search_problems=["ahc027"]
+            )
+        )
+
+
+def test_evox_split_requires_train_test_modes_on_one_pinned_checkout():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    search, promotion = _envelopes(evox_configuration("train", "test"))
+    assert search.configuration["benchmark_config"]["problems"][0]["mode"] == "train"
+    with pytest.raises(ValueError, match="train-mode search"):
+        _envelopes(evox_configuration("test", "test"))
+    drifted = evox_configuration("train", "test")
+    drifted["promotion"]["configuration"]["benchmark_config"]["revision"] = "0" * 40
+    with pytest.raises(ValueError, match="pinned checkout"):
+        _envelopes(drifted)
+
+
+def test_hle_verified_cannot_drive_optimization():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"]["benchmark_name"] = "hle_verified"
+        config[authority]["configuration"]["scorer_name"] = "hle_verified"
+    with pytest.raises(ValueError, match="final-audit"):
+        _envelopes(config)
+
+
+def test_search_and_promotion_must_share_one_benchmark_family():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    config["promotion"]["configuration"]["benchmark_name"] = "evox_problems"
+    with pytest.raises(ValueError, match="same benchmark family"):
+        _envelopes(config)
+
+
+def test_optimizer_option_fields_match_experiments_specification_validation():
+    from alphahebe.experiments.config import _OPTIMIZER_KEYS
+    from alphahebe.integrations.diana.optimize import OPTIMIZER_OPTION_FIELDS
+
+    assert _OPTIMIZER_KEYS == {key: set(OPTIMIZER_OPTION_FIELDS[key]) for key in _OPTIMIZER_KEYS}
+
+
+def test_split_validators_reject_missing_configuration_sections_with_value_errors():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"].pop("benchmark_config", None)
+    with pytest.raises(ValueError, match="benchmark_config"):
+        _envelopes(config)
+    config = ale_configuration("public", "private")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"]["benchmark_name"] = "evox_problems"
+        config[authority]["configuration"]["scorer_name"] = "evox_problems"
+        config[authority]["configuration"]["benchmark_config"] = {
+            "repository_path": "/opt/skydiscover",
+            "revision": "0" * 40,
+        }
+    with pytest.raises(ValueError, match="problems list"):
+        _envelopes(config)
+
+
+def test_evox_split_rejects_config_drift_and_duplicate_ids():
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = evox_configuration("train", "test")
+    config["search"]["configuration"]["benchmark_config"]["max_source_chars"] = 100
+    with pytest.raises(ValueError, match="same problem definitions"):
+        _envelopes(config)
+    config = evox_configuration("train", "test")
+    for authority in ("search", "promotion"):
+        config[authority]["configuration"]["benchmark_config"]["problems"].append(
+            {
+                "id": "third_autocorr_ineq",
+                "path": "benchmarks/math/third_autocorr_ineq",
+                "mode": "train" if authority == "search" else "test",
+            }
+        )
+    with pytest.raises(ValueError, match="repeats within one envelope"):
+        _envelopes(config)
+
+
+@pytest.mark.parametrize("scorer_config", [None, "public", ["public"], 5])
+def test_ale_split_rejects_non_mapping_scorer_config_with_value_error(scorer_config):
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    config = ale_configuration("public", "private")
+    config["search"]["configuration"]["scorer_config"] = scorer_config
+    with pytest.raises(ValueError, match="mapping scorer_config"):
+        _envelopes(config)
+
+
+@pytest.mark.parametrize("run_id", ["pi-qwen-gepa-ale", "aflow", "meta_harness"])
+def test_labeled_run_dispatches_on_method_and_labels_the_repository(
+    tmp_path, model_endpoint, run_id
+):
+    pytest.importorskip("gepa")
+    endpoint, _requests = model_endpoint
+    config = configuration(endpoint)
+    config["run_id"] = run_id
+    output = tmp_path / "labeled-run"
+    result = run(config, output, reflection=Reflection())
+    assert result["run_id"] == run_id
+    snapshot = json.loads((output / "private/search-result.json").read_text())
+    assert snapshot["method"] == "gepa" and snapshot["run_id"] == run_id
+    repository = RunRepository(output / "history")
+    assert repository.list_executions(run_id)
+    assert not repository.list_executions("gepa")
+    assert run(config, output, resume=True, reflection=Reflection()) == result
+
+
+def test_rejected_resume_writes_no_ghost_run(tmp_path):
+    output = tmp_path / "run"
+    (output / "private").mkdir(parents=True)
+    (output / "private" / "history-access").write_text("test-token")
+    repository = RunRepository(output / "history", protected_access_token="test-token")
+    repository.create_run("gepa", {"seed": True})
+    (output / "private" / "baseline.json").write_text('{"version": "seed"}')
+    for journal in ("search", "promotion", "method"):
+        (output / "private" / f"{journal}-calls.json").write_text("{}")
+    config = configuration("http://unused")
+    config["run_id"] = "flipped-identity-label"
+    with pytest.raises(ValueError, match="not found"):
+        run(config, output, resume=True, reflection=Reflection())
+    reopened = RunRepository(output / "history", protected_access_token="test-token")
+    assert reopened.get_run("gepa").run_id == "gepa"
+    with pytest.raises(Exception, match="unknown run"):
+        reopened.get_run("flipped-identity-label")
+
+
+def test_resume_without_history_rejects_before_any_file_creation(tmp_path):
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    with pytest.raises(FileNotFoundError, match="existing run history"):
+        run(configuration("http://unused"), bare, resume=True, reflection=Reflection())
+    assert list(bare.iterdir()) == []
+    tokened = tmp_path / "tokened"
+    (tokened / "private").mkdir(parents=True)
+    (tokened / "private" / "history-access").write_text("test-token")
+    with pytest.raises(FileNotFoundError, match="existing run history"):
+        run(configuration("http://unused"), tokened, resume=True, reflection=Reflection())
+    assert [path.name for path in tokened.iterdir()] == ["private"]
+    tokenless = tmp_path / "tokenless"
+    (tokenless / "history").mkdir(parents=True)
+    (tokenless / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    with pytest.raises(FileNotFoundError, match="access token"):
+        run(configuration("http://unused"), tokenless, resume=True, reflection=Reflection())
+    assert [path.name for path in tokenless.iterdir()] == ["history"]
+    baselineless = tmp_path / "baselineless"
+    (baselineless / "history").mkdir(parents=True)
+    (baselineless / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (baselineless / "private").mkdir()
+    (baselineless / "private" / "history-access").write_text("test-token")
+    with pytest.raises(FileNotFoundError, match="baseline record"):
+        run(configuration("http://unused"), baselineless, resume=True, reflection=Reflection())
+    assert sorted(path.name for path in baselineless.iterdir()) == ["history", "private"]
+    journalless = tmp_path / "journalless"
+    (journalless / "history").mkdir(parents=True)
+    (journalless / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (journalless / "private").mkdir()
+    (journalless / "private" / "history-access").write_text("test-token")
+    (journalless / "private" / "baseline.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="call journals"):
+        run(configuration("http://unused"), journalless, resume=True, reflection=Reflection())
+    assert sorted(path.name for path in journalless.iterdir()) == ["history", "private"]
+    aliased = tmp_path / "aliased"
+    aliased.mkdir()
+    (aliased / "history").symlink_to(journalless / "history")
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), aliased, resume=True, reflection=Reflection())
+    assert [path.name for path in aliased.iterdir()] == ["history"]
+    subcontainer = tmp_path / "subcontainer"
+    (subcontainer / "history").mkdir(parents=True)
+    (subcontainer / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (subcontainer / "private").mkdir()
+    (subcontainer / "private" / "history-access").write_text("test-token")
+    (subcontainer / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (subcontainer / "private" / f"{journal}-calls.json").write_text("{}")
+    victim = tmp_path / "victim-evidence"
+    victim.mkdir()
+    (subcontainer / "private" / "promotion").symlink_to(victim)
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), subcontainer, resume=True, reflection=Reflection())
+    assert list(victim.iterdir()) == []
+    deviant = tmp_path / "deviant"
+    (deviant / "history").mkdir(parents=True)
+    (deviant / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (deviant / "private").mkdir()
+    (deviant / "private" / "history-access").write_text("test-token")
+    (deviant / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (deviant / "private" / f"{journal}-calls.json").write_text("{}")
+    (deviant / "summary.json").mkdir()
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), deviant, resume=True, reflection=Reflection())
+    unsearchable = tmp_path / "unsearchable"
+    (unsearchable / "history").mkdir(parents=True)
+    (unsearchable / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (unsearchable / "private").mkdir()
+    (unsearchable / "private" / "history-access").write_text("test-token")
+    (unsearchable / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (unsearchable / "private" / f"{journal}-calls.json").write_text("{}")
+    os.chmod(unsearchable / "history", 0o600)
+    try:
+        with pytest.raises(FileNotFoundError, match="original output tree"):
+            run(
+                configuration("http://unused"),
+                unsearchable,
+                resume=True,
+                reflection=Reflection(),
+            )
+    finally:
+        os.chmod(unsearchable / "history", 0o755)
+    shared = tmp_path / "shared-inode"
+    (shared / "history").mkdir(parents=True)
+    (shared / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (shared / "private").mkdir()
+    (shared / "private" / "history-access").write_text("test-token")
+    (shared / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (shared / "private" / f"{journal}-calls.json").write_text("{}")
+    twin = tmp_path / "hardlink-twin"
+    (twin / "history").mkdir(parents=True)
+    os.link(shared / "history" / "run.sqlite3", twin / "history" / "run.sqlite3")
+    (twin / "private").mkdir()
+    (twin / "private" / "history-access").write_text("test-token")
+    (twin / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (twin / "private" / f"{journal}-calls.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="original output tree"):
+        run(configuration("http://unused"), twin, resume=True, reflection=Reflection())
+    unlistable = tmp_path / "unlistable"
+    (unlistable / "history").mkdir(parents=True)
+    (unlistable / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (unlistable / "private").mkdir()
+    (unlistable / "private" / "history-access").write_text("test-token")
+    (unlistable / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (unlistable / "private" / f"{journal}-calls.json").write_text("{}")
+    hidden_victim = tmp_path / "hidden-victim"
+    hidden_victim.mkdir()
+    (unlistable / "history" / "blobs").symlink_to(hidden_victim)
+    os.chmod(unlistable / "history", 0o300)
+    try:
+        with pytest.raises(FileNotFoundError, match="original output tree"):
+            run(
+                configuration("http://unused"),
+                unlistable,
+                resume=True,
+                reflection=Reflection(),
+            )
+        assert list(hidden_victim.iterdir()) == []
+    finally:
+        os.chmod(unlistable / "history", 0o755)
+    locked = tmp_path / "fifo-locked"
+    (locked / "history").mkdir(parents=True)
+    (locked / "history" / "run.sqlite3").write_bytes(b"placeholder")
+    (locked / "private").mkdir()
+    (locked / "private" / "history-access").write_text("test-token")
+    (locked / "private" / "baseline.json").write_text("{}")
+    for journal in ("search", "promotion", "method"):
+        (locked / "private" / f"{journal}-calls.json").write_text("{}")
+    os.mkfifo(locked / ".lock")
+    with pytest.raises(RuntimeError, match="not a regular file"):
+        run(configuration("http://unused"), locked, resume=True, reflection=Reflection())
 
 
 def test_failed_reflection_stops_before_any_more_solver_executions(tmp_path, model_endpoint):

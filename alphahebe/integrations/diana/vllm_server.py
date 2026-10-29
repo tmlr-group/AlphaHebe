@@ -1,4 +1,4 @@
-"""An owned, offline vLLM process bound to one verified checkpoint (SFT only)."""
+"""Owned offline vLLM serving for checkpoint-bound sampling and evaluation."""
 
 from __future__ import annotations
 
@@ -8,17 +8,19 @@ import socket
 import subprocess
 import tempfile
 import time
-from pathlib import Path
 
 import httpx
+
+from alphahebe.integrations.diana._internal.native_config import validate_settings
 
 
 class CheckpointServer:
     """Never attach to an arbitrary endpoint and assume its display name attests weights."""
 
     def __init__(self, checkpoint, settings):
+        validate_settings(settings)
         self.checkpoint = checkpoint
-        self.settings = settings
+        self.settings = dict(settings)
         self.process = None
         self.log = None
         self.key = secrets.token_hex(32)
@@ -33,6 +35,12 @@ class CheckpointServer:
             if key in {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CUDA_VISIBLE_DEVICES"}
         }
         env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_API_KEY=self.key)
+        if self.settings.get("inference_dtype") == "float32":
+            env.update(
+                VLLM_ATTENTION_BACKEND="FLEX_ATTENTION",
+                NVIDIA_TF32_OVERRIDE="0",
+                TRITON_F32_DEFAULT="ieee",
+            )
         if self.settings.get("inference_library_path"):
             env["LD_LIBRARY_PATH"] = self.settings["inference_library_path"]
         version = subprocess.check_output(
@@ -41,8 +49,15 @@ class CheckpointServer:
             text=True,
             timeout=30,
         ).strip()
-        if version != "0.12.0":
-            raise ValueError("checkpoint token capture requires the tested vLLM 0.12.0 API")
+        requested_version = self.settings.get("vllm_version", "0.12.0")
+        if version != requested_version:
+            raise ValueError(
+                f"checkpoint token capture requested vLLM {requested_version}, found {version}"
+            )
+        parallel_size = self.settings.get("tensor_parallel_size", 1)
+        visible = env.get("CUDA_VISIBLE_DEVICES")
+        if visible is not None and parallel_size > len([gpu for gpu in visible.split(",") if gpu]):
+            raise ValueError("tensor_parallel_size exceeds the explicitly visible GPU count")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -60,7 +75,9 @@ class CheckpointServer:
             "--port",
             str(port),
             "--dtype",
-            "bfloat16",
+            self.settings.get("inference_dtype", "bfloat16"),
+            "--tensor-parallel-size",
+            str(parallel_size),
             "--max-model-len",
             str(self.settings["max_model_len"]),
             "--gpu-memory-utilization",
@@ -70,15 +87,36 @@ class CheckpointServer:
             "--enforce-eager",
             "--enable-auto-tool-choice",
             "--tool-call-parser",
-            "hermes",
+            self.settings.get("tool_call_parser", "hermes"),
             "--generation-config",
             "vllm",
-            "--disable-log-requests",
         ]
+        # 0.19 removed the old disabling flag and defaults enable_log_requests
+        # to False. Do not pass an obsolete flag or enable private prompt logs.
+        if requested_version == "0.12.0":
+            command.append("--disable-log-requests")
+        elif self.settings.get("inference_dtype") == "float32":
+            # Modern vLLM removed VLLM_ATTENTION_BACKEND; select the real CLI field.
+            command.extend(["--attention-backend", "FLEX_ATTENTION"])
+        if self.settings.get("gdn_prefill_backend") == "torch":
+            command.extend(
+                [
+                    "--gdn-prefill-backend",
+                    "triton",
+                    "--worker-cls",
+                    "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker",
+                    "--block-size",
+                    "512",
+                    "--limit-mm-per-prompt",
+                    '{"image":0,"video":0}',
+                ]
+            )
+        elif "gdn_prefill_backend" in self.settings:
+            command.extend(["--gdn-prefill-backend", self.settings["gdn_prefill_backend"]])
         self.log = tempfile.TemporaryFile(mode="w+b")
         # Inherit Diana worker's process group: its cancellation owns all descendants.
-        self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log)
         try:
+            self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log)
             deadline = time.monotonic() + self.settings["startup_timeout"]
             with httpx.Client(trust_env=False, timeout=2) as client:
                 while True:
@@ -117,15 +155,3 @@ class CheckpointServer:
             print(self.log.read().decode(errors="replace").replace(self.key, "[local-key]"))
             self.log.close()
             self.log = None
-
-
-def validate_settings(settings):
-    python = Path(settings["inference_python"])
-    if not python.is_absolute() or not python.is_file() or not os.access(python, os.X_OK):
-        raise ValueError("inference_python must be an absolute installed executable")
-    for key in ("max_model_len", "max_model_calls", "timeout", "startup_timeout"):
-        if type(settings[key]) is not int or settings[key] <= 0:
-            raise ValueError(f"{key} must be a positive integer")
-    fraction = settings["gpu_memory_utilization"]
-    if type(fraction) not in (float, int) or not 0 < fraction < 1:
-        raise ValueError("gpu_memory_utilization must be between zero and one")

@@ -259,6 +259,7 @@ experiment.
 | Extending to other target systems | [Integration boundaries](docs/integration.md), [target workspaces](docs/alphahebe/target-workspace.md) |
 | Optional GEPA/ComBEE, OptimizeAnything, TextGrad, SkillOpt and AFlow | [Method guide](docs/method-migration.md), [capability matrix](docs/migration.md) |
 | SFT/GRPO and caller-bound training backends | [Model learning](docs/model_learning.md), [diagnosed learning](docs/alphahebe/diagnosed-model-optimization.md) |
+| Unified baseline experiments: none, SFT, GRPO, GEPA and Meta-Harness | [Baseline entrypoint](docs/baselines.md) |
 | Measurement and benchmark adapters | [Measurement agent](docs/measurement-agent.md), [benchmarks](docs/benchmarks.md) |
 | Agent-driven strategies and existing container examples | [Agent optimization](docs/alphahebe/agent-driven-optimization.md), [native harnesses](docs/native-harness.md) |
 | Versions, replay and restoration | [History](docs/alphahebe/version-history.md), [search recovery](alphahebe/optimizer/README.md) |
@@ -277,8 +278,8 @@ test dependencies first; these are not additional requirements for Meta-Harness 
 ```bash
 python -m pip install -e '.[dev,diana,evox-native,gepa]'
 python -m pytest tests -q -rs
-ruff check alphahebe tests examples
-ruff format --check alphahebe tests examples
+ruff check alphahebe tests examples scripts
+ruff format --check alphahebe tests examples scripts
 python -m build
 ```
 

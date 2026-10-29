@@ -1,12 +1,21 @@
 """Validate and retain the actual GRPO batch immediately before its actor update."""
 
+import math
 from pathlib import Path
 
 
-def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
+def record_training_boundary(
+    batch, expected: dict, destination: Path, *, max_logprob_error: float = 0.05
+) -> dict:
     import numpy as np
     import torch
 
+    if (
+        type(max_logprob_error) not in (int, float)
+        or not math.isfinite(max_logprob_error)
+        or max_logprob_error <= 0
+    ):
+        raise ValueError("max_logprob_error must be positive and finite")
     mask_values = batch.batch["response_mask"]
     if not torch.all((mask_values == 0) | (mask_values == 1)):
         raise ValueError("GRPO response mask is not binary")
@@ -46,6 +55,11 @@ def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
         )
     }
     arrays["uid"] = np.asarray(batch.non_tensor_batch["uid"], dtype=str)
+    if "unreplayed_log_probs" in batch.batch:
+        control = batch.batch["unreplayed_log_probs"]
+        if control.shape != mask.shape or not torch.isfinite(control[mask]).all():
+            raise ValueError("unreplayed control logprobs must be finite and token aligned")
+        arrays["unreplayed_log_probs"] = control.detach().cpu().numpy()
     if "traj_uid" in batch.non_tensor_batch:
         arrays["traj_uid"] = np.asarray(batch.non_tensor_batch["traj_uid"], dtype=str)
         arrays["turn_index"] = np.asarray(batch.non_tensor_batch["turn_index"], dtype=np.int64)
@@ -53,9 +67,31 @@ def record_training_boundary(batch, expected: dict, destination: Path) -> dict:
         np.savez_compressed(target, **arrays)
     # Retain finite, identity-validated rejected rows for private diagnosis too.
     # A numeric capture alone is not a successful update or training receipt.
-    if error > 0.05:
-        raise ValueError(f"rollout/old-policy logprob disagreement exceeds 0.05: {error}")
+    if error > max_logprob_error:
+        raise ValueError(
+            f"rollout/old-policy logprob disagreement exceeds {max_logprob_error}: {error}"
+        )
+    differences = (old[mask] - rollout[mask]).abs().float()
+    ratios = (old[mask] - rollout[mask]).float().exp()
     return {
         "hebe/max_rollout_old_logprob_error": error,
+        "hebe/mean_rollout_old_logprob_error": differences.mean().item(),
+        "hebe/p99_rollout_old_logprob_error": differences.quantile(0.99).item(),
+        "hebe/fraction_logprob_error_gt_005": (differences > 0.05).float().mean().item(),
+        "hebe/max_rollout_old_importance_ratio": ratios.max().item(),
+        "hebe/min_rollout_old_importance_ratio": ratios.min().item(),
+        "hebe/route_conditioned_logprobs": float("rollout_routes" in expected),
+        **(
+            {
+                "hebe/max_unreplayed_rollout_error": (control[mask] - rollout[mask])
+                .abs()
+                .max()
+                .item()
+            }
+            if "unreplayed_log_probs" in batch.batch
+            else {}
+        ),
+        "hebe/rollout_logprob_error_limit": float(max_logprob_error),
+        "hebe/strict_rollout_logprob_check_passed": float(error <= 0.05),
         "hebe/nonzero_advantage_tokens": int(torch.count_nonzero(advantage[mask])),
     }

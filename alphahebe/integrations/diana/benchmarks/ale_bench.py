@@ -215,6 +215,8 @@ def _public_search_reward(
     """
 
     judge_result = result.overall_judge_result.value
+    if judge_result in {"COMPILATION_ERROR", "INTERNAL_ERROR"}:
+        return failure_score, float(result.overall_absolute_score)
     fully_accepted = judge_result == "ACCEPTED"
     if not fully_accepted and not bool(result.allow_score_non_ac):
         return failure_score, float(result.overall_absolute_score)

@@ -115,7 +115,14 @@ def test_hle_verified_uses_semantic_judge_without_leaking_key(monkeypatch):
             return None
 
         def json(self):
-            return {"choices": [{"message": {"content": '{"correct": true}'}}]}
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": '{"correct": true, "rationale": "equivalent"}'},
+                    }
+                ]
+            }
 
     def post(url, **kwargs):
         seen.update(url=url, **kwargs)
@@ -154,7 +161,7 @@ def test_hle_verified_reuses_diana_transient_error_retries(monkeypatch):
                 raise RuntimeError(f"HTTP {self.status_code}")
 
         def json(self):
-            return {"choices": [{"message": {"content": self._content}}]}
+            return {"choices": [{"finish_reason": "stop", "message": {"content": self._content}}]}
 
     responses = iter(
         [
@@ -252,6 +259,7 @@ def test_ale_bench_loader_and_private_scorer_use_official_session(monkeypatch, t
                 overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
                 allow_score_non_ac=False,
+                case_results=[SimpleNamespace(judge_result=SimpleNamespace(value="ACCEPTED"))],
             )
 
         def public_eval(self, code, **kwargs):
@@ -331,12 +339,14 @@ def test_ale_public_invalid_result_ranks_below_large_valid_minimum(monkeypatch):
                 overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="ACCEPTED"),
                 allow_score_non_ac=False,
+                case_results=[SimpleNamespace(judge_result=SimpleNamespace(value="ACCEPTED"))],
             ),
             SimpleNamespace(
                 overall_absolute_score=1,
                 overall_relative_score=None,
                 overall_judge_result=SimpleNamespace(value="WRONG_ANSWER"),
                 allow_score_non_ac=False,
+                case_results=[SimpleNamespace(judge_result=SimpleNamespace(value="WRONG_ANSWER"))],
             ),
         ]
     )
@@ -601,10 +611,175 @@ def test_ale_public_scoring_uses_official_result_defaults(monkeypatch):
     assert partial.metadata["allow_score_non_ac"] is True
 
 
+def test_ale_public_scoring_never_rewards_compilation_errors(monkeypatch):
+    """A submission that never ran must not outrank valid solutions.
+
+    For minimize problems the bounded transform maps an absolute score of 0
+    to the maximum reward; compilation and internal errors carry a score of
+    0 that is explicitly not a measurement upstream, so they fall back to
+    the configured failure score (issue #14 review finding).
+    """
+    result_module = pytest.importorskip("ale_bench.result")
+    compilation_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.COMPILATION_ERROR,
+        message="",
+        absolute_score=0,
+        execution_time=0.0,
+        memory_usage=0,
+    )
+    accepted_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.ACCEPTED,
+        message="",
+        absolute_score=500,
+        execution_time=0.01,
+        memory_usage=1024,
+    )
+    results = iter(
+        [
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[compilation_case, compilation_case],
+            ),
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[accepted_case, accepted_case],
+            ),
+        ]
+    )
+
+    class Session:
+        public_seeds = [1, 2]
+        _private_seeds = [3]
+
+        def public_eval(self, _code, **_kwargs):
+            return next(results)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=lambda **_: Session()), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_compilation_error",
+        "0",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "minimize",
+            "public_seed_count": 2,
+            "public_seeds_digest": ale_bench._digest_values([1, 2]),
+            "private_seeds_digest": ale_bench._digest_values([3]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+
+    broken = scorer.score(task, response("int main() { syntax error }"))
+    valid = scorer.score(task, response("int main() { return 0; }"))
+
+    assert not broken.correct
+    assert broken.score == scorer._failure_score
+    assert broken.score < valid.score
+    assert valid.score > 0
+
+
+def test_ale_public_scoring_never_rewards_all_non_accepted_results(monkeypatch):
+    """An empty accepted-case sum is not a measurement either.
+
+    On minimize problems every non-AC judge result yields an upstream
+    absolute score summed over zero accepted cases; without this guard the
+    transform would rank a submission that timed out on every public seed
+    as a perfect solution (round-36 review finding).
+    """
+    result_module = pytest.importorskip("ale_bench.result")
+    timeout_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.TIME_LIMIT_EXCEEDED,
+        message="",
+        absolute_score=0,
+        execution_time=10.0,
+        memory_usage=1024,
+    )
+    accepted_case = result_module.CaseResult(
+        judge_result=result_module.JudgeResult.ACCEPTED,
+        message="",
+        absolute_score=40,
+        execution_time=0.01,
+        memory_usage=1024,
+    )
+    results = iter(
+        [
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[timeout_case, timeout_case],
+            ),
+            result_module.Result(
+                allow_score_non_ac=True,
+                resource_usage=result_module.ResourceUsage(),
+                case_results=[accepted_case, accepted_case],
+            ),
+        ]
+    )
+
+    class Session:
+        public_seeds = [1, 2]
+        _private_seeds = [3]
+
+        def public_eval(self, _code, **_kwargs):
+            return next(results)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        ale_bench,
+        "_require_ale_bench",
+        lambda: (SimpleNamespace(start=lambda **_: Session()), None),
+    )
+    monkeypatch.setattr(ale_bench, "_package_version", lambda: "fixture")
+    task = BenchmarkTask(
+        "ale_bench_all_timeout",
+        "0",
+        "<protected ALE-Bench evaluator>",
+        {
+            "problem_id": "ahc999",
+            "lite_version": True,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+            "ale_bench_version": "fixture",
+            "score_type": "minimize",
+            "public_seed_count": 2,
+            "public_seeds_digest": ale_bench._digest_values([1, 2]),
+            "private_seeds_digest": ale_bench._digest_values([3]),
+        },
+    )
+    scorer = ale_bench.ALEBenchScorer()
+    scorer.setup({"evaluation_mode": "public"})
+
+    timed_out = scorer.score(task, response("while(true){}"))
+    working = scorer.score(task, response("int main() { return 0; }"))
+
+    assert not timed_out.correct
+    assert timed_out.score == scorer._failure_score
+    assert timed_out.score < working.score
+    assert working.correct
+
+
 def _git(root, *args):
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
+@pytest.mark.parametrize("containerized", [False, True])
 @pytest.mark.parametrize(
     ("metrics", "artifacts", "failure_stage", "close_raises"),
     [
@@ -630,6 +805,15 @@ def _git(root, *args):
             False,
         ),
         ({"error": 0.0, "timeout": True}, {}, "result", False),
+        ({"timeout": True}, {}, "result", False),
+        ({}, {"status": "timeout"}, "result", False),
+        ({"combined_score": 1.25, "timeout": True}, {}, "result", False),
+        (
+            {"combined_score": 0.0, "timeout": True, "error": "Timeout"},
+            {},
+            "result",
+            False,
+        ),
         ({"error": 0.0, "disk_space_error": True}, {}, "result", False),
         ({"combined_score": 0.0, "error": 0.0}, {}, "result", False),
         ({"combined_score": 0.0}, {"status": "error"}, "result", False),
@@ -647,7 +831,7 @@ def _git(root, *args):
     ],
 )
 def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
-    monkeypatch, tmp_path, metrics, artifacts, failure_stage, close_raises
+    monkeypatch, tmp_path, containerized, metrics, artifacts, failure_stage, close_raises
 ):
     root = tmp_path / "skydiscover-checkout"
     problem = root / "benchmarks" / "fixture"
@@ -659,8 +843,14 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
     utils.mkdir(parents=True)
     (problem / "initial_program.py").write_text("seed = 1\n")
     (problem / "evaluator.py").write_text("PROTECTED = 'evaluator-only'\n")
+    if containerized:
+        container = problem / "evaluator"
+        container.mkdir()
+        (container / "Dockerfile").write_text("FROM fixture\n")
+        (container / "evaluate.sh").write_text("# protected evaluator-only\n")
     (problem / "config.yaml").write_text(
-        "prompt:\n  system_message: Improve the score.\nevaluator:\n  cascade_evaluation: false\n"
+        "prompt:\n  system_message: Improve the score.\n"
+        "evaluator:\n  timeout: 17\n  cascade_evaluation: false\n"
     )
     (package / "__init__.py").write_text("")
     (utils / "__init__.py").write_text("")
@@ -682,18 +872,21 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
         "class Result:\n"
         f"    metrics = {metrics!r}\n"
         f"    artifacts = {artifacts!r}\n"
-        "closed = False\n"
+        "instances = []\n"
         "class Evaluator:\n"
+        "    def __init__(self):\n"
+        "        self.closed = False\n"
+        "        instances.append(self)\n"
         "    async def evaluate_program(self, source, program_id, mode='train'):\n"
         "        assert source == "
         "'def evaluate():\\n    result = 10\\n    return result'\n"
         "        assert mode == 'train'\n"
         "        return Result()\n"
         "    def close(self):\n"
-        "        global closed\n"
-        "        closed = True\n"
+        "        self.closed = True\n"
         f"        if {close_raises!r}: raise RuntimeError('cleanup failed')\n"
         "def create_evaluator(config, max_concurrent=1):\n"
+        "    assert config.timeout == 17\n"
         "    return Evaluator()\n"
     )
     _git(root, "init")
@@ -716,7 +909,22 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
     assert "evaluator-only" not in task.problem
     assert "evaluator-only" not in str(task.metadata)
     scorer = evox_problems.EvoXProblemsScorer()
-    scorer.setup({})
+    scorer.setup({"failure_score": -123.0})
+    podman_calls = []
+
+    def podman_evaluator(benchmark_dir, config, max_concurrent):
+        podman_calls.append((benchmark_dir, max_concurrent))
+        assert config.evaluation_file == benchmark_dir
+        assert config.timeout == 17
+        result = sys.modules["skydiscover.evaluation"].Evaluator()
+        result.image_tag = "sha256:fixture"
+        return result
+
+    monkeypatch.setitem(
+        sys.modules,
+        "alphahebe.integrations.diana._internal.evox_podman",
+        SimpleNamespace(PodmanEvaluator=podman_evaluator),
+    )
     try:
         agent_response = direct_llm_response(
             monkeypatch,
@@ -731,6 +939,10 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
             assert caught.value.stage == failure_stage
             assert caught.value.partial_response is agent_response
             assert agent_response.metadata["evox_evaluation"]["valid_evaluation"] is False
+            assert "protected evaluator detail" not in str(caught.value)
+            if metrics.get("timeout") or artifacts.get("status") == "timeout":
+                assert agent_response.metadata["evox_evaluation"]["timed_out"] is True
+                assert agent_response.metadata["evox_evaluation"]["timeout_seconds"] == 17
             store = ResultStore(str(tmp_path / "results"), "failed-evaluation")
             store.append_error(
                 task,
@@ -748,6 +960,13 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
             assert result.correct is (not returned_error and metrics.get("validity", 1) != 0)
             assert result.score == metrics.get("combined_score", scorer._failure_score)
             assert result.metadata["mode"] == "train"
+            assert result.predicted == "<submitted source>"
+            assert result.metadata["revision"] == revision
+            assert result.metadata["artifact_keys"] == sorted(artifacts)
+            assert result.metadata["container_runtime"] == ("podman" if containerized else None)
+            assert result.metadata["evaluator_image"] == (
+                "sha256:fixture" if containerized else None
+            )
             assert "error" not in result.metadata
             if returned_error:
                 assert result.metadata["candidate_error"] == metrics.get(
@@ -758,7 +977,8 @@ def test_evox_problem_uses_pinned_tree_and_protected_evaluator(
             row = store.load()[0]
             assert row["score_status"] == "valid_scored"
             assert row["score"] == result.score
-        assert sys.modules["skydiscover.evaluation"].closed
+        assert sys.modules["skydiscover.evaluation"].instances[0].closed
+        assert podman_calls == ([(str(problem / "evaluator"), 1)] if containerized else [])
     finally:
         for name in list(sys.modules):
             if name == "skydiscover" or name.startswith("skydiscover."):

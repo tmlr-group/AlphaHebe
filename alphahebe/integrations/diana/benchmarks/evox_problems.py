@@ -311,7 +311,14 @@ class EvoXProblemsScorer(Scorer):
                     cascade_evaluation=bool(task.metadata["cascade_evaluation"]),
                     cascade_thresholds=list(task.metadata["cascade_thresholds"]),
                 )
-                evaluator = create_evaluator(native_config, max_concurrent=1)
+                if evaluator_path.is_dir():
+                    from .._internal.evox_podman import PodmanEvaluator
+
+                    evaluator = PodmanEvaluator(
+                        str(evaluator_path), native_config, max_concurrent=1
+                    )
+                else:
+                    evaluator = create_evaluator(native_config, max_concurrent=1)
                 result = asyncio.run(
                     evaluator.evaluate_program(
                         source,
@@ -324,6 +331,15 @@ class EvoXProblemsScorer(Scorer):
             # container wrapper moves a returned text error into artifacts and
             # sets status=error; raised exceptions additionally carry traceback.
             status = result.artifacts.get("status", "success")
+            timed_out = bool(result.metrics.get("timeout")) or status == "timeout"
+            if timed_out:
+                error = EvoXEvaluationError(
+                    response, "result", "SkyDiscover returned an unsuccessful evaluation"
+                )
+                response.metadata["evox_evaluation"].update(
+                    timed_out=True, timeout_seconds=native_config.timeout
+                )
+                raise error
             metric_error = result.metrics.get("error")
             artifact_error = result.artifacts.get("error")
             machinery_error = (
@@ -352,6 +368,8 @@ class EvoXProblemsScorer(Scorer):
             metadata = {
                 "revision": revision,
                 "mode": task.metadata["mode"],
+                "container_runtime": "podman" if evaluator_path.is_dir() else None,
+                "evaluator_image": getattr(evaluator, "image_tag", None),
                 "metrics": {
                     key: float(value)
                     for key, value in result.metrics.items()

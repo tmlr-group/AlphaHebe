@@ -37,12 +37,17 @@ class ApolloTrainingBackend:
         harness: ModelHarnessConfig | None = None,
         timeout_seconds: float = 1800,
         library_path: str | None = None,
+        allocator_strategy: str = "default",
     ):
         self.python = Path(python).absolute()
         if not self.python.is_file() or not os.access(self.python, os.X_OK):
             raise ValueError("training python must be an installed executable")
-        if not isinstance(gpu, str) or not re.fullmatch(r"[0-9]+", gpu):
-            raise ValueError("explicitly select one physical GPU index")
+        if (
+            not isinstance(gpu, str)
+            or not re.fullmatch(r"[0-9]+(,[0-9]+)*", gpu)
+            or len(set(gpu.split(","))) != len(gpu.split(","))
+        ):
+            raise ValueError("explicitly select unique physical GPU indices")
         if (
             type(timeout_seconds) not in (int, float)
             or not math.isfinite(timeout_seconds)
@@ -51,11 +56,17 @@ class ApolloTrainingBackend:
             raise ValueError("training timeout must be positive and finite")
         if training_envelope.credential_env:
             raise ValueError("local model training does not accept credential injection")
+        if type(allocator_strategy) is not str or allocator_strategy not in {
+            "default",
+            "expandable_segments",
+        }:
+            raise ValueError("unsupported torch allocator strategy")
         self.root = Path(output_root).absolute()
         self.envelope = training_envelope
         self.gpu = gpu
         self.timeout = timeout_seconds
         self.library_path = library_path
+        self.allocator_strategy = allocator_strategy
         if harness is not None and not isinstance(harness, ModelHarnessConfig):
             raise TypeError("harness must be a ModelHarnessConfig")
         self.harness = harness
@@ -69,6 +80,7 @@ class ApolloTrainingBackend:
             "gpu": self.gpu,
             "timeout_seconds": self.timeout,
             "library_path": self.library_path,
+            "allocator_strategy": self.allocator_strategy,
             "training": self.envelope.public_identity(),
             "harness_digest": self.harness.digest if self.harness is not None else None,
         }
@@ -81,11 +93,12 @@ class ApolloTrainingBackend:
         if (
             request.algorithm == "grpo"
             and self.harness is not None
-            and (self.harness.name != "hebe_opencode" or self.harness.version != "1")
-        ):
-            raise ValueError(
-                "GRPO supports only the native single-turn or hebe_opencode live-token adapter"
+            and (
+                self.harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"}
+                or self.harness.version != "1"
             )
+        ):
+            raise ValueError("GRPO requires a supported native-token sampling adapter")
 
     def train(self, request: ModelTrainingRequest, *, job_id: str) -> ModelTrainingResult:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", job_id):
@@ -115,6 +128,8 @@ class ApolloTrainingBackend:
         )
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
+        if self.allocator_strategy == "expandable_segments":
+            env["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
         with (output / "job.log").open("xb") as log:
             process = subprocess.Popen(
                 [str(self.python), "-m", "alphahebe.integrations.apollo.job_worker", str(path)],
@@ -147,14 +162,24 @@ class ApolloTrainingBackend:
                     process.wait()
                 finally:
                     if request.algorithm == "grpo" and self.harness is not None:
-                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
-
                         # Also reclaim after outer timeout or process cleanup failure,
                         # when the Ray driver's collector finally could not run.
-                        for lease in (output / "native" / "sampling").glob(
-                            "step-*/opencode-worker.json"
-                        ):
-                            cleanup_worker(lease.parent)
+                        if self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+                            from alphahebe.integrations.diana._internal.native_training import (
+                                cleanup_execution,
+                            )
+
+                            for lease in (output / "native" / "sampling").glob(
+                                "step-*/native-execution.json"
+                            ):
+                                cleanup_execution(lease.parent)
+                        else:
+                            from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+
+                            for lease in (output / "native" / "sampling").glob(
+                                "step-*/opencode-worker.json"
+                            ):
+                                cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)

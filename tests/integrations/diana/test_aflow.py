@@ -90,7 +90,10 @@ def test_aflow_resume_rejected_before_any_side_effect(tmp_path):
     assert not (tmp_path / "new").exists()
 
 
-def test_aflow_cli_composition_records_versions_and_independent_promotion(tmp_path, monkeypatch):
+@pytest.mark.parametrize("run_id", ["aflow", "gepa", "pi-aflow-evox"])
+def test_aflow_cli_composition_records_versions_and_independent_promotion(
+    tmp_path, monkeypatch, run_id
+):
     from alphahebe.artifacts.workflow import WorkflowCandidateProposal
     from alphahebe.evidence import ExecutionEvidence
     from alphahebe.integrations.diana import optimize
@@ -149,6 +152,7 @@ def test_aflow_cli_composition_records_versions_and_independent_promotion(tmp_pa
     monkeypatch.setattr(optimizer, "AFlowWorkflowOptimizer", Method)
     config = {
         "method": "aflow",
+        "run_id": run_id,
         "artifact": {
             "kind": "configuration",
             "agent": {
@@ -164,10 +168,15 @@ def test_aflow_cli_composition_records_versions_and_independent_promotion(tmp_pa
     }
     result = run(config, tmp_path / "run", reflection=Reflection())
     assert result["promoted"]
+    assert result["run_id"] == run_id
     assert seen == ["search", "search", "promotion", "promotion"]
     assert (tmp_path / "run/selected/payload.bin").exists()
     repository = RunRepository(tmp_path / "run/history")
-    assert len(repository.list_promotions("aflow")) == 1
+    assert len(repository.list_promotions(run_id)) == 1
+    assert {record.method_id for record in repository.list_attempts(run_id)} == {
+        "baseline",
+        "aflow",
+    }
 
 
 def test_pinned_official_aflow_configuration_smoke(configuration, tmp_path):

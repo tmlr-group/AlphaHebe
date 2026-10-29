@@ -34,6 +34,8 @@ class ModelOptimizationResult:
     training_execution_id: str | None
     decision: PromotionDecision
     training_execution_ids: tuple[str, ...] = ()
+    incumbent_score: float | None = None
+    candidate_score: float | None = None
 
 
 class ModelOptimizationController:
@@ -260,9 +262,13 @@ class ModelOptimizationController:
             chosen,
             execution_id,
             decision,
-            tuple(training_execution_ids)
-            if training_execution_ids is not None
-            else ((execution_id,) if execution_id else ()),
+            training_execution_ids=(
+                tuple(training_execution_ids)
+                if training_execution_ids is not None
+                else ((execution_id,) if execution_id else ())
+            ),
+            incumbent_score=incumbent.score,
+            candidate_score=candidate.score if candidate.status == "complete" else None,
         )
 
     def optimize(

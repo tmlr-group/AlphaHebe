@@ -29,8 +29,9 @@ Git submodule at `alphadiana/` in the repository root.
   Do not combine project names in module filenames.
 - Put shared private primitives in `_internal/`; business logic belongs to its
   owning domain. Avoid compatibility shims for this unreleased internal migration.
-- Run focused tests, then the full suite and `ruff check alphahebe tests` plus
-  `ruff format --check alphahebe tests`. Report missing checks honestly.
+- Run focused tests, then the full suite and `ruff check alphahebe tests
+  examples scripts` plus `ruff format --check alphahebe tests examples
+  scripts`. Report missing checks honestly.
 - Check fresh installation and exact submodule provenance before claiming ready.
 - Acceptance is based on actual self-tests of the final commit, including relevant
   integration and clean-install/runtime checks; GitHub CI completion is not a

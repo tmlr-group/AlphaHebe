@@ -81,6 +81,7 @@ def main():
         "micro_batch_size": 2,
         "max_sequence_length": 64,
         "seed": 23,
+        "lora": None,
     }
     request_path = output / "request.json"
     request_path.write_text(json.dumps(request))
@@ -91,7 +92,8 @@ def main():
                 "-m",
                 "torch.distributed.run",
                 "--standalone",
-                "--nproc-per-node=1",
+                "--nproc-per-node="
+                f"{max(1, len(os.environ.get('CUDA_VISIBLE_DEVICES', '0').split(',')))}",
                 "-m",
                 "alphahebe.integrations.apollo.sft",
                 str(request_path),

@@ -10,7 +10,9 @@ import copy
 import fcntl
 import hashlib
 import json
+import os
 import secrets
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
@@ -39,28 +41,108 @@ from alphahebe.search.compute import ComputeBudget
 
 def _envelopes(config):
     envelopes = [EvaluationEnvelope(**config[name]) for name in ("search", "promotion")]
-    # v1 CLI uses explicit custom task lists so split isolation is provable before
-    # any candidate/model runs. Programmatic executor APIs retain other benchmarks.
-    task_sets = []
-    for envelope in envelopes:
-        if envelope.configuration["benchmark_name"] != "custom":
-            raise ValueError("Optimization CLI requires explicit custom training/held-out tasks")
-        tasks = envelope.configuration["benchmark_config"]["problems"]
-        task_sets.append(({row["id"] for row in tasks}, {row["problem"] for row in tasks}))
-    if any(a & b for a, b in zip(task_sets[0], task_sets[1], strict=True)):
-        raise ValueError("Search and promotion tasks must have disjoint IDs and problems")
+    search, promotion = envelopes
+    if search.configuration["benchmark_name"] != promotion.configuration["benchmark_name"]:
+        raise ValueError("Search and promotion must evaluate the same benchmark family")
+    name = search.configuration["benchmark_name"]
+    if name == "custom":
+        # Explicit custom task lists keep split isolation provable before any
+        # candidate/model runs. Programmatic executor APIs retain other benchmarks.
+        task_sets = []
+        for envelope in envelopes:
+            tasks = envelope.configuration["benchmark_config"]["problems"]
+            task_sets.append(({row["id"] for row in tasks}, {row["problem"] for row in tasks}))
+        if any(a & b for a, b in zip(task_sets[0], task_sets[1], strict=True)):
+            raise ValueError("Search and promotion tasks must have disjoint IDs and problems")
+    elif name == "ale_bench":
+        _ale_bench_split(search, promotion)
+    elif name == "evox_problems":
+        _evox_problems_split(search, promotion)
+    elif name == "hle_verified":
+        raise ValueError(
+            "HLE-Verified keeps its protected final-audit role; it cannot drive "
+            "optimization search or promotion selection"
+        )
+    else:
+        raise ValueError(
+            f"Benchmark {name!r} has no frozen optimization split; ALE-Bench uses "
+            "public/private seed modes and EvoX problems use train/test modes"
+        )
     return envelopes
 
 
-def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
-    """Run a frozen composition; injected models support deterministic contract tests."""
-    allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
-    if set(config) != allowed or config["method"] not in {"gepa", "aflow", "meta_harness"}:
-        raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
-    option_fields = {
-        "gepa": {"steps", "budget", "engine", "reflection", "diagnosis"},
-        "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},
-        "aflow": {
+def _ale_bench_split(search, promotion):
+    for envelope in (search, promotion):
+        if not isinstance(envelope.configuration.get("benchmark_config"), Mapping):
+            raise ValueError("ALE-Bench envelopes require benchmark_config")
+    if dict(search.configuration["benchmark_config"]) != dict(
+        promotion.configuration["benchmark_config"]
+    ):
+        raise ValueError("ALE-Bench search and promotion must load the same problem set")
+    for envelope in (search, promotion):
+        if not isinstance(envelope.configuration.get("scorer_config"), Mapping):
+            raise ValueError("ALE-Bench envelopes require a mapping scorer_config")
+    modes = {
+        authority: envelope.configuration.get("scorer_config").get("evaluation_mode")
+        for authority, envelope in (("search", search), ("promotion", promotion))
+    }
+    if modes != {"search": "public", "promotion": "private"}:
+        raise ValueError(
+            "ALE-Bench optimization requires public-seed search and private-seed promotion"
+        )
+
+
+def _evox_problems_split(search, promotion):
+    def normalized(envelope):
+        if not isinstance(envelope.configuration.get("benchmark_config"), Mapping):
+            raise ValueError("EvoX envelopes require benchmark_config")
+        config = dict(envelope.configuration["benchmark_config"])
+        if "repository_path" not in config or "revision" not in config:
+            raise ValueError("EvoX envelopes require a pinned repository_path and revision")
+        problems = config.get("problems")
+        if not isinstance(problems, (list, tuple)) or not problems:
+            raise ValueError("EvoX envelopes require a non-empty problems list")
+        entries = []
+        seen = set()
+        for item in problems:
+            if not isinstance(item, Mapping) or not item.get("id"):
+                raise ValueError("EvoX problem entries require a non-empty id")
+            if item.get("mode") not in {"train", "test"}:
+                raise ValueError(f"EvoX problem {item.get('id')!r} needs mode train or test")
+            if item["id"] in seen:
+                raise ValueError(f"EvoX problem {item['id']!r} repeats within one envelope")
+            seen.add(item["id"])
+            entries.append({key: value for key, value in item.items() if key != "mode"})
+        config["problems"] = entries
+        return config
+
+    # The whole benchmark configuration except problem modes must match, so
+    # the authorities materialize identical tasks; only modes may diverge.
+    configurations = {
+        authority: normalized(envelope)
+        for authority, envelope in (("search", search), ("promotion", promotion))
+    }
+    roots = {
+        authority: (config["repository_path"], config["revision"])
+        for authority, config in configurations.items()
+    }
+    if roots["search"] != roots["promotion"]:
+        raise ValueError("EvoX search and promotion must use the same pinned checkout")
+    if configurations["search"] != configurations["promotion"]:
+        raise ValueError("EvoX search and promotion must cover the same problem definitions")
+    modes = {
+        authority: {item["mode"] for item in envelope.configuration["benchmark_config"]["problems"]}
+        for authority, envelope in (("search", search), ("promotion", promotion))
+    }
+    if modes != {"search": {"train"}, "promotion": {"test"}}:
+        raise ValueError("EvoX optimization requires train-mode search and test-mode promotion")
+
+
+OPTIMIZER_OPTION_FIELDS = {
+    "gepa": frozenset({"steps", "budget", "engine", "reflection", "diagnosis"}),
+    "meta_harness": frozenset({"iterations", "objective", "proposer", "diagnosis"}),
+    "aflow": frozenset(
+        {
             "root",
             "reflection",
             "mutable_paths",
@@ -69,8 +151,23 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             "validation_rounds",
             "check_convergence",
             "proposal_attempt_limit",
-        },
-    }[config["method"]]
+        }
+    ),
+}
+"""The single authority for per-method optimizer option keys."""
+
+
+def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
+    """Run a frozen composition; injected models support deterministic contract tests."""
+    allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
+    optional = {"run_id"}
+    if set(config) - allowed - optional or not allowed <= set(config):
+        raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
+    if config["method"] not in {"gepa", "aflow", "meta_harness"}:
+        raise ValueError("Expected a gepa, aflow or meta_harness method")
+    if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
+        raise ValueError("Optional run_id must be a non-empty string")
+    option_fields = OPTIMIZER_OPTION_FIELDS[config["method"]]
     if (
         config["method"] == "aflow"
         and isinstance(config["optimizer"], dict)
@@ -95,7 +192,81 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     output = Path(output).resolve()
     if resume and not output.is_dir():
         raise FileNotFoundError("Resume output is missing")
+    if resume:
+        # Reject before touching anything: symlinked containers or gated files
+        # would redirect the entire durable state of another output, and each
+        # missing record makes the resume impossible anyway. The stat calls
+        # below need search permission, so refuse unreadable containers first.
+        for container in (output, output / "history", output / "private"):
+            if container.exists() and not os.access(container, os.R_OK | os.X_OK):
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
+        if (output / "history").is_symlink() or (output / "private").is_symlink():
+            raise FileNotFoundError(
+                "Resume requires the original output tree; rerun into a fresh output"
+            )
+        required_records = (
+            ("history/run.sqlite3", "an existing run history"),
+            ("private/history-access", "the original output's access token"),
+            ("private/baseline.json", "the original output's baseline record"),
+            ("private/search-calls.json", "the original output's call journals"),
+            ("private/promotion-calls.json", "the original output's call journals"),
+            ("private/method-calls.json", "the original output's call journals"),
+        )
+        for relative, description in required_records:
+            record = output / relative
+            if not record.is_file():
+                raise FileNotFoundError(f"Resume requires {description}; rerun into a fresh output")
+        # The history database is mutated in place; a hard link shares its
+        # storage with another tree, so resuming would write past this lock.
+        if (output / "history" / "run.sqlite3").stat().st_nlink != 1:
+            raise FileNotFoundError(
+                "Resume requires the original output tree; rerun into a fresh output"
+            )
+        # Everything this run may write must be absent or of the right kind,
+        # and nothing anywhere in the tree may be a symlink: both would
+        # redirect new durable state past this output's lock.
+        for relative in (
+            "private/search.json",
+            "private/promotion.json",
+            "private/search-result.json",
+            "summary.json",
+            "experiment.json",
+        ):
+            path = output / relative
+            if path.exists() and not path.is_file():
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
+        for relative in (
+            "selected",
+            "history/blobs",
+            "private/search",
+            "private/promotion",
+            "private/proposer",
+        ):
+            path = output / relative
+            if path.exists() and not path.is_dir():
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
+        if not os.access(output, os.R_OK):
+            raise FileNotFoundError(
+                "Resume requires the original output tree; rerun into a fresh output"
+            )
+        for path in output.rglob("*"):
+            # rglob silently skips unlistable directories, so an unreadable
+            # directory would hide symlinks from this sweep; listing also needs
+            # search permission for the lstat calls below to succeed.
+            if path.is_symlink() or (path.is_dir() and not os.access(path, os.R_OK | os.X_OK)):
+                raise FileNotFoundError(
+                    "Resume requires the original output tree; rerun into a fresh output"
+                )
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
+    lock_path = output / ".lock"
+    if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
+        raise RuntimeError("Optimization lock path is not a regular file")
     with (output / ".lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -116,19 +287,39 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             stream.write(secrets.token_hex(32))
     access_token = access_path.read_text()
     repository = RunRepository(output / "history", protected_access_token=access_token)
-    run_id = config["method"]
+    run_id = config.get("run_id") or config["method"]
+    if resume:
+        # A rejected resume must leave no repository rows or journal writes
+        # behind: validate the target run and the persisted call identity
+        # before any further construction.
+        from alphahebe.runs import UnknownRecordError
+
+        try:
+            repository.get_run(run_id)
+        except UnknownRecordError as exc:
+            raise ValueError(
+                f"Resume target run {run_id!r} not found; rerun into a fresh output"
+            ) from exc
+        for authority in ("search", "promotion"):
+            journal_path = private / f"{authority}-calls.json"
+            if journal_path.exists():
+                persisted = json.loads(journal_path.read_text())["state"]["identity"]
+                if persisted.get("config_digest") != digest(config):
+                    raise ValueError(f"{authority.capitalize()} resume identity changed")
     artifact = config["artifact"]
     options = config["optimizer"]
     executors = []
-    if run_id in {"gepa", "aflow"}:
+    if config["method"] in {"gepa", "aflow"}:
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("Configuration search requires a configuration artifact")
         policy = (
             _aflow_policy(options.get("mutable_paths"))
-            if run_id == "aflow"
+            if config["method"] == "aflow"
             else StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
         )
-        adapter = ConfigurationArtifactAdapter(repository, run_id, policy=policy, method_id=run_id)
+        adapter = ConfigurationArtifactAdapter(
+            repository, run_id, policy=policy, method_id=config["method"]
+        )
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executors.append(DianaExecutor(private / authority, envelope))
         if reflection is None:
@@ -136,7 +327,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
             reflection = OpenAIMessageLLM(**options["reflection"])
         proposer_identity = reflection.run_identity
-        if run_id == "gepa":
+        if config["method"] == "gepa":
             from alphahebe.methods.gepa.provenance import backend_identity
 
             proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
@@ -152,7 +343,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
         adapter = SourceArtifactAdapter(
-            repository, run_id, revision=artifact["revision"], policy=policy, method_id=run_id
+            repository,
+            run_id,
+            revision=artifact["revision"],
+            policy=policy,
+            method_id=config["method"],
         )
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executors.append(
@@ -166,12 +361,18 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             )
         if proposer is None:
             from alphahebe.integrations.codex import CodexProposer
+            from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
-            proposer = CodexProposer(workspace=private / "proposer", **options["proposer"])
+            settings = dict(options["proposer"])
+            provider = settings.pop("kind", "codex")
+            providers = {"codex": CodexProposer, "structured_chat": StructuredChatCodeProposer}
+            if not isinstance(provider, str) or provider not in providers:
+                raise ValueError("Proposer kind must be codex or structured_chat")
+            proposer = providers[provider](workspace=private / "proposer", **settings)
         proposer_identity = proposer.identity
     identity = {
         "config_digest": digest(config),
-        "method": run_id,
+        "method": config["method"],
         "search": executors[0].identity,
         "promotion": executors[1].identity,
         "proposer": proposer_identity,
@@ -185,12 +386,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         baseline_id = json.loads((private / "baseline.json").read_text())["version"]
         baseline = repository.get_version(baseline_id)
     else:
-        if run_id == "meta_harness":
+        if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
             if set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Pi optimization requires a single self-contained extension tree")
         baseline = adapter.seed(
-            artifact["agent"] if run_id in {"gepa", "aflow"} else artifact["workspace"]
+            artifact["agent"] if config["method"] in {"gepa", "aflow"} else artifact["workspace"]
         )
         write_json(private / "baseline.json", {"version": baseline.version_id})
     journals, collectors = [], []
@@ -236,7 +437,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             diagnosis[1],
             trace_provider=feedback.diagnostic_traces,
         )
-    if run_id == "gepa":
+    if config["method"] == "gepa":
         from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
 
         def replace_prompt(parent, prompt):
@@ -257,7 +458,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             run_identity=identity,
             feedback=feedback,
         )
-    elif run_id == "aflow":
+    elif config["method"] == "aflow":
         from alphahebe.methods.aflow.optimizer import AFlowWorkflowOptimizer
 
         method = AFlowWorkflowOptimizer(
@@ -320,7 +521,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     for journal in journals:
         journal.finish()
     snapshot = {
-        "method": run_id,
+        "method": config["method"],
+        "run_id": run_id,
         "search_record": dict(result.proposal.search_record) if result.proposal else {},
         "mutation_record": dict(result.proposal.mutation_record) if result.proposal else {},
         "call_journals": {
@@ -330,7 +532,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     write_json(private / "search-result.json", snapshot)
     repository.link_method_checkpoint(
         run_id=run_id,
-        method_id=run_id,
+        method_id=config["method"],
         checkpoint_ref="private/search-result.json",
         checkpoint_digest=digest(snapshot),
         repository_high_water_mark=repository.high_water_mark(run_id),

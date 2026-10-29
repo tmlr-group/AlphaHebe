@@ -120,19 +120,108 @@ class EvaluationEnvelope:
         }
 
 
+_WORKER_ENV_KEYS = {
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "XDG_RUNTIME_DIR",
+    "SYSTEMROOT",
+    # Keep the caller's GPU confinement in model-capable harnesses unless an
+    # explicit GPU was selected for this executor.
+    "CUDA_VISIBLE_DEVICES",
+    # Egress transport configuration: workers fetch pinned benchmark datasets
+    # (HF Hub) and must traverse the same proxy as the caller. NO_PROXY keeps
+    # loopback endpoints (the local serving adapter) direct.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+}
+
+_IDENTITY_PROBE_TIMEOUT_S = 300.0
+
+# Runs inside the configured interpreter: the worker validates its own
+# runtime/implementation/plugin identities against exactly these values, so
+# they must be collected in the environment that will actually execute.
+_IDENTITY_PROBE = (
+    "import json, sys\n"
+    "from alphahebe.integrations.diana.provenance import (\n"
+    "    implementation_identity,\n"
+    "    plugin_identity,\n"
+    "    verify_runtime,\n"
+    ")\n"
+    "print(json.dumps({\n"
+    '    "runtime": verify_runtime(),\n'
+    '    "implementation": implementation_identity(),\n'
+    '    "plugin_code": plugin_identity(tuple(sys.argv[1:])),\n'
+    "}))\n"
+)
+
+
 class DianaExecutor:
     """Run each candidate in a fresh evaluator process with its own private outputs."""
 
-    def __init__(self, output_root: str | Path, envelope: EvaluationEnvelope):
+    def __init__(
+        self,
+        output_root: str | Path,
+        envelope: EvaluationEnvelope,
+        *,
+        python: str | Path | None = None,
+        gpu: str | None = None,
+        library_path: str | None = None,
+    ):
         self.root = Path(output_root).resolve()
         self.envelope = envelope
-        self.runtime = verify_runtime()
+        if python is not None:
+            self.python = Path(python).absolute()
+            if not self.python.is_file() or not os.access(self.python, os.X_OK):
+                raise ValueError("evaluation python must be an installed executable")
+        else:
+            self.python = None
+        if gpu is not None and (
+            not re.fullmatch(r"[0-9]+(,[0-9]+)*", gpu)
+            or len(set(gpu.split(","))) != len(gpu.split(","))
+        ):
+            raise ValueError("explicitly select unique physical GPU indices")
+        if library_path is not None and not isinstance(library_path, str):
+            raise ValueError("evaluation library path must be a string")
+        self.gpu = gpu
+        self.library_path = library_path
+        # Created before the probe: the probe resolves imports from this
+        # private root exactly as the worker will from its execution
+        # directory, never from the caller's checkout. A preflight failure
+        # removes the root directory this constructor just created (parents
+        # created alongside it are left to the caller's output layout).
+        fresh_root = not self.root.exists()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            if self.python is None:
+                # The worker inherits this process's interpreter, so the
+                # parent's own identities are the ones it will validate
+                # against.
+                self.runtime = verify_runtime()
+                implementation = implementation_identity()
+                plugin_code = plugin_identity(envelope.imports)
+            else:
+                self.runtime, implementation, plugin_code = self._probe_worker_identity()
+        except BaseException:
+            if fresh_root:
+                self.root.rmdir()
+            raise
         self.identity = {
             **envelope.public_identity(),
             "runtime": self.runtime,
-            "implementation": implementation_identity(),
-            "plugin_code": plugin_identity(envelope.imports),
+            "implementation": implementation,
+            "plugin_code": plugin_code,
+            "launch": {
+                "python": str(self.python) if self.python is not None else None,
+                "gpu": self.gpu,
+                "library_path": self.library_path,
+            },
             "cost_coverage": {
                 "wall_seconds": "measured",
                 "tokens": "provider-reported; absent values use canonical zero defaults",
@@ -141,6 +230,106 @@ class DianaExecutor:
             },
         }
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
+
+    def _launch_environment(self, *, for_execution: bool = False) -> dict[str, str]:
+        env = {key: value for key, value in os.environ.items() if key in _WORKER_ENV_KEYS}
+        if for_execution and self.envelope.configuration.get("benchmark_name") == "hle_verified":
+            # The gated dataset loader reads HF_TOKEN from its process
+            # environment. Never put its value in the durable worker request
+            # or in the unrelated identity-probe subprocess.
+            token = os.environ.get("HF_TOKEN")
+            if token:
+                env["HF_TOKEN"] = token
+        if self.gpu is not None:
+            # The trainer's GPU selection is authoritative for promotion
+            # evaluation too; never let a different inherited confinement
+            # silently move protected evaluation onto another device.
+            env["CUDA_VISIBLE_DEVICES"] = self.gpu
+        if self.library_path is not None:
+            env["LD_LIBRARY_PATH"] = self.library_path
+        if "HTTP_PROXY" in env or "http_proxy" in env:
+            # Forwarded proxies must never capture loopback traffic; workers
+            # talk to colocated serving endpoints with bearer credentials.
+            loopback = "localhost,127.0.0.1,::1"
+            for name in ("NO_PROXY", "no_proxy"):
+                parts = [part for part in env.get(name, "").split(",") if part]
+                env[name] = ",".join(
+                    parts + [entry for entry in loopback.split(",") if entry not in parts]
+                )
+        return env
+
+    def _probe_worker_identity(self) -> tuple[dict, dict, dict]:
+        """Collect and vet the worker identities from the configured environment.
+
+        The probe runs the exact interpreter, launch environment and
+        import-resolution directory the worker will use, so the frozen
+        identity can never describe different code than the one that
+        executes. The child's report is then cross-checked against this
+        package's own requirements: the child's ``verify_runtime`` reads the
+        child's installed pin, so without this check a stale worker
+        installation could authorize itself. Python and dependency versions
+        are deliberately allowed to differ; the Diana pin and the Hebe
+        implementation contract may not. Failing here is a preflight
+        rejection: an environment that cannot run this exact worker could
+        not execute protected evaluation either.
+        """
+        try:
+            probe = subprocess.run(
+                [str(self.python), "-c", _IDENTITY_PROBE, *self.envelope.imports],
+                cwd=self.root,
+                env=self._launch_environment(),
+                capture_output=True,
+                text=True,
+                timeout=_IDENTITY_PROBE_TIMEOUT_S,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} could not be probed "
+                f"({type(exc).__name__}; the probe budget is "
+                f"{_IDENTITY_PROBE_TIMEOUT_S:.0f}s); the configured "
+                "environment must be able to run the Diana worker"
+            ) from exc
+        if probe.returncode != 0:
+            reason = (probe.stderr.strip().splitlines() or [""])[-1][:200]
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} failed to report the "
+                f"worker identity: {reason or 'no diagnostics'}"
+            )
+        try:
+            reported = json.loads(probe.stdout)
+            runtime = reported["runtime"]
+            implementation = reported["implementation"]
+            plugin_code = reported["plugin_code"]
+            if (
+                not isinstance(runtime, dict)
+                or not isinstance(runtime.get("commit"), str)
+                or not isinstance(implementation, dict)
+                or not isinstance(plugin_code, dict)
+                or not all(isinstance(v, str) for v in plugin_code.values())
+            ):
+                raise ValueError("malformed identity report")
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} reported an unusable "
+                f"worker identity: {type(exc).__name__}"
+            ) from exc
+        required_runtime = verify_runtime()
+        if runtime["commit"] != required_runtime["commit"]:
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} pins AlphaDiana "
+                f"{runtime['commit']!r}, but this Hebe installation requires "
+                f"{required_runtime['commit']!r}; update the configured "
+                "environment to the supported submodule pin"
+            )
+        expected = implementation_identity()
+        contract = ("package", "version", "code_digest")
+        if any(implementation.get(name) != expected[name] for name in contract):
+            raise ValueError(
+                f"Evaluation python {str(self.python)!r} runs a different Hebe "
+                "implementation than the invoking package; install this exact "
+                "Hebe build in the configured environment"
+            )
+        return runtime, implementation, plugin_code
 
     def execute(
         self, payload: ArtifactPayload, *, candidate_id: str, timeout_s: float | None = None
@@ -228,27 +417,19 @@ class DianaExecutor:
         request["scorer_credentials"] = scorer_credentials
         with request_path.open("x") as output:
             output.write(canonical_bytes(request).decode())
-        process_env = {
-            key: value
-            for key, value in os.environ.items()
-            if key
-            in {
-                "PATH",
-                "HOME",
-                "TMPDIR",
-                "LANG",
-                "LC_ALL",
-                "XDG_RUNTIME_DIR",
-                "SYSTEMROOT",
-                # Keep the caller's GPU confinement in model-capable harnesses.
-                "CUDA_VISIBLE_DEVICES",
-            }
-        }
+        process_env = self._launch_environment(for_execution=True)
+        interpreter = str(self.python) if self.python is not None else sys.executable
         try:
+            if material["name"] in {"hebe_pi", "hebe_deepseek"}:
+                from alphahebe.integrations.diana._internal.native_training import record_execution
+
+                # Persist cleanup authority before launching the worker. A killed
+                # worker must not be able to leave an unidentifiable Pi container.
+                record_execution(destination, execution_id, settings=material["config"])
             with (destination / "worker.log").open("xb") as log:
                 process = subprocess.Popen(
                     [
-                        sys.executable,
+                        interpreter,
                         "-m",
                         "alphahebe.integrations.diana.worker",
                         str(request_path),
@@ -303,11 +484,24 @@ class DianaExecutor:
                         if material["name"] in {"pi", "deepseek_harness"}:
                             from alphadiana.harness._internal.podman_agent import cleanup_execution
 
-                            cleanup_execution(execution_id)
+                            if material["config"].get("runtime") == "process":
+                                from alphadiana.harness._internal.native_process import (
+                                    cleanup_execution as cleanup_process,
+                                )
+
+                                cleanup_process(execution_id, material["config"]["process_root"])
+                            else:
+                                cleanup_execution(execution_id)
                         if material["name"] == "hebe_opencode":
                             from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                             cleanup_worker(destination)
+                        if material["name"] in {"hebe_pi", "hebe_deepseek"}:
+                            from alphahebe.integrations.diana._internal.native_training import (
+                                cleanup_execution,
+                            )
+
+                            cleanup_execution(destination)
             if returncode != 0:
                 raise RuntimeError("AlphaDiana worker failed; inspect its private execution log")
             result = json.loads(result_path.read_text())

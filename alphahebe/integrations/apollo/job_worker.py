@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import signal
 import subprocess
 import sys
@@ -12,7 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import CheckpointFile
-from alphahebe.integrations.apollo.provenance import verify_runtime
+from alphahebe.integrations.apollo.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
@@ -48,6 +50,7 @@ def run_job(body: dict) -> None:
     plan = request.sampling
     selection_identity = None
     harness = ModelHarnessConfig(**body["harness"]) if body["harness"] is not None else None
+    preflight_training(request.algorithm, lora=request.lora is not None)
     if request.algorithm == "sft":
         if body["harness"] is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
@@ -93,9 +96,17 @@ def run_job(body: dict) -> None:
             "batch_size": selected_turns,
             "max_sequence_length": request.max_prompt_tokens + plan.max_new_tokens,
             "seed": plan.seed,
+            "lora": list(request.lora) if request.lora is not None else None,
         }
         path = output / "native-request.json"
         path.write_bytes(canonical_bytes(native_request))
+        # One torchrun process per GPU the outer runner pinned for this job.
+        visible = os.environ.get("CUDA_VISIBLE_DEVICES", "0")
+        if not re.fullmatch(r"[0-9]+(,[0-9]+)*", visible) or len(set(visible.split(","))) != len(
+            visible.split(",")
+        ):
+            raise ValueError("CUDA_VISIBLE_DEVICES must be unique physical GPU indices")
+        processes = str(len(visible.split(",")))
         # Inherit the outer process group. Cancellation belongs to jobs.py;
         # this child is not a second detached training service.
         subprocess.run(
@@ -104,7 +115,7 @@ def run_job(body: dict) -> None:
                 "-m",
                 "torch.distributed.run",
                 "--standalone",
-                "--nproc-per-node=1",
+                f"--nproc-per-node={processes}",
                 "-m",
                 "alphahebe.integrations.apollo.sft",
                 str(path),
@@ -122,7 +133,10 @@ def run_job(body: dict) -> None:
                 "sampling_plan": asdict(plan),
                 "training_envelope": asdict(envelope),
                 "max_prompt_tokens": request.max_prompt_tokens,
+                "max_rollout_logprob_error": request.max_rollout_logprob_error,
+                "replay_rollout_routes": request.replay_rollout_routes,
                 "harness": asdict(harness) if harness is not None else None,
+                "lora": list(request.lora) if request.lora is not None else None,
             }
         )
         checkpoints = [
