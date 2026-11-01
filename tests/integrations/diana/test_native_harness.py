@@ -43,6 +43,52 @@ def agent():
     }
 
 
+@pytest.mark.parametrize("name,executable", [("pi", "pi_bin"), ("deepseek_harness", "dsh_python")])
+def test_source_binding_validates_the_selected_process_harness(tmp_path, name, executable):
+    root = tmp_path / "processes"
+    root.mkdir(mode=0o700)
+    materializer = SourceWorkspaceMaterializer(
+        "a" * 40, SourceMutationPolicy(frozenset({SourceSelector("entry.ts", "replace_file")}))
+    )
+    material = {
+        "name": name,
+        "version": "v1",
+        "config": {
+            "runtime": "process",
+            executable: sys.executable,
+            "process_root": str(root),
+            "model": "fixture",
+            "api_base": "http://fixture.invalid/v1",
+        },
+    }
+    executor = HarnessSourceDianaExecutor(
+        tmp_path / "private",
+        envelope(),
+        materializer=materializer,
+        agent=material,
+        entrypoint="entry.ts",
+    )
+    assert executor.agent["name"] == name
+    assert executor.agent["config"][executable] == sys.executable
+
+
+def test_deepseek_source_binding_rejects_pi_only_configuration(tmp_path):
+    materializer = SourceWorkspaceMaterializer(
+        "a" * 40, SourceMutationPolicy(frozenset({SourceSelector("entry.ts", "replace_file")}))
+    )
+    material = agent()
+    material["name"] = "deepseek_harness"
+    material["config"]["context_window"] = 49152
+    with pytest.raises(ValueError, match="context_window is supported only by Pi"):
+        HarnessSourceDianaExecutor(
+            tmp_path,
+            envelope(),
+            materializer=materializer,
+            agent=material,
+            entrypoint="entry.ts",
+        )
+
+
 @pytest.mark.parametrize("entry", ["../entry.ts", "/entry.ts", "entry.py", "./entry.ts"])
 def test_source_entry_cannot_escape_or_select_host_code(tmp_path, entry):
     materializer = SourceWorkspaceMaterializer(

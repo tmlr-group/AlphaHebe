@@ -449,6 +449,23 @@ def test_process_checkpoint_binding_accepts_owned_host_runtime(tmp_path, executa
     assert resolved[executable] == sys.executable
 
 
+@pytest.mark.parametrize(
+    "executables", [{}, {"pi_bin": sys.executable, "dsh_python": sys.executable}]
+)
+def test_process_checkpoint_binding_requires_one_executable(tmp_path, executables):
+    root = tmp_path / "processes"
+    root.mkdir(mode=0o700)
+    with pytest.raises(ValueError, match="exactly one of pi_bin or dsh_python"):
+        checkpoint_settings(
+            {
+                "runtime": "process",
+                "process_root": str(root),
+                "inference_python": sys.executable,
+                **executables,
+            }
+        )
+
+
 def test_process_cleanup_uses_the_persisted_execution_and_owned_root(tmp_path, monkeypatch):
     from alphadiana.harness._internal import native_process
 

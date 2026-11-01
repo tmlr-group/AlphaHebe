@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from alphadiana.analysis.io.normalized_trace import normalize_persisted_trajectory
+from alphadiana.results.trace import normalize_persisted_trajectory
 from alphadiana.scorer.base import Scorer, ScoreResult
 from alphadiana.scorer.registry import ScorerRegistry
 
