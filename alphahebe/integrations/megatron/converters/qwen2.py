@@ -22,6 +22,7 @@ import pickle
 import torch
 import torch.distributed.checkpoint as dcp
 from torch.distributed.checkpoint import FileSystemReader
+from torch.distributed.checkpoint.metadata import TensorStorageMetadata
 
 from alphahebe.integrations.megatron.base import BaseCheckpointConverter
 from alphahebe.integrations.megatron.converters import CONVERTERS
@@ -43,13 +44,11 @@ def _load_mcore_state_dict(iter_dir: str) -> dict:
         ks = str(k)
         if ks.startswith(("optimizer.", "rng_state", "rerun_state", "dataloader")):
             continue
-        try:
-            sh = tuple(v.size)
-        except Exception:
+        if not isinstance(v, TensorStorageMetadata):
             continue
-        if not (sh and all(isinstance(d, int) for d in sh)):
-            continue
-        sd[ks] = torch.zeros(sh, dtype=torch.float32)
+        # DCP loads into the supplied allocation without restoring its dtype.
+        # Keep metadata precision and rank, including scalar tensors (size=()).
+        sd[ks] = torch.empty(tuple(v.size), dtype=v.properties.dtype, device="cpu")
     dcp.load(sd, checkpoint_id=iter_dir, storage_reader=FileSystemReader(iter_dir))
     return sd
 
