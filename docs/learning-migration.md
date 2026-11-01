@@ -151,3 +151,11 @@ The Apollo verl V0 adaptation was merged in Apollo PR #588. Repository-scoped
 open/closed issue and PR searches found no existing whole-Learning ownership
 migration. This implementation follows the user's migration request directly;
 no additional issue is needed for the local first version.
+
+Full-suite validation exposed the same removed `analysis.io` imports on the
+unmodified Hebe base and an existing mismatch between the Diana gitlink
+`3ed0e057` and packaged declaration `4f5481e8`. This branch reuses published Hebe
+API-repair commit `8a0b4cc` from PR #49, which does not alter Diana, and aligns the
+Hebe declaration with its existing gitlink. The separate PR #49 runtime/pin
+upgrade is not included. A regression compares the packaged declaration to the
+recorded gitlink; all strict clean-source and exact-version guards remain active.
