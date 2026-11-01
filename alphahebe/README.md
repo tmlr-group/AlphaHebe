@@ -41,6 +41,10 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
   extension template and the disposable Podman session runner reusing the
   pinned Diana native-harness image.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
+- `integrations/verl/`: isolated SFT/GRPO jobs, the native stepwise trainer,
+  offline DPO and verified preference/reference data. Diana owns sampling.
+- `integrations/megatron/`: independent pretraining registries, model builders
+  and checkpoint converters. It has no verl or Apollo dependency.
 - `integrations/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
 - `integrations/source.py`: revision-pinned, isolated source-tree mutation and export.
@@ -55,6 +59,8 @@ and [provider integration](../docs/integration.md). No AlphaApollo package is re
 - `runs/optimizer_checkpoint.py`: atomic private tool receipts and model-context checkpoints.
 - `search/`: artifact-neutral model transport, compute budgets, and bounded trial
   contracts.
+- `search/model/`: existing provider-neutral training requests, results,
+  sampling groups and SFT selection; backend implementations remain optional.
 - `search/prompt/`: prompt-specific metering, sampling, scoring, identity, and recipe runtime.
 - `search/workflow/`: documented owner for future shared Workflow-search runtime; AFlow
   remains a method under `methods/aflow`.
@@ -82,3 +88,6 @@ Diana-specific files under `integrations/diana/`:
 
 `integrations/openai.py` supplies bounded optimizer-model reflection/proposal calls;
 it is not a second agent runtime or evaluator.
+
+The [Learning migration plan](../docs/learning-migration.md) records source
+disposition, interface ownership and the validation boundary for model learning.

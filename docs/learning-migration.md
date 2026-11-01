@@ -101,6 +101,28 @@ The source Apollo package is retained in this first version so existing Apollo
 users can migrate deliberately. Removing source APIs requires a separate cutover
 after their remaining callers and deployed jobs are accounted for.
 
+Standalone HF conversion and admission to the current model-search trainer are
+different contracts. In particular, CausalMLP exports carry custom modeling code
+and `auto_map`; the existing verified SFT/GRPO checkpoint loader rejects such
+code. Those exports require a separately validated model-loader/rollout adapter.
+The migration preserves that boundary rather than weakening checkpoint checks.
+
+## First-version behavior corrections
+
+- Native recipes override inherited model/data defaults with `null` and require
+  explicit inputs. OmegaConf's `???` merge did not clear inherited defaults.
+- DPO reference metadata v3 binds actual local checkpoint content or an explicit
+  immutable remote revision. Validated v2 caches must be rebuilt. Reference
+  generation publishes the exact data snapshot used for its likelihoods.
+- Invalid nonfinite or mistyped DPO objective settings fail before distributed
+  runtime allocation; finite-input numerical behavior is retained.
+- The Megatron mapping CLI has a separate executable owner to prevent duplicate
+  registration when run with `python -m`. Converter APIs accept caller paths and
+  honor declared floating precision while retaining nonfloating buffers.
+- The old ignored training `--converter` option is removed. The unsupported
+  HF-to-Megatron warm-start hook is rejected before model allocation; native
+  Megatron checkpoint continuation remains owned by its `--load` interface.
+
 ## Acceptance evidence
 
 - No production Hebe module imports AlphaApollo or resolves its old config tree.
