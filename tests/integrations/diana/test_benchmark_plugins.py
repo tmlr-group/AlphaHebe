@@ -7,10 +7,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from alphadiana.analysis.io.result_store import ResultStore
-from alphadiana.analysis.report import ReportGenerator
+from alphadiana.analysis.export import ReportGenerator
 from alphadiana.benchmarks.base import BenchmarkTask
-from alphadiana.harness.direct_llm import DirectLLMAgent
+from alphadiana.harness.direct_llm.agent import DirectLLMAgent
+from alphadiana.results.store import ResultStore
 
 from alphahebe.integrations.diana.benchmarks import ale_bench, evox_problems, hle_verified
 

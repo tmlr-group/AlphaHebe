@@ -91,8 +91,9 @@ def checkpoint_settings(config):
         if runtime == "podman"
         else {"inference_python", "process_root"}
     )
-    if runtime == "process" and not ({"pi_bin", "dsh_python"} & set(config)):
-        raise ValueError("process native settings require pi_bin or dsh_python")
+    executables = {"pi_bin", "dsh_python"} & set(config)
+    if runtime == "process" and len(executables) != 1:
+        raise ValueError("process native settings require exactly one of pi_bin or dsh_python")
     if runtime not in {"podman", "process"}:
         raise ValueError("unsupported native runtime")
     optional = {
@@ -117,7 +118,7 @@ def checkpoint_settings(config):
     if runtime == "process":
         from alphadiana.harness._internal.native_process import validate_process_settings
 
-        validate_process_settings(settings)
+        validate_process_settings(settings, next(iter(executables)))
         return settings
     if not isinstance(settings["image"], str) or not re.fullmatch(
         r"(?:sha256:|[^\s]+@sha256:)[0-9a-f]{64}", settings["image"]
