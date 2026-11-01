@@ -12,9 +12,11 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("safetensors")
 
 from safetensors.torch import load_file
+from torch.distributed.checkpoint import save as save_checkpoint
 
 from alphahebe.integrations.megatron.converters import get_converter
 from alphahebe.integrations.megatron.converters import mapping as implementation
+from alphahebe.integrations.megatron.converters.qwen2 import _load_mcore_state_dict
 
 
 def _source(monkeypatch):
@@ -137,3 +139,46 @@ def test_renaming_one_source_to_multiple_targets_exports_values_without_storage_
         for copy in ("first", "second"):
             assert actual[f"{name}.{copy}"].dtype == value.dtype
             assert torch.equal(actual[f"{name}.{copy}"], value)
+
+
+def test_real_native_checkpoint_to_safetensors_preserves_dtype_values_and_scalars(tmp_path):
+    checkpoint = tmp_path / "checkpoint"
+    iteration = checkpoint / "iter_0000001"
+    tensors = {
+        "weight": torch.tensor([1.0000000001], dtype=torch.float64),
+        "indices": torch.tensor([16777217, 9007199254740993], dtype=torch.int64),
+        "enabled": torch.tensor([True, False], dtype=torch.bool),
+        "scalar_weight": torch.tensor(1.0000000001, dtype=torch.float64),
+        "scalar_index": torch.tensor(16777217, dtype=torch.int64),
+        "scalar_enabled": torch.tensor(True, dtype=torch.bool),
+        "empty": torch.empty((0,), dtype=torch.float64),
+    }
+    # Exercise actual DCP metadata and tensor storage, without a process group,
+    # GPU, Megatron engine or a mocked checkpoint reader.
+    save_checkpoint(
+        {**tensors, "optimizer.state": torch.ones(1), "training_note": "not a model tensor"},
+        checkpoint_id=iteration,
+    )
+    (checkpoint / "latest_checkpointed_iteration.txt").write_text("1", encoding="utf-8")
+
+    restored = _load_mcore_state_dict(iteration)
+    assert restored.keys() == tensors.keys()
+    for name, value in tensors.items():
+        assert restored[name].device.type == "cpu"
+        assert restored[name].shape == value.shape
+        assert restored[name].dtype == value.dtype
+        assert torch.equal(restored[name], value)
+
+    output = tmp_path / "export"
+    get_converter("mapping").export(
+        checkpoint,
+        output,
+        mapping={"num_layers": 1, "rules": [{"from": name, "to": name} for name in tensors]},
+        config={"dtype": "float64"},
+    )
+    exported = load_file(output / "model.safetensors")
+    assert exported.keys() == tensors.keys()
+    for name, value in tensors.items():
+        assert exported[name].shape == value.shape
+        assert exported[name].dtype == value.dtype
+        assert torch.equal(exported[name], value)
