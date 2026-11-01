@@ -18,12 +18,12 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from alphadiana.analysis.io.result_store import ResultStore
 from alphadiana.benchmarks.base import BenchmarkTask
 from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
 from alphadiana.harness._internal.podman_agent import tree_digest
 from alphadiana.harness.base import AgentResponse
 from alphadiana.harness.pi.agent import PiAgent
+from alphadiana.results.store import ResultStore
 from alphadiana.scorer.base import ScoreResult
 
 from .contracts import (
