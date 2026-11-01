@@ -1,6 +1,6 @@
 [submodule "alphadiana"]
 	path = alphadiana
 	url = https://example.invalid/private-reference
-[submodule "alphaapollo"]
-	path = alphaapollo
-	url = https://example.invalid/private-reference
+[submodule "third_party/verl"]
+	path = third_party/verl
+	url = https://github.com/verl-project/verl.git

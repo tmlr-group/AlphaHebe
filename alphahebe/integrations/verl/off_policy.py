@@ -1,0 +1,79 @@
+# Copyright 2026 TMLR Group
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Native SFT and offline paired-preference training over the pinned verl engine.
+
+Inspect a packaged recipe without allocating a model:
+    python -m alphahebe.integrations.verl.off_policy --config-name dpo --cfg job
+
+Training uses the native distributed entry point, for example:
+    torchrun --standalone --nproc-per-node=2 \\
+        -m alphahebe.integrations.verl.off_policy --config-name dpo \\
+        model.path=/absolute/model data.train_files=/absolute/preferences.parquet
+
+The DPO reference cache must be prepared separately with the same tokenizer,
+template options and explicit reference model identity. This entry does not
+sample trajectories or replace Diana's sampler/evaluator.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+import hydra
+
+
+def main_entry(config):
+    """Dispatch native optimizer updates; optional trainer imports stay at use."""
+    algorithm = str(config.get("alphahebe", {}).get("off_policy_algo", "sft"))
+    if algorithm not in {"sft", "dpo"}:
+        raise ValueError(f"Unsupported off-policy algorithm: {algorithm!r}")
+    model = config.get("model", {})
+    data = config.get("data", {})
+    model_path = model.get("path") if isinstance(model, Mapping) else None
+    if not isinstance(model_path, str) or not model_path.strip():
+        raise ValueError("model.path requires an explicit model path or ID")
+    train_files = data.get("train_files") if isinstance(data, Mapping) else None
+    if isinstance(train_files, str):
+        valid_files = bool(train_files.strip())
+    else:
+        valid_files = (
+            isinstance(train_files, Sequence)
+            and not isinstance(train_files, (bytes, bytearray))
+            and len(train_files) > 0
+            and all(isinstance(path, str) and path.strip() for path in train_files)
+        )
+    if not valid_files:
+        raise ValueError("data.train_files requires explicit training data path(s)")
+
+    from verl.trainer.sft_trainer import auto_set_device
+
+    auto_set_device(config)
+    if algorithm == "sft":
+        from verl.trainer.sft_trainer import run_sft
+
+        run_sft(config)
+    else:
+        from alphahebe.integrations.verl.dpo import run_dpo
+
+        run_dpo(config)
+
+
+@hydra.main(config_path="configs", config_name="sft", version_base=None)
+def main(config):
+    main_entry(config)
+
+
+if __name__ == "__main__":
+    main()

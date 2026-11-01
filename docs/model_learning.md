@@ -1,5 +1,11 @@
 # SFT / GRPO model optimization
 
+The current backend is owned by Hebe under `integrations/verl`; AlphaApollo is
+not required. See the [migration plan](learning-migration.md) for ownership,
+DPO/pretraining entry points and source disposition. Numerical GPU ledgers below
+were recorded before this ownership migration; they are historical evidence,
+not a numerical certification of the migrated implementation.
+
 For agent-controlled diagnosis, bounded recipe selection, repair validation and
 independent promotion, see [diagnosed model optimization](alphahebe/diagnosed-model-optimization.md).
 
@@ -8,7 +14,7 @@ For checkpoint-bound multi-turn tool trajectories, see
 GRPO defaults to its existing single-turn path; an explicit OpenCode harness
 enables complete multi-turn episodes with native episode-level advantage mapping.
 An explicit `hebe_pi` harness uses the pinned Diana Pi container for native
-multi-turn SFT or GRPO sampling. The trainer still belongs to Apollo/verl;
+multi-turn SFT or GRPO sampling. Hebe owns the trainer integration over pinned verl;
 Diana owns the tool loop, token capture, grouping and training reward.
 
 The native SFT and GRPO training paths and durable Diana evaluation lifecycle
@@ -26,8 +32,8 @@ earlier baseline implementation, not a substitute for testing these changes.
   budgets and candidate model promotion.
 - AlphaDiana executes all target harness sampling and scoring, including grouped
   GRPO sampling. Held-out promotion evaluation is separate from training rewards.
-- AlphaApollo provides the actual SFT/GRPO trainer and its pinned verl. Its native
-  agent trajectory collector must not replace Diana's sampling path.
+- Hebe owns the SFT/GRPO trainer integration and directly pins verl. Diana
+  owns agent trajectories; native trainer rollout must not replace its sampling path.
 
 ## Current implementation surface
 
@@ -50,20 +56,20 @@ earlier baseline implementation, not a substitute for testing these changes.
   dispatches groups; per-task/sample generators avoid shared random state.
 - `integrations/huggingface.py`: verified full safetensors loading, without hub
   downloads, remote code, pickle weights, or implicit adapter merging.
-- `integrations/apollo/sft.py` and `sft_dataset.py`: a torchrun entry (one
-  process per selected GPU) delegating to Apollo's SFT trainer and its custom
+- `integrations/verl/sft.py` and `sft_dataset.py`: a torchrun entry (one
+  process per selected GPU) delegating to the native verl SFT trainer and its custom
   dataset hook. Native token
   boundaries/loss masks are retained, truncation is rejected. Native file-logger
   metrics establish each completed step.
-- `integrations/apollo/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
-  configuration. `grpo_runner.py` delegates fit/advantage/loss/update to the pinned
-  Apollo trainer, exporting the real actor checkpoint after every update.
-- `integrations/apollo/diana_collector.py` and `diana_sampling.py`: a one-shot
+- `integrations/verl/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
+  configuration. `grpo_runner.py` composes Hebe's stepwise trainer with native
+  verl advantage/loss/update operations, exporting the actor checkpoint after every update.
+- `integrations/verl/diana_collector.py` and `diana_sampling.py`: a one-shot
   cancellable Diana worker owns task dispatch, independent samples and scoring.
   Only its low-level token client comes from the synchronized native trainer.
   Each next round verifies the previous checkpoint's durable manifest; native
   publication identity and content identity are both retained, not conflated.
-- `integrations/apollo/grpo_evidence.py`: reject stale/mixed identities, missing
+- `integrations/verl/grpo_evidence.py`: reject stale/mixed identities, missing
   likelihoods and invalid masks before actor update; retain pickle-free numeric
   captures for independent inspection.
 
@@ -132,12 +138,12 @@ tool samples and complete synchronous groups on explicitly selected GPUs. It
 does not support partial or stale rollout, a KL/reference model, or training
 resume; unsupported paths fail closed.
 
-The entry point is `python -m alphahebe.integrations.apollo.grpo request.json`;
+The entry point is `python -m alphahebe.integrations.verl.grpo request.json`;
 the example writes a complete request and resolved configuration. Select an idle
 GPU with `CUDA_VISIBLE_DEVICES` explicitly. It starts its own local Ray cluster,
 never attaches to a user's cluster, and records its short socket/log directory
 in `ray-runtime.json`. The smoke owns a bounded child process group. A production
-job launcher is provided by `ApolloTrainingBackend` below.
+job launcher is provided by `VerlTrainingBackend` below.
 
 ## Durable lifecycle
 
@@ -147,7 +153,7 @@ checksummed receipt. `TrainingCost` uses the usual execution-cost keys, with
 receipts without the additive `cost` field remain readable as unknown cost;
 historical execution records are not rewritten.
 
-The Apollo worker measures `wall_seconds` with a monotonic clock from job entry
+The isolated training worker measures `wall_seconds` with a monotonic clock from job entry
 through sampling, training, checkpoint validation and evidence preparation,
 excluding parent process startup and receipt writing. `prompt_tokens`,
 `completion_tokens` and `model_calls` sum actual recorded native calls: the full
@@ -167,10 +173,10 @@ The public model-learning path consists of:
   checkpoints with parent lineage, then applies the existing independent promotion
   gate. A failed or cancelled trainer never selects a candidate. Repeated calls
   with the same run identity refuse to train again; automatic resume is unsupported.
-- `integrations/apollo/jobs.py` and `job_worker.py`: bounded optional Python
+- `integrations/verl/jobs.py` and `job_worker.py`: bounded optional Python
   process and private job composition. SFT data collection runs in Diana; GRPO
   uses the live Diana collector. The ordinary Hebe process need not install torch,
-  Apollo, Ray or verl. The explicit trainer Python must contain the pinned runtime.
+  Torch, Ray or verl. The explicit trainer Python must contain the pinned runtime.
 - `integrations/diana/model_evaluation.py`: independently loads the actual model
   for final evaluation. Training task IDs must be disjoint from the protected
   task set. The public manifest stores evaluator/task digests, not hidden prompts
@@ -207,7 +213,7 @@ The general Python entry is:
 
 ```python
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
+from alphahebe.integrations.verl.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.training import ModelTrainingRequest
@@ -215,7 +221,7 @@ from alphahebe.search.model.training import ModelTrainingRequest
 # baseline: captured ModelCheckpoint; plan: SamplingPlan bound to that checkpoint.
 # training_envelope and heldout_envelope: separately authorized EvaluationEnvelope.
 repository = RunRepository("runs/history")
-trainer = ApolloTrainingBackend(
+trainer = VerlTrainingBackend(
     "/absolute/training-venv/bin/python", "runs/private-jobs", training_envelope,
     gpu="0", timeout_seconds=1800,
 )
@@ -235,7 +241,7 @@ modify global loader settings. Only the selected GPU and a restricted environmen
 enter the worker; ambient credentials and PYTHONPATH are not inherited.
 For a memory-constrained multi-GPU run, set
 `training.allocator_strategy: expandable_segments` in the experiment YAML (or
-pass `allocator_strategy="expandable_segments"` to `ApolloTrainingBackend`).
+pass `allocator_strategy="expandable_segments"` to `VerlTrainingBackend`).
 This records the choice in training identity and sets only
 `PYTORCH_ALLOC_CONF=expandable_segments:True` for the owned worker. The default
 does not set a PyTorch allocator override.
@@ -306,28 +312,40 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Apollo is pinned at `d0fe2ce8af12833c8026bb035e4aaa995efc4d79`; its own verl
-submodule uses the unmodified official v0.9.1 release
-`1876b06d0a3e4e71e06230be10af14492ca8a75b` from
-`https://github.com/verl-project/verl.git`. No personal fork is required.
-The official release preserves full-precision rollout weight synchronization,
-explicit false vLLM CLI settings, and supports NumPy 2. Apollo adapts to the
-release's V0 task-runner extension boundary without switching training pipelines.
-Hebe initializes training models in FP32 to preserve Qwen's RoPE buffers, and
-sets published full-weight export dtype metadata from the actual tensors before
-capturing their identity. Raw trainer evidence is retained unchanged. This
-increases initialization memory; see [the isolated training profile](baselines.md)
-for installation constraints and the distinction between serving and training.
-Initialize the optional training source with
-`git submodule update --init --recursive alphaapollo` only when needed.
-Ordinary Hebe installation and Diana CI initialize only `alphadiana` and do not
-require private Apollo checkout permission or a second independent verl pin.
+Hebe directly owns `third_party/verl` at official v0.9.1 commit
+`1876b06d0a3e4e71e06230be10af14492ca8a75b`. Initialize it only for training:
 
-Training must use an isolated environment with verified import origins. In
-particular, the pinned Apollo distribution also contains its older `alphahebe`
-package: do not install its wheel over the standalone Hebe installation. The
-training bootstrap must prove that it runs standalone Hebe, pinned Apollo and
-pinned verl without replacing user packages or changing upstream code.
+```bash
+git submodule update --init --depth 1 third_party/verl
+```
+
+Install the pinned engine's declared native dependencies in an isolated trainer
+environment, then install this Hebe build and pinned Diana. The actual imported
+verl checkout must match the packaged pin and be clean; the operator may install
+that checkout anywhere. No Apollo checkout, package, namespace or configuration
+resource is needed. Ordinary Hebe installation and Diana evaluation remain free
+of Torch, Ray, verl and Megatron requirements.
+
+The existing native CUDA profile is documented in [baselines](baselines.md).
+The first migration's local CPU converter/objective tests use a separate test
+environment; they do not certify that full native CUDA profile. Source, YAML and
+JSON changes all affect Hebe implementation identity. New backend bindings use
+provider `verl`, so old Apollo-bound search histories cannot silently resume.
+
+Offline DPO lives under `alphahebe.integrations.verl.off_policy` with packaged
+`dpo` configuration. Its paired dataset and reference-cache producer are owned
+alongside it. Reference metadata v3 binds local full-safetensors checkpoint
+content through the existing Hebe checkpoint manifest; same-path weight changes
+invalidate the cache. Remote references require an explicit immutable revision
+and record revision identity rather than claiming local content attestation.
+Validated v2 caches need rebuilding. Model/data paths are explicit caller inputs,
+and truncation defaults to `error`.
+
+Megatron pretraining and converters live under
+`alphahebe.integrations.megatron`; see its package README for native installation
+and explicit corpus/model/converter arguments. It has no verl dependency and is
+not a `SamplingPlan` SFT/GRPO job. Checkpoint conversion remains an explicit
+operation; training does not accept an ignored export flag.
 
 ## Required completion evidence
 
@@ -383,10 +401,10 @@ remain differentiable. Each subsequent rollout records fresh choices from the
 updated policy; expert selection is not fixed across training rounds.
 
 `integrations/diana/route_capture.py` contains the scoped vLLM 0.19.1 hybrid KV
-route-buffer correction. `integrations/apollo/replay_engine.py` uses verl's
+route-buffer correction. `integrations/verl/replay_engine.py` uses verl's
 explicit engine extension point. Neither changes the pinned upstream checkouts.
-Token/call evidence and the differentiable replay operation live in Apollo's
-`_internal/` directory.
+Token/call evidence and the differentiable replay operation live in the verl
+integration's `_internal/` directory.
 
 The private numeric captures retain both replayed and ordinary actor logprobs
 against the same rollout. The 0.05 gate applies to the replayed, route-conditioned
