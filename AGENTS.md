@@ -22,8 +22,9 @@ Git submodule at `alphadiana/` in the repository root.
   An upstream change needs explicit authority and a published upstream commit.
 - Preserve protected evaluation boundaries, source-workspace isolation, artifact
   digests, lineage and replay identity.
-- AlphaApollo is allowed only as an optional, isolated model-training backend.
-  Core optimization and ordinary Diana evaluation must not require its imports.
+- Model-training engines belong to optional, isolated integrations (`verl` and
+  `megatron`); no runtime package imports AlphaApollo. Core optimization and
+  ordinary Diana evaluation must not require trainer dependencies.
   AlphaHebe decides sampling policy; AlphaDiana owns sampling and evaluation,
   including GRPO groups. Never replace this with Apollo's native agent rollout.
   Do not combine project names in module filenames.

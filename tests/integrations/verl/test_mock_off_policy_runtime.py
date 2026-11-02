@@ -1,0 +1,280 @@
+"""Run owned recipes through native fit/data wiring with CPU-only compute doubles.
+
+The recipes, dynamic dataset hooks, loaders, loss hooks, native fit loop and
+metrics logger run unchanged. Model allocation, distributed state and GPU batch
+execution are the mocked boundaries; these tests do not certify GPU updates.
+"""
+
+# ruff: noqa: E402 -- Optional native runtime guards precede dependent imports.
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("verl")
+pytest.importorskip("hydra")
+pd = pytest.importorskip("pandas")
+
+from hydra import compose, initialize_config_module
+from verl.trainer import sft_trainer as native
+from verl.utils import config as native_config
+from verl.utils import device as native_device
+from verl.utils import distributed
+from verl.utils import tensordict_utils as tu
+from verl.workers import engine_workers
+
+from alphahebe.artifacts.model import PolicyIdentity
+from alphahebe.integrations.verl.off_policy import main_entry
+from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
+from alphahebe.search.model.selection import SFTDataset, SFTSelection
+
+
+class ComputeFailure(RuntimeError):
+    pass
+
+
+class TokenizerDouble:
+    pad_token_id = 0
+
+    def __len__(self):
+        return 32
+
+    def apply_chat_template(self, messages, *, tokenize, add_generation_prompt, **kwargs):
+        assert tokenize
+        prompt = [1] + [4] * len(messages[0]["content"]) + [2]
+        return (
+            prompt if add_generation_prompt else prompt + [5] * len(messages[-1]["content"]) + [0]
+        )
+
+
+def _recipe(name, data_path):
+    with initialize_config_module(
+        config_module="alphahebe.integrations.verl.configs", version_base=None
+    ):
+        return compose(
+            config_name=name,
+            overrides=[
+                "model.path=operator-checkpoint",
+                f"data.train_files={data_path}",
+                "data.train_batch_size=2",
+                "data.micro_batch_size_per_gpu=2",
+                "data.max_length=32",
+                "data.num_workers=0",
+                "data.use_dynamic_bsz=false",
+                "optim.lr=0.037",
+                "trainer.total_epochs=2",
+                "trainer.total_training_steps=2",
+                "trainer.device=cpu",
+                "trainer.logger=[file]",
+                "trainer.save_freq=1",
+                "trainer.resume_mode=disable",
+            ],
+        )
+
+
+def _sft_data(path):
+    policy = PolicyIdentity("a" * 64, "b" * 64, "c" * 64)
+    plan = SamplingPlan("mock-round", policy, ("task",), 1, 4, 1.0, 29)
+    turns = (TokenTurn((1, 2), (3,), (1,)), TokenTurn((1, 2, 3, 9, 8), (4, 5), (1, 0)))
+    sample = TrainingSample("mock-round", "task", 0, policy, turns, 1.0, True)
+    selected = SFTDataset(TrainingBatch(plan, (sample,)), SFTSelection("all_valid"), "d" * 64)
+    path.write_text(json.dumps(selected.to_dict()))
+
+
+@pytest.fixture
+def mock_native_allocation(monkeypatch, tmp_path):
+    observed = SimpleNamespace(distributed=[], workers=[], batches=[], saved=[], profiled=[])
+    observed.metrics = tmp_path / "native-metrics.jsonl"
+    monkeypatch.setenv("VERL_FILE_LOGGER_PATH", str(observed.metrics))
+    monkeypatch.setattr(
+        distributed, "initialize_global_process_group", lambda: observed.distributed.append("open")
+    )
+    monkeypatch.setattr(
+        distributed, "destroy_global_process_group", lambda: observed.distributed.append("close")
+    )
+    monkeypatch.setattr(
+        native, "destroy_global_process_group", lambda: observed.distributed.append("close")
+    )
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda: 0)
+    monkeypatch.setattr(native_device, "get_platform", lambda: SimpleNamespace(device_name="cpu"))
+    monkeypatch.setattr(native, "log_gpu_memory_usage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(native, "aggressive_empty_cache", lambda **kwargs: None)
+
+    convert = native_config.omega_conf_to_dataclass
+
+    def model_config_boundary(config, *args, **kwargs):
+        if config.get("_target_") == "verl.workers.config.HFModelConfig":
+            observed.model_path = config.path
+            return SimpleNamespace(tokenizer=TokenizerDouble(), processor=None)
+        return convert(config, *args, **kwargs)
+
+    monkeypatch.setattr(native_config, "omega_conf_to_dataclass", model_config_boundary)
+
+    class EngineDouble:
+        def initialize(self):
+            pass
+
+        def get_data_parallel_rank(self):
+            return 0
+
+        def get_data_parallel_size(self):
+            return 1
+
+        def get_data_parallel_group(self):
+            return None
+
+        def is_mp_src_rank_with_outputs(self):
+            return True
+
+    def allocate_worker(self, config):
+        self.config = config
+        self.engine = EngineDouble()
+        self.loss_fn = None
+        self.parameter = torch.tensor(-0.25, requires_grad=True)
+        observed.workers.append(self)
+
+    def compute_batch(self, data):
+        if getattr(observed, "fail_compute", False):
+            raise ComputeFailure("native compute failed")
+        observed.batches.append(
+            {
+                "ids": [row.tolist() for row in data["input_ids"].unbind()],
+                "masks": [row.tolist() for row in data["loss_mask"].unbind()],
+                "pairs": data["pair_id"].tolist() if "pair_id" in data else None,
+                "global_batch_size": tu.get(data, "global_batch_size"),
+            }
+        )
+        tu.assign_non_tensor(
+            data, dp_size=1, batch_num_tokens=int(data["loss_mask"].values().sum().item())
+        )
+        logps = torch.nested.as_nested_tensor(
+            [self.parameter.expand(row.numel()) for row in data["input_ids"].unbind()],
+            layout=torch.jagged,
+        )
+        loss, _ = self.loss_fn(model_output={"log_probs": logps}, data=data)
+        loss.backward()
+        gradient = self.parameter.grad.detach().item()
+        lr = self.config.optimizer_config.lr
+        metrics = {"loss": loss.detach().item(), "grad_norm": abs(gradient), "lr": lr}
+        with torch.no_grad():
+            self.parameter -= lr * self.parameter.grad
+            self.parameter.grad = None
+        return tu.get_tensordict({}, non_tensor_dict={"metrics": metrics})
+
+    def checkpoint_boundary(self):
+        self.ckpt_handler = SimpleNamespace(
+            load_checkpoint=lambda: 0,
+            save_checkpoint=lambda *, step: observed.saved.append(step),
+        )
+
+    monkeypatch.setattr(engine_workers.TrainingWorker, "__init__", allocate_worker)
+    monkeypatch.setattr(engine_workers.TrainingWorker, "train_batch", compute_batch)
+    monkeypatch.setattr(
+        engine_workers.TrainingWorker, "step_profile", lambda self: observed.profiled.append(1)
+    )
+    monkeypatch.setattr(native.SFTTrainer, "_build_ckpt_handler", checkpoint_boundary)
+    return observed
+
+
+def test_mock_sft_runs_native_recipe_dataset_loss_fit_and_metrics(tmp_path, mock_native_allocation):
+    path = tmp_path / "selected.json"
+    _sft_data(path)
+    config = _recipe("sft", path)
+    config.data.custom_cls.path = "pkg://alphahebe.integrations.verl.sft_dataset"
+    config.data.custom_cls.name = "NativeTokenDataset"
+
+    main_entry(config)
+
+    observed = mock_native_allocation
+    assert observed.distributed == ["open", "close"]
+    assert observed.model_path == "operator-checkpoint"
+    assert len(observed.workers) == 1
+    assert observed.workers[0].config.optimizer_config.total_training_steps == 2
+    assert observed.saved == [1, 2]
+    assert len(observed.batches) == len(observed.profiled) == 2
+    for batch in observed.batches:
+        actual = sorted(zip(batch["ids"], batch["masks"], strict=True), key=lambda row: len(row[0]))
+        assert actual == [([1, 2, 3], [0, 0, 1]), ([1, 2, 3, 9, 8, 4, 5], [0, 0, 0, 0, 0, 1, 0])]
+    metrics = [json.loads(line) for line in observed.metrics.read_text().splitlines()]
+    assert [row["step"] for row in metrics] == [1, 2]
+    assert metrics[0]["data"]["train/loss"] == pytest.approx(0.25)
+    assert metrics[1]["data"]["train/loss"] < metrics[0]["data"]["train/loss"]
+    assert all(row["data"]["train/lr"] == pytest.approx(0.037) for row in metrics)
+    assert all(row["data"]["train/global_tokens"] == 10 for row in metrics)
+
+
+@pytest.mark.parametrize("fail_compute", [False, True])
+def test_mock_dpo_uses_custom_preference_fields_and_owns_cleanup(
+    tmp_path, mock_native_allocation, fail_compute
+):
+    path = tmp_path / "preferences.parquet"
+    pd.DataFrame(
+        {"request": ["q0", "q1"], "preferred": ["yes", "okay"], "alternative": ["no", "bad"]}
+    ).to_parquet(path)
+    config = _recipe("dpo", path)
+    config.data.prompt_key = "request"
+    config.data.chosen_key = "preferred"
+    config.data.rejected_key = "alternative"
+    config.alphahebe.dpo.reference_free = True
+    config.alphahebe.dpo.beta = 0.37
+    observed = mock_native_allocation
+    observed.fail_compute = fail_compute
+
+    if fail_compute:
+        with pytest.raises(ComputeFailure, match="native compute"):
+            main_entry(config)
+        assert not observed.saved
+    else:
+        main_entry(config)
+        assert config.data.require_reference_logps is False
+        assert config.data.validate_reference_metadata is False
+        assert observed.saved == [1, 2]
+        assert len(observed.batches) == 2
+        for batch in observed.batches:
+            assert batch["pairs"][0] == batch["pairs"][1]
+            assert batch["pairs"][2] == batch["pairs"][3]
+            assert batch["global_batch_size"] == 2
+        metrics = [json.loads(line) for line in observed.metrics.read_text().splitlines()]
+        assert [row["step"] for row in metrics] == [1, 2]
+        # Each preferred answer has one more token than its alternative, so the
+        # initial reference-free margin is -0.25 at caller beta=0.37.
+        expected = torch.log1p(torch.exp(torch.tensor(0.37 * 0.25))).item()
+        assert metrics[0]["data"]["train/loss"] == pytest.approx(expected)
+        assert all(row["data"]["train/grad_norm"] > 0 for row in metrics)
+        assert metrics[1]["data"]["train/loss"] < metrics[0]["data"]["train/loss"]
+    assert observed.distributed == ["open", "close"]
+    assert observed.model_path == "operator-checkpoint"
+    assert len(observed.workers) == 1
+
+
+def test_mock_dpo_rejects_torn_pair_batch_before_fit(tmp_path, mock_native_allocation):
+    path = tmp_path / "preferences.parquet"
+    pd.DataFrame(
+        {"prompt": ["q0", "q1"], "chosen": ["yes", "okay"], "rejected": ["no", "bad"]}
+    ).to_parquet(path)
+    config = _recipe("dpo", path)
+    config.alphahebe.dpo.reference_free = True
+    config.data.micro_batch_size_per_gpu = 3
+    with pytest.raises(ValueError, match="positive even"):
+        main_entry(config)
+    assert mock_native_allocation.distributed == ["open", "close"]
+    assert not mock_native_allocation.batches
+
+
+def test_mock_sft_compute_failure_propagates_to_its_owned_launcher(
+    tmp_path, mock_native_allocation
+):
+    """Native run_sft lacks an in-process finally; torchrun/job cleanup is tested separately."""
+    path = tmp_path / "selected.json"
+    _sft_data(path)
+    config = _recipe("sft", path)
+    config.data.custom_cls.path = "pkg://alphahebe.integrations.verl.sft_dataset"
+    config.data.custom_cls.name = "NativeTokenDataset"
+    mock_native_allocation.fail_compute = True
+    with pytest.raises(ComputeFailure, match="native compute"):
+        main_entry(config)
+    assert not mock_native_allocation.saved

@@ -42,7 +42,7 @@ def implementation_identity() -> dict:
     root = Path(__file__).resolve().parents[2]
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
-        if path.suffix in {".py", ".json"} and path.is_file():
+        if path.suffix in {".py", ".json", ".yaml", ".yml"} and path.is_file():
             digest.update(str(path.relative_to(root)).encode() + b"\0")
             digest.update(hashlib.sha256(path.read_bytes()).digest())
     return {

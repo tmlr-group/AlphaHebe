@@ -18,7 +18,9 @@ import importlib.abc
 import sys
 class RejectTargets(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'alphaapollo', 'mmsearch', 'engine', 'services'}:
+        if fullname.split('.')[0] in {
+            'alphaapollo', 'mmsearch', 'engine', 'services', 'torch', 'ray', 'verl', 'megatron'
+        }:
             raise AssertionError('Target project imported: ' + fullname)
 sys.meta_path.insert(0, RejectTargets())
 from alphahebe.control import WorkflowOptimizationController
@@ -27,6 +29,7 @@ from alphahebe.integrations.diana.container_source import DockerSourceRunner
 from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
 from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.integrations.verl.jobs import VerlTrainingBackend
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
@@ -34,14 +37,14 @@ from alphahebe.artifacts.model import ModelCheckpoint
 def test_diana_submodule_is_declared_at_repository_root() -> None:
     modules = configparser.ConfigParser()
     modules.read(_REPOSITORY_ROOT / ".gitmodules")
-    assert set(modules.sections()) == {'submodule "alphadiana"', 'submodule "alphaapollo"'}
+    assert set(modules.sections()) == {'submodule "alphadiana"', 'submodule "third_party/verl"'}
     assert modules['submodule "alphadiana"']["path"] == "alphadiana"
     assert modules['submodule "alphadiana"']["url"] == (
         "https://example.invalid/private-reference"
     )
-    assert modules['submodule "alphaapollo"']["path"] == "alphaapollo"
-    assert modules['submodule "alphaapollo"']["url"] == (
-        "https://example.invalid/private-reference"
+    assert modules['submodule "third_party/verl"']["path"] == "third_party/verl"
+    assert modules['submodule "third_party/verl"']["url"] == (
+        "https://github.com/verl-project/verl.git"
     )
 
 
@@ -56,11 +59,10 @@ def _imported_modules(path: Path) -> tuple[str, ...]:
     return tuple(modules)
 
 
-def test_only_optional_training_integration_imports_alphaapollo() -> None:
+def test_no_runtime_imports_alphaapollo() -> None:
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in _ALPHAHEBE_ROOT.rglob("*.py")
-        if not path.is_relative_to(_ALPHAHEBE_ROOT / "integrations" / "apollo")
         if any(
             module == "alphaapollo" or module.startswith("alphaapollo.")
             for module in _imported_modules(path)
@@ -97,10 +99,11 @@ def test_artifacts_do_not_import_search_or_integrations() -> None:
 
 
 def test_composition_does_not_import_private_run_storage() -> None:
-    composition_root = _REPOSITORY_ROOT / "alphaapollo" / "applications" / "optimization"
+    composition_roots = (_ALPHAHEBE_ROOT / "pipeline", _ALPHAHEBE_ROOT / "experiments")
     violations = [
         str(path.relative_to(_REPOSITORY_ROOT))
-        for path in composition_root.rglob("*.py")
+        for root in composition_roots
+        for path in root.rglob("*.py")
         if any(
             module == "alphahebe.runs._storage" or module.startswith("alphahebe.runs._storage.")
             for module in _imported_modules(path)
@@ -142,7 +145,7 @@ def test_alphahebe_does_not_name_target_native_types_or_combined_modules() -> No
     assert combined_names == []
 
 
-def test_experiments_keeps_apollo_imports_lazy() -> None:
+def test_experiments_keeps_training_imports_lazy() -> None:
     """Ordinary evaluation must not require the optional training backend."""
     experiments_root = _ALPHAHEBE_ROOT / "experiments"
     violations = []
@@ -155,8 +158,8 @@ def test_experiments_keeps_apollo_imports_lazy() -> None:
             elif isinstance(node, ast.ImportFrom):
                 imported.append(node.module or "")
             if any(
-                module == "alphahebe.integrations.apollo"
-                or module.startswith("alphahebe.integrations.apollo.")
+                module == "alphahebe.integrations.verl"
+                or module.startswith("alphahebe.integrations.verl.")
                 for module in imported
             ):
                 violations.append(str(path.relative_to(_ALPHAHEBE_ROOT)))

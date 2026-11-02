@@ -15,11 +15,11 @@ from pathlib import Path
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 from alphahebe.integrations.huggingface import load_checkpoint
+from alphahebe.integrations.verl.jobs import VerlTrainingBackend
 from alphahebe.runs import RunRepository
 from alphahebe.runs.models import export_model
 from alphahebe.runs.operations import inspect_run
@@ -77,7 +77,7 @@ def main():
         "device": "cpu",
     }
     evaluator = DianaModelEvaluator(repository, output / "private-evaluation", heldout, **settings)
-    trainer = ApolloTrainingBackend(
+    trainer = VerlTrainingBackend(
         sys.executable,
         output / "jobs",
         training,
