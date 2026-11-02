@@ -4,7 +4,7 @@
 agent loop. AlphaHebe binds a verified local checkpoint and sampling plan; a
 separately owned vLLM process serves that checkpoint. OpenCode executes its tools
 inside a fresh Docker workspace. Diana remains responsible for task execution
-and scoring. The existing Apollo backend remains responsible for SFT updates.
+and scoring. The Hebe-owned verl backend performs SFT updates.
 
 ```text
 checkpoint + SamplingPlan
@@ -12,7 +12,7 @@ checkpoint + SamplingPlan
     ↔ Diana / OpenCode ↔ task tools and observations
     → native per-call token capture
     → whole-trajectory SFT selection
-    → Apollo / verl SFT → new checkpoint
+    → Hebe / verl SFT → new checkpoint
     → independent Diana evaluation and linked replay
 ```
 
@@ -36,7 +36,7 @@ harness = ModelHarnessConfig(
 )
 ```
 
-Pass the same harness to `ApolloTrainingBackend` and `DianaModelEvaluator`.
+Pass the same harness to `VerlTrainingBackend` and `DianaModelEvaluator`.
 The envelope imports the adapter automatically. Select one idle physical GPU
 using `CUDA_VISIBLE_DEVICES`; evaluator `device` must be `cuda`.
 
@@ -147,7 +147,7 @@ native captured calls for this smoke's token/turn counts, not those defaults.
 - `integrations/diana/vllm_server.py`: owned offline inference process and cleanup.
 - `integrations/diana/token_capture.py`: native token validation, tool-result
   linkage, bounded local HTTP transport and CLI SSE projection.
-- Existing `integrations/apollo/sft_dataset.py`: response-only training rows.
+- Existing `integrations/verl/sft_dataset.py`: response-only training rows.
 
 No upstream submodule changes or trainer-core dependencies are needed in the
 provider-neutral optimizer.

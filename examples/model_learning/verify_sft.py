@@ -17,11 +17,11 @@ import torch
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.apollo.provenance import verify_runtime
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import load_checkpoint
+from alphahebe.integrations.verl.provenance import verify_runtime
 from alphahebe.search.model.sampling import SamplingPlan
 from alphahebe.search.model.selection import SFTDataset, SFTSelection
 
@@ -95,7 +95,7 @@ def main():
                 "--nproc-per-node="
                 f"{max(1, len(os.environ.get('CUDA_VISIBLE_DEVICES', '0').split(',')))}",
                 "-m",
-                "alphahebe.integrations.apollo.sft",
+                "alphahebe.integrations.verl.sft",
                 str(request_path),
             ],
             cwd=output,

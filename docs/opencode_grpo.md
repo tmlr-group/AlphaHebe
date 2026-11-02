@@ -1,7 +1,7 @@
 # On-policy OpenCode GRPO
 
-`ApolloTrainingBackend(..., harness=ModelHarnessConfig("hebe_opencode", ...))`
-uses the existing native Apollo/verl GRPO trainer, with Diana's real OpenCode
+`VerlTrainingBackend(..., harness=ModelHarnessConfig("hebe_opencode", ...))`
+uses the existing native Hebe/verl GRPO trainer, with Diana's real OpenCode
 tool loop. Omitting `harness` preserves the existing single-turn live-token path.
 Other configurable GRPO harnesses remain unsupported and fail explicitly.
 
