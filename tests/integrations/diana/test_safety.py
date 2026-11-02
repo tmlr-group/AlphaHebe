@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 import time
+from importlib.resources import files
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -54,6 +56,15 @@ def test_worker_refuses_changed_implementation_before_native_execution(monkeypat
     monkeypatch.setattr(worker, "verify_runtime", lambda: {})
     with pytest.raises(RuntimeError, match="implementation changed"):
         worker.run_request({"implementation": {"code_digest": "obsolete"}})
+
+
+def test_packaged_diana_pin_matches_recorded_submodule():
+    root = Path(__file__).resolve().parents[3]
+    commit = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD:alphadiana"], text=True
+    ).strip()
+    pin = json.loads(files("alphahebe.integrations.diana").joinpath("pin.json").read_text())
+    assert pin["commit"] == commit
 
 
 def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):

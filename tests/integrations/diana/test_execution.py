@@ -795,6 +795,32 @@ def test_hle_dataset_token_reaches_only_hle_execution_worker(monkeypatch, tmp_pa
     assert "HF_TOKEN" not in other._launch_environment(for_execution=True)
 
 
+@pytest.mark.parametrize("benchmark", ["ale_bench", "unused"])
+@pytest.mark.parametrize("for_execution", [False, True])
+def test_official_ale_worker_receives_only_its_selected_runtime_paths(
+    tmp_path, monkeypatch, benchmark, for_execution
+):
+    selected = {
+        "DOCKER_HOST": "unix:///tmp/owned-ale.sock",
+        "ALE_BENCH_DATA": str(tmp_path / "data"),
+        "ALE_BENCH_CACHE": str(tmp_path / "cache"),
+    }
+    for name, value in selected.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("UNRELATED_API_KEY", "private-fixture-value")
+    executor = DianaExecutor(
+        tmp_path / "worker",
+        EvaluationEnvelope({"benchmark_name": benchmark, "scorer_name": "exact_match"}),
+    )
+    env = executor._launch_environment(for_execution=for_execution)
+    for name, value in selected.items():
+        if for_execution and benchmark == "ale_bench":
+            assert env[name] == value
+        else:
+            assert name not in env
+    assert "UNRELATED_API_KEY" not in env
+
+
 def test_executor_identity_comes_from_the_configured_environment(tmp_path):
     """A configured interpreter's own report is the frozen identity, so the
     worker handshake matches across distinct parent/worker environments."""
