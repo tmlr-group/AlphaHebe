@@ -233,6 +233,14 @@ class DianaExecutor:
 
     def _launch_environment(self, *, for_execution: bool = False) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items() if key in _WORKER_ENV_KEYS}
+        if for_execution and self.envelope.configuration.get("benchmark_name") == "ale_bench":
+            # Official judging must use the caller's selected engine and local
+            # benchmark data, not silently fall back to another Docker socket or
+            # download/cache location. These stay out of identity probes and
+            # model requests; unrelated credentials remain excluded.
+            for name in ("DOCKER_HOST", "ALE_BENCH_DATA", "ALE_BENCH_CACHE"):
+                if name in os.environ:
+                    env[name] = os.environ[name]
         if for_execution and self.envelope.configuration.get("benchmark_name") == "hle_verified":
             # The gated dataset loader reads HF_TOKEN from its process
             # environment. Never put its value in the durable worker request
