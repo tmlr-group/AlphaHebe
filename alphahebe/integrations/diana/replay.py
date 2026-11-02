@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -97,15 +96,13 @@ def replay_execution(
             raise ValueError(
                 "Resolved replay dataset differs or the original has no dataset identity"
             )
-        digest = hashlib.sha256(canonical_bytes(asdict(evidence))).hexdigest()
+        evidence_ref = repository.store_execution_evidence(replay.execution_id, asdict(evidence))
         status = "complete" if evidence.status == "complete" else "failed"
         return repository.finish_execution(
             replay.execution_id,
             status=status,
-            evidence_ref=f"evidence://sha256/{digest}" if authority == "search" else None,
-            protected_evidence_ref=(
-                f"protected-evidence://sha256/{digest}" if authority == "promotion" else None
-            ),
+            evidence_ref=evidence_ref if authority == "search" else None,
+            protected_evidence_ref=evidence_ref if authority == "promotion" else None,
             trajectory_refs=evidence.trajectory_refs,
             cost=asdict(evidence.cost),
             error=evidence.error,
@@ -120,11 +117,15 @@ def replay_execution(
             ),
         )
     except BaseException as exc:
-        repository.finish_execution(
-            replay.execution_id,
-            status="failed",
-            error=f"Replay failed ({type(exc).__name__})",
-        )
+        try:
+            repository.finish_execution(
+                replay.execution_id,
+                status="failed",
+                error=f"Replay failed ({type(exc).__name__})",
+            )
+        except Exception as recording_error:
+            # A second storage failure must not replace the original replay failure.
+            raise exc from recording_error
         raise
 
 
