@@ -7,9 +7,9 @@ import sys
 from dataclasses import replace
 
 import pytest
-from alphadiana.analysis.io.result_store import ResultStore
 from alphadiana.benchmarks.base import BenchmarkTask
 from alphadiana.harness.base import AgentResponse
+from alphadiana.results.store import ResultStore
 from alphadiana.scorer.base import ScoreResult
 
 from alphahebe.integrations.diana.measurement.calibration import CalibrationManifest

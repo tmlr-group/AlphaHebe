@@ -17,12 +17,12 @@ from types import SimpleNamespace
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
-from alphahebe.integrations.apollo.sft_dataset import NativeTokenDataset
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
+from alphahebe.integrations.verl.jobs import VerlTrainingBackend
+from alphahebe.integrations.verl.sft_dataset import NativeTokenDataset
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
 from alphahebe.search.model.selection import SFTDataset, SFTSelection
@@ -114,7 +114,7 @@ def main():
     )
     repository = RunRepository(output / "history", protected_access_token="local-multiturn-test")
     evaluator = DianaModelEvaluator(repository, output / "private-evaluation", heldout, **settings)
-    trainer = ApolloTrainingBackend(
+    trainer = VerlTrainingBackend(
         sys.executable,
         output / "jobs",
         training,

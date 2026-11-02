@@ -304,8 +304,8 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
     """GRPO uses the native single-turn sampler; SFT keeps the checkpoint harness."""
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
-    import alphahebe.integrations.apollo.jobs as jobs
     import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    import alphahebe.integrations.verl.jobs as jobs
     from alphahebe.artifacts.model import ModelCheckpoint
     from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 
@@ -370,7 +370,7 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
             )
 
     monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", StubEvaluator)
-    monkeypatch.setattr(jobs, "ApolloTrainingBackend", StubTrainer)
+    monkeypatch.setattr(jobs, "VerlTrainingBackend", StubTrainer)
     monkeypatch.setattr(control_model, "ModelOptimizationController", StubController)
 
     for algorithm, trainer_harness_name in (("grpo", None), ("sft", "hebe_local_model")):
@@ -483,8 +483,8 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
     """Retained/rejected gates must not leave a rejected model as the deliverable."""
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
-    import alphahebe.integrations.apollo.jobs as jobs
     import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    import alphahebe.integrations.verl.jobs as jobs
     from alphahebe.artifacts.model import ModelCheckpoint
 
     checkpoint_directory = tmp_path / "checkpoint"
@@ -539,7 +539,7 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
             )
 
     monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", StubEvaluator)
-    monkeypatch.setattr(jobs, "ApolloTrainingBackend", StubTrainer)
+    monkeypatch.setattr(jobs, "VerlTrainingBackend", StubTrainer)
     monkeypatch.setattr(control_model, "ModelOptimizationController", StubController)
 
     config = ale_model_arm("sft", checkpoint=checkpoint_directory)
@@ -598,8 +598,8 @@ def test_evaluation_arm_counts_tasks_separately_from_samples(tmp_path, monkeypat
 
 def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, monkeypatch) -> None:
     """A max_tasks cap below the frozen split inventory is rejected loudly."""
-    import alphahebe.integrations.apollo.jobs as jobs
     import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    import alphahebe.integrations.verl.jobs as jobs
 
     constructions = {"trainer": 0}
 
@@ -609,7 +609,7 @@ def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, mo
             raise AssertionError("training must never start under a truncated cap")
 
     monkeypatch.setattr(model_evaluation, "DianaModelEvaluator", NoTrainer)
-    monkeypatch.setattr(jobs, "ApolloTrainingBackend", NoTrainer)
+    monkeypatch.setattr(jobs, "VerlTrainingBackend", NoTrainer)
 
     from alphahebe.artifacts.model import ModelCheckpoint
 

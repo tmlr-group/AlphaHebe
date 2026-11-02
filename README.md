@@ -17,7 +17,7 @@ its source/configuration, lineage and execution evidence.
 | --- | --- |
 | Harness configuration | Explicit prompt and workflow configuration fields. |
 | Harness source | Allowlisted application files, including workflow, context and tool implementations; not the installed agent SDK. |
-| Models | SFT/GRPO through caller-bound checkpoints, sampling, trainers and evaluators. AlphaApollo/verl is optional. |
+| Models | SFT/GRPO through caller-bound checkpoints, sampling, trainers and evaluators. Hebe-owned verl training is optional. |
 | Search | Pi-driven diagnosis and mutation, plus separate optional GEPA/ComBEE, TextGrad, SkillOpt and AFlow adapters and an OptimizeAnything frontend. |
 | Experiment history | Immutable artifacts, execution receipts, independent promotion, export, restoration and controlled recovery. |
 
@@ -58,7 +58,9 @@ For an existing clone, update the pinned submodule before reinstalling it.
 See [dependency boundaries](docs/integration.md) for upgrades and old
 `third_party/alphadiana` checkouts.
 
-Ordinary harness optimization does **not** require AlphaApollo, verl or GPUs.
+Ordinary harness optimization does **not** require model-training engines or GPUs.
+The [Learning migration plan](docs/learning-migration.md) describes the owned verl
+and Megatron backends; AlphaApollo is not a runtime dependency.
 Install those only for the separately configured [model-learning path](docs/model_learning.md).
 
 ## Run an offline optimization

@@ -107,7 +107,7 @@ DeepSeek harness send tools with `tool_choice: auto`; a plain chat endpoint
 fails every request with HTTP 400).
 
 SFT/GRPO additionally need the isolated trainer environment — Python with
-torch, verl, the pinned AlphaApollo checkout and this exact alphahebe build —
+torch, the pinned verl checkout and this exact alphahebe build —
 plus the idle GPU(s) selected with `training.gpu` (exported to the trainer job as
 `CUDA_VISIBLE_DEVICES`) and `training.python` pointing at that environment's
 interpreter. The evaluator preflights that environment before any training
@@ -207,7 +207,7 @@ benchmark results. DeepSeek arms reject generic or Pi sampling substitutions.
 
 Diana owns the actual DeepSeek tool loop and token capture. Hebe binds the
 checkpoint/live policy, validates native harness identity and owns promotion;
-Apollo/verl only updates weights. The native bridge must be rebuilt from the
+Hebe/verl only updates weights. The native bridge must be rebuilt from the
 pinned Diana checkout: training turns reasoning off explicitly, while ordinary
 evaluation keeps its existing behavior. Only non-thinking text trajectories are
 supported; partial episodes and changed tool-call histories cannot train.
@@ -296,7 +296,7 @@ selected model, sequence lengths and colocated trainer before a benchmark.
 Serving compatibility does not establish training compatibility. GRPO preflights
 the actual installed vLLM version, capture API and tool parser before allocating
 trainer workers; it does not silently substitute a newer installation for a
-selected 0.19.x profile. Use the pinned Apollo and its pinned verl in an isolated
+selected 0.19.x profile. Use the pinned verl engine in an isolated
 trainer environment. Do not upgrade a shared environment in place.
 
 SFT must use `torchrun --standalone` (or a unique explicit rendezvous ID). Rank
@@ -334,19 +334,18 @@ dependency upgrade from the older official `74cebc50` pin.
 
 For the isolated Python 3.12 CUDA profile, resolve Torch 2.10.0, vLLM 0.19.1,
 Transformers 5.10.2, tokenizers 0.22.2, PEFT 0.18.1 and NumPy 2.2.6 together
-with the pinned Apollo/verl checkouts. Official verl requires Transformers
+with the pinned verl checkout. Official verl requires Transformers
 `>=5.5.3,!=5.6.0,<5.11`; the earlier 5.17.0 environment is not this profile.
 Install a FlashAttention build matching Torch, then check the dependency resolver
-and actual trainer imports before sampling. See Apollo's `INSTALL.md` for the
-official source and its V0 task-runner interface.
+and actual trainer imports before sampling. See the pinned engine's installation guide and its V0 task-runner interface.
 
-When installing the nested Diana/Apollo checkouts from the Hebe repository,
+When installing the pinned Diana and verl checkouts from the Hebe repository,
 use setuptools' path-based editable mode so the enclosing submodule directories
 cannot shadow the installed packages as namespace packages:
 
 ```bash
 python -m pip install --config-settings editable_mode=compat \
-  -e ./alphadiana -e ./alphaapollo -e ./alphaapollo/third_party/verl
+  -e ./alphadiana -e ./third_party/verl
 python -m pip check
 ```
 
