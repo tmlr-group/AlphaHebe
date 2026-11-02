@@ -142,6 +142,34 @@ The migration preserves that boundary rather than weakening checkpoint checks.
   validation work; historical source GPU results are not relabeled as migration
   evidence. No GPU experiment or paid model/provider call is launched here.
 
+## Reproducible mock usability checks
+
+From the repository root, with the optional CPU contract-test dependencies
+installed, run:
+
+```bash
+python -m pytest -q -ra \
+  tests/integrations/verl/test_mock_job_lifecycle.py \
+  tests/integrations/verl/test_mock_grpo_runtime.py \
+  tests/integrations/verl/test_mock_off_policy_runtime.py \
+  tests/integrations/megatron/test_mock_pretrain_runtime.py
+```
+
+These constructed fixtures keep request/configuration validation, datasets,
+token masks, native fit and advantage/loss wiring, checkpoint identities,
+receipts and failure handling real. GPU/model compute, native allocation and
+distributed/RPC transport are explicit doubles. The public job tests launch real
+private child processes, reload changed CPU checkpoints, check environment
+scrubbing and reject tampered receipts/artifacts. The full GRPO composition uses
+Diana's actual public-task projection and scorer for two mock update rounds.
+
+SFT's isolated launcher/worker path is tested for failure and timeout cleanup;
+the upstream `run_sft` function's in-process exception path does not itself
+guarantee process-group destruction. These tests do not add an embedded trainer
+recovery contract. Synthetic metrics and updates are marked as mock fixtures,
+not real training quality, CUDA parity or multi-process DDP evidence. Imports,
+registries and environment patches are scoped and restored after each case.
+
 ## Related work
 
 The prior Hebe training capability is PR #4, with native-harness work in PR #20
