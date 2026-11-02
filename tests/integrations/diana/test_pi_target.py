@@ -150,6 +150,19 @@ def test_whole_evaluation_has_room_for_every_allowed_stage(tmp_path):
         )
 
 
+def test_unbounded_outer_evaluation_retains_finite_target_and_candidate_limits(tmp_path):
+    executor = module.PiTargetDianaExecutor(
+        tmp_path,
+        replace(envelope(), timeout_seconds=None),
+        target=config(),
+        execution_context="Fixed contract",
+    )
+    assert executor.envelope.timeout_seconds is None
+    assert executor.identity["timeout_seconds"] is None
+    assert executor.target.timeout_seconds == 10
+    assert executor.container.timeout_seconds == 5
+
+
 @pytest.mark.parametrize("context", ["", "x" * (65536 + 1), None])
 def test_fixed_task_contract_is_required_and_bounded(tmp_path, context):
     with pytest.raises(ValueError, match="Execution context"):
