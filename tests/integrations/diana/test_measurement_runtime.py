@@ -15,6 +15,9 @@ import pytest
 
 pytest.importorskip("alphadiana.harness.base")
 
+from alphadiana.analysis.export import ReportGenerator
+from alphadiana.results.store import ResultStore
+
 from alphahebe.integrations.diana.measurement.contracts import JudgmentRequest
 from alphahebe.integrations.diana.measurement.runtime import MeasurementConfig, MeasurementJudge
 
@@ -188,6 +191,10 @@ def test_direct_roundtrip_uses_same_instructions_and_persists_trace(tmp_path):
     assert row["score_status"] == "valid_scored" and row["score"] == 1
     assert row["ground_truth"] == ""
     assert json.loads(row["problem"]) == request().to_dict()
+    store = ResultStore(str(tmp_path / "measurement"), "judgment")
+    assert store.load() == [row]
+    summary = ReportGenerator().generate(store)
+    assert summary.valid_scored == 1 and summary.failed == 0
 
 
 @pytest.mark.parametrize(

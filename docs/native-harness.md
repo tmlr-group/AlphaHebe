@@ -22,8 +22,8 @@ git fetch origin feat/unified-baseline
 git switch feat/unified-baseline
 git pull --ff-only origin feat/unified-baseline
 git submodule update --init alphadiana
-# Only model training needs Apollo and its pinned verl:
-git submodule update --init --recursive alphaapollo
+# Only model training needs the pinned verl engine:
+git submodule update --init --depth 1 third_party/verl
 python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
 python -m pip install '.[diana,ale-bench,evox-problems,gepa]'
 ```

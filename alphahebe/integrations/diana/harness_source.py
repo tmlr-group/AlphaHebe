@@ -40,7 +40,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
             fixed["config"]
         ):
             raise ValueError("Source binding owns candidate paths and execution identifiers")
-        validate_config(fixed["config"])
+        validate_config(fixed["config"], harness=fixed["name"])
         self.entrypoint = relative_file(entrypoint)
         if not self.entrypoint.endswith((".ts", ".js", ".mjs")):
             raise ValueError("Harness candidate entry must be a TypeScript/JavaScript module")

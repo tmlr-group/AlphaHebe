@@ -1,0 +1,52 @@
+# The caller binds model, task-batch, token and GPU limits before launching.
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+defaults:
+  - ppo_trainer
+  - _self_
+
+actor_rollout_ref:
+  model:
+    path: null
+  rollout:
+    name: vllm
+    n: 1
+    tensor_model_parallel_size: 1
+    multi_turn:
+      enable: false
+    val_kwargs:
+      do_sample: true
+      n: 1
+  actor:
+    use_dynamic_bsz: false
+    ppo_mini_batch_size: null
+    ppo_micro_batch_size_per_gpu: null
+
+algorithm:
+  adv_estimator: grpo
+  filter_groups:
+    enable: false
+    max_num_gen_batches: 10
+
+data:
+  train_files: null
+  val_files: null
+  train_batch_size: null
+  val_batch_size: null
+  max_prompt_length: null
+  max_response_length: null
+  return_raw_chat: true
+
+trainer:
+  n_gpus_per_node: null
+  nnodes: 1
+  total_training_steps: null
+  total_epochs: null
+  balance_batch: true
+  logger: [console]
+  project_name: alphahebe-model-learning
+  save_freq: -1
+  test_freq: -1
+  val_before_train: false

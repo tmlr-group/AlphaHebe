@@ -24,7 +24,7 @@ implemented; this change does not close all of issue #17.
    sampling settings, learning rate, microbatches, token limits and update steps.
    The agent cannot supply commands, paths, GPU allocation, credentials or extra
    request fields. Backend compatibility is preflighted when the trainer provides
-   `validate_request`; Apollo does so without starting a process.
+   `validate_request`; the verl backend does so without starting a process.
 4. The existing trainer generates verified checkpoints. Every checkpoint is
    committed with actual parent lineage, request/receipt identities and observed
    cost. Format, tokenizer and chat template remain fixed in this branch.
@@ -53,7 +53,7 @@ A new diagnosis cannot be used to discard the unmet checks of a pending repair.
 
 Bind the baseline, requests, task sets, runtime and immutable model harness
 before creating the optimizer. Use disjoint training/search versus protected
-promotion task IDs. Sampling and scoring stay in Diana; Apollo owns weight
+promotion task IDs. Sampling and scoring stay in Diana; the verl backend owns weight
 updates. A common harness must be supported by every supplied recipe: for example,
 the existing native OpenCode adapter supports both SFT and GRPO. The local
 single-turn GRPO default and explicit local-model SFT harness have different
@@ -61,7 +61,7 @@ backend contracts; do not declare incompatible recipes as if they shared one.
 
 ```python
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
+from alphahebe.integrations.verl.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.model_evaluation import (
     DianaModelEvaluator, DianaModelSearchEvaluator,
 )
@@ -71,7 +71,7 @@ from alphahebe.search.model.training import ModelSearchBudget
 # Caller-owned inputs: repository, baseline, sft_request, grpo_request,
 # training_envelope, search_envelope, heldout_envelope, harness, optimizer_session.
 # Both requests bind baseline; each specifies an authorized training plan.
-trainer = ApolloTrainingBackend(
+trainer = VerlTrainingBackend(
     training_python, private_jobs, training_envelope,
     gpu=authorized_gpu, harness=harness, timeout_seconds=1800,
 )

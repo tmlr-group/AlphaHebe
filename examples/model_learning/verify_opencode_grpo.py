@@ -14,10 +14,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
+from alphahebe.integrations.verl.jobs import VerlTrainingBackend
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
 from alphahebe.search.model.training import ModelTrainingRequest
 
@@ -164,7 +164,7 @@ def main():
     # Each native per-call minibatch updates the actor. Keep this small-sample
     # smoke conservative: larger steps can destroy tool completion before round 2.
     request = ModelTrainingRequest("grpo", checkpoint, plan, 2, 1e-8, 1, 8064)
-    trainer = ApolloTrainingBackend(
+    trainer = VerlTrainingBackend(
         sys.executable,
         output / "jobs",
         training,

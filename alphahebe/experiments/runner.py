@@ -454,10 +454,10 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
 
 def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
     from alphahebe.control.model import ModelOptimizationController
-    from alphahebe.integrations.apollo.jobs import ApolloTrainingBackend
     from alphahebe.integrations.diana.model_config import ModelHarnessConfig
     from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
     from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.integrations.verl.jobs import VerlTrainingBackend
     from alphahebe.search.model.sampling import SamplingPlan
     from alphahebe.search.model.selection import SFTSelection
     from alphahebe.search.model.training import ModelTrainingRequest
@@ -512,7 +512,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
     # The local-model GRPO baseline uses Diana's native single-turn token client.
     # Explicit multi-turn harnesses remain the sampling authority for training
     # and promotion; selecting Pi must never fall back to the single-turn path.
-    trainer = ApolloTrainingBackend(
+    trainer = VerlTrainingBackend(
         training.python,
         output / "jobs",
         training_envelope,

@@ -10,7 +10,7 @@ Configured Diana harness + training scorer
     → complete native-token sampling batch
     → whole-trajectory SFT selection
     → frozen selected dataset
-    → Apollo SFT
+    → Hebe / verl SFT
     → same configured harness, independent Diana promotion evaluation
 ```
 
@@ -45,7 +45,7 @@ with open("sft.yaml") as stream:
 harness = ModelHarnessConfig(**settings["harness"])
 selection = SFTSelection(**settings["data_selection"])
 
-# Pass harness=harness to both ApolloTrainingBackend and DianaModelEvaluator.
+# Pass harness=harness to both VerlTrainingBackend and DianaModelEvaluator.
 # Pass data_selection=selection to ModelTrainingRequest(algorithm="sft", ...).
 # ModelOptimizationController.run(...) then samples, selects and trains automatically.
 ```
