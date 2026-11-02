@@ -115,9 +115,14 @@ explicit tested migration before changing these identifiers.
 
 Blob bytes are fsynced and atomically renamed before a database transaction makes
 their version visible. A crash may leave an unreachable blob, but never a visible
-version with a partially written payload. Pending executions are discoverable and
-the caller retries them with the same idempotency key. Reusing a key for different
-inputs is an error and cannot double-publish or silently double-charge a trial.
+version with a partially written payload. Pending executions are discoverable, but
+reserving the same idempotency key only returns the existing record; it does not
+authorize another external dispatch. Its owner must reconcile work that may already
+have started. A terminal execution requires an explicit new linked replay for a
+rerun. Reusing a key for different inputs is an error. See the
+[current Diana retry and replay disposition](../migrations/apollo-455.md#retry-reconciliation-and-linked-reruns)
+for the execution boundary; reservation identity alone does not provide exactly-once
+external execution or automatic recovery.
 
 Retain every blob reachable from a canonical version. Garbage collection is not
 implemented and must not remove reachable history. Method checkpoints record the
