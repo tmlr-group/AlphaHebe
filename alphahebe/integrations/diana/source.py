@@ -188,6 +188,8 @@ class SourceDianaExecutor(DianaExecutor):
             )
         if not argv or any(not isinstance(item, str) or not item for item in argv):
             raise ValueError("Source execution requires non-empty command arguments")
+        if envelope.timeout_seconds is None:
+            raise ValueError("Source execution requires a positive finite evaluation timeout")
         self.materializer, self.argv = materializer, argv
         imports = (*envelope.imports, "alphahebe.integrations.diana.process_harness")
         super().__init__(output_root, replace(envelope, imports=imports))

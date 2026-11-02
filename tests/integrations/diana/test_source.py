@@ -2,18 +2,51 @@
 
 import subprocess
 
+import pytest
+
 from alphahebe.artifacts import PromptCandidateProposal, PromptPatch, RolePromptTarget
 from alphahebe.artifacts.prompt.proposal import text_digest
 from alphahebe.control import PromptOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
 from alphahebe.integrations.diana.source import SourceArtifactAdapter, SourceDianaExecutor
-from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
+from alphahebe.integrations.source import (
+    SourceMutationPolicy,
+    SourceSelector,
+    SourceWorkspaceMaterializer,
+)
 from alphahebe.runs import RunRepository
 
 
 def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+
+
+def test_trusted_source_requires_a_finite_timeout_before_worker_setup(tmp_path):
+    output = tmp_path / "private"
+    envelope = EvaluationEnvelope(
+        {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {
+                "problems": [{"id": "fixture", "problem": "public", "answer": "5"}]
+            },
+        },
+        timeout_seconds=None,
+    )
+    materializer = SourceWorkspaceMaterializer(
+        "a" * 40,
+        SourceMutationPolicy(frozenset({SourceSelector("agent.py", "replace_file")})),
+    )
+    with pytest.raises(ValueError, match="positive finite evaluation timeout"):
+        SourceDianaExecutor(
+            output,
+            envelope,
+            materializer=materializer,
+            argv=("{python}", "agent.py"),
+            trusted_source=True,
+        )
+    assert not output.exists()
 
 
 def test_source_prompt_promotion_uses_isolated_version(tmp_path, verify_fresh_history):
