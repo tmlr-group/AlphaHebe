@@ -25,7 +25,7 @@ from alphahebe.control.contracts import (
 )
 from alphahebe.control.promotion import gate_decision
 from alphahebe.evidence import ExecutionEvidence, SearchTrialFeedback
-from alphahebe.runs import RunRepository
+from alphahebe.runs import RunPersistenceError, RunRepository
 from alphahebe.search import TrialBudget
 
 _TRIAL_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -57,6 +57,8 @@ class PromptOptimizationController:
         incumbent_text = self._adapter.read_prompt(incumbent_version, self._method.target)
         try:
             proposal = self._method.propose(incumbent_text)
+        except RunPersistenceError:
+            raise
         except Exception as exc:
             self._record_rejected(
                 incumbent_version,
@@ -80,6 +82,8 @@ class PromptOptimizationController:
                 proposal.patch,
                 "candidate",
             )
+        except RunPersistenceError:
+            raise
         except Exception as exc:
             self._record_rejected(
                 incumbent_version,
@@ -430,6 +434,8 @@ class WorkflowOptimizationController:
                 error=str(exc),
                 trial_count=trials.trials_used,
             )
+        except RunPersistenceError:
+            raise
         except Exception as exc:  # noqa: BLE001 - optimizer boundary fails closed
             return self._rejected(
                 incumbent_version,
@@ -449,6 +455,8 @@ class WorkflowOptimizationController:
             )
         try:
             candidate_digest = self._adapter.candidate_digest(proposal.candidate_config)
+        except RunPersistenceError:
+            raise
         except Exception as exc:  # noqa: BLE001 - provider identity boundary fails closed
             return self._rejected(
                 incumbent_version,
@@ -478,6 +486,8 @@ class WorkflowOptimizationController:
                     proposal.candidate_config,
                     "candidate",
                 )
+        except RunPersistenceError:
+            raise
         except Exception as exc:  # noqa: BLE001 - materialization boundary fails closed
             return self._rejected(
                 incumbent_version,
@@ -535,6 +545,8 @@ class WorkflowOptimizationController:
                 proposal.candidate_config,
                 self._mutation_policy,
             )
+        except RunPersistenceError:
+            raise
         except Exception as exc:  # noqa: BLE001 - validation boundary is recorded
             return f"{type(exc).__name__}: {exc}"
         return None
@@ -631,6 +643,8 @@ def _collect_evidence(
         evidence = collector.collect(
             version, candidate_id, **(deadline.kwargs() if deadline is not None else {})
         )
+    except RunPersistenceError:
+        raise
     except Exception as exc:  # noqa: BLE001 - experiment boundary must fail closed
         return ExecutionEvidence(
             candidate_id=candidate_id,
@@ -696,6 +710,8 @@ def _collect_promotion_evidence(
 
     try:
         return _collect_evidence(collector, version, candidate_id)
+    except RunPersistenceError:
+        raise
     except Exception as exc:  # noqa: BLE001 - Workflow promotion must fail closed
         return ExecutionEvidence(
             candidate_id=candidate_id,

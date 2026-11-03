@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Literal
@@ -12,7 +13,7 @@ from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactVersion
 from alphahebe.control.contracts import EvidenceCollector
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.runs import IdempotencyConflict, RepositoryError, RunRepository
+from alphahebe.runs import IdempotencyConflict, RepositoryError, RunPersistenceError, RunRepository
 
 
 class RepositoryEvidenceCollector:
@@ -52,7 +53,8 @@ class RepositoryEvidenceCollector:
 
     def _collect(self, version, candidate_id, *, batch=None, timeout_s=None):
         deadline = Deadline(timeout_s)
-        reservation = self._repository.reserve_execution(
+        reservation = _persist(
+            self._repository.reserve_execution,
             run_id=self._run_id,
             artifact_version_id=version.version_id,
             envelope={
@@ -82,12 +84,13 @@ class RepositoryEvidenceCollector:
                 )
             )
             _validate_evidence_identity(evidence, version, candidate_id)
-            evidence_ref = self._repository.store_execution_evidence(
-                execution.execution_id, asdict(evidence)
+            evidence_ref = _persist(
+                self._repository.store_execution_evidence, execution.execution_id, asdict(evidence)
             )
         except BaseException as exc:
             cancelled = not isinstance(exc, Exception)
-            self._repository.finish_execution(
+            _persist(
+                self._repository.finish_execution,
                 execution.execution_id,
                 status="cancelled" if cancelled else "failed",
                 error=f"{type(exc).__name__}: execution cancelled"
@@ -96,7 +99,8 @@ class RepositoryEvidenceCollector:
             )
             raise
         status = "complete" if evidence.status == "complete" else "failed"
-        self._repository.finish_execution(
+        _persist(
+            self._repository.finish_execution,
             execution.execution_id,
             status=status,
             evidence_ref=(evidence_ref if self._authority == "search" else None),
@@ -123,6 +127,16 @@ def _evidence_digest(evidence: ExecutionEvidence) -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def _persist(operation, *args, **kwargs):
+    """Mark only owned storage failures, never exceptions from a provider call."""
+    try:
+        return operation(*args, **kwargs)
+    except RunPersistenceError:
+        raise
+    except (OSError, sqlite3.Error) as error:
+        raise RunPersistenceError(str(error)) from error
 
 
 def _validate_evidence_identity(

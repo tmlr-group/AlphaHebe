@@ -6,7 +6,7 @@ from dataclasses import asdict
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.control.recording import _evidence_digest, _validate_evidence_identity
+from alphahebe.control.recording import _evidence_digest, _persist, _validate_evidence_identity
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
 
 
@@ -52,7 +52,9 @@ class JournalEvidenceCollector:
                 "request": request,
                 "result": raw,
             }
-            write_json(self._receipt_path(request), {"state": state, "digest": digest(state)})
+            _persist(
+                write_json, self._receipt_path(request), {"state": state, "digest": digest(state)}
+            )
             return raw
 
         raw = self.journal.call(

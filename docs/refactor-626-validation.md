@@ -242,3 +242,25 @@ checkpoint mapping module also retains its historical `_main` entry as a thin
 forward to Core so old module aliases keep one owner and the same monkeypatch
 surface. The earlier 5c provider wheel is an intermediate candidate, superseded
 by this exact anchor.
+
+## Durable write failures remain controller failures
+
+The installed four-package closed-loop fault check exposed a promotion journal
+write failure being converted into failed candidate evidence. The controller
+then recorded an incumbent decision even though canonical successful candidate
+evidence and its receipt were already durable; reconciliation correctly refused
+the conflicting decision on restart.
+
+`RunPersistenceError` now identifies only owned repository, journal and receipt
+writes. Prompt and Workflow control propagate this type before recording a
+terminal decision. Provider and judge `OSError` still produce failed evaluation
+evidence. Existing JSON schemas and runtime scoring rules are unchanged.
+
+The affected controller/history suite passed 331 cases; its one environment-
+dependent Pi transport case was then run explicitly with the pinned 0.85.1 SDK
+and bundled Node and passed. New regressions cover SQLite and filesystem writes,
+actual atomic-replace failure, preserved canonical evidence, receipt recovery,
+and refusal to repeat unresolved execution. The separate Apollo failure matrix
+also identified the acceptance script's missing next-stage journal creation on
+crash recovery; that script correction belongs to Apollo and is validated with
+the combined installed packages separately.
