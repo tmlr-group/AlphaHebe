@@ -31,6 +31,7 @@ from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.verl.jobs import VerlTrainingBackend
 from alphahebe.integrations.verl.hf_training import run_hf_training
+from alphahebe.integrations.apollo.training import run_native_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
@@ -60,12 +61,16 @@ def _imported_modules(path: Path) -> tuple[str, ...]:
     return tuple(modules)
 
 
-def test_no_runtime_imports_alphaapollo() -> None:
+def test_apollo_imports_are_limited_to_the_versioned_optional_runtime_port() -> None:
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in _ALPHAHEBE_ROOT.rglob("*.py")
         if any(
-            module == "alphaapollo" or module.startswith("alphaapollo.")
+            (module == "alphaapollo" or module.startswith("alphaapollo."))
+            and not (
+                path.relative_to(_ALPHAHEBE_ROOT).as_posix() == "integrations/apollo/runtime.py"
+                and module == "alphaapollo.native_runtime"
+            )
             for module in _imported_modules(path)
         )
     ]

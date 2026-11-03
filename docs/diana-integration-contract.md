@@ -16,7 +16,7 @@ in-process worker boundary:
 
 - `EvaluationEnvelope` → `alphahebe.integrations.diana.worker` → Diana
   `Runner` with the `pi` / `deepseek_harness` Podman harnesses and the three
-  Hebe-owned benchmark plugins (`hle_verified`, `ale_bench`, `evox_problems`).
+  Diana-owned benchmark providers (`hle_verified`, `ale_bench`, `evox_problems`).
 - Result contract consumed per execution: per-task records with
   `task_id`, `sample_index`, `score`, `correct`, `score_status`, token usage,
   plus a manifest naming `expected_task_ids` / `num_samples`; Hebe fails closed
