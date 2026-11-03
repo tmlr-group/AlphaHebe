@@ -254,7 +254,9 @@ def test_native_adapter_resolves_its_deferred_paths_with_constructed_boundaries(
     monkeypatch.setattr(
         native,
         "NativePythonRunner",
-        lambda config: SimpleNamespace(preflight=lambda: {"schema": "CONSTRUCTED-no-execution"}),
+        lambda config: SimpleNamespace(
+            preflight=lambda: {"schema": "CONSTRUCTED-no-execution"}, close=lambda: None
+        ),
     )
 
     class NoSourceExecution:

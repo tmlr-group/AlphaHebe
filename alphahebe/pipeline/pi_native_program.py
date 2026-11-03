@@ -12,21 +12,22 @@ import copy
 import json
 import shutil
 import sys
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
 import yaml
+from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
+from alphadiana.benchmarks.evox.catalog import (
+    CANDIDATE_INPUT_CONTRACT,
+    validate_native_task,
+)
+from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.diana.benchmarks.evox_native import (
-    CANDIDATE_INPUT_CONTRACT,
-    EvoXNativeBenchmark,
-    validate_native_task,
-)
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.native_program import NativeProgramConfig, NativePythonRunner
 from alphahebe.integrations.diana.pi_source_target import (
     PiSourceTargetDianaExecutor,
     PiSourceTargetTrainingFeedback,
@@ -396,7 +397,8 @@ def create_pi_native_program_task(config, context):
         raise ValueError("A protected final audit requires independent promotion")
     if final_audit:
         validate_native_task(task, "final_held_out")
-    runtime = NativePythonRunner(native).preflight()
+    with closing(NativePythonRunner(native)) as candidate_runtime:
+        runtime = candidate_runtime.preflight()
     if not context["resume"] or context.get("initializing", False):
         # Catch unusable target runtime/auth before paying for optimizer work.
         # Sealed replay must remain independent of current credential validity.
@@ -495,7 +497,7 @@ def create_pi_native_program_task(config, context):
                 "task_retries": retries,
                 "num_samples": execution["repeats"],
             },
-            imports=("alphahebe.integrations.diana.benchmarks.evox_native",),
+            imports=("alphadiana.benchmarks.evox.benchmark", "alphadiana.benchmarks.evox.scorer"),
             credential_env={"api_key": target.api_key_env} if target.api_key_env else {},
             timeout_seconds=execution["timeout_seconds"],
         )

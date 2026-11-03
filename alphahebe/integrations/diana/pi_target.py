@@ -14,6 +14,7 @@ import re
 import shutil
 import time
 import uuid
+from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -366,8 +367,8 @@ class PiTargetDianaExecutor(DianaExecutor):
             )
             candidate_timeout = self.container.timeout_seconds
         else:
-            from alphahebe.integrations.diana.benchmarks.evox_native import validate_native_task
-            from alphahebe.integrations.diana.native_program import (
+            from alphadiana.benchmarks.evox.catalog import validate_native_task
+            from alphadiana.engine.native_runtime import (
                 NativeProgramConfig,
                 NativePythonRunner,
             )
@@ -381,7 +382,9 @@ class PiTargetDianaExecutor(DianaExecutor):
                 raise ValueError("Native benchmark requires exactly task and authority")
             validate_native_task(benchmark["task"], benchmark["authority"])
             native = NativeProgramConfig(**envelope.configuration["scorer_config"]["native"])
-            if canonical_bytes(NativePythonRunner(native).preflight()) != canonical_bytes(
+            with closing(NativePythonRunner(native)) as candidate_runtime:
+                actual_runtime = candidate_runtime.preflight()
+            if canonical_bytes(actual_runtime) != canonical_bytes(
                 envelope.configuration["scorer_config"]["runtime_identity"]
             ):
                 raise ValueError("Native candidate runtime changed before target dispatch")

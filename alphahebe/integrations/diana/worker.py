@@ -19,6 +19,24 @@ from alphahebe.integrations.diana.provenance import (
 )
 
 
+def _bind_evox_evaluator(native, output_dir):
+    from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
+    from alphadiana.benchmarks.evox.scorer import EvoXNativeScorer
+    from alphadiana.engine.components import BenchmarkRegistry, ScorerRegistry
+
+    if native.get("benchmark_name") != "evox_native" or native.get("scorer_name") != "evox_native":
+        raise ValueError("Native EvoX execution requires its canonical benchmark and scorer")
+    if (
+        BenchmarkRegistry.get("evox_native") is not EvoXNativeBenchmark
+        or ScorerRegistry.get("evox_native") is not EvoXNativeScorer
+    ):
+        raise ValueError("Native EvoX registry must resolve the verified Diana provider")
+    scorer = native.setdefault("scorer_config", {})
+    if "control_root" in scorer:
+        raise ValueError("Native control_root belongs to the private execution supervisor")
+    scorer["control_root"] = str(Path(output_dir).parent / "native-processes")
+
+
 def run_request(request: dict) -> dict:
     runtime = verify_runtime(mode=request.get("provenance_mode", "verified"))
     if request["implementation"] != implementation_identity() or request[
@@ -32,6 +50,14 @@ def run_request(request: dict) -> dict:
     from alphadiana.harness.base import Agent
     from alphadiana.harness.registry import AgentRegistry
 
+    is_evox = "evox_native" in (
+        request["evaluation"].get("benchmark_name"),
+        request["evaluation"].get("scorer_name"),
+    )
+    if is_evox:
+        # Establish canonical registration before evaluating optional plugin imports.
+        importlib.import_module("alphadiana.benchmarks.evox.benchmark")
+        importlib.import_module("alphadiana.benchmarks.evox.scorer")
     for module in request.get("imports", []):
         importlib.import_module(module)
     native = copy.deepcopy(request["evaluation"])
@@ -44,6 +70,8 @@ def run_request(request: dict) -> dict:
         if overlap:
             raise ValueError("Scorer credentials may not override configured evaluator fields")
         scorer_config.update(scorer_credentials)
+    if is_evox:
+        _bind_evox_evaluator(native, request["output_dir"])
     material = request["agent"]
     if material["name"] in {"pi", "deepseek_harness", "hebe_pi", "hebe_deepseek"}:
         material["config"]["_execution_id"] = request["execution_id"]

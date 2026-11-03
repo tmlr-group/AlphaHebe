@@ -25,10 +25,11 @@ import yaml
 pytest.importorskip("psutil")
 pytest.importorskip("alphadiana.benchmarks.base")
 
+from alphadiana.benchmarks.evox.catalog import _tree_digest
+from alphadiana.engine.native_runtime import NativeProgramConfig
+
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana.benchmarks.evox_native import _tree_digest
-from alphahebe.integrations.diana.native_program import NativeProgramConfig
 from alphahebe.integrations.pi import PiOptimizerSession
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.pipeline import load_pipeline_config, parse_pipeline_config
@@ -281,6 +282,9 @@ def test_native_python_preserves_venv_symlink_and_its_dependency_metadata(
 
         def preflight(self):
             return {"schema": "CONSTRUCTED-no-native-process", "software_roots": [str(self.site)]}
+
+        def close(self):
+            pass
 
     captured = {}
 

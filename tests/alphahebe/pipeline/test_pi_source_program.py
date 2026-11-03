@@ -274,7 +274,9 @@ def source_backend(monkeypatch):
     monkeypatch.setattr(
         module,
         "NativePythonRunner",
-        lambda config: SimpleNamespace(preflight=lambda: {"schema": "CONSTRUCTED-no-solver"}),
+        lambda config: SimpleNamespace(
+            preflight=lambda: {"schema": "CONSTRUCTED-no-solver"}, close=lambda: None
+        ),
     )
 
     class Runtime:

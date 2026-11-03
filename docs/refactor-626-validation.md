@@ -99,3 +99,22 @@ preserving native-checkpoint export, model reload, and real child-process
 receipts/cancellation with explicitly mocked native training updates. Native
 Megatron allocation and CUDA optimizer updates remain unverified; these checks
 do not claim GPU numerical parity or benchmark quality.
+
+## Canonical EvoX evaluation
+
+Hebe now selects Diana's canonical EvoX benchmark, scorer and native Python
+runtime. The private worker rejects registry replacement under the same key
+and owns the evaluator's `native-processes` directory. Pi application source
+uses a separate `source-processes` directory; each owner retains its original
+record schema and the supervisor attempts both cleanups even after failure.
+Preflight closes its temporary runtime. Hebe's duplicate evaluator, codec and
+native Python worker/runtime are removed. All 32 native-runtime and 10 codec
+test functions already exist at Diana's owner; 13 of 15 verifier tests are also
+there. The immutable-envelope consumer and private registry binding remain
+Hebe tests, with additional wrong-provider and caller-root refusal coverage.
+
+The canonical-provider consumer and real Pi source suite passed 144 tests.
+Four installed-wheel native pipeline cases and one Linux-only witness remain
+separate checks. The next atomic pin selects Diana process-consumer commit
+`b998427cf923c3d598bca462efaf02fe68e92b3e` with Core `4d81c4d`; its source/wheel
+anchor is regenerated from that clean provider and frozen wheel.

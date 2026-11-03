@@ -9,6 +9,7 @@ blocks, not arbitrary local JavaScript helper invocations.
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import json
 import math
@@ -16,6 +17,7 @@ import os
 import platform
 import selectors
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -134,6 +136,61 @@ def _cleanup_processes(processes, control):
     except Exception as error:
         failures.append(("sync_registry", error))
     return failures
+
+
+class _CandidateFailure(Exception):
+    """The source process exceeded its declared resource budget."""
+
+
+def _scratch_usage(directory, byte_limit, entry_limit):
+    """Count logical regular-file bytes and all entries without following links.
+
+    Directory/file/symlink entries all consume the count budget, preventing an
+    empty-directory flood from making a watchdog scan unbounded. Hard links are
+    conservatively counted per path; sparse files use logical, not allocated,
+    bytes. FD-relative O_NOFOLLOW opens prevent a directory-to-symlink race from
+    exposing another host directory to this privileged observer.
+    """
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    pending = [os.open(directory, flags)]
+    total_bytes = entries_seen = 0
+    try:
+        while pending:
+            descriptor = pending.pop()
+            try:
+                with os.scandir(descriptor) as entries:
+                    for entry in entries:
+                        try:
+                            status = os.stat(entry.name, dir_fd=descriptor, follow_symlinks=False)
+                        except FileNotFoundError:
+                            continue
+                        entries_seen += 1
+                        if entries_seen > entry_limit:
+                            raise _CandidateFailure(
+                                f"Candidate exceeded reactive scratch entry limit "
+                                f"({entries_seen} > {entry_limit})"
+                            )
+                        if stat.S_ISREG(status.st_mode):
+                            total_bytes += status.st_size
+                            if total_bytes > byte_limit:
+                                raise _CandidateFailure(
+                                    f"Candidate exceeded reactive scratch byte limit "
+                                    f"({total_bytes} > {byte_limit})"
+                                )
+                        elif stat.S_ISDIR(status.st_mode):
+                            try:
+                                child = os.open(entry.name, flags, dir_fd=descriptor)
+                            except OSError as exc:
+                                if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                                    continue
+                                raise
+                            pending.append(child)
+            finally:
+                os.close(descriptor)
+    finally:
+        for descriptor in pending:
+            os.close(descriptor)
+    return total_bytes, entries_seen
 
 
 def _canonical(value):
@@ -411,12 +468,6 @@ class PiSourceTargetRunner:
         on_event=None,
         preflight=False,
     ):
-        # The native registry is the same one the enclosing Diana owner already reaps.
-        from alphahebe.integrations.diana.native_program import (
-            _CandidateFailure,
-            _scratch_usage,
-        )
-
         node, sdk, software = self._runtime()
         runtime_identity = self.identity
         limits = self.config
@@ -464,7 +515,7 @@ class PiSourceTargetRunner:
             control = _control_directory(
                 Path(tempfile.mkdtemp(prefix="hebe-pi-source-control-"))
                 if control_temporary
-                else Path(output_root).resolve() / "native-processes",
+                else Path(output_root).resolve() / "source-processes",
                 create=True,
             )
             if any(control.is_relative_to(path) for path in software):

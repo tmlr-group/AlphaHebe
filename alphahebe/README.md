@@ -75,8 +75,9 @@ Diana-specific files under `integrations/diana/`:
   checks, bounded untrusted JSON, and ownership-scoped cleanup.
 - `container_program.Dockerfile`: public Python/NumPy/SciPy candidate image recipe.
 - `worker.py`: actual Diana Runner invocation and public task projection.
-- `benchmarks/`: evaluator-owned HLE-Verified, ALE-Bench, and SkyDiscover/EvoX
-  benchmark/scorer plugins loaded through `EvaluationEnvelope.imports`.
+- `benchmarks/`: adapters for HLE-Verified, ALE-Bench and source feedback.
+  Native EvoX benchmark/scoring and candidate execution are owned by Diana,
+  selected through its canonical `alphadiana.benchmarks.evox` modules.
   `circle_packing_container.py` verifies candidate geometry outside the sandbox;
   `source_submission.py` carries exact source and scoped execution ownership.
 - `measurement_observation.py`: projects Diana measurement evidence into Hebe

@@ -6,9 +6,12 @@ import pytest
 
 pytest.importorskip("psutil")
 
-from alphahebe.integrations.diana import execution, native_program
+from alphadiana.engine import native_runtime as native_program
+
+from alphahebe.integrations.diana import execution
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.pi import source_target
 
 
 def test_outer_native_timeout_reaps_private_registry_even_after_killing_worker(
@@ -39,6 +42,7 @@ def test_outer_native_timeout_reaps_private_registry_even_after_killing_worker(
         lambda path: events.append(path),
         raising=False,
     )
+    monkeypatch.setattr(source_target, "cleanup_source_processes", lambda path: events.append(path))
     executor = DianaExecutor(
         tmp_path / "private",
         EvaluationEnvelope(
@@ -54,7 +58,8 @@ def test_outer_native_timeout_reaps_private_registry_even_after_killing_worker(
     )
     assert evidence.status == "failed"
     assert events[:2] == ["worker-group", "worker-group"]
-    registry = events[-1]
+    assert events[-1].name == "source-processes"
+    registry = events[-2]
     assert registry.name == "native-processes"
     assert registry.parent.parent == executor.root
     assert not list(executor.root.rglob("request.json"))

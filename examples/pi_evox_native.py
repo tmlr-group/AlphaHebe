@@ -11,10 +11,17 @@ import argparse
 import fcntl
 import json
 import secrets
+from contextlib import closing
 from dataclasses import asdict, replace
 from importlib.metadata import version
 from pathlib import Path
 
+from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
+from alphadiana.benchmarks.evox.catalog import (
+    CANDIDATE_INPUT_CONTRACT,
+    validate_native_task,
+)
+from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
 from packaging.requirements import Requirement
 
 from alphahebe._internal.json_file import digest, write_json
@@ -25,13 +32,7 @@ from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.diana.benchmarks.evox_native import (
-    CANDIDATE_INPUT_CONTRACT,
-    EvoXNativeBenchmark,
-    validate_native_task,
-)
 from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.native_program import NativeProgramConfig, NativePythonRunner
 from alphahebe.integrations.diana.pi_target import (
     PiTargetDianaExecutor,
     PiTargetTrainingFeedback,
@@ -109,7 +110,7 @@ def envelope(task, authority, native, runtime, timeout):
             "task_retries": 0,
             "num_samples": 1,
         },
-        imports=("alphahebe.integrations.diana.benchmarks.evox_native",),
+        imports=("alphadiana.benchmarks.evox.benchmark", "alphadiana.benchmarks.evox.scorer"),
         timeout_seconds=timeout,
     )
 
@@ -177,7 +178,8 @@ def run(args):
     catalog = json.loads(args.catalog.read_text())
     task_spec = next(task for task in catalog["tasks"] if task["id"] == args.task)
     native = NativeProgramConfig(**json.loads(args.native_config.read_text()))
-    runtime = NativePythonRunner(native).preflight()
+    with closing(NativePythonRunner(native)) as candidate_runtime:
+        runtime = candidate_runtime.preflight()
     optimizer_config = PiOptimizerConfig(**json.loads(args.optimizer_config.read_text()))
     target = replace(
         PiOptimizerConfig(**json.loads(args.target_config.read_text())),

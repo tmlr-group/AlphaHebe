@@ -14,19 +14,20 @@ import re
 import shutil
 import time
 import uuid
+from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from alphadiana.benchmarks.evox.catalog import validate_native_task
+from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
 from alphadiana.harness.base import Agent, AgentResponse
 from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.benchmarks.evox_native import validate_native_task
 from alphahebe.integrations.diana.benchmarks.source_submission import EvoXTrainingFeedback
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.native_program import NativeProgramConfig, NativePythonRunner
 from alphahebe.integrations.diana.pi_target import _config_record, _load_config
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetRunner
@@ -415,7 +416,9 @@ class PiSourceTargetDianaExecutor(DianaExecutor):
             raise ValueError("Source Pi requires exact native benchmark/scorer bindings")
         validate_native_task(benchmark["task"], benchmark["authority"])
         native = NativeProgramConfig(**envelope.configuration["scorer_config"]["native"])
-        if canonical_bytes(NativePythonRunner(native).preflight()) != canonical_bytes(
+        with closing(NativePythonRunner(native)) as candidate_runtime:
+            actual_runtime = candidate_runtime.preflight()
+        if canonical_bytes(actual_runtime) != canonical_bytes(
             envelope.configuration["scorer_config"]["runtime_identity"]
         ):
             raise ValueError("Generated-program native runtime changed")

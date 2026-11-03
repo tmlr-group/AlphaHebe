@@ -1,1 +1,4 @@
-{"repository":"https://example.invalid/private-reference","commit":"834c0e6f45ec40810d1fc329c1bec1b2f654bd2f"}
+{
+  "repository": "https://example.invalid/private-reference",
+  "commit": "b998427cf923c3d598bca462efaf02fe68e92b3e"
+}

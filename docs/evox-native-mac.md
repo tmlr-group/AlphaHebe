@@ -25,10 +25,10 @@ operating systems work without validation.
 
 | Module | Responsibility |
 | --- | --- |
-| `native_program.py` | Candidate-only Seatbelt process, bounded JSON RPC, deadlines, resource guards and cleanup. |
-| `_native_worker.py` | Untrusted process entrypoint; imports candidate code and returns data, never scores. |
-| `benchmarks/_evox_native_codec.py` | Fixed data-only array/tensor/table/graph and reference codecs; no pickle or arbitrary constructors. |
-| `benchmarks/evox_native.py` | Frozen task bindings and unchanged official verifier logic, with candidate imports redirected to RPC. |
+| `alphadiana.engine.native_runtime` | Candidate-only Seatbelt process, bounded JSON RPC, deadlines, resource guards and cleanup. |
+| `alphadiana.engine.native_runtime._worker` | Untrusted process entrypoint; imports candidate code and returns data, never scores. |
+| `alphadiana.benchmarks.evox._codec` | Fixed data-only array/tensor/table/graph and reference codecs; no pickle or arbitrary constructors. |
+| `alphadiana.benchmarks.evox` | Frozen task bindings and unchanged official verifier logic, with candidate imports redirected to RPC. |
 | `pi_target.py` | Fixed model/auth binding and bounded target trace; only declarative harness fields are mutable. |
 | `examples/pi_evox_native.py` | One real RSI round, durable CAS/journals, independent promotion and selected export. |
 

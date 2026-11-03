@@ -13,7 +13,8 @@ import yaml
 
 pytest.importorskip("alphadiana.benchmarks.base")
 
-from alphahebe.integrations.diana.benchmarks.evox_native import validate_native_task
+from alphadiana.benchmarks.evox.catalog import validate_native_task
+
 from alphahebe.integrations.diana.benchmarks.evox_problems import _tree_digest
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples/prepare_evox_native.py"
@@ -215,7 +216,8 @@ runpy.run_path(source,run_name='__main__')
         assert result.returncode == 0 and "--repository" in result.stdout
     else:
         assert (
-            result.returncode == 1 and "Preparation dependency missing (packaging)" in result.stderr
+            result.returncode == 1
+            and "Preparation dependency missing (alphadiana)" in result.stderr
         )
         assert "[diana,evox-native]" in result.stderr and "Traceback" not in result.stderr
     assert not (tmp_path / "catalog.json").exists()
