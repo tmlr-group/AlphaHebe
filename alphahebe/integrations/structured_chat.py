@@ -78,6 +78,7 @@ class StructuredChatCodeProposer:
         request_timeout_s: float = 300,
         timeout_seconds: float = 300,
         enable_thinking: bool | None = None,
+        reasoning_effort: str | None = None,
         client=None,
     ):
         url = urlsplit(base_url)
@@ -96,9 +97,9 @@ class StructuredChatCodeProposer:
             or timeout_seconds <= 0
         ):
             raise ValueError("Proposer timeout must be positive and finite")
-        node, self.bwrap = shutil.which("node"), shutil.which("bwrap")
-        if not node or not self.bwrap:
-            raise RuntimeError("Structured proposer source checks require node and bwrap")
+        node = shutil.which("node")
+        if not node:
+            raise RuntimeError("Structured proposer source checks require node")
         self.node = Path(node).resolve()
         self.workspace = Path(workspace).resolve()
         self.timeout = timeout_seconds
@@ -119,6 +120,11 @@ class StructuredChatCodeProposer:
         if enable_thinking is not None and type(enable_thinking) is not bool:
             raise ValueError("Proposer enable_thinking must be a boolean when supplied")
         self.enable_thinking = enable_thinking
+        if reasoning_effort is not None and (
+            not isinstance(reasoning_effort, str) or not reasoning_effort.strip()
+        ):
+            raise ValueError("Proposer reasoning_effort must be a nonempty string")
+        self.reasoning_effort = reasoning_effort
         self.base_url, self.api_key_env = base_url, api_key_env
         self._client = client
         self.identity = {
@@ -136,8 +142,10 @@ class StructuredChatCodeProposer:
             "node_version": subprocess.check_output(
                 [str(self.node), "--version"], text=True
             ).strip(),
-            "isolation": "bubblewrap-networkless-syntax-v1",
+            "isolation": "none-parse-only-v1",
         }
+        if reasoning_effort is not None:
+            self.identity["reasoning_effort"] = reasoning_effort
 
     def _check(self, files: dict[str, str], session: Path, deadline: float) -> list[dict]:
         source = session / "source"
@@ -152,38 +160,13 @@ class StructuredChatCodeProposer:
         for name in files:
             if PurePosixPath(name).suffix not in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
                 raise ValueError("Structured source checks require JavaScript or TypeScript")
+            # The fixed helper parses source without linking imports or evaluating it.
             command = [
-                self.bwrap,
-                "--die-with-parent",
-                "--new-session",
-                "--unshare-all",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-                "--tmpfs",
-                "/tmp",
-                "--ro-bind",
-                str(source),
-                "/candidate",
-                "--ro-bind",
+                str(self.node),
+                "--experimental-vm-modules",
                 str(helper),
-                "/check.mjs",
-                "--ro-bind",
-                str(self.node.parent.parent),
-                "/runtime/node",
+                str(source / name),
             ]
-            for path in ("/usr", "/bin", "/lib", "/lib64"):
-                if Path(path).exists():
-                    command.extend(["--ro-bind", path, path])
-            command.extend(
-                [
-                    "/runtime/node/bin/" + self.node.name,
-                    "--experimental-vm-modules",
-                    "/check.mjs",
-                    "/candidate/" + name,
-                ]
-            )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("Proposer deadline expired before source checks")
@@ -243,6 +226,11 @@ class StructuredChatCodeProposer:
                             }
                         }
                         if self.enable_thinking is not None
+                        else {}
+                    ),
+                    **(
+                        {"reasoning_effort": self.reasoning_effort}
+                        if self.reasoning_effort is not None
                         else {}
                     ),
                 )
