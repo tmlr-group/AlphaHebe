@@ -441,7 +441,7 @@ def test_partial_psutil_capture_still_reaps_created_children(
 def test_registration_after_write_failure_discovers_only_owned_records_and_reaps(
     runner, provider, tmp_path, launched_processes, monkeypatch, stage
 ):
-    from alphahebe.integrations.diana import native_program
+    from alphahebe.integrations.pi import source_target as native_program
 
     register = native_program._register_process
     calls = 0
@@ -466,7 +466,7 @@ def test_registration_after_write_failure_discovers_only_owned_records_and_reaps
 def test_tree_cleanup_failure_does_not_skip_broker_or_discard_uncertain_record(
     runner, provider, tmp_path, launched_processes, monkeypatch
 ):
-    from alphahebe.integrations.diana import native_program
+    from alphahebe.integrations.pi import source_target as native_program
 
     stop = native_program._stop_process
     stopped = []
@@ -496,14 +496,16 @@ def test_tree_cleanup_failure_does_not_skip_broker_or_discard_uncertain_record(
     retained = list((tmp_path / "native-processes").glob("*.json"))
     assert len(retained) == 1 and json.loads(retained[0].read_text())["pid"] == stopped[0]
     assert provider[1] == []
-    native_program.cleanup_native_processes(tmp_path / "native-processes")
+    native_program.cleanup_source_processes(tmp_path / "native-processes")
 
 
 def test_wait_failure_reaps_all_children_but_retains_record_and_reports_cleanup(
     runner, provider, tmp_path, launched_processes, monkeypatch
 ):
-    from alphahebe.integrations.diana.native_program import cleanup_native_processes
     from alphahebe.integrations.pi import source_target as runtime
+    from alphahebe.integrations.pi.source_target import (
+        cleanup_source_processes as cleanup_native_processes,
+    )
 
     launch = runtime.subprocess.Popen
     injected = []
