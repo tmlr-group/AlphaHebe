@@ -130,7 +130,9 @@ def run_episode(
             },
         }
         if native_name == "pi":
-            config["context_window"] = settings["max_model_len"]
+            config["context_window"] = settings.get("context_window", settings["max_model_len"])
+        elif "context_window" in settings:
+            config["context_window"] = settings["context_window"]
         if "system_prompt" in settings:
             config["system_prompt"] = settings["system_prompt"]
         try:
@@ -192,7 +194,8 @@ class NativeCheckpointHarness(Agent):
         self.plan = SamplingPlan(**values)
         if self.plan.policy != self.checkpoint.policy:
             raise ValueError("Native sampling plan differs from the bound checkpoint")
-        if self.plan.max_new_tokens >= self.settings["max_model_len"]:
+        context_window = self.settings.get("context_window", self.settings["max_model_len"])
+        if self.plan.max_new_tokens >= context_window:
             raise ValueError("Native response budget leaves no room for a prompt")
         validate_checkpoint(self.checkpoint)
         self.lock = threading.Lock()
