@@ -1,0 +1,31 @@
+# Documentation-only protocol manifest.
+# These fields are not consumed by scripts/run_baseline.py.
+# An external experiment runner must implement repeats, seeds, and scheduling.
+schema: alphahebe.harness-optimization-protocol.v1
+benchmark: sky_discover_problem
+repository: https://github.com/skydiscover-ai/skydiscover.git
+revision: 700711ec4c37d0be677456f66d38461310c0bcf8
+methods:
+  - gepa
+  - meta_harness
+harness: pi
+target_model: Qwen/Qwen3.8-27B
+search:
+  problems: [circle_packing]
+  repeats_per_problem: 3
+  seed: unavailable_in_official_evaluator
+promotion:
+  problems: [third_autocorr_ineq]
+  repeats_per_candidate: 3
+  seed: unavailable_in_official_evaluator
+  claim: cross_task_transfer
+constraints:
+  official_evaluators_unchanged: true
+  train_test_mode_is_not_claimed_as_independent: true
+selection:
+  metric: evaluator_combined_score
+  keep: highest_valid_score
+  reject: evaluator_or_infrastructure_failure
+isolation:
+  search_feedback_may_not_read_promotion_evidence: true
+  promotion_is_disjoint_from_search: true

@@ -1,0 +1,64 @@
+schema: alphahebe.baseline-experiment.v1
+harness:
+  name: pi
+  image_env: PI_HARNESS_IMAGE
+  config:
+    timeout: 3600
+    max_tokens: 32768
+    system_prompt: 'You are an expert mathematician specializing in circle packing problems and computational geometry. Your
+      task is to improve a constructor function that directly produces a specific arrangement of 26 circles in a unit square,
+      maximizing the sum of their radii. The AlphaEvolve paper achieved a sum of 2.635 for n=26.
+
+
+      Key geometric insights:
+
+      - Circle packings often follow hexagonal patterns in the densest regions
+
+      - Maximum density for infinite circle packing is pi/(2*sqrt(3)) ≈ 0.9069
+
+      - Edge effects make square container packing harder than infinite packing
+
+      - Circles can be placed in layers or shells when confined to a square
+
+      - Similar radius circles often form regular patterns, while varied radii allow better space utilization
+
+      - Perfect symmetry may not yield the optimal packing due to edge effects
+
+
+      Focus on designing an explicit constructor that places each circle in a specific position, rather than an iterative
+      search algorithm.
+
+      '
+    runtime: podman
+  source:
+    workspace: ../pi_extension_baseline
+    entrypoint: candidate.ts
+model:
+  name: Qwen/Qwen3.8-27B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+proposer:
+  model: Qwen/Qwen3.8-27B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+  max_tokens: 32768
+  request_timeout_s: 600
+max_trials: 40
+run_id: pi-qwen3-8-27b-meta-sky-discover-circle_packing-20
+benchmark:
+  name: evox_problems
+  config:
+    repository_path: /absolute/path/to/skydiscover
+    revision: 700711ec4c37d0be677456f66d38461310c0bcf8
+    problems:
+    - id: circle_packing
+      path: benchmarks/math/circle_packing
+  timeout_seconds: 7200
+  num_samples: 1
+algorithm:
+  name: meta_harness
+  optimizer:
+    iterations: 20
+    proposer:
+      kind: structured_chat
+    objective: Optimize the harness to improve scores.
