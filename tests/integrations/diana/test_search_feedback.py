@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from alphahebe.evidence.search import SearchNoSubmission
+from alphahebe.integrations.diana.benchmarks.ale_bench import PiALEMetaHarnessFeedback
 from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
 from alphahebe.integrations.diana.optimize import run
 from alphahebe.integrations.diana.search_feedback import TrainingFeedback
@@ -61,6 +63,38 @@ def projected_feedback(tmp_path):
         evidence,
         rows,
     )
+
+
+@pytest.mark.parametrize("variant", ["cap", "short", "error", "scored", "source"])
+def test_pi_ale_feedback_only_skips_unscored_turn_cap(projected_feedback, variant):
+    feedback, evidence, rows = projected_feedback
+    feedback.executor.agent = {"config": {"max_turns": 3}}
+    row = rows[0]
+    row.update(
+        finish_reason="length",
+        predicted="",
+        error=None,
+        score_status="valid_scored",
+        score_metadata={},
+        trajectory=[{"role": "assistant"}] * 3,
+    )
+    if variant == "short":
+        row["trajectory"].pop()
+    elif variant == "error":
+        row["error"] = "worker failed"
+    elif variant == "scored":
+        row["score_metadata"] = {"judge_result": "WRONG_ANSWER"}
+    elif variant == "source":
+        row["predicted"] = "int main() {}"
+    evidence.rewards = (0,)
+    result = feedback.executor.root / ("a" * 32) / "result.json"
+    result.write_text(json.dumps({"runtime": feedback.executor.runtime, "records": [row]}))
+    projector = PiALEMetaHarnessFeedback(feedback.collector, feedback.executor)
+    if variant == "cap":
+        with pytest.raises(SearchNoSubmission, match="3-call limit"):
+            projector(evidence)
+    else:
+        assert projector(evidence)["per_task"] == {"task-0": 0}
 
 
 def test_full_trace_preserves_long_task_tools_and_late_events(projected_feedback):
