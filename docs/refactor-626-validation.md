@@ -301,8 +301,9 @@ runs as passing; final candidate reruns are recorded separately.
 
 The API base stays independent of the command application. The `cli` extra
 explicitly selects Core CLI, and `dev` includes it because command compatibility
-is tested. CI installs Core and its CLI app from the same reviewed `f05c1dea`
-checkout. The authoritative release combination belongs to AlphaCore's
+is tested. CI now installs Core and its CLI app from the same reviewed `5017f632`
+checkout, which adds Core's independently tested SDK compatibility correction.
+The earlier test records retain their original dependency identities. The authoritative release combination belongs to AlphaCore's
 `docs/development/compatibility.md`; Apollo's former record is a redirect. An
 unpublished candidate checkout is not a claim of hosted CI success.
 
