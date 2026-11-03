@@ -187,3 +187,22 @@ API-repair commit `8a0b4cc` from PR #49, which does not alter Diana, and aligns 
 Hebe declaration with its existing gitlink. The separate PR #49 runtime/pin
 upgrade is not included. A regression compares the packaged declaration to the
 recorded gitlink; all strict clean-source and exact-version guards remain active.
+
+## HF rollout ownership follow-up
+
+The independent HF rollout path now uses Core's optional
+`alphacore.inference.huggingface.HFServerActor` for model loading, token batching
+and synchronized weight loading. Hebe owns `HFReplica`, `HFServerAdapter`,
+`HFRolloutWorker` and `HFTaskRunner` under `integrations.verl`, including native
+verl placement, collective weight-push ordering and training configuration.
+The callable `hf_training.run_hf_training(config)` has API version 1 and checks
+the actual pinned verl source before allocating training resources. A different
+provider registered under the same `hf` key is rejected. Core owns the Hydra
+launcher; Hebe supplies `integrations.verl.configs/hf_grpo.yaml`. Existing
+consumed defaults, the historical tracking-project label and `AA_*` environment
+overrides remain available. Unused Apollo-specific reward fields are omitted.
+
+This explicit HF route preserves the former native single-turn GRPO path; it
+does not change the verified model-search checkpoint loader's custom-code
+admission rules or replace its tested vLLM route. Existing Apollo module/class
+forwarders are a consumer migration concern, not a second training owner.
