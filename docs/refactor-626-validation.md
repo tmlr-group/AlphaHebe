@@ -319,7 +319,7 @@ snapshots remained unchanged throughout their runs, and both installed
 dependency checks passed. These source runs use the recorded controlled Alpha
 combination; they do not silently substitute the final six-wheel combination.
 
-The final installed Core `f05c1dea`, CLI `6597211f`, Hebe `e727c2f1` and trusted
+The earlier installed Core `f05c1dea`, CLI `6597211f`, Hebe `e727c2f1` and trusted
 Diana `2d41e330` passed actual protected evaluation/promotion, interpreter
 identity and fresh-process history/export/replay with no Apollo or Torch
 installed (two tests). A separate independent audit passed base imports, unique
@@ -342,3 +342,53 @@ the frozen runtime wheel and Diana anchor remain valid. Final release source
 HEADs, exact artifacts and whole-combination rollback belong to AlphaCore's
 `docs/development/compatibility.md`. No remote CI or scientific-quality result is
 implied by this local engineering acceptance.
+
+## Current V2 installed acceptance
+
+The current installed combination is Core `5017f632`, CLI `6597211f`, GUI
+`678b8894`, Apollo `708854d7`, Diana `2d41e330` and Hebe `e727c2f1`. It passed
+51 independent installation/identity commands in 18.731 seconds, including both
+opposite orders and trusted Diana verification. The six frozen Diana/Apollo
+adapter cases passed in each order: 12 executions without skips. These adapter
+providers are constructed fixtures rather than live-model quality evidence.
+The report is `.refactor/evidence/final-six-wheel-audit-v2-host/README.md`.
+
+The independent Hebe environment upgraded only Core and kept every distribution
+version unchanged, with no Apollo or Torch installed. Its actual protected
+promotion/evaluation, private interpreter and fresh history/export/replay pair
+passed again: two tests without skips, 8.65 seconds for tests and 10.701 seconds
+for the complete wrapper. Evidence is
+`.refactor/evidence/hebe/20261103T224020777297Z-v2-installed-protected-promotion`
+and `.refactor/evidence/hebe-protected-v2/README.md`.
+
+The actual installed Core GUI/Apollo control and conversation journeys passed
+in 64.356 seconds with cached Qwen3-4B, Chrome 156, Node 24 and 16 model calls.
+Stop followed visible partial output; Deny prevented a proposed edit; separate
+Allow decisions performed the scoped edit and immutable registered test. Exact
+parent/branch history and a distinct second workspace were verified. Restart
+retained queued input and an unsent draft without new calls or trajectory changes.
+All journeys passed first attempt, with unchanged prompts/budgets, external
+acceptance oracles and no reroll, fallback provider or product edit. Every
+directly owned process exited zero and was reaped. Backend inference and the
+trusted test's descendant-cleanup receipt remain unknown: this does not prove
+server-side GPU cancellation or strong OS isolation. Branches share workspace
+files, and the full-page laptop screenshot's stitching repetition is recorded.
+The inspected desktop/fixed narrow captures and exact runtime versus older
+test-input identities are documented in
+`.refactor/evidence/hebe-gui/real-control-conversations-708854d7/README.md`.
+
+The V2 installed HTTP/durable/fault matrix passed all 17 cases in 55.305 seconds
+(`apollo-loop/20261103T223325085946Z-v2-six-wheel-fault-promotion`). Its separate
+real Qwen3-4B wrapper passed in 36.399 seconds with 11 initial calls, zero resume
+calls and 3,499 known tokens. Both holdout scores were zero; the retained
+incumbent was explicitly reloaded and executed, still answering incorrectly.
+The owned server exited zero. Evidence is
+`.refactor/evidence/apollo-loop/real-local-708854d7-final/evidence-summary.json`.
+This is engineering acceptance, not demonstrated improvement in model quality.
+
+The original full CPU profiles and earlier installed runs above remain unchanged
+historical evidence. These documentation updates change neither Hebe's frozen
+runtime nor its Diana source pin/anchor. Publication, verified server policies
+and post-merge checks remain distinct delivery work; Hebe has not adopted
+Apollo's human-review requirement. Native/GPU/scientific M3 exceptions remain
+explicit in the phase audit.
