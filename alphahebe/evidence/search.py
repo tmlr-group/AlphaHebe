@@ -10,6 +10,10 @@ from typing import Any
 from alphahebe.evidence.execution import ExecutionEvidence
 
 
+class SearchNoSubmission(ValueError):
+    """A completed search attempt has no answer to rank or promote."""
+
+
 def training_rationale(
     record: Mapping[str, Any], *, field: str, source: str, record_id: str
 ) -> dict[str, Any]:
@@ -82,4 +86,4 @@ class SearchTrialFeedback:
         )
 
 
-__all__ = ["SearchTrialFeedback", "training_rationale"]
+__all__ = ["SearchNoSubmission", "SearchTrialFeedback", "training_rationale"]

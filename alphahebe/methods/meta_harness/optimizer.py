@@ -14,6 +14,7 @@ from dataclasses import asdict
 
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalRequest
 from alphahebe.runs.search_journal import SearchJournal
 
@@ -118,9 +119,21 @@ class MetaHarnessOptimizer:
                     }
                 )
                 continue
-            # Evaluation/storage failures must propagate, never become proposal
-            # rejection feedback or an eligible parent on the next iteration.
-            evaluate(name, candidate, proposal.parent, proposal.rationale)
+            # An unscored submission outcome is feedback, not an eligible parent.
+            # Infrastructure and evidence failures still propagate.
+            try:
+                evaluate(name, candidate, proposal.parent, proposal.rationale)
+            except SearchNoSubmission as exc:
+                observations.append(
+                    {
+                        "candidate": name,
+                        "parent": proposal.parent,
+                        "status": "no_submission",
+                        "rationale": proposal.rationale,
+                        "feedback": {"reason": str(exc)},
+                    }
+                )
+                continue
             candidates[name] = candidate
         if self.journal:
             self.journal.finish()

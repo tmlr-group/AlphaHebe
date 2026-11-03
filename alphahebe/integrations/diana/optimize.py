@@ -424,6 +424,16 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
     feedback = TrainingFeedback(collectors[0], executors[0])
+    search_config = envelopes[0].configuration
+    if (
+        config["method"] == "meta_harness"
+        and artifact["agent"]["name"] == "pi"
+        and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
+        and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
+    ):
+        from alphahebe.integrations.diana.benchmarks.ale_bench import PiALEMetaHarnessFeedback
+
+        feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
     if diagnosis is not None:
         from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
 
