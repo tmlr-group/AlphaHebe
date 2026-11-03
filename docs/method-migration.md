@@ -248,7 +248,12 @@ but cannot use Codex tool calls; this variant accepts `model`, `base_url`,
 `api_key_env`, `timeout_seconds`, `request_timeout_s`, and `max_tokens`.
 The controller supplies a private `workspace` to `StructuredChatCodeProposer`
 for durable requests, bounded format-repair attempts, exact source bytes and
-network-isolated Node syntax checks. Direct Python callers must also supply
+host Node syntax checks without Bubblewrap. The fixed checker only parses the
+submitted source: it does not link imports or evaluate candidate code. This is
+not an OS sandbox; the proposer identity records `none-parse-only-v1` so earlier
+Bubblewrap runs cannot be resumed as the same execution setting. The Codex
+proposer still requires Bubblewrap because it runs model-directed tools.
+Direct Python callers must also supply
 that workspace. It submits one complete replacement file set through the same
 source validation and independent evaluation gate. Syntax parsing is not a
 mocked behavior test or actual runtime-loading evidence; successful generation

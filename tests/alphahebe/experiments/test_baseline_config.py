@@ -374,6 +374,14 @@ def test_rejects_sft_selection_errors_at_load_time(checkpoint: Path) -> None:
         load_spec(
             ale_model_arm("sft", checkpoint=checkpoint, selection={"policy": "all_valid", "x": 1})
         )
+    with pytest.raises(SpecificationError, match="min_selected_trajectories"):
+        load_spec(
+            ale_model_arm(
+                "sft",
+                checkpoint=checkpoint,
+                selection={"policy": "success_only", "min_selected_trajectories": 2},
+            )
+        )
     with pytest.raises(SpecificationError, match="training.selection is invalid"):
         load_spec(
             ale_model_arm(

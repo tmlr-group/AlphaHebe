@@ -83,4 +83,3 @@ training:
   selection:
     policy: success_only
     top_k_per_task: 2
-    min_selected_trajectories: 2

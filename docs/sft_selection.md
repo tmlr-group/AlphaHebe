@@ -31,7 +31,6 @@ harness:
 data_selection:
   policy: success_only
   top_k_per_task: 2
-  min_selected_trajectories: 16
   on_insufficient: fail
 ```
 
@@ -68,9 +67,14 @@ Promotion tasks/scoring remain separately bound and never feed selection.
 
 `top_k_per_task` optionally caps eligible trajectories by descending training score.
 Ties use the original sample index, not completion order. Selected dataset order
-is task ID then sample index. `min_selected_trajectories` counts whole trajectories,
-not model calls. Only `on_insufficient: fail` is supported: no fallback, lower
-threshold, fabricated samples, renumbering, automatic resampling or retries.
+is task ID then sample index. Any nonempty selected dataset can train, including
+a single trajectory. An empty selection fails before training. Only
+`on_insufficient: fail` is supported: no fallback, lower threshold, fabricated
+samples, renumbering, automatic resampling or retries.
+
+`min_selected_trajectories` has been removed; delete it from existing configurations.
+Selected datasets and manifests now use v2. Existing v1 datasets must be explicitly
+regenerated under the new selection rules rather than silently reused.
 
 Validity is separate from quality: malformed tokens/masks, missing or mixed policy
 identity, incomplete groups, partial trajectories, execution failures and invalid

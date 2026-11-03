@@ -34,6 +34,7 @@ class OpenAIMessageLLM:
         request_timeout_s: float = 60,
         max_concurrency: int = 1,
         api_key_env: str = "OPENAI_API_KEY",
+        reasoning_effort: str | None = None,
         client=None,
     ):
         for name, value in (("max_tokens", max_tokens), ("max_concurrency", max_concurrency)):
@@ -43,6 +44,11 @@ class OpenAIMessageLLM:
             raise ValueError("Model, endpoint and credential environment name are required")
         if isinstance(temperature, bool) or not math.isfinite(temperature) or temperature < 0:
             raise ValueError("temperature must be non-negative and finite")
+        if reasoning_effort is not None and (
+            not isinstance(reasoning_effort, str) or not reasoning_effort.strip()
+        ):
+            raise ValueError("reasoning_effort must be a nonempty string")
+        self._reasoning_effort = reasoning_effort
         self._timeout = self._positive_timeout(request_timeout_s)
         self._model, self._temperature, self._max_tokens = model, temperature, max_tokens
         self.capabilities = TransportCapabilities(
@@ -60,6 +66,8 @@ class OpenAIMessageLLM:
             "api_key_env": api_key_env,
             "automatic_retries": 0,
         }
+        if reasoning_effort is not None:
+            self.run_identity["reasoning_effort"] = reasoning_effort
         self._physical_attempts = 1 if client is None else "UNKNOWN"
         if client is None:
             from openai import OpenAI
@@ -120,6 +128,11 @@ class OpenAIMessageLLM:
                 temperature=self._temperature,
                 max_tokens=self._max_tokens,
                 timeout=remaining,
+                **(
+                    {"reasoning_effort": self._reasoning_effort}
+                    if self._reasoning_effort is not None
+                    else {}
+                ),
             )
             completed = time.monotonic()
             if completed > deadline:
