@@ -35,52 +35,17 @@ import time
 _PROGRAM_START_TIME = time.time()
 
 
+PRETRAINING_API_VERSION = 1
+
+
 def _extra_args(parser):
-    """AlphaHebe-specific Megatron args — the pluggable component selectors."""
-    group = parser.add_argument_group(title="alphahebe")
-    group.add_argument(
-        "--arch",
-        type=str,
-        default="gpt",
-        help="Model architecture: a registry name ('gpt', 'example_custom') or "
-        "'custom:<module>:<Class>' (a BaseModelBuilder subclass). See archs/.",
-    )
-    group.add_argument(
-        "--dataset",
-        type=str,
-        default=None,
-        help="Dataset provider: 'gpt_mmap' (real corpus; --data-path) or 'mock' (--mock-data), "
-        "or 'custom:<module>:<Class>'. Default: 'mock' if --mock-data else 'gpt_mmap'.",
-    )
-    group.add_argument(
-        "--forward",
-        type=str,
-        default="causal_lm",
-        help="Forward-step component (default 'causal_lm'), or 'custom:<module>:<Class>'.",
-    )
-    group.add_argument(
-        "--diff-mask-id",
-        type=int,
-        default=None,
-        help="[masked_diffusion only] token id used as [MASK] for corruption. "
-        "Required when --forward masked_diffusion.",
-    )
-    group.add_argument(
-        "--diff-t-min",
-        type=float,
-        default=1e-3,
-        help="[masked_diffusion] lower bound of the diffusion timestep t~U(t_min, t_max).",
-    )
-    group.add_argument(
-        "--diff-t-max",
-        type=float,
-        default=0.999,
-        help="[masked_diffusion] upper bound of the timestep (keep <1 to bound the 1/t weight).",
-    )
-    return parser
+    """Forward legacy selector imports to their Core application owner."""
+    from alphacore_cli.pretraining import extra_args
+
+    return extra_args(parser)
 
 
-def main_entry() -> None:
+def main_entry(*, extra_args_provider, program_start_time=None) -> None:
     # Heavy / Megatron imports are deferred so `import ...main_pretrain` works without a GPU.
     from megatron.core.enums import ModelType
     from megatron.training import inprocess_restart, pretrain, set_startup_timestamps
@@ -98,12 +63,15 @@ def main_entry() -> None:
     from alphahebe.integrations.megatron.tokenizers import TOKENIZERS, get_tokenizer
 
     _main_entry_time = time.time()
-    set_startup_timestamps(program_start=_PROGRAM_START_TIME, main_entry=_main_entry_time)
+    set_startup_timestamps(
+        program_start=_PROGRAM_START_TIME if program_start_time is None else program_start_time,
+        main_entry=_main_entry_time,
+    )
 
     # Megatron parses its own argparse namespace AND builds the tokenizer during this call
     # (global_vars._build_tokenizer), so --tokenizer-type must already be correct on the CLI.
     args = parse_and_validate_args(
-        extra_args_provider=_extra_args,
+        extra_args_provider=extra_args_provider,
         args_defaults={"tokenizer_type": "HuggingFaceTokenizer"},
     )
 
@@ -140,4 +108,6 @@ def main_entry() -> None:
 
 
 if __name__ == "__main__":
-    main_entry()
+    from alphacore_cli.pretraining import main
+
+    main()

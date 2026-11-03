@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from argparse import Namespace
 from types import SimpleNamespace
 
 import pandas as pd
@@ -381,10 +380,10 @@ def test_reference_producer_binds_the_loaded_inputs(tmp_path, monkeypatch, mutat
     _write_reference_metadata(parquet, tokenizer)
     model_path = parquet.parent / "reference-model"
     output = tmp_path / "cached.parquet"
-    args = Namespace(
-        input=str(parquet),
-        output=str(output),
-        model=str(model_path),
+    options = dict(
+        input_path=str(parquet),
+        output_path=str(output),
+        model_path=str(model_path),
         revision=None,
         batch_size=1,
         max_length=128,
@@ -413,16 +412,15 @@ def test_reference_producer_binds_the_loaded_inputs(tmp_path, monkeypatch, mutat
                 changed.to_parquet(parquet, index=False)
             return SimpleNamespace(logits=torch.zeros(*input_ids.shape, tokenizer.vocab_size))
 
-    monkeypatch.setattr(prepare_dpo_reference, "parse_args", lambda: args)
     monkeypatch.setattr(AutoTokenizer, "from_pretrained", lambda *a, **k: tokenizer)
     monkeypatch.setattr(AutoModelForCausalLM, "from_pretrained", lambda *a, **k: ReferenceModel())
     if mutation == "weights":
         with pytest.raises(ValueError, match="changed while computing"):
-            prepare_dpo_reference.main()
+            prepare_dpo_reference.prepare_reference_cache(**options)
         assert not output.exists()
         assert not reference_metadata_path(output).exists()
     else:
-        prepare_dpo_reference.main()
+        prepare_dpo_reference.prepare_reference_cache(**options)
         dataset = PairedPreferenceDataset(
             str(output),
             tokenizer,

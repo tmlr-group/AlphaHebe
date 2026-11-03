@@ -270,30 +270,6 @@ class DianaModelSearchEvaluator(DianaModelEvaluator):
 
 
 if __name__ == "__main__":
-    import argparse
-    import json
-    import signal
+    from alphacore_cli.improvement.model_evaluation import main
 
-    def cancel(signum, frame):
-        raise KeyboardInterrupt("model evaluation replay cancellation requested")
-
-    signal.signal(signal.SIGTERM, cancel)
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repository", type=Path)
-    parser.add_argument(
-        "evaluation_spec", type=Path, help="Private envelope plus fixed sampling settings"
-    )
-    parser.add_argument("output", type=Path)
-    parser.add_argument("execution_id")
-    parser.add_argument("idempotency_key")
-    args = parser.parse_args()
-    spec = json.loads(args.evaluation_spec.read_text())
-    envelope = EvaluationEnvelope(**spec.pop("envelope"))
-    evaluator = DianaModelEvaluator(RunRepository(args.repository), args.output, envelope, **spec)
-    print(
-        json.dumps(
-            asdict(evaluator.replay(args.execution_id, idempotency_key=args.idempotency_key)),
-            allow_nan=False,
-        )
-    )
+    main()

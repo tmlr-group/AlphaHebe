@@ -205,3 +205,9 @@ initial narrow facade; tests use the existing public generation package until
 Apollo adds exact aliases in its next compatible facade freeze. No production
 consumer imports that old package directly. Optional unused verl engines emitted
 warnings, and no CUDA/NCCL/distributed update was launched or claimed.
+
+## P8 command ownership and public training operations
+
+Core now owns the optimization, saved replay, model replay, pipeline, history and reference-cache parsers. Hebe retains recipe-relative path resolution, trusted replay construction, training/reference computation and durable repository operations. Legacy module commands forward to the Core app. Off-policy training exports API version 1; Megatron pretraining accepts the caller's selector callback and program-start timestamp. The moved history command tests execute in Core against a real Hebe repository.
+
+Validation: `p8-training-domain-cli-cpu` passed 62 tests against frozen Core CLI 8a678049, including CPU reference-cache producer identity, native SFT/DPO fixture updates, Megatron provider orchestration and legacy mapping/parity commands. `p8-improvement-consumers` passed 90 recipe portability, protected replay and source-submission cases. Core's `p8-improvement-cli` passed 13 cold-help, parser and persisted history/restoration cases. GPU allocation and Megatron execution are deliberately mocked in these CPU fixture tests; no distributed/GPU witness is claimed.

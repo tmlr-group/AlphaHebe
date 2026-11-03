@@ -24,7 +24,6 @@ remote revision identities rather than local content attestations.
 
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 
@@ -82,70 +81,38 @@ def completion_logps_from_logits(
     return (token_logps * shift_mask).sum(dim=-1)
 
 
-def _json_object(value: str) -> dict:
-    """Parse a command-line JSON object for chat-template options."""
-
-    try:
-        parsed = json.loads(value)
-    except json.JSONDecodeError as exc:
-        raise argparse.ArgumentTypeError(f"invalid JSON object: {exc.msg}") from exc
-    if not isinstance(parsed, dict):
-        raise argparse.ArgumentTypeError("value must be a JSON object")
-    return parsed
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Precompute reference log-probabilities for offline DPO"
-    )
-    parser.add_argument("--input", required=True, help="Input prompt/chosen/rejected parquet")
-    parser.add_argument(
-        "--output", required=True, help="Output parquet with reference log-probability columns"
-    )
-    parser.add_argument(
-        "--model",
-        required=True,
-        help="Local full-safetensors checkpoint directory or HuggingFace reference model ID",
-    )
-    parser.add_argument(
-        "--revision",
-        default=None,
-        help="Immutable 40-hex model/tokenizer commit (required for a remote model ID)",
-    )
-    parser.add_argument(
-        "--batch-size", type=int, default=4, help="Preference pairs per forward batch"
-    )
-    parser.add_argument("--max-length", type=int, default=2048)
-    parser.add_argument("--truncation", choices=["error", "left", "right"], default="error")
-    parser.add_argument("--prompt-key", default="prompt")
-    parser.add_argument("--chosen-key", default="chosen")
-    parser.add_argument("--rejected-key", default="rejected")
-    parser.add_argument(
-        "--apply-chat-template-kwargs",
-        type=_json_object,
-        default={},
-        help="JSON object forwarded to tokenizer.apply_chat_template",
-    )
-    parser.add_argument("--trust-remote-code", action="store_true")
-    parser.add_argument(
-        "--device", default=None, help="Default: cuda when available, otherwise cpu"
-    )
-    return parser.parse_args()
-
-
-def main() -> None:
+def prepare_reference_cache(
+    input_path,
+    output_path,
+    *,
+    model_path,
+    revision=None,
+    batch_size=4,
+    max_length=2048,
+    truncation="error",
+    prompt_key="prompt",
+    chosen_key="chosen",
+    rejected_key="rejected",
+    apply_chat_template_kwargs=None,
+    trust_remote_code=False,
+    device=None,
+) -> None:
+    """Compute and publish a cache bound to the exact loaded preferences and reference."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    args = parse_args()
-    if args.batch_size <= 0:
-        raise ValueError("--batch-size must be positive")
-    initial_reference_identity = reference_model_identity(args.model, args.revision)
+    apply_chat_template_kwargs = (
+        {} if apply_chat_template_kwargs is None else apply_chat_template_kwargs
+    )
 
-    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    if batch_size <= 0:
+        raise ValueError("--batch-size must be positive")
+    initial_reference_identity = reference_model_identity(model_path, revision)
+
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     tokenizer = AutoTokenizer.from_pretrained(
-        args.model,
-        revision=args.revision,
-        trust_remote_code=args.trust_remote_code,
+        model_path,
+        revision=revision,
+        trust_remote_code=trust_remote_code,
     )
     pad_token_id = tokenizer.pad_token_id
     if pad_token_id is None:
@@ -155,26 +122,26 @@ def main() -> None:
 
     model_dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
     model = AutoModelForCausalLM.from_pretrained(
-        args.model,
-        revision=args.revision,
-        trust_remote_code=args.trust_remote_code,
+        model_path,
+        revision=revision,
+        trust_remote_code=trust_remote_code,
         torch_dtype=model_dtype,
     ).to(device)
     model.eval()
 
     data_config = {
         "pad_mode": "no_padding",
-        "max_length": args.max_length,
-        "truncation": args.truncation,
-        "prompt_key": args.prompt_key,
-        "chosen_key": args.chosen_key,
-        "rejected_key": args.rejected_key,
-        "apply_chat_template_kwargs": args.apply_chat_template_kwargs,
+        "max_length": max_length,
+        "truncation": truncation,
+        "prompt_key": prompt_key,
+        "chosen_key": chosen_key,
+        "rejected_key": rejected_key,
+        "apply_chat_template_kwargs": apply_chat_template_kwargs,
         "require_reference_logps": False,
         "validate_reference_metadata": False,
     }
     dataset = PairedPreferenceDataset(
-        parquet_files=args.input,
+        parquet_files=input_path,
         tokenizer=tokenizer,
         config=data_config,
         processor=None,
@@ -188,9 +155,9 @@ def main() -> None:
     chosen_logps: list[float] = []
     rejected_logps: list[float] = []
     with torch.inference_mode():
-        for start in range(0, len(dataset), args.batch_size):
+        for start in range(0, len(dataset), batch_size):
             items = [
-                dataset[index] for index in range(start, min(start + args.batch_size, len(dataset)))
+                dataset[index] for index in range(start, min(start + batch_size, len(dataset)))
             ]
             sequences = [
                 sequence for item in items for sequence in (item["chosen"], item["rejected"])
@@ -216,18 +183,18 @@ def main() -> None:
     dataframe[REF_CHOSEN_COLUMN] = chosen_logps
     dataframe[REF_REJECTED_COLUMN] = rejected_logps
 
-    output_path = Path(args.output).expanduser()
+    output_path = Path(output_path).expanduser()
     metadata = build_reference_metadata(
         dataframe,
         tokenizer=tokenizer,
-        reference_model_path=args.model,
-        reference_model_revision=args.revision,
-        max_length=args.max_length,
-        truncation=args.truncation,
-        prompt_key=args.prompt_key,
-        chosen_key=args.chosen_key,
-        rejected_key=args.rejected_key,
-        apply_chat_template_kwargs=args.apply_chat_template_kwargs,
+        reference_model_path=model_path,
+        reference_model_revision=revision,
+        max_length=max_length,
+        truncation=truncation,
+        prompt_key=prompt_key,
+        chosen_key=chosen_key,
+        rejected_key=rejected_key,
+        apply_chat_template_kwargs=apply_chat_template_kwargs,
     )
     if metadata["reference_model_identity"] != initial_reference_identity:
         raise ValueError("reference checkpoint changed while computing its log-probability cache")
@@ -237,6 +204,13 @@ def main() -> None:
         json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+
+
+def main():
+    """Forward the legacy command to the Core application."""
+    from alphacore_cli.improvement.dpo_reference import main
+
+    return main()
 
 
 if __name__ == "__main__":

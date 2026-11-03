@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -131,27 +130,24 @@ def replay_execution(
         raise
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repository", type=Path)
-    parser.add_argument("execution_id")
-    parser.add_argument("evaluation", type=Path, help="Private EvaluationEnvelope YAML/JSON")
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--key", required=True)
-    parser.add_argument(
-        "--target-config", type=Path, help="Private Pi target runtime binding for harness replay"
-    )
-    parser.add_argument(
-        "--trust-source", action="store_true", help="Allow trusted local source; not an OS sandbox"
-    )
-    args = parser.parse_args(argv)
-    repository = RunRepository(args.repository)
-    original = repository.get_execution(args.execution_id)
+def replay_saved_execution(
+    repository_path: Path,
+    execution_id: str,
+    evaluation_path: Path,
+    *,
+    output: Path,
+    idempotency_key: str,
+    target_config: Path | None = None,
+    trusted_source=False,
+):
+    """Reconstruct the recorded executor and create one linked replay."""
+    repository = RunRepository(repository_path)
+    original = repository.get_execution(execution_id)
     if "batch" in original.envelope:
         raise ValueError(
             "Aggregate batches cannot be replayed as one Diana execution; select a leaf"
         )
-    envelope = EvaluationEnvelope(**yaml.safe_load(args.evaluation.read_text()))
+    envelope = EvaluationEnvelope(**yaml.safe_load(evaluation_path.read_text()))
     binding, pipeline_leaf = original.envelope, None
     if (
         isinstance(binding.get("executor"), Mapping)
@@ -162,11 +158,11 @@ def main(argv: list[str] | None = None) -> int:
         from alphahebe.integrations.diana.pi_target import PiTargetDianaExecutor
         from alphahebe.integrations.pi import PiOptimizerConfig
 
-        if args.target_config is None:
+        if target_config is None:
             raise ValueError("Pi target harness replay requires --target-config")
-        target = PiOptimizerConfig(**json.loads(args.target_config.read_text()))
+        target = PiOptimizerConfig(**json.loads(target_config.read_text()))
         executor = PiTargetDianaExecutor(
-            args.output,
+            output,
             envelope,
             target=target,
             execution_context=binding["execution_context"],
@@ -186,11 +182,11 @@ def main(argv: list[str] | None = None) -> int:
             from alphahebe.integrations.pi import PiOptimizerConfig
             from alphahebe.integrations.pi.source_target import PiSourceTargetConfig
 
-            if args.target_config is None:
+            if target_config is None:
                 raise ValueError("Native Pi source replay requires --target-config")
-            target = PiOptimizerConfig(**json.loads(args.target_config.read_text()))
+            target = PiOptimizerConfig(**json.loads(target_config.read_text()))
             executor = PiSourceTargetDianaExecutor(
-                args.output,
+                output,
                 envelope,
                 materializer=materializer,
                 target=target,
@@ -201,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
             from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
 
             executor = HarnessSourceDianaExecutor(
-                args.output,
+                output,
                 envelope,
                 materializer=materializer,
                 agent=binding["source_agent"],
@@ -213,27 +209,33 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             executor = SourceSubmissionDianaExecutor(
-                args.output,
+                output,
                 envelope,
                 materializer=materializer,
                 source_file=binding["source_entrypoint"],
-                trusted_source=args.trust_source,
+                trusted_source=trusted_source,
             )
         else:
             executor = SourceDianaExecutor(
-                args.output,
+                output,
                 envelope,
                 materializer=materializer,
                 argv=tuple(binding["source_argv"]),
-                trusted_source=args.trust_source,
+                trusted_source=trusted_source,
             )
     else:
-        executor = DianaExecutor(args.output, envelope)
+        executor = DianaExecutor(output, envelope)
     if pipeline_leaf is not None:
         executor = _PipelineSourceReplay(executor, pipeline_leaf, envelope)
-    result = replay_execution(repository, args.execution_id, executor, idempotency_key=args.key)
-    print(json.dumps(asdict(result), indent=2))
-    return 0 if result.status == "complete" else 1
+    result = replay_execution(repository, execution_id, executor, idempotency_key=idempotency_key)
+    return result
+
+
+def main(argv=None):
+    """Forward the legacy command to the Core application."""
+    from alphacore_cli.improvement.replay import main
+
+    return main(argv)
 
 
 if __name__ == "__main__":
