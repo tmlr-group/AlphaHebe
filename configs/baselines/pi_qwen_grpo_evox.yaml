@@ -54,6 +54,7 @@ training:
   learning_rate: 1.0e-6
   micro_batch_size: 8
   max_prompt_tokens: 32768
+  max_rollout_logprob_error: 1.0
   max_new_tokens: 16384
   temperature: 1.0
   seed: 23
