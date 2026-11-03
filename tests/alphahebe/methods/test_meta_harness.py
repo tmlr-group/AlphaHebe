@@ -6,6 +6,7 @@ from dataclasses import asdict
 import pytest
 
 from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -84,6 +85,38 @@ def test_history_frontier_parent_choice_and_replay(tmp_path):
     ).optimize(baseline, budget=TrialBudget(3), run_trial=Trials(port))
     assert len(proposer.requests) == 2
     assert resumed == result
+
+
+def test_no_submission_does_not_rank_or_stop_search():
+    port = adapter()
+
+    class BaselineProposer(Proposer):
+        def propose(self, request):
+            proposal = super().propose(request)
+            return CodeProposal("baseline", proposal.files, proposal.rationale, {})
+
+    def feedback(trial):
+        if trial.candidate_id == "iteration-000001":
+            raise SearchNoSubmission("No official score")
+        return {}
+
+    proposer = BaselineProposer()
+    trials = Trials(port)
+    baseline = SourceTree("a" * 40, {"candidate.ts": b"export const n=0;"})
+    result = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=2,
+        feedback=feedback,
+    ).optimize(baseline, budget=TrialBudget(3), run_trial=trials)
+    assert trials.trials_used == 3
+    assert proposer.requests[1]["population"] == {"baseline": {"candidate.ts": "export const n=0;"}}
+    missed = proposer.requests[1]["observations"][-1]
+    assert missed["status"] == "no_submission"
+    assert "score" not in missed
+    assert missed["feedback"]["reason"] == "No official score"
+    assert result.search_record["best"] == "iteration-000002"
 
 
 def test_insufficient_budget_never_calls_proposer():

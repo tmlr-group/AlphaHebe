@@ -17,6 +17,7 @@ from alphadiana.benchmarks.registry import BenchmarkRegistry
 from alphadiana.scorer.base import Scorer, ScoreResult
 from alphadiana.scorer.registry import ScorerRegistry
 
+from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.integrations.diana.search_feedback import TrainingFeedback
 
 from ._source_output import complete_source_output
@@ -364,6 +365,35 @@ class ALEBenchScorer(Scorer):
 
 BenchmarkRegistry.register("ale_bench", ALEBenchBenchmark)
 ScorerRegistry.register("ale_bench", ALEBenchScorer)
+
+
+class PiALEMetaHarnessFeedback(TrainingFeedback):
+    """Exclude verified Pi turn-cap misses from public ALE search scores."""
+
+    def _result(self, feedback):
+        result = super()._result(feedback)
+        cap = self.executor.agent["config"].get("max_turns")
+        rows = result["records"]
+        if (
+            type(cap) is int
+            and cap > 0
+            and rows
+            and all(
+                row.get("finish_reason") == "length"
+                and row.get("predicted") in (None, "")
+                and "error" in row
+                and row["error"] is None
+                and row.get("score_status") == "valid_scored"
+                and row.get("score_metadata") == {}
+                and sum(step.get("role") == "assistant" for step in row["trajectory"]) == cap
+                for row in rows
+            )
+        ):
+            raise SearchNoSubmission(
+                f"Pi exhausted its {cap}-call limit without final source. "
+                "No official score; deliver runnable source before the limit."
+            )
+        return result
 
 
 class ALEBenchTrainingFeedback(TrainingFeedback):
