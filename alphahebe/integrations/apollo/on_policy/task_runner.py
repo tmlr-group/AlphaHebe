@@ -185,3 +185,7 @@ class NativeTaskRunner(BaseTaskRunner):
             # only the per-trajectory Environment wrappers created from them.
             envs.close()
             val_envs.close()
+
+
+# Legacy class spelling remains the same object for module compatibility.
+AlphaApolloTaskRunner = NativeTaskRunner

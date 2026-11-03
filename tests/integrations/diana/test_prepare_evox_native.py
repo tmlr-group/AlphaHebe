@@ -14,7 +14,7 @@ import yaml
 pytest.importorskip("alphadiana.benchmarks.base")
 
 from alphadiana.benchmarks.evox.catalog import validate_native_task
-from alphadiana.benchmarks.evox_problems import _tree_digest
+from alphadiana.benchmarks.evox_problems import source_tree_digest
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples/prepare_evox_native.py"
 
@@ -93,7 +93,7 @@ def test_prepares_original_relative_assets_without_mutation_or_execution(
     catalog = preparer.prepare_catalog(root, revision, "circle_packing_square", output)
     assert json.loads(output.read_text()) == catalog
     task = _resolved(catalog, output.parent)
-    assert task["evaluator_tree_sha256"] == _tree_digest(task_root)
+    assert task["evaluator_tree_sha256"] == source_tree_digest(task_root)
     assert task["evaluator_sha256"] == hashlib.sha256(before[Path("evaluator.py")]).hexdigest()
     assert task["dependency_requirements"] == ["numpy", "scipy>=1.14"]
     assert task["public_prompt"] == "CONSTRUCTED original public task: 圆。\n"

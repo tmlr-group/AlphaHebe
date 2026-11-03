@@ -572,3 +572,7 @@ class NativeRayPPOTrainer(RayPPOTrainer):
 #   - global profiler hooks
 #   - ESI checkpoint, dump executor, and multimodal image-sequence edge cases
 # ======================================================================
+
+
+# Legacy class spelling remains the same object for module compatibility.
+AlphaApolloRayPPOTrainer = NativeRayPPOTrainer
