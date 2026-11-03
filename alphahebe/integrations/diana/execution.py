@@ -502,7 +502,7 @@ class DianaExecutor:
                                 pass
                     finally:
                         if self.envelope.configuration["scorer_name"] == "evox_native":
-                            from alphahebe.integrations.diana.native_program import (
+                            from alphadiana.engine.native_runtime import (
                                 cleanup_native_processes,
                             )
 
@@ -510,7 +510,14 @@ class DianaExecutor:
                             # permits setsid/setpgid. The private worker records
                             # PID+creation time before candidate import, so a
                             # detached candidate cannot escape outer cleanup.
-                            cleanup_native_processes(destination / "native-processes")
+                            try:
+                                cleanup_native_processes(destination / "native-processes")
+                            finally:
+                                from alphahebe.integrations.pi.source_target import (
+                                    cleanup_source_processes,
+                                )
+
+                                cleanup_source_processes(destination / "source-processes")
                         if material["name"] in {"pi", "deepseek_harness"}:
                             from alphadiana.harness._internal.podman_agent import cleanup_execution
 

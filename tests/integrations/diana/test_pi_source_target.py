@@ -158,7 +158,9 @@ def constructed(monkeypatch):
     monkeypatch.setattr(
         module,
         "NativePythonRunner",
-        lambda config: SimpleNamespace(preflight=lambda: {"fixture": "CONSTRUCTED-solver"}),
+        lambda config: SimpleNamespace(
+            preflight=lambda: {"fixture": "CONSTRUCTED-solver"}, close=lambda: None
+        ),
     )
 
 

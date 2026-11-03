@@ -11,12 +11,12 @@ import time
 from pathlib import Path
 
 import pandas as pd
+from alphadiana.benchmarks.evox import _codec as _evox_native_codec
+from alphadiana.benchmarks.evox._codec import Codec
+from alphadiana.benchmarks.evox.catalog import validate_native_task
+from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.benchmarks import _evox_native_codec
-from alphahebe.integrations.diana.benchmarks._evox_native_codec import Codec
-from alphahebe.integrations.diana.benchmarks.evox_native import validate_native_task
-from alphahebe.integrations.diana.native_program import NativeProgramConfig, NativePythonRunner
 
 
 def main():

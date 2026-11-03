@@ -20,14 +20,14 @@ from dataclasses import asdict
 from pathlib import Path
 
 import psutil
-
-from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.benchmarks import _evox_native_codec
-from alphahebe.integrations.diana.benchmarks.evox_native import (
+from alphadiana.benchmarks.evox import _codec as _evox_native_codec
+from alphadiana.benchmarks.evox.catalog import (
     _evaluate_original,
     validate_native_task,
 )
-from alphahebe.integrations.diana.native_program import NativeProgramConfig, NativePythonRunner
+from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
+
+from alphahebe._internal.json_file import write_json
 
 
 def main():

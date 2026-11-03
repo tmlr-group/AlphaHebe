@@ -54,9 +54,9 @@ def _functions(path: Path) -> set[str]:
 
 def prepare_catalog(repository: Path, revision: str, task: str, output: Path) -> dict:
     """Validate original assets, then exclusively create one portable catalog."""
+    from alphadiana.benchmarks.evox.catalog import validate_native_task
     from packaging.requirements import Requirement
 
-    from alphahebe.integrations.diana.benchmarks.evox_native import validate_native_task
     from alphahebe.integrations.diana.benchmarks.evox_problems import _tree_digest, _verify_checkout
 
     if task != _TASK:

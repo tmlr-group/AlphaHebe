@@ -186,7 +186,7 @@ def test_actual_source_pi_loop_broker_receipts_and_cleanup(runner, provider, tmp
     assert trace["requests"][0]["request_sha256"] == digest(trace["requests"][0]["context"])
     assert trace["requests"][0]["response_sha256"] == digest(trace["requests"][0]["response"])
     assert "constructed-not-a-real-secret" not in json.dumps(asdict(result))
-    assert not list((tmp_path / "native-processes").glob("*.json"))
+    assert not list((tmp_path / "source-processes").glob("*.json"))
     assert {event["type"] for event in events} == {
         "source_model_request",
         "source_model_result",
@@ -221,7 +221,7 @@ def test_unicode_and_spaced_home_source_and_output_paths_execute(
     )
     assert result.answer == "def solve():\n    return 0.8"
     assert result.usage["model_calls"] == len(provider[1]) == 1
-    assert not list((output / "native-processes").glob("*.json"))
+    assert not list((output / "source-processes").glob("*.json"))
 
 
 @pytest.mark.parametrize("name", ["../harness.mjs", "/harness.mjs", "package.json", ".env"])
@@ -368,7 +368,7 @@ def test_whole_target_deadline_reaps_source_and_broker(runner, provider, tmp_pat
         limited.run(
             {"harness.mjs": b"export default async ()=>{while(true){}}"}, {}, output_root=tmp_path
         )
-    assert not list((tmp_path / "native-processes").glob("*.json"))
+    assert not list((tmp_path / "source-processes").glob("*.json"))
     assert provider[1] == []
 
 
@@ -433,7 +433,7 @@ def test_partial_psutil_capture_still_reaps_created_children(
         runner.run({"harness.mjs": SOURCE}, {}, output_root=tmp_path)
     assert len(launched_processes) == stage
     assert all(process.poll() is not None for process in launched_processes)
-    assert not list((tmp_path / "native-processes").glob("*.json"))
+    assert not list((tmp_path / "source-processes").glob("*.json"))
     assert provider[1] == []
 
 
@@ -459,7 +459,7 @@ def test_registration_after_write_failure_discovers_only_owned_records_and_reaps
         runner.run({"harness.mjs": SOURCE}, {}, output_root=tmp_path)
     assert len(launched_processes) == stage
     assert all(process.poll() is not None for process in launched_processes)
-    assert not list((tmp_path / "native-processes").glob("*.json"))
+    assert not list((tmp_path / "source-processes").glob("*.json"))
     assert provider[1] == []
 
 
@@ -493,10 +493,10 @@ def test_tree_cleanup_failure_does_not_skip_broker_or_discard_uncertain_record(
     assert caught.value.primary_error is primary and caught.value.__cause__ is primary
     assert {process.pid for process in launched_processes} == set(stopped)
     assert all(process.poll() is not None for process in launched_processes)
-    retained = list((tmp_path / "native-processes").glob("*.json"))
+    retained = list((tmp_path / "source-processes").glob("*.json"))
     assert len(retained) == 1 and json.loads(retained[0].read_text())["pid"] == stopped[0]
     assert provider[1] == []
-    native_program.cleanup_source_processes(tmp_path / "native-processes")
+    native_program.cleanup_source_processes(tmp_path / "source-processes")
 
 
 def test_wait_failure_reaps_all_children_but_retains_record_and_reports_cleanup(
@@ -530,6 +530,6 @@ def test_wait_failure_reaps_all_children_but_retains_record_and_reports_cleanup(
     assert caught.value.primary_error is None
     assert any(operation == "reap_child" for operation, _ in caught.value.cleanup_failures)
     assert all(process.poll() is not None for process in launched_processes)
-    retained = list((tmp_path / "native-processes").glob("*.json"))
+    retained = list((tmp_path / "source-processes").glob("*.json"))
     assert len(retained) == 1 and json.loads(retained[0].read_text())["pid"] == injected[0]
-    cleanup_native_processes(tmp_path / "native-processes")
+    cleanup_native_processes(tmp_path / "source-processes")
