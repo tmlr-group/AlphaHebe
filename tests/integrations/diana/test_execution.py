@@ -430,6 +430,52 @@ def test_private_capture_and_narrow_evaluation_share_bounded_worker(
     assert not list(executor.root.rglob("request.json"))
 
 
+@pytest.mark.parametrize(
+    "envelope_timeout,requested_timeout,expected_limit",
+    [(None, None, None), (None, 60.0, 60.0), (60.0, None, 60.0), (120.0, 60.0, 60.0)],
+)
+def test_optional_deadline_reaches_actual_worker(
+    tmp_path, model_endpoint, monkeypatch, envelope_timeout, requested_timeout, expected_limit
+):
+    from dataclasses import replace
+
+    endpoint, calls = model_endpoint
+    executor = DianaExecutor(
+        tmp_path / "optional-timeout", replace(envelope(), timeout_seconds=envelope_timeout)
+    )
+    observed = []
+    original_wait = subprocess.Popen.wait
+
+    def wait(process, timeout=None):
+        if "alphahebe.integrations.diana.worker" in process.args:
+            observed.append(timeout)
+        return original_wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", wait)
+    evidence = executor.execute(
+        DianaAgentConfigCodec().dump(material(endpoint, "Perform addition")),
+        candidate_id="optional-timeout",
+        timeout_s=requested_timeout,
+    )
+    assert evidence.status == "complete", evidence.error
+    assert len(calls) == len(observed) == 1
+    metadata = json.loads(next(executor.root.glob("*/execution.json")).read_text())
+    if expected_limit is None:
+        assert observed == [None]
+        assert metadata["worker_timeout_seconds"] is None
+    else:
+        assert 0 < observed[0] <= expected_limit
+        assert metadata["worker_timeout_seconds"] == observed[0]
+
+
+@pytest.mark.parametrize("invalid", [True, False, 0, -1, float("inf"), float("nan"), "none"])
+def test_optional_evaluation_timeout_rejects_invalid_values(invalid):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="Evaluation timeout"):
+        replace(envelope(), timeout_seconds=invalid)
+
+
 @pytest.mark.parametrize("trial_timeout,envelope_timeout", [(60.0, 120.0), (120.0, 60.0)])
 def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_without_call(
     tmp_path, monkeypatch, trial_timeout, envelope_timeout

@@ -43,7 +43,7 @@ class EvaluationEnvelope:
     configuration: dict[str, Any]
     imports: tuple[str, ...] = ()
     public_metadata_keys: tuple[str, ...] = ()
-    timeout_seconds: float = 120.0
+    timeout_seconds: float | None = 120.0
     credential_env: dict[str, str] = field(default_factory=dict, repr=False)
     scorer_credential_env: dict[str, str] = field(default_factory=dict, repr=False)
 
@@ -60,8 +60,13 @@ class EvaluationEnvelope:
             raise ValueError(
                 "Evaluation configuration may not override artifact or execution identity"
             )
-        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
-            raise ValueError("Evaluation timeout must be positive and finite")
+        if self.timeout_seconds is not None and (
+            isinstance(self.timeout_seconds, bool)
+            or not isinstance(self.timeout_seconds, (int, float))
+            or not math.isfinite(self.timeout_seconds)
+            or self.timeout_seconds <= 0
+        ):
+            raise ValueError("Evaluation timeout must be positive and finite, or None")
         reject_inline_secrets(self.configuration)
         canonical_bytes(self.configuration)
         if "benchmark_name" not in self.configuration or "scorer_name" not in self.configuration:
@@ -382,11 +387,10 @@ class DianaExecutor:
         here. Ordinary evaluation returns only the narrow ExecutionEvidence above.
         """
         Deadline(timeout_s)
-        deadline = Deadline(
-            min(self.envelope.timeout_seconds, timeout_s)
-            if timeout_s is not None
-            else self.envelope.timeout_seconds
-        )
+        limits = [
+            limit for limit in (self.envelope.timeout_seconds, timeout_s) if limit is not None
+        ]
+        deadline = Deadline(min(limits) if limits else None)
         started = time.monotonic()
 
         if not _EXECUTION_LABEL.fullmatch(candidate_id):
@@ -450,7 +454,7 @@ class DianaExecutor:
                     start_new_session=True,
                 )
                 try:
-                    wait_timeout = deadline.kwargs()["timeout_s"]
+                    wait_timeout = deadline.kwargs().get("timeout_s")
                     (destination / "execution.json").write_text(
                         json.dumps(
                             {

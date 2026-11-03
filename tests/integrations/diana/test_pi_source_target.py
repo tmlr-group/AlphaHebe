@@ -330,6 +330,22 @@ def test_source_executor_never_accepts_metadata_or_shortened_budget(tmp_path, co
         )
 
 
+def test_unbounded_outer_evaluation_retains_finite_source_and_model_limits(tmp_path, constructed):
+    harness = PiSourceTargetConfig()
+    executor = module.PiSourceTargetDianaExecutor(
+        tmp_path,
+        replace(envelope(), timeout_seconds=None),
+        materializer=materializer(),
+        target=target(),
+        harness=harness,
+        execution_context="public",
+    )
+    assert executor.envelope.timeout_seconds is None
+    assert executor.identity["timeout_seconds"] is None
+    assert executor.target.timeout_seconds == 10
+    assert executor.harness.timeout_seconds == harness.timeout_seconds
+
+
 def test_failed_source_feedback_needs_no_fabricated_trace_or_score():
     evidence = ExecutionEvidence("candidate", "failed", artifact_digest="a" * 64, error=HIDDEN)
     collector = SimpleNamespace(authority="search", evidence={"candidate": evidence})

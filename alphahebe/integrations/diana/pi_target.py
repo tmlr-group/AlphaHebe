@@ -386,7 +386,10 @@ class PiTargetDianaExecutor(DianaExecutor):
             ):
                 raise ValueError("Native candidate runtime changed before target dispatch")
             candidate_timeout = native.timeout_seconds
-        if envelope.timeout_seconds <= 3 * target.timeout_seconds + candidate_timeout + 30:
+        if (
+            envelope.timeout_seconds is not None
+            and envelope.timeout_seconds <= 3 * target.timeout_seconds + candidate_timeout + 30
+        ):
             raise ValueError(
                 "Evaluation timeout must cover three target sessions "
                 "plus candidate execution and cleanup"
