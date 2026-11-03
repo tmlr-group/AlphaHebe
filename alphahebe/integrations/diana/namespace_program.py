@@ -21,12 +21,20 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from alphahebe.integrations.diana.container_program import (
-    _FUNCTION_RUNNER,
+from alphacore.containers import (
+    FUNCTION_RUNNER_SOURCE as _FUNCTION_RUNNER,
+)
+from alphacore.containers import (
     ContainerProgramResult,
-    _CandidateLimit,
-    _exchange,
-    _json_value,
+)
+from alphacore.containers import (
+    OutputLimitError as _CandidateLimit,
+)
+from alphacore.containers import (
+    exchange_bounded as _exchange,
+)
+from alphacore.containers import (
+    parse_json_value as _json_value,
 )
 
 _MOUNT = r"""

@@ -52,7 +52,14 @@ def test_real_container_executes_changed_workflow_and_tool_modules():
         DockerPythonRunner,
     )
 
-    backend = DockerPythonRunner(ContainerProgramConfig(image, timeout_seconds=10))
+    backend = DockerPythonRunner(
+        ContainerProgramConfig(
+            image,
+            timeout_seconds=10,
+            docker=os.environ.get("ALPHAHEBE_SOURCE_TEST_DOCKER", "docker"),
+            docker_host=os.environ.get("ALPHAHEBE_SOURCE_TEST_DOCKER_HOST"),
+        )
+    )
     backend.preflight()
     runner = DockerSourceRunner(backend)
     files = {

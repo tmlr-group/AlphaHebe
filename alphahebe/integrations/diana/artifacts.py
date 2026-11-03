@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
+from alphacore.json_codec import canonical_json_bytes as canonical_bytes
 
 from alphahebe.artifacts import (
     ArtifactMutation,
@@ -28,12 +28,6 @@ from alphahebe.integrations.structured import (
     structured_value_digest,
 )
 from alphahebe.runs import RunRepository
-
-
-def canonical_bytes(value: object) -> bytes:
-    return json.dumps(
-        copy.deepcopy(value), sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()
 
 
 def reject_inline_secrets(value: object) -> None:
