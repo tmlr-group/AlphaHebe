@@ -48,3 +48,13 @@ checkout. Both a changed Diana file and a self-consistent forged RECORD were
 rejected; the installation was restored and reverified. A real interpreter probe
 also accepted a source invoker and the matching wheel worker. Real wheel-based
 evaluation and broader integration validation remain separate checks.
+
+## Shared immutable containers
+
+Core commit `04438e2673f55c1675c5ddbaf7e0ca09f4dfe22d` owns the unchanged
+`FrozenMapping` and `freeze_mapping` implementation. Hebe's existing internal
+module re-exports those exact objects so measurement and improver consumers use
+one class. The class module changes to Core; the audit found no persisted
+FrozenMapping pickle or class-module consumer. JSON/wire schema identifiers,
+deepcopy/asdict behavior and custom leaf semantics remain unchanged. The
+consumer contract and owner-identity suite passed 146 tests without skips.
