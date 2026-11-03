@@ -7,10 +7,18 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from importlib.util import find_spec
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+if find_spec("alphaapollo") is None:
+    pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
+if find_spec("torch") is None:
+    pytest.skip("Optional integration requires torch", allow_module_level=True)
+if find_spec("transformers") is None:
+    pytest.skip("Optional integration requires transformers", allow_module_level=True)
 
 pytest.importorskip("torch")
 

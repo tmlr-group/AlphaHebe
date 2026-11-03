@@ -1,12 +1,19 @@
 """Check signed PPO clipping, including negative advantages and masked tokens."""
 
+import importlib.util
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("numpy")
 
 import numpy as np
 
-from examples.model_learning.analyze_grpo_replay import compare
+_path = Path(__file__).resolve().parents[3] / "examples/model_learning/analyze_grpo_replay.py"
+_spec = importlib.util.spec_from_file_location("hebe_grpo_replay_example", _path)
+_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_module)
+compare = _module.compare
 
 
 def test_clipping_depends_on_advantage_sign_and_applies_dual_clip():

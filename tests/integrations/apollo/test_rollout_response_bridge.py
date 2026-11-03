@@ -8,7 +8,12 @@ form one trajectory" shape at the tensor-assembly layer. Pure lists, no torch.
 
 from __future__ import annotations
 
+from importlib.util import find_spec
+
 import pytest
+
+if find_spec("alphaapollo") is None:
+    pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
 from alphaapollo.common.generation import GenerationResponse, Provenance
 
 from alphahebe.integrations.apollo.adapters import (

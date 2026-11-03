@@ -1,5 +1,7 @@
 """Native training refuses incompatible providers before allocating workers."""
 
+from importlib.util import find_spec
+
 import pytest
 
 from alphahebe.integrations.apollo import runtime, training
@@ -10,6 +12,9 @@ def test_native_training_api_version_is_explicit():
     assert training.NATIVE_TRAINING_API_VERSION == 1
 
 
+@pytest.mark.skipif(
+    find_spec("alphaapollo") is None, reason="Actual runtime facade requires alphaapollo"
+)
 def test_runtime_facade_preserves_actual_apollo_object_identity():
     import alphaapollo.native_runtime as provider
 
@@ -19,6 +24,9 @@ def test_runtime_facade_preserves_actual_apollo_object_identity():
     assert runtime.ArtifactStore is provider.ArtifactStore
 
 
+@pytest.mark.skipif(
+    find_spec("alphaapollo") is None, reason="Actual runtime facade requires alphaapollo"
+)
 @pytest.mark.parametrize("version", [None, True, 2])
 def test_wrong_native_runtime_api_is_rejected(monkeypatch, version):
     import alphaapollo.native_runtime as provider

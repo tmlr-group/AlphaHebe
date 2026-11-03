@@ -304,3 +304,39 @@ explicitly selects Core CLI, and `dev` includes it because command compatibility
 is tested. CI installs Core and its CLI app from the same reviewed `f05c1dea`
 checkout. The authoritative release combination remains Apollo's compatibility
 record; an unpublished candidate checkout is not a claim of hosted CI success.
+
+
+## Final frozen candidate acceptance
+
+Clean runtime candidate `e727c2f1` passed the complete Python 3.10 suite with
+3,042 passes and 78 explicit skips, and Python 3.13 with 2,950 passes and 94
+explicit skips. The supported source profiles, earlier failures, dependency
+closure and skip accounting are recorded in the
+[final Python matrix](validation/issue-626-python-matrix.md). Both source
+snapshots remained unchanged throughout their runs, and both installed
+dependency checks passed. These source runs use the recorded controlled Alpha
+combination; they do not silently substitute the final six-wheel combination.
+
+The final installed Core `f05c1dea`, CLI `6597211f`, Hebe `e727c2f1` and trusted
+Diana `2d41e330` passed actual protected evaluation/promotion, interpreter
+identity and fresh-process history/export/replay with no Apollo or Torch
+installed (two tests). A separate independent audit passed base imports, unique
+file ownership, RECORD checks and trusted Diana verification in both six-package
+installation orders.
+
+Fresh optional-profile collection exposed missing prerequisite declarations in
+migrated Apollo integration tests and a source-only example import. Test-only
+corrections preserve real errors from installed providers, explicitly identify
+absent optional packages, and load the numerical example by its file without
+adding the repository to the installed package path. The corrected profile
+collected 2,783 tests without errors; its provider-independent selection passed
+13 cases with 17 explicit absent-provider skips. The same corrected modules
+passed all 134 cases in the supported rich CPU profile, without skips.
+
+The [phase audit](validation/issue-626-final-phase-audit.md) recommends M2
+acceptance for Hebe's P0/P4/P5/P8/P9/P10 portions and names remaining M3 gates.
+Validation-only commits do not change any `alphahebe/` file or `pyproject.toml`;
+the frozen runtime wheel and Diana anchor remain valid. Final release source
+HEADs, exact artifacts and whole-combination rollback belong to the central
+Apollo compatibility record. No remote CI or scientific-quality result is
+implied by this local engineering acceptance.

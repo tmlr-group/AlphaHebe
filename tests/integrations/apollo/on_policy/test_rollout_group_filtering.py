@@ -1,9 +1,15 @@
 """Dynamic sampling consumes only the groups retained by rollout eligibility."""
 
+from importlib.util import find_spec
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+if find_spec("torch") is None:
+    pytest.skip("Optional integration requires torch", allow_module_level=True)
+if find_spec("PIL") is None:
+    pytest.skip("Optional integration requires PIL", allow_module_level=True)
 
 from alphahebe.integrations.apollo.on_policy.rollout.utils import filter_group_data
 

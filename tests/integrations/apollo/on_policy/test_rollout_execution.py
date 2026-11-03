@@ -5,10 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import FrozenInstanceError, replace
+from importlib.util import find_spec
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+if find_spec("alphaapollo") is None:
+    pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
 
 from alphahebe.integrations.apollo.on_policy.rollout.compatibility import (
     compare_rollout_batches,

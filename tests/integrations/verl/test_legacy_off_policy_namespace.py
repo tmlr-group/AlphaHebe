@@ -3,8 +3,12 @@
 import sys
 import types
 from copy import deepcopy
+from importlib.util import find_spec
 
 import pytest
+
+if find_spec("omegaconf") is None:
+    pytest.skip("Optional configuration integration requires omegaconf", allow_module_level=True)
 from omegaconf import OmegaConf
 
 from alphahebe.integrations.verl.off_policy import main_entry, normalize_training_namespace

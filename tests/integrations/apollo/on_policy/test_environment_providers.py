@@ -1,8 +1,14 @@
 """Tests for Learning-owned train/validation Environment composition."""
 
+from importlib.util import find_spec
 from types import SimpleNamespace
 
 import pytest
+
+if find_spec("alphaapollo") is None:
+    pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
+if find_spec("omegaconf") is None:
+    pytest.skip("Optional integration requires omegaconf", allow_module_level=True)
 from omegaconf import OmegaConf
 
 from alphahebe.integrations.apollo.on_policy import environment_providers
