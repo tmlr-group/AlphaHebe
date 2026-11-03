@@ -162,3 +162,20 @@ commit. Hebe's focused consumer suite passed 41 cases with 9 explicit runtime
 skips; the real DockerSourceRunner acceptance then passed all 9 cases, including
 changed workflow/tool modules and candidate failure. Native Linux namespace
 checks remain a separate platform witness and are not implied by Docker success.
+
+## Canonical benchmark providers
+
+Diana `c1ff9f00` now owns HLE Verified, ALE benchmark/scoring, EvoX Problems,
+Circle Packing validation/scoring and their provider tests. Hebe retains public
+ALE training-feedback projection and source-submission/optimization adapters.
+All recipe and dynamic plugin imports now select the canonical Diana modules.
+The private worker requires exact canonical registry classes after plugin
+imports, rejecting same-name replacements. The source pin, Git submodule and
+trusted wheel/source anchor advance together.
+
+The final focused consumer regression passed 222 tests with no skips. An earlier
+run exposed two missed consumer imports (Circle feedback validation and the
+dynamically constructed plugin path); both were fixed before the passing run.
+Its separate optimization subset passed all installed-provider cases but skipped
+11 cases requiring the exact optional GEPA package. That package will be
+provisioned for the final CPU matrix rather than treating its absence as acceptance.

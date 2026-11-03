@@ -433,7 +433,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
         and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
     ):
-        from alphahebe.integrations.diana.benchmarks.ale_bench import PiALEMetaHarnessFeedback
+        from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
 
         feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
     if diagnosis is not None:

@@ -331,7 +331,7 @@ def ale_configuration(
                 },
                 "scorer_config": {"evaluation_mode": mode},
             },
-            "imports": ("alphahebe.integrations.diana.benchmarks.ale_bench",),
+            "imports": ("alphadiana.benchmarks.ale_bench",),
         }
 
     return {
@@ -358,7 +358,7 @@ def evox_configuration(search_mode, promotion_mode):
                     ],
                 },
             },
-            "imports": ("alphahebe.integrations.diana.benchmarks.evox_problems",),
+            "imports": ("alphadiana.benchmarks.evox_problems",),
         }
 
     return {"search": evaluation(search_mode), "promotion": evaluation(promotion_mode)}

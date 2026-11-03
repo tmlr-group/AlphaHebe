@@ -37,6 +37,37 @@ def _bind_evox_evaluator(native, output_dir):
     scorer["control_root"] = str(Path(output_dir).parent / "native-processes")
 
 
+def _canonical_benchmark_bindings(native):
+    """Reserve migrated evaluator names for their verified Diana providers."""
+    from alphadiana.engine.components import BenchmarkRegistry, ScorerRegistry
+
+    providers = {
+        "hle_verified": ("HLEVerifiedBenchmark", "HLEVerifiedScorer"),
+        "ale_bench": ("ALEBenchBenchmark", "ALEBenchScorer"),
+        "evox_problems": ("EvoXProblemsBenchmark", "EvoXProblemsScorer"),
+        "circle_packing_container": (None, "CirclePackingContainerScorer"),
+    }
+    bindings = []
+    for field, registry, index in (
+        ("benchmark_name", BenchmarkRegistry, 0),
+        ("scorer_name", ScorerRegistry, 1),
+    ):
+        name = native.get(field)
+        if name in providers:
+            class_name = providers[name][index]
+            if class_name is None:
+                raise ValueError(f"Canonical Diana provider {name} does not implement {field}")
+            module = importlib.import_module(f"alphadiana.benchmarks.{name}")
+            bindings.append((registry, name, getattr(module, class_name)))
+    return bindings
+
+
+def _require_canonical_bindings(bindings):
+    for registry, name, expected in bindings:
+        if registry.get(name) is not expected:
+            raise ValueError(f"{name} registry must resolve the verified Diana provider")
+
+
 def run_request(request: dict) -> dict:
     runtime = verify_runtime(mode=request.get("provenance_mode", "verified"))
     if request["implementation"] != implementation_identity() or request[
@@ -58,8 +89,10 @@ def run_request(request: dict) -> dict:
         # Establish canonical registration before evaluating optional plugin imports.
         importlib.import_module("alphadiana.benchmarks.evox.benchmark")
         importlib.import_module("alphadiana.benchmarks.evox.scorer")
+    canonical_bindings = _canonical_benchmark_bindings(request["evaluation"])
     for module in request.get("imports", []):
         importlib.import_module(module)
+    _require_canonical_bindings(canonical_bindings)
     native = copy.deepcopy(request["evaluation"])
     scorer_credentials = request.get("scorer_credentials", {})
     if scorer_credentials:

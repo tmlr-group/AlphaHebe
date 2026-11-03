@@ -71,7 +71,7 @@ Diana-specific files under `integrations/diana/`:
 - `artifacts.py`: canonical native/serialized agent material and bounded mutation.
 - `source.py`: existing source materialization connected to controller and executor ports.
 - `execution.py`: immutable evaluator envelope, bounded worker lifetime and evidence projection.
-- `container_program.py`: offline candidate-only Docker execution, enforced resource
+- `container_program.py`: Hebe ownership policy for Core Docker execution and resource
   checks, bounded untrusted JSON, and ownership-scoped cleanup.
 - `container_program.Dockerfile`: public Python/NumPy/SciPy candidate image recipe.
 - `worker.py`: actual Diana Runner invocation and public task projection.

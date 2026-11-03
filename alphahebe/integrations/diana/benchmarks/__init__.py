@@ -1,5 +1,5 @@
-"""Optional AlphaDiana benchmark plugins shipped at the integration boundary.
+"""Hebe-owned source-submission and public training-feedback adapters.
 
-Import the concrete module named in ``EvaluationEnvelope.imports``. Importing
-this package alone intentionally performs no registration or optional imports.
+Benchmark definitions, truth and scorer implementations live in AlphaDiana.
+Importing this package performs no evaluator registration.
 """
