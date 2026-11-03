@@ -5,7 +5,6 @@ Usage: python -m alphahebe.integrations.diana.optimize CONFIG --output NEW_DIREC
 
 from __future__ import annotations
 
-import argparse
 import copy
 import fcntl
 import hashlib
@@ -594,27 +593,30 @@ def _aflow_policy(paths):
     return StructuredMutationPolicy(frozenset(selectors))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--resume", action="store_true")
-    args = parser.parse_args()
-    config = json.loads(args.config.read_text())
+def run_file(config_path: Path, output: Path, *, resume=False):
+    """Resolve recipe-relative resources and execute the existing optimization."""
+    config = json.loads(config_path.read_text())
     if "workspace" in config.get("artifact", {}):
         config["artifact"]["workspace"] = str(
-            (args.config.resolve().parent / config["artifact"]["workspace"]).resolve()
+            (config_path.resolve().parent / config["artifact"]["workspace"]).resolve()
         )
     diagnosis = config.get("optimizer", {}).get("diagnosis", {})
     if diagnosis.get("taxonomy_path"):
         diagnosis["taxonomy_path"] = str(
-            (args.config.resolve().parent / diagnosis["taxonomy_path"]).resolve()
+            (config_path.resolve().parent / diagnosis["taxonomy_path"]).resolve()
         )
     if config.get("method") == "aflow" and "root" in config.get("optimizer", {}):
         config["optimizer"]["root"] = str(
-            (args.config.resolve().parent / config["optimizer"]["root"]).resolve()
+            (config_path.resolve().parent / config["optimizer"]["root"]).resolve()
         )
-    print(json.dumps(run(config, args.output, resume=args.resume), indent=2))
+    return run(config, output, resume=resume)
+
+
+def main():
+    """Forward the legacy command to the Core application."""
+    from alphacore_cli.improvement.optimize import main
+
+    return main()
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-import hydra
+OFF_POLICY_TRAINING_API_VERSION = 1
 
 
 def main_entry(config):
@@ -70,9 +70,11 @@ def main_entry(config):
         run_dpo(config)
 
 
-@hydra.main(config_path="configs", config_name="sft", version_base=None)
-def main(config):
-    main_entry(config)
+def main():
+    """Forward the legacy module command to the Core application."""
+    from alphacore_cli.off_policy import main as cli_main
+
+    return cli_main()
 
 
 if __name__ == "__main__":
