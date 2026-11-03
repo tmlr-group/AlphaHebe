@@ -134,7 +134,6 @@ algorithm:
   optimizer:
     proposer:
       kind: structured_chat
-      reasoning_effort: low
     iterations: 20
     objective: Optimize the harness to improve scores.
 max_trials: 21

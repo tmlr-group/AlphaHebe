@@ -129,8 +129,7 @@ run_id: pi-qwen3-8-27b-gepa-ale-skyaligned-20
 algorithm:
   name: gepa
   optimizer:
-    reflection:
-      reasoning_effort: low
+    reflection: {}
     steps: 20
     budget:
       task_calls: 60
