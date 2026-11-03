@@ -1,0 +1,157 @@
+# Pi × ALE harness optimization
+
+This example contains Pi optimization configurations for SkyDiscover ALE-Bench and selected SkyDiscover scientific problems:
+
+- `pi_ale_gepa.yaml`: GEPA changes the Pi `system_prompt` slot.
+- `pi_ale_meta_harness.yaml`: Meta-Harness changes the allowlisted Pi extension source at `pi_extension_baseline/candidate.ts`.
+- `pi_gepa_ale/<problem_id>.yaml`: one GEPA configuration per ALE-Bench problem.
+- `pi_meta_ale/<problem_id>.yaml`: one Meta-Harness configuration per ALE-Bench problem.
+- `pi_gepa_sky_discover/<problem_id>.yaml`: one GEPA configuration per selected SkyDiscover problem.
+- `pi_meta_sky_discover/<problem_id>.yaml`: one Meta-Harness configuration per selected SkyDiscover problem.
+
+The ALE files copy each problem's official SkyDiscover `prompt.system_message` verbatim. The current SkyDiscover set is `ahc008`, `ahc011`, `ahc015`, `ahc016`, `ahc024`, `ahc025`, `ahc026`, `ahc027`, `ahc039`, and `ahc046`. The current scientific set contains `circle_packing` and `third_autocorr_ineq`; promotion must be reported as cross-task transfer because the validated evaluators do not provide an independent train/test split.
+
+Both arms use **Qwen/Qwen3.8-27B** for the target and proposer, the same SkyDiscover ALE prompt, the same rootless-Podman-backed Pi runtime, and the same ALE evaluator. The outer objective is the experiment setting:
+
+```text
+Optimize the harness to improve scores.
+```
+
+The YAML files embed the corresponding SkyDiscover task prompt. They are templates and require the runtime environment below before execution.
+
+## Model alignment for issues #38 and #39
+
+All 26 execution templates and both protocol manifests now name Qwen3.8-27B.
+The 20 per-problem ALE templates and ALE manifest previously still named
+Qwen3.6-35B-A3B; the other templates already named Qwen3.8. This update changes
+model selection and gives every execution template a model-explicit
+`pi-qwen3-8-27b-...` run ID. Prompts, baseline `candidate.ts`, task inventories,
+seeds, repeat counts, timeouts, token limits, evaluator settings and method
+budgets are unchanged.
+
+Use a fresh run/output directory and retain previous results at their original
+identities. Do not resume a Qwen3.6 run with this configuration or combine its
+results with Qwen3.8 as one unchanged comparison. Repeats also need distinct
+run IDs and output directories. `--model` overrides the target only, not the
+proposer: changing that flag alone does not align both roles. The endpoint must
+actually serve the declared checkpoint; its model name is not proof of weight
+identity. Record the resolved checkpoint/tokenizer revision and runtime/image
+identities in the experiment's provenance.
+
+This is **not** a reproduction preset for the patched AHC008 deployment in
+[issue #38](https://example.invalid/private-reference).
+Its explicit thinking-effort/budget interface is proposed in
+[Diana #125](https://example.invalid/private-reference), not in this
+package's current pinned runtime. No dependency pin or local image is changed
+here. Do not infer that `medium`, a separate 32,768-token thinking budget, six-hour
+attempts or MTP acceleration are enabled by these templates. Freeze and validate
+the effective thinking policy separately before formal comparisons, using the
+same policy for baseline and candidates. No experiment was launched by this update.
+
+## Preparation
+
+From this directory, the operator must provide a rootless Podman runtime, the Pi image, and a model endpoint:
+
+```bash
+export PI_HARNESS_IMAGE=<pi-harness-image>
+export OPENAI_BASE_URL=<qwen-openai-compatible-endpoint>
+export OPENAI_API_KEY=<api-key>
+```
+
+Install the repository dependencies and the ALE-Bench extras required by the evaluator according to the repository benchmark instructions.
+
+Meta-Harness needs a clean nested Git baseline for the candidate workspace. Initialize it once:
+
+```bash
+cd pi_extension_baseline
+git init
+git add candidate.ts
+git -c user.name=Hebe \
+    -c user.email=hebe@example.invalid \
+    commit -m "Baseline Pi extension"
+cd ..
+```
+
+Do not edit `candidate.ts` for the baseline preparation. The optimizer creates candidate revisions during the run.
+
+## Run GEPA
+
+```bash
+python ../../scripts/run_baseline.py \
+  --harness pi \
+  --model Qwen/Qwen3.8-27B \
+  --algorithm gepa \
+  --benchmark ale_bench \
+  --config pi_ale_gepa.yaml \
+  --output runs/qwen3-8-27b_pi_ale_gepa
+```
+
+GEPA searches the prompt slot. It does not modify `candidate.ts` in the current AlphaHebe adapter.
+
+## Run Meta-Harness
+
+```bash
+python ../../scripts/run_baseline.py \
+  --harness pi \
+  --model Qwen/Qwen3.8-27B \
+  --algorithm meta_harness \
+  --benchmark ale_bench \
+  --config pi_ale_meta_harness.yaml \
+  --output runs/qwen3-8-27b_pi_ale_meta_harness
+```
+
+Meta-Harness searches the `candidate.ts` source workspace while the target model still receives the same ALE system prompt.
+
+The configurations request 20 optimization iterations. The ALE examples retain an outer trial cap of 21; the SkyDiscover GEPA and Meta Harness examples use 40. A trial counts evaluations, so this cap does not guarantee 20 completed iterations. Record actual completed iterations and the stopping reason. Complete preparation and preflight checks before claiming a result.
+
+## Frozen protocol manifests
+
+The manifests are documentation-only protocol records. `run_baseline.py` does not consume their seed, repeat, or scheduling fields; an external experiment runner must turn those records into separate runs.
+
+The experiment-level protocol is separate from the per-problem execution YAMLs:
+
+- `manifests/ale_protocol.yaml`: all ten ALE problems, three public search seeds (`1, 2, 3`) per problem, three search repeats, and independent private promotion repeats.
+- `manifests/sky_discover_protocol.yaml`: disjoint `circle_packing` search and `third_autocorr_ineq` promotion, three repeats per side, and an explicit note that the official evaluators do not expose a valid seed `1/2/3` interface. The promotion claim is cross-task transfer, not same-distribution held-out generalization.
+
+
+## Per-problem commands
+
+From this directory, replace `<problem>` with one of `ahc008`, `ahc011`, `ahc015`, `ahc016`, `ahc024`, `ahc025`, `ahc026`, `ahc027`, `ahc039`, or `ahc046`:
+
+```bash
+# GEPA
+python ../../scripts/run_baseline.py \
+  --harness pi --model Qwen/Qwen3.8-27B \
+  --algorithm gepa --benchmark ale_bench \
+  --config "pi_gepa_ale/<problem>.yaml" \
+  --output "runs/qwen3-8-27b_pi_gepa_ale_<problem>"
+
+# Meta-Harness
+python ../../scripts/run_baseline.py \
+  --harness pi --model Qwen/Qwen3.8-27B \
+  --algorithm meta_harness --benchmark ale_bench \
+  --config "pi_meta_ale/<problem>.yaml" \
+  --output "runs/qwen3-8-27b_pi_meta_ale_<problem>"
+```
+
+The SkyDiscover configurations use the same command shape with `--benchmark evox_problems` and the files under `pi_gepa_sky_discover/` or `pi_meta_sky_discover/`.
+
+
+## SkyDiscover checkout
+
+The SkyDiscover YAMLs intentionally use this portable placeholder:
+
+```yaml
+repository_path: /absolute/path/to/skydiscover
+```
+
+Before running, replace it with the actual local checkout path and pin the required revision:
+
+```bash
+git clone https://github.com/skydiscover-ai/skydiscover.git /path/to/release-input
+git -C /path/to/release-input checkout 700711ec4c37d0be677456f66d38461310c0bcf8
+```
+
+## Parallel execution note
+
+The current AlphaHebe entrypoint executes one configuration run at a time. These YAML files do not implement a parallel scheduler or a worker pool. Operators who want to run independent problem/repeat runs concurrently may write an external bounded orchestration script and choose its concurrency from the available Podman, vLLM, CPU, memory, and evaluator capacity. Search iterations inside one run remain sequential.
