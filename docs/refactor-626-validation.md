@@ -70,6 +70,32 @@ moved to Diana with their implementations; Hebe keeps consumer and optional-
 dependency boundary tests. Existing `alphahebe.*` wire schema identifiers stay
 unchanged. The submodule, packaged pin and trusted source/wheel anchor advance
 together to the reviewed provider commit. The consumer suite passed 19 tests
-without skips; exact committed-gitlink and worker validation follow the atomic
-pin commit. The measurement CLI is temporarily available from Diana pending the
+without skips. After the atomic pin commit, 97 exact-gitlink, provenance,
+worker, consumer and package-boundary tests passed on the clean commit. The measurement CLI is temporarily available from Diana pending the
 shared Core UI migration.
+
+## Shared process ownership
+
+Core commit `4d81c4daeed073c04bd647b0792ccc2cf9cb4203` supplies private process
+records, atomic persistence and exact PID/creation-time cleanup. Hebe native
+execution and Pi source execution consume those mechanisms directly while
+retaining their resource policies and `alphahebe.native-process.v1` wire schema.
+The native public exception remains `NativeRuntimeError`; source execution
+reports registry failures through its existing `PiSourceTargetError` family.
+The host consumer suite passed 62 tests, including real native/SDK execution,
+outer cleanup, partial startup and injected cleanup failures. One explicit
+Linux constructor witness is inapplicable on macOS and remains a separate check.
+
+## CPU training contracts
+
+The isolated CPU environment uses the exact existing verl gitlink
+`1876b06d0a3e4e71e06230be10af14492ca8a75b`, Torch 2.15.0, Transformers 4.57.6,
+Ray 2.59.0 and TensorDict 0.10.0. The first run exposed missing verl imports
+(91 passes, nine failures); installing the actual pinned source and its CPU
+import dependencies resolved those failures without changing training code.
+The rerun passed 100 tests; one converter test requires absent `megatron.bridge`.
+The checks cover real tensor losses/gradients and supervision masks, dtype-
+preserving native-checkpoint export, model reload, and real child-process
+receipts/cancellation with explicitly mocked native training updates. Native
+Megatron allocation and CUDA optimizer updates remain unverified; these checks
+do not claim GPU numerical parity or benchmark quality.

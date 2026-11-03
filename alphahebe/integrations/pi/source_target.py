@@ -22,9 +22,11 @@ import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 import psutil
+from alphacore import process as owned_process
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.integrations.pi.session import PiOptimizerConfig, PiOptimizerSession, _redact
@@ -36,6 +38,19 @@ _SOURCE_FILES = 256
 
 class PiSourceTargetError(RuntimeError):
     """No valid target submission exists after a source/runtime/model failure."""
+
+
+_PROCESS_SCHEMA = "alphahebe.native-process.v1"
+_control_directory = partial(owned_process.control_directory, error_type=PiSourceTargetError)
+_register_process = partial(owned_process.register_process, schema=_PROCESS_SCHEMA)
+_read_process_record = partial(
+    owned_process.read_process_record, schema=_PROCESS_SCHEMA, error_type=PiSourceTargetError
+)
+_stop_process = partial(owned_process.stop_process, error_type=PiSourceTargetError)
+_sync_directory = owned_process.sync_directory
+cleanup_source_processes = partial(
+    owned_process.cleanup_processes, schema=_PROCESS_SCHEMA, error_type=PiSourceTargetError
+)
 
 
 class PiSourceTargetCleanupError(PiSourceTargetError):
@@ -61,12 +76,6 @@ class _OwnedProcess:
 
 def _cleanup_processes(processes, control):
     """Try every owned Popen, including partial startup, and retain uncertain records."""
-    from alphahebe.integrations.diana.native_program import (
-        _read_process_record,
-        _stop_process,
-        _sync_directory,
-    )
-
     failures = []
     for tracked in reversed(processes):
         process, owner = tracked.process, tracked.owner
@@ -405,8 +414,6 @@ class PiSourceTargetRunner:
         # The native registry is the same one the enclosing Diana owner already reaps.
         from alphahebe.integrations.diana.native_program import (
             _CandidateFailure,
-            _control_directory,
-            _register_process,
             _scratch_usage,
         )
 

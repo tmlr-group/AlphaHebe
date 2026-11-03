@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: unpublished/repository
-          ref: 04438e2673f55c1675c5ddbaf7e0ca09f4dfe22d
+          ref: 4d81c4daeed073c04bd647b0792ccc2cf9cb4203
           path: .optional/alphacore
           token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
           persist-credentials: false
@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: unpublished/repository
-          ref: 04438e2673f55c1675c5ddbaf7e0ca09f4dfe22d
+          ref: 4d81c4daeed073c04bd647b0792ccc2cf9cb4203
           path: .optional/alphacore
           token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
           persist-credentials: false
@@ -101,7 +101,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: unpublished/repository
-          ref: 04438e2673f55c1675c5ddbaf7e0ca09f4dfe22d
+          ref: 4d81c4daeed073c04bd647b0792ccc2cf9cb4203
           path: .optional/alphacore
           token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
           persist-credentials: false
@@ -147,7 +147,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: unpublished/repository
-          ref: 04438e2673f55c1675c5ddbaf7e0ca09f4dfe22d
+          ref: 4d81c4daeed073c04bd647b0792ccc2cf9cb4203
           path: .optional/alphacore
           token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
           persist-credentials: false
