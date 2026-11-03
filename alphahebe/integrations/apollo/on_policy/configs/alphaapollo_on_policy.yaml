@@ -1,0 +1,4 @@
+# Legacy custom recipes may inherit this name through their defaults list.
+defaults:
+  - native_on_policy
+  - _self_
