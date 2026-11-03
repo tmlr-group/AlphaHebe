@@ -422,7 +422,7 @@ class PiSourceTargetDianaExecutor(DianaExecutor):
         minimum = envelope.configuration.get("num_samples", 1) * (
             min(target.timeout_seconds, harness.timeout_seconds) + native.timeout_seconds + 30
         )
-        if envelope.timeout_seconds <= minimum:
+        if envelope.timeout_seconds is not None and envelope.timeout_seconds <= minimum:
             raise ValueError(
                 "Evaluation timeout must cover all source harness and solver executions"
             )

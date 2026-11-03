@@ -77,6 +77,22 @@ programs require a separately reviewed Diana sandbox/harness integration.
 
 ## Evaluation and evidence
 
+### Explicit untimed diagnostic runs
+
+Programmatic Diana bindings accept `EvaluationEnvelope(timeout_seconds=None)`
+to omit the outer worker deadline. An explicit finite per-call `timeout_s`
+still wins; when both limits are finite, the earlier limit applies. Existing
+bindings retain their 120-second default. Native Pi evaluation additionally
+requires `agent.config.timeout: null` to omit its own solve deadline. Set both
+layers deliberately: disabling only one does not disable the other.
+
+This opt-in does not remove turn/token bounds, official verifier limits or
+bounded container setup/cleanup. It does not enable untimed native training or
+DeepSeek. The ordinary baseline CLI retains its bounded configuration contract;
+use the explicit programmatic binding for this diagnostic. An untimed result
+has a different execution identity and is not evidence that the same task
+passed its former time budget. Preserve failed timed attempts separately.
+
 The worker uses the pinned native `Runner.setup/run/teardown` and native scorer.
 It loads the benchmark once, checks safe unique task IDs, fingerprints all resolved
 task fields (attachments by content hash), and executes that frozen task list.
