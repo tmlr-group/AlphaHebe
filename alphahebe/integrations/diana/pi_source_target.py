@@ -28,7 +28,7 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.benchmarks.source_submission import EvoXTrainingFeedback
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.pi_target import _config_record, _load_config
+from alphahebe.integrations.diana.pi_target import _config_record, _load_config, _public_problem
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetRunner
 from alphahebe.integrations.source import SourceWorkspaceMaterializer
@@ -511,7 +511,9 @@ class PiSourceTargetDianaExecutor(DianaExecutor):
                 or trace["source_files"] != _file_digests(files)
                 or trace["source_sha256"] != digest(_file_digests(files))
                 or trace["public_input"]
-                != {"problem": row["problem"] + "\n\n" + self.execution_context}
+                != {
+                    "problem": _public_problem(row, self.envelope) + "\n\n" + self.execution_context
+                }
                 or canonical_bytes(trace["runtime_identity"])
                 != canonical_bytes(self.source_runtime)
                 or row.get("score_metadata", {}).get("source_sha256") != trace["answer_sha256"]
