@@ -118,3 +118,29 @@ Four installed-wheel native pipeline cases and one Linux-only witness remain
 separate checks. The next atomic pin selects Diana process-consumer commit
 `b998427cf923c3d598bca462efaf02fe68e92b3e` with Core `4d81c4d`; its source/wheel
 anchor is regenerated from that clean provider and frozen wheel.
+
+The atomic pin selects that Diana process-consumer revision. A real installed-
+wheel run exposed that Diana adds its public execution contract to the task
+projection. Hebe now verifies trace inputs against that canonical public
+projection instead of the unprojected result row. The focused regression suite
+passed 65 tests; all four installed-wheel Pi/native cases then passed, including
+benchmark/model switching, repeated samples, source scoring, CAS export and
+sealed resume with a relocated home containing Unicode characters. The frozen
+consumer commit is `7274af3ec4742d9197181038d57a6ead600ddfe8`.
+
+## HF mechanism and training ownership
+
+Core commit `4e9cf22b8d76dea48b9c6a5d4c79540f57c95e46` owns optional HF
+model loading, generation and batching; its full suite passed 70 tests. Hebe
+owns the native verl adapter, task runner and GRPO configuration. The focused
+consumer/provenance/package-boundary suite passed 43 tests with the exact verl
+pin and Transformers 5.10.4, which satisfies that pin's declared Transformers
+range. Core's 18 HF checks also passed with this version, including an actual
+local CPU model, unequal-length generation parity and chunked weight reload.
+The earlier Transformers 4.57.6 checks remain historical evidence only.
+
+The adapter tests import actual pinned verl classes and mock Ray allocation and
+CUDA IPC transport explicitly. They verify rank draining, chunk limits, node
+affinity, wrong-registry refusal, native TokenOutput conversion, configuration
+overrides and training-pin refusal before allocation. This does not establish
+CUDA execution, distributed collectives or native GPU optimization parity.

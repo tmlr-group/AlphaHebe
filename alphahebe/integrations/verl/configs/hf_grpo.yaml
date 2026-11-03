@@ -1,0 +1,60 @@
+# Native single-turn GRPO through Hebe's HF rollout adapter.
+# Existing consumed Apollo defaults and AA_* environment overrides are preserved.
+# Core owns the command-line interface; this file owns training configuration.
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+defaults:
+  - ppo_trainer
+  - _self_
+
+actor_rollout_ref:
+  model:
+    path: ${oc.env:AA_MODEL_PATH,???}
+    use_remove_padding: false
+  rollout:
+    name: hf
+    n: 8
+    tensor_model_parallel_size: 1
+    multi_turn:
+      enable: false
+    val_kwargs:
+      do_sample: true
+      n: 1
+    log_prob_micro_batch_size_per_gpu: 4
+    engine_kwargs:
+      max_batch_size: 16
+      max_wait_ms: 5.0
+      device_map: null
+      weight_push_chunk_bytes: 1073741824
+  actor:
+    use_dynamic_bsz: false
+    ppo_mini_batch_size: 8
+    ppo_micro_batch_size_per_gpu: 4
+algorithm:
+  adv_estimator: grpo
+  filter_groups:
+    enable: false
+    max_num_gen_batches: 10
+data:
+  train_files: ${oc.env:AA_TRAIN_FILES,???}
+  val_files: ${oc.env:AA_VAL_FILES,???}
+  train_batch_size: 8
+  val_batch_size: 8
+  max_prompt_length: 4096
+  max_response_length: 1024
+  return_raw_chat: true
+trainer:
+  n_gpus_per_node: 2
+  nnodes: 1
+  total_training_steps: 2
+  total_epochs: 1
+  balance_batch: true
+  logger:
+  - console
+  # Preserve the legacy tracking label for existing run dashboards.
+  project_name: alphaapollo_learning
+  save_freq: -1
+  test_freq: -1
+  val_before_train: false

@@ -30,6 +30,7 @@ from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
 from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.verl.jobs import VerlTrainingBackend
+from alphahebe.integrations.verl.hf_training import run_hf_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
