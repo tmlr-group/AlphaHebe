@@ -22,11 +22,14 @@ Git submodule at `alphadiana/` in the repository root.
   An upstream change needs explicit authority and a published upstream commit.
 - Preserve protected evaluation boundaries, source-workspace isolation, artifact
   digests, lineage and replay identity.
-- Model-training engines belong to optional, isolated integrations (`verl` and
-  `megatron`); no runtime package imports AlphaApollo. Core optimization and
-  ordinary Diana evaluation must not require trainer dependencies.
-  AlphaHebe decides sampling policy; AlphaDiana owns sampling and evaluation,
-  including GRPO groups. Never replace this with Apollo's native agent rollout.
+- Model-training engines belong to optional, isolated integrations (`verl`,
+  `megatron`, and `apollo`). Only `integrations/apollo/runtime.py` may import
+  `alphaapollo.native_runtime`, the versioned public execution port. Core
+  optimization and ordinary Diana evaluation must not require these providers
+  or trainer dependencies. AlphaHebe owns training algorithms and sampling
+  policy. Diana-backed sampling/evaluation and Apollo-native episode training
+  are separate optional paths; preserve each existing behavior and never replace
+  one with the other during migration.
   Do not combine project names in module filenames.
 - Put shared private primitives in `_internal/`; business logic belongs to its
   owning domain. Avoid compatibility shims for this unreleased internal migration.

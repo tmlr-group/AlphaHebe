@@ -179,3 +179,29 @@ dynamically constructed plugin path); both were fixed before the passing run.
 Its separate optimization subset passed all installed-provider cases but skipped
 11 cases requiring the exact optional GEPA package. That package will be
 provisioned for the final CPU matrix rather than treating its absence as acceptance.
+
+## Native Apollo training ownership
+
+The substantive native training chain from Apollo `5ff2b218` now belongs to
+`alphahebe.integrations.apollo`: durable inference schemas/restore adapters,
+rollout tensors/contracts, admission and retry scheduling, per-step collection,
+episode rewards and invalid-action penalties, metrics, native verl trainer and
+task runner. Production consumers reach Apollo only through the versioned
+`alphaapollo.native_runtime` port; generic schemas come from Core. Existing
+Diana sampling/training remains separate and unchanged.
+
+The native provider has no parser. Core composes its packaged Sokoban config and
+calls `training.run_native_training`, API version 1. Full composed defaults and
+numeric/environment overrides match frozen original config fixtures. Persisted
+`alphaapollo` wire keys and reward semantics are retained. The old Apollo class
+names can forward to `NativeTaskRunner` and `NativeRayPPOTrainer` without keeping
+a second training implementation.
+
+All 123 migrated and new CPU cases passed without skips using real pinned verl,
+Apollo `5ff2b218`, Core `7aad345`, Torch 2.15.0 and Transformers 5.10.4. Ten
+package/import boundary tests passed separately. The initial collection run
+identified missing test fixture imports and backend-test contracts outside the
+initial narrow facade; tests use the existing public generation package until
+Apollo adds exact aliases in its next compatible facade freeze. No production
+consumer imports that old package directly. Optional unused verl engines emitted
+warnings, and no CUDA/NCCL/distributed update was launched or claimed.
