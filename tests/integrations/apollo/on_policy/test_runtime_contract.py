@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from importlib import import_module
+from importlib.util import find_spec
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+if find_spec("alphaapollo") is None:
+    pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
 
 torch = pytest.importorskip("torch")
 DataProto = pytest.importorskip("verl").DataProto

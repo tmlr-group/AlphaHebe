@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import sys
+from importlib.util import find_spec
 
 import numpy as np
 import pytest
+
+if find_spec("alphaapollo") is None:
+    pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
 
 from alphahebe.integrations.apollo.adapters import (
     OUTPUT_TO_INPUT_TENSOR_FIELD,

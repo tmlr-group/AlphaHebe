@@ -6,6 +6,9 @@ from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
+
+if find_spec("hydra") is None:
+    pytest.skip("Optional integration requires hydra", allow_module_level=True)
 from hydra import compose, initialize_config_dir, initialize_config_module
 from omegaconf import OmegaConf
 
@@ -33,6 +36,8 @@ def test_native_configuration_preserves_legacy_defaults_and_overrides(monkeypatc
         # Read the exact config resources without importing an unsupported trainer.
         root = Path(__file__).resolve().parents[3]
         source = root / "third_party" / "verl"
+        if not (source / "verl/trainer/config").is_dir():
+            pytest.skip("Initialize the exact pinned third_party/verl config resources")
         pin = json.loads((root / "alphahebe/integrations/verl/pin.json").read_text())["verl"]
         assert (
             subprocess.check_output(
