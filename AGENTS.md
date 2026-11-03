@@ -2,13 +2,13 @@
 
 ## Development skills
 
-Reuse the development skills in the pinned `alphadiana/.agents/skills/`:
-`prepare-contribution`, `review-pr`, `write-clear-code`, and `review-fix-loop`.
-Read the chosen `SKILL.md` and its required references before use. Resolve sibling
-skills relative to that directory, while applying AlphaHebe's own instructions,
-GitHub target, code contracts, and validation commands. If submodules are absent,
-initialize the pinned Diana checkout before using these paths. Do not fall back
-silently to `alphaapollo/.agents/skills/` or alter Diana as an incidental fix.
+Use the seven shared development entry points in [SKILLS.md](SKILLS.md).
+They forward to the exact AlphaCore bundle in `.agents/core-skills.json`.
+Read the selected full workflow and required references while applying Hebe's
+own instructions, GitHub target, contracts and validation commands. Loading
+these development instructions does not initialize the Diana runtime submodule
+or change its pin. Runtime integration still requires its verified provenance.
+This relocation does not adopt Apollo's policy in Hebe.
 
 ## Architecture and validation
 
