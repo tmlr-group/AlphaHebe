@@ -46,8 +46,11 @@ class EvaluationEnvelope:
     timeout_seconds: float | None = 120.0
     credential_env: dict[str, str] = field(default_factory=dict, repr=False)
     scorer_credential_env: dict[str, str] = field(default_factory=dict, repr=False)
+    provenance_mode: str = "verified"
 
     def __post_init__(self):
+        if self.provenance_mode not in {"verified", "source_snapshot"}:
+            raise ValueError("Diana provenance mode must be verified or source_snapshot")
         forbidden = {
             "agent_name",
             "agent_version",
@@ -122,6 +125,8 @@ class EvaluationEnvelope:
             "timeout_seconds": self.timeout_seconds,
             "credential_env_names": dict(self.credential_env),
             "scorer_credential_env_names": dict(self.scorer_credential_env),
+            "provenance_mode": self.provenance_mode,
+            "promotion_eligible": self.provenance_mode == "verified",
         }
 
 
@@ -160,9 +165,9 @@ _IDENTITY_PROBE = (
     "    verify_runtime,\n"
     ")\n"
     "print(json.dumps({\n"
-    '    "runtime": verify_runtime(),\n'
+    '    "runtime": verify_runtime(mode=sys.argv[1]),\n'
     '    "implementation": implementation_identity(),\n'
-    '    "plugin_code": plugin_identity(tuple(sys.argv[1:])),\n'
+    '    "plugin_code": plugin_identity(tuple(sys.argv[2:])),\n'
     "}))\n"
 )
 
@@ -208,7 +213,7 @@ class DianaExecutor:
                 # The worker inherits this process's interpreter, so the
                 # parent's own identities are the ones it will validate
                 # against.
-                self.runtime = verify_runtime()
+                self.runtime = verify_runtime(mode=envelope.provenance_mode)
                 implementation = implementation_identity()
                 plugin_code = plugin_identity(envelope.imports)
             else:
@@ -288,7 +293,13 @@ class DianaExecutor:
         """
         try:
             probe = subprocess.run(
-                [str(self.python), "-c", _IDENTITY_PROBE, *self.envelope.imports],
+                [
+                    str(self.python),
+                    "-c",
+                    _IDENTITY_PROBE,
+                    self.envelope.provenance_mode,
+                    *self.envelope.imports,
+                ],
                 cwd=self.root,
                 env=self._launch_environment(),
                 capture_output=True,
@@ -326,7 +337,7 @@ class DianaExecutor:
                 f"Evaluation python {str(self.python)!r} reported an unusable "
                 f"worker identity: {type(exc).__name__}"
             ) from exc
-        required_runtime = verify_runtime()
+        required_runtime = verify_runtime(mode=self.envelope.provenance_mode)
         if runtime["commit"] != required_runtime["commit"]:
             raise ValueError(
                 f"Evaluation python {str(self.python)!r} pins AlphaDiana "
@@ -334,8 +345,13 @@ class DianaExecutor:
                 f"{required_runtime['commit']!r}; update the configured "
                 "environment to the supported submodule pin"
             )
+        contract = ("package", "runtime", "mode", "anchor_digest", "core")
+        if self.envelope.provenance_mode == "source_snapshot":
+            contract += ("code_digest", "source")
+        if any(runtime.get(name) != required_runtime[name] for name in contract):
+            raise ValueError("Evaluation python runs a different Diana provenance contract")
         expected = implementation_identity()
-        contract = ("package", "version", "code_digest")
+        contract = ("package", "version", "code_digest", "core")
         if any(implementation.get(name) != expected[name] for name in contract):
             raise ValueError(
                 f"Evaluation python {str(self.python)!r} runs a different Hebe "
@@ -409,6 +425,8 @@ class DianaExecutor:
             "execution_id": execution_id,
             "implementation": self.identity["implementation"],
             "plugin_code": self.identity["plugin_code"],
+            "runtime": self.runtime,
+            "provenance_mode": self.envelope.provenance_mode,
         }
         # Only explicitly selected credential values enter the private worker request.
         for field_name, env_name in self.envelope.credential_env.items():

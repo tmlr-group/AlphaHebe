@@ -697,14 +697,14 @@ def _stub_worker_interpreter(path, *, commit=None, code_digest=None, python="9.9
     report = _json.dumps(
         {
             "runtime": {
+                **verify_runtime(),
                 "commit": commit if commit is not None else verify_runtime()["commit"],
-                "package": "alphadiana",
-                "runtime": "stub",
             },
             "implementation": {
                 "package": expected["package"],
                 "version": expected["version"],
                 "code_digest": code_digest if code_digest is not None else expected["code_digest"],
+                "core": expected["core"],
                 "python": python,
                 "dependencies": {},
             },

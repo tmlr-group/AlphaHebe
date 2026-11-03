@@ -42,6 +42,8 @@ from alphahebe.search.compute import ComputeBudget
 def _envelopes(config):
     envelopes = [EvaluationEnvelope(**config[name]) for name in ("search", "promotion")]
     search, promotion = envelopes
+    if promotion.provenance_mode != "verified":
+        raise ValueError("Protected promotion requires verified provenance")
     if search.configuration["benchmark_name"] != promotion.configuration["benchmark_name"]:
         raise ValueError("Search and promotion must evaluate the same benchmark family")
     name = search.configuration["benchmark_name"]

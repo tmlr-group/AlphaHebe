@@ -1,0 +1,50 @@
+# Refactor 626 validation ledger
+
+The initial Hebe source is `e5bfc10ad66b72535bfcb5d56618d2c4e3526f9f`.
+Its Diana gitlink and packaged pin both name
+`64e1ff754ed98e3319ec4bf6c29b2d96bcf7753c`. The baseline does not upgrade either
+pin. Checks use isolated Python 3.12.14 environments on macOS ARM64; the real Pi
+SDK is 0.85.1 with pnpm 11.19.0. Heavy checks share the workspace's serialized
+runner. Raw machine-local evidence is outside the repository.
+
+## Baseline
+
+| Check | Result | Scope and remaining coverage |
+| --- | --- | --- |
+| Core, OpenAI adapter and configuration search | 1381 passed, 48 skipped | Base dependencies only; skip list records optional methods, training, native providers and explicit image requirements. |
+| Real Pi SDK and skills | 180 passed, 1 skipped | Real pinned SDK with a synthetic local provider. The missing-psutil source-target tests were subsequently run in the Diana check. |
+| Diana integrations, source targets, pipeline and pinned trainer provenance | 846 passed, 59 skipped | Pinned clean Diana source, CPU evaluation dependencies and real macOS native checks. Skips cover optional methods, CPU training packages, explicit container images, Linux namespaces and opt-in installed-package Pi checks. |
+
+The first sandboxed core invocation had six loopback-bind `EPERM` failures and
+1375 passes. The same suite passed with host loopback access. Those failures
+describe the outer tool sandbox, not a source change or a passing network test.
+Missing dependencies and unavailable platform checks are not counted as passes.
+
+## Provenance acceptance
+
+Verified execution must bind the actual package bytes loaded by both parent
+and worker. A version string, a self-declared source commit or an internally
+consistent wheel RECORD is insufficient authorization. Hebe owns the accepted
+Diana pin and a reviewed file-hash anchor; Core supplies package measurement and
+installed-file ownership checks. The anchor is derived from a clean checkout at
+the selected pin, and every wheel package member must equal a tracked Git blob.
+Source and wheel layouts are recorded separately, because source-only documents
+are not necessarily shipped in a wheel. Unknown or altered package files fail
+verification.
+
+Development snapshots must state their source revision, dirty state and actual
+content digest. They are diagnostic evidence, not proof of a verified release
+or permission to use protected promotion authority.
+
+The first provenance implementation uses reviewed Core commit
+`060c09c8547b6430feb87a2a1acc8ff16a828f3e`, installed from its explicit local
+wheel. The frozen Diana anchor contains 678 tracked source files and 648 shipped
+wheel files. The focused source-mode suite passed 116 tests, including forged
+wheel/source maps, resource changes, pre-execution runtime drift, worker
+interpreter binding, cleanup, history and protected-promotion refusal. Repository
+lint and format checks passed. A clean environment containing only the three
+built Alpha wheels passed isolated import/ownership verification outside the
+checkout. Both a changed Diana file and a self-consistent forged RECORD were
+rejected; the installation was restored and reverified. A real interpreter probe
+also accepted a source invoker and the matching wheel worker. Real wheel-based
+evaluation and broader integration validation remain separate checks.

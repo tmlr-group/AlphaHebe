@@ -37,6 +37,8 @@ class DianaModelEvaluator:
         gpu: str | None = None,
         library_path: str | None = None,
     ):
+        if envelope.provenance_mode != "verified":
+            raise ValueError("Model evaluation requires verified provenance")
         self.repository = repository
         self.output_root = Path(output_root)
         self.task_ids = tuple(task_ids)

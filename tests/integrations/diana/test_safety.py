@@ -53,7 +53,7 @@ def test_plugin_code_identity_tracks_sibling_changes(tmp_path, monkeypatch):
 def test_worker_refuses_changed_implementation_before_native_execution(monkeypatch):
     from alphahebe.integrations.diana import worker
 
-    monkeypatch.setattr(worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(worker, "verify_runtime", lambda **_: {})
     with pytest.raises(RuntimeError, match="implementation changed"):
         worker.run_request({"implementation": {"code_digest": "obsolete"}})
 
@@ -83,7 +83,11 @@ def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_pa
             origin=str(root / "alphadiana/__init__.py"),
         ),
     )
-    monkeypatch.setattr(provenance.subprocess, "check_output", lambda *_, **__: "0" * 40)
+    monkeypatch.setattr(
+        provenance,
+        "measure_package",
+        lambda *_: {"install_kind": "source", "revision": "0" * 40},
+    )
     with pytest.raises(RuntimeError, match="does not match"):
         verify_runtime()
 

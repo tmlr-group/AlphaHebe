@@ -1,15 +1,32 @@
-"""Verify that execution imports the unmodified, pinned submodule checkout."""
+"""Bind execution to measured package bytes and Hebe's trusted Diana pin."""
 
 from __future__ import annotations
 
 import hashlib
+import importlib
 import importlib.util
 import json
 import platform
-import subprocess
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
+
+from alphacore.identity import component_identity, measure_package
+
+
+def _digest(value: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _core_identity() -> dict:
+    measured = component_identity()
+    return {
+        "package": measured["component"],
+        "version": measured["version"],
+        "code_digest": measured["package_sha256"],
+    }
 
 
 def plugin_identity(imports: tuple[str, ...]) -> dict[str, str]:
@@ -42,13 +59,21 @@ def implementation_identity() -> dict:
     root = Path(__file__).resolve().parents[2]
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
-        if path.suffix in {".py", ".json", ".yaml", ".yml"} and path.is_file():
+        relative = path.relative_to(root)
+        if "node_modules" in relative.parts:
+            continue
+        executable_resource = (
+            path.suffix in {".py", ".json", ".yaml", ".yml", ".mjs", ".ts", ".c", ".Dockerfile"}
+            or path.name == "SKILL.md"
+        )
+        if executable_resource and path.is_file():
             digest.update(str(path.relative_to(root)).encode() + b"\0")
             digest.update(hashlib.sha256(path.read_bytes()).digest())
     return {
         "package": "alphahebe",
         "version": version("alphahebe"),
         "code_digest": digest.hexdigest(),
+        "core": _core_identity(),
         "python": platform.python_version(),
         "dependencies": {
             name: version(name) for name in ("openai", "httpx", "datasets", "scipy", "pyyaml")
@@ -56,18 +81,53 @@ def implementation_identity() -> dict:
     }
 
 
-def verify_runtime() -> dict[str, str]:
+def verify_runtime(*, mode: str = "verified") -> dict:
+    """Verify a trusted source/wheel, or explicitly measure a development source.
+
+    Snapshot mode never grants protected promotion authority. Neither a wheel's
+    version nor its own claimed commit can substitute for Hebe's reviewed anchor.
+    """
+    if mode not in {"verified", "source_snapshot"}:
+        raise ValueError("Diana provenance mode must be verified or source_snapshot")
     pin = json.loads(files(__package__).joinpath("pin.json").read_text())
     spec = importlib.util.find_spec("alphadiana")
     if spec is None or spec.origin is None:
         raise RuntimeError("Install the pinned alphadiana/ checkout first")
-    root = Path(spec.origin).resolve().parent.parent
-    if not (root / ".git").exists():
-        raise RuntimeError("AlphaDiana must be installed from its pinned Git checkout")
-    command = ["git", "-C", str(root)]
-    actual = subprocess.check_output([*command, "rev-parse", "HEAD"], text=True).strip()
-    if actual != pin["commit"]:
-        raise RuntimeError("Loaded AlphaDiana does not match the supported submodule pin")
-    if subprocess.check_output([*command, "status", "--porcelain", "--untracked-files=all"]):
-        raise RuntimeError("AlphaDiana checkout must be clean before execution")
-    return {**pin, "package": "alphadiana", "runtime": "alphadiana.engine.runner.Runner"}
+    try:
+        measured = measure_package(importlib.import_module("alphadiana"), "alphadiana")
+    except (OSError, ValueError, RuntimeError, PackageNotFoundError) as error:
+        raise RuntimeError(f"AlphaDiana package provenance failed: {error}") from error
+    anchor = json.loads(files(__package__).joinpath("provenance-anchor.json").read_text())
+    if (
+        anchor.get("schema") != "alphahebe.diana-provenance.v1"
+        or anchor.get("package") != "alphadiana"
+        or anchor.get("commit") != pin["commit"]
+    ):
+        raise RuntimeError("AlphaDiana trust anchor does not match the supported submodule pin")
+    kind = measured["install_kind"]
+    if mode == "source_snapshot":
+        if kind != "source":
+            raise RuntimeError("Development provenance requires an inspectable source checkout")
+    elif kind == "source":
+        if measured["revision"] != pin["commit"]:
+            raise RuntimeError("Loaded AlphaDiana does not match the supported submodule pin")
+        if measured["dirty"] is not False:
+            raise RuntimeError("AlphaDiana checkout must be clean before execution")
+        if measured["files"] != anchor["source_files"]:
+            raise RuntimeError("AlphaDiana source bytes differ from the trusted pin")
+    elif kind == "wheel":
+        if not measured["record_verified"] or measured["files"] != anchor["wheel_files"]:
+            raise RuntimeError("AlphaDiana wheel bytes differ from the trusted pin")
+    else:
+        raise RuntimeError("AlphaDiana package has no supported installation identity")
+    return {
+        **pin,
+        "package": "alphadiana",
+        "runtime": "alphadiana.engine.runner.Runner",
+        "mode": mode,
+        "code_digest": measured["package_sha256"],
+        "anchor_digest": _digest(anchor),
+        "installation": kind,
+        "source": {"commit": measured["revision"], "dirty": measured["dirty"]},
+        "core": _core_identity(),
+    }
