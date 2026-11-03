@@ -613,7 +613,7 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
         )
     for path in paths:
         config = read_yaml(path)
-        if config["algorithm"]["name"] == "grpo" and config["benchmark"]["name"] == "ale_bench":
+        if config["algorithm"]["name"] == "grpo":
             assert config["training"]["max_rollout_logprob_error"] == 1.0
         if path.name in expected_failures:
             # The placeholder prerequisite paths may genuinely exist on a
