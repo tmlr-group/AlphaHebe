@@ -1,0 +1,37 @@
+# Documentation-only protocol manifest.
+# These fields are not consumed by scripts/run_baseline.py.
+# An external experiment runner must implement repeats, seeds, and scheduling.
+schema: alphahebe.harness-optimization-protocol.v1
+benchmark: ale_bench
+benchmark_revision: official-ale-bench-config-pinned-per-problem
+problems:
+  - ahc008
+  - ahc011
+  - ahc015
+  - ahc016
+  - ahc024
+  - ahc025
+  - ahc026
+  - ahc027
+  - ahc039
+  - ahc046
+methods:
+  - gepa
+  - meta_harness
+harness: pi
+target_model: Qwen/Qwen3.8-27B
+search:
+  seeds: [1, 2, 3]
+  repeats_per_problem: 3
+  seed_role: public_search_seed
+promotion:
+  evaluator: official_private_evaluator
+  seeds: hidden
+  repeats_per_candidate: 3
+selection:
+  metric: official_ale_score
+  keep: highest_valid_score
+  reject: invalid_or_unscored_evidence
+isolation:
+  search_feedback_may_not_read_promotion_evidence: true
+  final_evaluation_is_independent: true
