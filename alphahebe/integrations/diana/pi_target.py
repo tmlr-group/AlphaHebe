@@ -44,6 +44,26 @@ _TRACE_SCHEMA = "alphahebe.pi-target-trace.v1"
 _PRIVATE_KEY_ENV = "HEBE_TARGET_PI_API_KEY"
 
 
+def _public_problem(row, envelope):
+    """Reconstruct the provider's public projection for retained-input verification."""
+    if envelope.configuration["benchmark_name"] != "evox_native":
+        return row["problem"]
+    from alphadiana.benchmarks.base import BenchmarkTask
+    from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
+
+    task = BenchmarkTask(
+        task_id=row["task_id"],
+        problem=row["problem"],
+        ground_truth=None,
+        metadata={
+            "native_task": json.loads(
+                canonical_bytes(envelope.configuration["benchmark_config"]["task"])
+            )
+        },
+    )
+    return EvoXNativeBenchmark().public_task(task).problem
+
+
 def _config_record(config):
     return {
         key: str(value) if isinstance(value, Path) else value
@@ -522,7 +542,9 @@ class PiTargetTrainingFeedback(EvoXTrainingFeedback):
                         "previous_stage_outputs",
                     }
                     or rendered.get("problem")
-                    != row["problem"] + "\n\n" + self.executor.execution_context
+                    != _public_problem(row, self.executor.envelope)
+                    + "\n\n"
+                    + self.executor.execution_context
                     or rendered.get("stage_index") != index
                     or rendered.get("stage_count") != len(harness["stages"])
                     or rendered.get("stage_instructions") != harness["stages"][index]

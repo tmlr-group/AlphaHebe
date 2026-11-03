@@ -293,9 +293,15 @@ def test_source_executor_rejects_changed_scored_program_and_counts_receipts(
         harness=PiSourceTargetConfig(),
         execution_context="Fixed public contract",
     )
-    value = trace(artifact=hashlib.sha256(payload.content).hexdigest())
+    public_row = {"task_id": "evox_constructed", "problem": "PUBLIC"}
+    projected = module._public_problem(public_row, envelope())
+    assert "Public execution contract:" in projected
+    value = trace(
+        problem=projected + "\n\nFixed public contract",
+        artifact=hashlib.sha256(payload.content).hexdigest(),
+    )
     row = {
-        "problem": "PUBLIC",
+        **public_row,
         "score_metadata": {"source_sha256": value["answer_sha256"]},
         "metadata": {"target_source_trace": value},
     }
