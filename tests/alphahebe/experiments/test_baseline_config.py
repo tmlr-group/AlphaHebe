@@ -605,9 +605,15 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
             r"repository_path",
         ),
     }
+    for arm in ("none", "meta_harness", "sft", "grpo"):
+        expected_failures[f"pi_qwen_{arm}_evox.yaml"] = (
+            ("benchmark", "config"),
+            "repository_path",
+            r"repository_path",
+        )
     for path in paths:
         config = read_yaml(path)
-        if config["algorithm"]["name"] == "grpo":
+        if config["algorithm"]["name"] == "grpo" and config["benchmark"]["name"] == "ale_bench":
             assert config["training"]["max_rollout_logprob_error"] == 1.0
         if path.name in expected_failures:
             # The placeholder prerequisite paths may genuinely exist on a
@@ -623,6 +629,25 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
                 load_spec(local, base_dir=repository)
             continue
         assert isinstance(load_spec(config, base_dir=repository), BaselineSpec)
+
+
+@pytest.mark.parametrize("arm", ["none", "meta_harness", "sft", "grpo"])
+def test_evox_pi_presets_bind_frozen_problem_inventory(arm, tmp_path, checkpoint) -> None:
+    directory = Path(__file__).parents[3] / "configs" / "baselines"
+    config = read_yaml(directory / f"pi_qwen_{arm}_evox.yaml")
+    config["benchmark"]["config"]["repository_path"] = str(tmp_path)
+    if arm in {"sft", "grpo"}:
+        config["model"]["checkpoint_path"] = str(checkpoint)
+        config["training"]["python"] = sys.executable
+        config["training"]["harness_config"]["inference_python"] = sys.executable
+
+    spec = load_spec(config, base_dir=directory)
+    assert spec.algorithm.name == arm
+    if arm in {"sft", "grpo"}:
+        assert task_ids(spec, "training") == ("evox_circle_packing",)
+        assert task_ids(spec, "promotion") == ("evox_third_autocorr_ineq",)
+    else:
+        assert task_ids(spec, "promotion") == ("evox_circle_packing", "evox_third_autocorr_ineq")
 
 
 def test_comma_only_problem_inventory_is_rejected() -> None:
