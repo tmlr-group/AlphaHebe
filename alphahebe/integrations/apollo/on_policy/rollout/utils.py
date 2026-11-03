@@ -18,11 +18,14 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 from PIL import Image
-from verl import DataProto
+
+if TYPE_CHECKING:
+    from verl import DataProto
 
 
 def to_list_of_dict(batch: DataProto) -> list[dict]:
@@ -89,6 +92,8 @@ def process_image(image, max_pixels: int = 2048 * 2048, min_pixels: int = 256 * 
 
 
 def adjust_batch(config, data: DataProto, mode="copy") -> DataProto:
+    from verl import DataProto
+
     world_size = config.trainer.n_gpus_per_node * config.trainer.nnodes
     size_divisor_ref = config.actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu * world_size
     size_divisor_rollout = (

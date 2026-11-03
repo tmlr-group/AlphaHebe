@@ -61,13 +61,23 @@ def test_source_binding_validates_the_selected_process_harness(tmp_path, name, e
             "api_base": "http://fixture.invalid/v1",
         },
     }
-    executor = HarnessSourceDianaExecutor(
-        tmp_path / "private",
-        envelope(),
-        materializer=materializer,
-        agent=material,
-        entrypoint="entry.ts",
-    )
+
+    def create():
+        return HarnessSourceDianaExecutor(
+            tmp_path / "private",
+            envelope(),
+            materializer=materializer,
+            agent=material,
+            entrypoint="entry.ts",
+        )
+
+    if sys.platform != "linux":
+        with pytest.raises(
+            ValueError, match="requires Linux for reliable detached-process cleanup"
+        ):
+            create()
+        return
+    executor = create()
     assert executor.agent["name"] == name
     assert executor.agent["config"][executable] == sys.executable
 

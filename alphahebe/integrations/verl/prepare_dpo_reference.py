@@ -30,15 +30,6 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from alphahebe.integrations.verl.preference_dataset import (
-    REF_CHOSEN_COLUMN,
-    REF_REJECTED_COLUMN,
-    PairedPreferenceDataset,
-    build_reference_metadata,
-    reference_metadata_path,
-    reference_model_identity,
-)
-
 
 def _pad_sequences(
     sequences: list[dict[str, torch.Tensor]],
@@ -99,6 +90,15 @@ def prepare_reference_cache(
 ) -> None:
     """Compute and publish a cache bound to the exact loaded preferences and reference."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from alphahebe.integrations.verl.preference_dataset import (
+        REF_CHOSEN_COLUMN,
+        REF_REJECTED_COLUMN,
+        PairedPreferenceDataset,
+        build_reference_metadata,
+        reference_metadata_path,
+        reference_model_identity,
+    )
 
     apply_chat_template_kwargs = (
         {} if apply_chat_template_kwargs is None else apply_chat_template_kwargs

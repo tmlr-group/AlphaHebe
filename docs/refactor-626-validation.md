@@ -264,3 +264,43 @@ and refusal to repeat unresolved execution. The separate Apollo failure matrix
 also identified the acceptance script's missing next-stage journal creation on
 crash recovery; that script correction belongs to Apollo and is validated with
 the combined installed packages separately.
+
+## Final CPU matrix corrections
+
+The complete optional CPU profile installed exact GEPA 0632cdb, SkillOpt,
+TextGrad 0.1.8, Adamast 0.2.2.2, AFlow 3f457218, the Pi 0.85.1 SDK and actual
+Torch/Transformers dependencies. Python 3.10 also installed the pinned verl
+checkout; its declared Python range excludes 3.13, so that unsupported package
+was not forced into the second environment.
+
+The first complete source runs are retained: Python 3.10 produced 3,026 passes,
+83 skips and 10 failures; Python 3.13 produced 2,871 passes, 100 skips and 19
+failures. Three failures per environment were a missing Node PATH entry; the
+unchanged actual HTTP/Pi proposer reruns each passed all 15 cases. Four per
+environment were stale tests accepting native process execution on Darwin;
+they now assert the canonical rejection while retaining actual Linux acceptance.
+
+The real GRPO collector was missing the verified runtime identity required by
+the private Diana worker. It now sends that identity and rejects a differing
+returned identity before projection or optimizer updates. The actual mock-GRPO
+fixture executes canonical Diana and the real CPU trainer contracts; its new
+tampering case verifies no checkpoint/update/completion on an identity mismatch.
+The affected Python 3.10 matrix passed 303 cases with 14 explicit native-image
+or cached-model opt-ins (`final-py310-grpo-identity-and-cpu-compat`).
+
+Pure rollout filtering, collector postprocessing and DPO numerical helpers no
+longer import optional verl until they actually convert its containers or load
+its preference dataset. Python 3.13 therefore retains these CPU oracles and
+compares Hydra resources from the exact pinned source without importing the
+unsupported trainer. The corrected selection passed 228 cases with 14 explicit
+runtime prerequisites (`final-py313-pure-training-correction`). Actual private
+job provenance, upstream task-runner and DataProto tests still require supported
+verl; their Python 3.10 coverage is retained rather than substituting fake
+provenance on 3.13. These focused corrections do not relabel the earlier full
+runs as passing; final candidate reruns are recorded separately.
+
+The API base stays independent of the command application. The `cli` extra
+explicitly selects Core CLI, and `dev` includes it because command compatibility
+is tested. CI installs Core and its CLI app from the same reviewed `f05c1dea`
+checkout. The authoritative release combination remains Apollo's compatibility
+record; an unpublished candidate checkout is not a claim of hosted CI success.

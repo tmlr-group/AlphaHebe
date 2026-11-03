@@ -255,7 +255,17 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                             registries.setattr(
                                 AgentRegistry, "_registry", dict(AgentRegistry._registry)
                             )
-                            return reply(lambda: target(*args))
+
+                            def execute_sampling():
+                                result = target(*args)
+                                if state.fail == "runtime_identity":
+                                    result["runtime"] = {
+                                        **result["runtime"],
+                                        "code_digest": "0" * 64,
+                                    }
+                                return result
+
+                            return reply(execute_sampling)
 
                     return SimpleNamespace(remote=sample)
 
@@ -455,7 +465,9 @@ def test_two_round_grpo_request_uses_real_diana_contracts_and_publishes_checkpoi
     assert state.events[-1] == "ray.shutdown" and state.initialized is False
 
 
-@pytest.mark.parametrize("failure", ["initialize", "sampling", "likelihood", "update"])
+@pytest.mark.parametrize(
+    "failure", ["initialize", "sampling", "runtime_identity", "likelihood", "update"]
+)
 def test_failed_mock_grpo_never_publishes_completion_and_closes_owned_runtime(
     mock_grpo_runtime, failure
 ):
@@ -464,6 +476,7 @@ def test_failed_mock_grpo_never_publishes_completion_and_closes_owned_runtime(
     expected, message = {
         "initialize": (RuntimeError, "mock GPU worker initialization failed"),
         "sampling": (state.sampling_timeout, "mock sampling deadline"),
+        "runtime_identity": (RuntimeError, "Diana sampling runtime differs"),
         "likelihood": (ValueError, "logprob disagreement"),
         "update": (RuntimeError, "mock GPU actor update failed"),
     }[failure]

@@ -1,6 +1,15 @@
 """Legacy names resolve to the canonical provider objects, not copied classes."""
 
+from importlib.util import find_spec
+
+import pytest
 from alphacore.inference import huggingface as core
+
+if find_spec("verl") is None:
+    pytest.skip(
+        "Optional native training requires pinned verl (Python 3.10-3.12)",
+        allow_module_level=True,
+    )
 
 from alphahebe.integrations.apollo.on_policy import task_runner, trainer
 from alphahebe.integrations.verl import hf_rollout_worker, hf_task_runner

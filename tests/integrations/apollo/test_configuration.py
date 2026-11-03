@@ -1,5 +1,8 @@
 """Preserve complete Hydra training semantics across the ownership move."""
 
+import json
+import subprocess
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -26,6 +29,19 @@ def test_native_configuration_preserves_legacy_defaults_and_overrides(monkeypatc
     }.items():
         monkeypatch.setenv(name, value)
     legacy = Path(__file__).parent / "fixtures" / "legacy_configs"
+    if find_spec("verl") is None:
+        # Read the exact config resources without importing an unsupported trainer.
+        root = Path(__file__).resolve().parents[3]
+        source = root / "third_party" / "verl"
+        pin = json.loads((root / "alphahebe/integrations/verl/pin.json").read_text())["verl"]
+        assert (
+            subprocess.check_output(
+                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+            ).strip()
+            == pin
+        )
+        config_path = (source / "verl/trainer/config").as_uri()
+        overrides = [*overrides, f"hydra.searchpath=[{config_path}]"]
     with initialize_config_dir(config_dir=str(legacy), version_base=None):
         expected = OmegaConf.to_container(
             compose(config_name="ppo_trainer_sokoban", overrides=overrides), resolve=True

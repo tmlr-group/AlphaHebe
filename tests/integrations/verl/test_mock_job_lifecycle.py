@@ -16,9 +16,16 @@ import shlex
 import subprocess
 import sys
 from dataclasses import asdict
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
+
+if find_spec("verl") is None:
+    pytest.skip(
+        "Real private job provenance/configuration requires pinned verl (Python 3.10-3.12)",
+        allow_module_level=True,
+    )
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")

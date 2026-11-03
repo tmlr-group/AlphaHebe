@@ -19,7 +19,11 @@ import ray
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.provenance import implementation_identity, plugin_identity
+from alphahebe.integrations.diana.provenance import (
+    implementation_identity,
+    plugin_identity,
+    verify_runtime,
+)
 from alphahebe.integrations.diana.sampling import project_training_batch
 from alphahebe.integrations.verl.diana_sampling import sample_with_diana
 from alphahebe.integrations.verl.rollout_tensors import build_rollout_row, stack_to_dataproto
@@ -94,6 +98,8 @@ class DianaCollector:
         round_output.mkdir(parents=True, mode=0o700, exist_ok=False)
         request = {
             "implementation": implementation_identity(),
+            "runtime": verify_runtime(mode=self.envelope.provenance_mode),
+            "provenance_mode": self.envelope.provenance_mode,
             "plugin_code": plugin_identity(self.envelope.imports),
             "imports": list(self.envelope.imports),
             "evaluation": {**self.envelope.configuration, "num_samples": plan.group_size},
@@ -142,6 +148,8 @@ class DianaCollector:
                 from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                 cleanup_worker(round_output)
+        if result.get("runtime") != request["runtime"]:
+            raise RuntimeError("Diana sampling runtime differs from the dispatched identity")
         batch = project_training_batch(plan, result, algorithm="grpo")
         if any(
             row["metadata"]["hebe_training"].get("policy_publication") != publication

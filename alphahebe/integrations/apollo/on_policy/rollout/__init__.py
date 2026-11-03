@@ -15,10 +15,8 @@
 
 """Multi-turn rollout collection owned by the Learning runtime."""
 
-from alphahebe.integrations.apollo.on_policy.rollout.collector import (
-    TrajectoryCollector as TrajectoryCollector,
-)
-from alphahebe.integrations.apollo.on_policy.rollout.utils import adjust_batch as adjust_batch
+from importlib import import_module
+
 from alphahebe.integrations.apollo.rollout_contract import (
     LearningTrajectory as LearningTrajectory,
 )
@@ -36,3 +34,10 @@ __all__ = [
     "TrajectoryCollector",
     "adjust_batch",
 ]
+
+
+def __getattr__(name):
+    modules = {"TrajectoryCollector": "collector", "adjust_batch": "utils"}
+    if name not in modules:
+        raise AttributeError(name)
+    return getattr(import_module(f"{__name__}.{modules[name]}"), name)
