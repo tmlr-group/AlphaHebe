@@ -166,7 +166,7 @@ def test_experiments_keeps_training_imports_lazy() -> None:
     assert violations == []
 
 
-def test_measurement_contracts_do_not_require_optional_diana() -> None:
+def test_measurement_provider_is_required_only_at_its_explicit_adapter() -> None:
     script = """
 import importlib.abc
 import sys
@@ -177,15 +177,14 @@ class NoDiana(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("Diana is unavailable", name=fullname)
 
 sys.meta_path.insert(0, NoDiana())
-from alphahebe.integrations.diana.measurement import JudgmentRequest, project_observation
-from alphahebe.integrations.diana.measurement.contracts import JudgmentRequest as Contract
-request = JudgmentRequest(
-    dataset_revision="fixture-v1", task_id="sum", sample_index=0,
-    problem="2 + 2", answer_type="exactMatch", solver_final_answer="4",
-    solver_trajectory=(),
-)
-assert Contract.from_dict(request.to_dict()) == request
-assert callable(project_observation)
+from alphahebe.improver.contracts import Observation
+from alphahebe.control import PromptOptimizationController
+try:
+    import alphahebe.integrations.diana.measurement_observation
+except ModuleNotFoundError as error:
+    assert error.name == "alphadiana"
+else:
+    raise AssertionError("The concrete measurement adapter requires Diana")
 assert not any(name == "alphadiana" or name.startswith("alphadiana.") for name in sys.modules)
 """
     completed = subprocess.run(

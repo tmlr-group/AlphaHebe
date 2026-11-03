@@ -28,6 +28,10 @@ Regression tests cover each fix and a constructed data-CLI-to-evaluation-CLI
 round trip. These tests neither call a real model nor inspect a real holdout.
 This is a bounded initial review, not three clean review rounds or acceptance.
 
+The commands and results below are historical evidence. Current provider tests
+live in Diana under `tests/measurement`; Hebe retains the Observation consumer
+test at `tests/integrations/diana/test_measurement_observation.py`.
+
 ## Observed local validation
 
 Python 3.12.3; new `.venv-measurement`; editable Hebe and pinned Diana installed
@@ -89,7 +93,7 @@ the builder now also writes a private `runner-manifest.json` accepted by the
 batch CLI's `--manifest` option. Never supply either manifest to a judge.
 
 ```bash
-python -m alphahebe.integrations.diana.measurement.data_cli \
+python -m alphadiana.measurement.data_cli \
   --tasks private/hle-tasks.jsonl \
   --solver-record opencode=private/qwen36-opencode.jsonl \
   --solver-record zeroclaw=private/qwen36-zeroclaw.jsonl \
@@ -97,13 +101,13 @@ python -m alphahebe.integrations.diana.measurement.data_cli \
   --holdout-ids private/holdout-ids.json \
   --dataset-revision 0bc83643672d4f68a5f89998617a639d85e7318b \
   --output private/qwen36-bundle
-python -m alphahebe.integrations.diana.measurement \
+python -m alphadiana.measurement \
   --config private/qwen36-config.json \
   --manifest private/qwen36-bundle/runner-manifest.json \
   --requests private/qwen36-bundle/calibration-requests.jsonl \
   --api-key-env MEASUREMENT_API_KEY \
   --output private/qwen36-calibration-run-1 --repeats 3
-python -m alphahebe.integrations.diana.measurement.evaluation_cli \
+python -m alphadiana.measurement.evaluation_cli \
   --dataset private/qwen36-bundle \
   --results private/qwen36-calibration-run-1/results.jsonl \
   --output private/qwen36-calibration-run-1/evaluation.json --repeats 3

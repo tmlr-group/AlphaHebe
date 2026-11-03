@@ -144,7 +144,7 @@ Supply B's protected `manifest.json` and matching public `requests.jsonl`, then
 run:
 
 ```bash
-python -m alphahebe.integrations.diana.measurement \
+python -m alphadiana.measurement \
   --config private/measurement/config.json \
   --manifest private/measurement/manifest.json \
   --requests private/measurement/requests.jsonl \
@@ -209,7 +209,7 @@ new directory; do not relabel existing manifests or reuse their measurements
 with the rebuilt requests.
 
 ```bash
-python -m alphahebe.integrations.diana.measurement.data_cli \
+python -m alphadiana.measurement.data_cli \
   --tasks private/hle-tasks.jsonl \
   --solver-record opencode=private/qwen-opencode.jsonl \
   --solver-record zeroclaw=private/qwen-zeroclaw.jsonl \
@@ -239,7 +239,7 @@ remain on the evaluator side with the protected manifest.
 After the two-arm batch completes, produce the full aggregate report:
 
 ```bash
-python -m alphahebe.integrations.diana.measurement.evaluation_cli \
+python -m alphadiana.measurement.evaluation_cli \
   --dataset private/hle-measurement \
   --results private/measurement/calibration-run-1/results.jsonl \
   --output private/measurement/calibration-run-1/evaluation.json \
@@ -274,7 +274,7 @@ hold-out split is never selected by this runner.
 
 ## Diana scorer plugin
 
-`alphahebe.integrations.diana.measurement.scorer` registers
+`alphadiana.measurement.scorer` registers
 `reference_free_measurement`. Select it through `EvaluationEnvelope.imports`.
 Its `scorer_config` takes the configuration above plus `output_dir` (private
 judge evidence), `arm` (`pi` or `direct`), `scope` (default `calibration`), and

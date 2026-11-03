@@ -13,16 +13,17 @@ from __future__ import annotations
 
 import json
 
-from alphahebe.integrations.diana.measurement import (
+from alphadiana.measurement import (
     JudgeIdentity,
     JudgmentRequest,
     MeasurementContractError,
     MeasurementUsage,
     invalid_judgment,
     parse_judgment_output,
-    project_observation,
     project_solver_record,
 )
+
+from alphahebe.integrations.diana.measurement_observation import project_observation
 
 
 def fixture_record() -> dict[str, object]:
