@@ -163,7 +163,7 @@ def test_model_evaluator_binds_the_configured_runtime(tmp_path):
     expected = implementation_identity()
     report = json.dumps(
         {
-            "runtime": {**verify_runtime(), "runtime": "stub"},
+            "runtime": verify_runtime(),
             "implementation": {**expected, "python": "9.9.stub"},
             "plugin_code": {},
         }

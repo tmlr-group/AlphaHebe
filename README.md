@@ -47,13 +47,19 @@ cd alphahebe
 git submodule update --init --recursive alphadiana
 conda create -n alphahebe python=3.12 -y
 conda activate alphahebe
+python -m pip install /path/to/reviewed/alphacore-0.1.0-py3-none-any.whl
 python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
 python -m pip install -e '.[dev,diana]'
 ```
 
-The explicit Diana editable mode makes its nested package importable ahead of
-the repository-root directory. Execution verifies the imported checkout's exact
-Git revision and clean state. Do not replace it with a floating PyPI/Git install.
+Install the reviewed AlphaCore artifact from the matching four-project build;
+the similarly named public index package is not this project's Core. The
+explicit Diana editable mode makes its nested package importable ahead of the
+repository-root directory. Execution verifies its exact Git revision, clean
+state and trusted file hashes. A Diana wheel built from the same pin is also
+accepted when every installed package file matches Hebe's reviewed anchor and
+its distribution RECORD. Do not replace either dependency with a floating
+PyPI/Git install. See [package provenance](docs/package-provenance.md).
 For an existing clone, update the pinned submodule before reinstalling it.
 See [dependency boundaries](docs/integration.md) for upgrades and old
 `third_party/alphadiana` checkouts.

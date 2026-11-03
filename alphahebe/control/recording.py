@@ -29,6 +29,8 @@ class RepositoryEvidenceCollector:
     ) -> None:
         if authority not in {"search", "promotion"}:
             raise ValueError("authority must be search or promotion")
+        if authority == "promotion" and envelope.get("promotion_eligible") is False:
+            raise ValueError("Development evidence cannot authorize protected promotion")
         self._collector = collector
         self._repository = repository
         self._run_id = run_id

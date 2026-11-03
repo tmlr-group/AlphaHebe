@@ -20,11 +20,13 @@ from alphahebe.integrations.diana.provenance import (
 
 
 def run_request(request: dict) -> dict:
-    runtime = verify_runtime()
+    runtime = verify_runtime(mode=request.get("provenance_mode", "verified"))
     if request["implementation"] != implementation_identity() or request[
         "plugin_code"
     ] != plugin_identity(tuple(request.get("imports", ()))):
         raise RuntimeError("Execution implementation changed after its identity was recorded")
+    if request.get("runtime") != runtime:
+        raise RuntimeError("Execution runtime changed after its identity was recorded")
     from alphadiana.engine.config.experiment_config import ExperimentConfig
     from alphadiana.engine.runner import Runner
     from alphadiana.harness.base import Agent

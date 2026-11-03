@@ -39,6 +39,21 @@ def test_yaml_training_resources_change_implementation_identity(tmp_path, monkey
     assert implementation.implementation_identity()["code_digest"] == after
 
 
+@pytest.mark.parametrize("resource", ["bridge.mjs", "extension.ts", "SKILL.md", "worker.c"])
+def test_executable_resources_change_implementation_identity(tmp_path, monkeypatch, resource):
+    root = tmp_path / "alphahebe"
+    module = root / "integrations" / "diana" / "provenance.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("# fixture implementation\n")
+    asset = root / resource
+    asset.write_text("original\n")
+    monkeypatch.setattr(implementation, "__file__", str(module))
+    monkeypatch.setattr(implementation, "version", lambda _: "fixture-version")
+    before = implementation.implementation_identity()["code_digest"]
+    asset.write_text("changed\n")
+    assert implementation.implementation_identity()["code_digest"] != before
+
+
 @pytest.mark.parametrize("source_state", ["clean", "wrong_commit", "dirty"])
 def test_runtime_attests_direct_verl_checkout_only(tmp_path, monkeypatch, source_state):
     checkout = tmp_path / "operator-selected-engine"

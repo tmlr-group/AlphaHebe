@@ -30,13 +30,14 @@ def bound_harness(request):
 
 @pytest.fixture
 def worker_request(tmp_path, monkeypatch, bound_harness):
-    monkeypatch.setattr(worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(worker, "verify_runtime", lambda **_: {})
     monkeypatch.setattr(worker, "implementation_identity", lambda: {})
     monkeypatch.setattr(worker, "plugin_identity", lambda _: {})
     monkeypatch.setattr(AgentRegistry, "_registry", dict(AgentRegistry._registry))
     AgentRegistry.register(bound_harness.name, bound_harness)
     native_training.record_execution(tmp_path, "a" * 32)
     return {
+        "runtime": {},
         "implementation": {},
         "plugin_code": {},
         "imports": [],
@@ -153,7 +154,7 @@ def test_pi_worker_rejects_foreign_authority_before_runner_setup(
     "mode", ["complete", "failure", "timeout", "cancel", "group-cleanup-fails"]
 )
 def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, monkeypatch, mode):
-    monkeypatch.setattr(execution, "verify_runtime", lambda: {})
+    monkeypatch.setattr(execution, "verify_runtime", lambda **_: {})
     monkeypatch.setattr(execution, "implementation_identity", lambda: {})
     monkeypatch.setattr(execution, "plugin_identity", lambda _: {})
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})

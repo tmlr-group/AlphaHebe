@@ -70,6 +70,8 @@ def replay_execution(
     authority = original.envelope.get("authority")
     if authority not in {"search", "promotion"}:
         raise ValueError("Original execution has no supported evidence authority")
+    if authority == "promotion" and executor.identity.get("promotion_eligible") is False:
+        raise ValueError("Development evidence cannot authorize protected promotion")
     candidate_id = original.envelope["candidate_id"]
     version = repository.get_version(original.artifact_version_id)
     payload = repository.load_payload(version.version_id)

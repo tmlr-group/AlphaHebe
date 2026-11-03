@@ -144,13 +144,10 @@ run with separate lineage. Do not rewrite their digests in place.
 
 ## Submodule lifecycle
 
-The Gitlink and packaged `integrations/diana/pin.json` identify
-`3bdbb66297aae036badfc2c3e272402d2ba6984b` of
+The Gitlink and packaged `integrations/diana/pin.json` identify the reviewed revision of
 `https://example.invalid/private-reference`. The Apache-2.0 license remains
 in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
 
-This revision adds native Pi/DeepSeek harnesses and development guidance, relative
-to the original runtime pin `d82e767486104da65506b46a3c73528542355727`.
 Reuse `alphadiana/.agents/skills/` as described in the root `AGENTS.md`.
 The exact revision still participates in provenance: older experiment evidence
 retains its original pin and must not be relabeled as a run on this revision.
@@ -161,7 +158,8 @@ editable installation from the root-level checkout, use
 The explicit mode avoids namespace shadowing by the outer `alphadiana/` directory.
 For an intentional
 upgrade, fetch an approved upstream commit inside the submodule, check it out,
-update the packaged pin in the **same reviewed commit**, and rerun integration,
+update the packaged pin and [trusted file anchor](package-provenance.md) in the
+**same reviewed commit**, and rerun integration,
 replay and clean-install checks. To return to the superproject's recorded version,
 use `git submodule update --init --recursive`; do not discard dirty submodule work.
 No runtime startup operation pulls latest or edits upstream code.
