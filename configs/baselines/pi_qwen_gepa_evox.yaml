@@ -10,7 +10,12 @@
 # the search evaluation; treat its promotion gate as confirmatory, not
 # held-out evidence, until an independent split protocol is approved.
 #
-# Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY.
+# Environment:
+#   PI_HARNESS_IMAGE=<pinned sha256 image id>
+#   OPENAI_BASE_URL=<target endpoint reachable from Pi>
+#   OPENAI_API_KEY=<local endpoint key>
+#   PROPOSER_BASE_URL=<proposer endpoint reachable from the host>
+#   PROPOSER_API_KEY=<local endpoint key>
 #
 # Required before running:
 #   - benchmark.config.repository_path: clean SkyDiscover checkout at the pinned
@@ -41,9 +46,9 @@ model:
   api_key_env: OPENAI_API_KEY
 
 proposer:
-  model: gpt-5.6
-  api_base_env: OPENAI_BASE_URL
-  api_key_env: OPENAI_API_KEY
+  model: Qwen/Qwen3.6-35B-A3B
+  api_base_env: PROPOSER_BASE_URL
+  api_key_env: PROPOSER_API_KEY
   max_tokens: 8192
   request_timeout_s: 600
 
@@ -55,6 +60,8 @@ benchmark:
     # Freeze the problem inventory during preflight; modes are forced to
     # train/test per authority by the entrypoint.
     problems:
+      - id: circle_packing
+        path: benchmarks/math/circle_packing
       - id: third_autocorr_ineq
         path: benchmarks/math/third_autocorr_ineq
   timeout_seconds: 7200

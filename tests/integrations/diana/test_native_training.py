@@ -25,7 +25,13 @@ def plan():
 
 @pytest.fixture
 def settings():
-    return checkpoint_settings({"image": "sha256:" + "d" * 64, "inference_python": sys.executable})
+    return checkpoint_settings(
+        {
+            "image": "sha256:" + "d" * 64,
+            "inference_python": sys.executable,
+            "context_window": 1024,
+        }
+    )
 
 
 def task():
@@ -71,6 +77,18 @@ def test_invalid_finalization_rejected_before_execution(value):
                 "image": "sha256:" + "d" * 64,
                 "inference_python": sys.executable,
                 "finalize_at_budget": value,
+            }
+        )
+
+
+@pytest.mark.parametrize("value", [0, True, 16_385])
+def test_context_window_must_fit_native_server(value):
+    with pytest.raises(ValueError, match="context_window"):
+        checkpoint_settings(
+            {
+                "image": "sha256:" + "d" * 64,
+                "inference_python": sys.executable,
+                "context_window": value,
             }
         )
 
@@ -193,6 +211,7 @@ def test_episode_delegates_to_pi_and_checks_native_result(
     assert captured["training"]["require_logprobs"] is (publication is not None)
     assert captured["training"]["require_policy_attestation"] is True
     assert captured["training"]["require_model_attestation"] is True
+    assert captured["context_window"] == settings["context_window"]
     assert captured["training"]["finalize_at_budget"] is finalize_at_budget
     assert captured["_execution_id"] == "f" * 32
     assert calls == ["server-start", "pi-setup", "pi-solve", "pi-stop", "server-stop"]
