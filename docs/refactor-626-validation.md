@@ -144,3 +144,21 @@ CUDA IPC transport explicitly. They verify rank draining, chunk limits, node
 affinity, wrong-registry refusal, native TokenOutput conversion, configuration
 overrides and training-pin refusal before allocation. This does not establish
 CUDA execution, distributed collectives or native GPU optimization parity.
+
+## Shared container mechanism and installed provider advance
+
+Hebe commit `34fe54e` pins Diana `0b51cc0a` and its independently generated trusted
+file map atomically. The 81 provenance/execution/observation checks passed; the
+isolated three-wheel installation also rejected both a modified file and a
+self-consistent forged RECORD. The Hebe wheel was checked against all packaged
+Git blobs: no stale extra files or byte drift were found.
+
+Core `7aad345` owns the bounded Docker mechanism and canonical JSON encoding.
+Hebe retains only the persisted owner/schema policy and source-tree adapter;
+namespace transport imports the public Core bounded-JSON helpers. All 32 prior
+mechanism cases moved to Core, where 52 cases including actual Docker limits,
+timeout, output overflow, memory exhaustion and cleanup passed on the frozen
+commit. Hebe's focused consumer suite passed 41 cases with 9 explicit runtime
+skips; the real DockerSourceRunner acceptance then passed all 9 cases, including
+changed workflow/tool modules and candidate failure. Native Linux namespace
+checks remain a separate platform witness and are not implied by Docker success.
