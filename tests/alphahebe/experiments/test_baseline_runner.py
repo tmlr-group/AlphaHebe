@@ -85,7 +85,7 @@ def test_envelope_kwargs_split_ale_bench_by_seed_authority() -> None:
     assert promotion["configuration"]["scorer_config"]["evaluation_mode"] == "private"
     assert search["credential_env"] == {"api_key": "OPENAI_API_KEY"}
     assert search["configuration"]["benchmark_config"]["problem_ids"] == ["ahc027", "ahc026"]
-    assert search["imports"] == ("alphahebe.integrations.diana.benchmarks.ale_bench",)
+    assert search["imports"] == ("alphadiana.benchmarks.ale_bench",)
     local = _envelope_kwargs(spec, "training", credentials=False)
     assert "credential_env" not in local
 

@@ -29,9 +29,7 @@ BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
-BENCHMARK_PLUGINS = {
-    benchmark: f"alphahebe.integrations.diana.benchmarks.{benchmark}" for benchmark in BENCHMARKS
-}
+BENCHMARK_PLUGINS = {benchmark: f"alphadiana.benchmarks.{benchmark}" for benchmark in BENCHMARKS}
 
 IMAGE_ENV = {
     "pi": "PI_HARNESS_IMAGE",

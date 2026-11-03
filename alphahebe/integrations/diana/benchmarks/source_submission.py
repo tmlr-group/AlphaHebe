@@ -245,7 +245,7 @@ class EvoXTrainingFeedback(TrainingFeedback):
                 raise ValueError("Candidate verdict must be text or absent")
             packing_geometry = metadata.get("packing_geometry")
             if packing_geometry is not None:
-                from .circle_packing_container import validated_arrays
+                from alphadiana.benchmarks.circle_packing_container import validated_arrays
 
                 if (
                     self.executor.envelope.configuration["scorer_name"]

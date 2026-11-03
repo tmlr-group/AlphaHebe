@@ -14,8 +14,7 @@ import yaml
 pytest.importorskip("alphadiana.benchmarks.base")
 
 from alphadiana.benchmarks.evox.catalog import validate_native_task
-
-from alphahebe.integrations.diana.benchmarks.evox_problems import _tree_digest
+from alphadiana.benchmarks.evox_problems import _tree_digest
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples/prepare_evox_native.py"
 

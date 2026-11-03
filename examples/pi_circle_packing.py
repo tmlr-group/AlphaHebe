@@ -16,6 +16,8 @@ import shutil
 from dataclasses import asdict
 from pathlib import Path
 
+from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark
+
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.batching import TaskBatchCollector
@@ -24,7 +26,6 @@ from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter, canonical_bytes
-from alphahebe.integrations.diana.benchmarks.evox_problems import EvoXProblemsBenchmark
 from alphahebe.integrations.diana.benchmarks.source_submission import (
     EvoXTrainingFeedback,
     SourceSubmissionDianaExecutor,
@@ -111,8 +112,8 @@ def benchmark_envelope(
             "num_samples": 1,
         },
         imports=(
-            "alphahebe.integrations.diana.benchmarks.evox_problems",
-            "alphahebe.integrations.diana.benchmarks.circle_packing_container",
+            "alphadiana.benchmarks.evox_problems",
+            "alphadiana.benchmarks.circle_packing_container",
         ),
         timeout_seconds=timeout,
     )

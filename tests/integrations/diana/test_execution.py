@@ -261,7 +261,7 @@ def _evox_envelope(root, revision):
             "task_retries": 0,
             "num_samples": 1,
         },
-        imports=("alphahebe.integrations.diana.benchmarks.evox_problems",),
+        imports=("alphadiana.benchmarks.evox_problems",),
     )
 
 
@@ -609,7 +609,7 @@ def test_scorer_credentials_reach_only_the_private_worker(tmp_path, model_endpoi
             },
             "task_retries": 0,
         },
-        imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+        imports=("alphadiana.benchmarks.hle_verified",),
         scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
     )
     executor = DianaExecutor(tmp_path / "private", evaluation)
@@ -655,7 +655,7 @@ def test_exhausted_hle_judge_failure_invalidates_private_evidence(
             },
             "task_retries": 0,
         },
-        imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+        imports=("alphadiana.benchmarks.hle_verified",),
         scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
     )
     executor = DianaExecutor(tmp_path / "private", evaluation)

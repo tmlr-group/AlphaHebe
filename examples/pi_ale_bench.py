@@ -13,14 +13,15 @@ import secrets
 import subprocess
 from pathlib import Path
 
+from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
+
 from alphahebe._internal.json_file import write_json
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.ale_bench import (
-    ALEBenchBenchmark,
+from alphahebe.integrations.diana.benchmarks.ale_feedback import (
     ALEBenchTrainingFeedback,
 )
 from alphahebe.integrations.diana.benchmarks.source_submission import (
@@ -86,7 +87,7 @@ def _envelope(problem_id: str, language: str, mode: str, timeout: float) -> Eval
             "task_retries": 0,
         },
         imports=(
-            "alphahebe.integrations.diana.benchmarks.ale_bench",
+            "alphadiana.benchmarks.ale_bench",
             "alphahebe.integrations.diana.benchmarks.source_submission",
         ),
         timeout_seconds=timeout,

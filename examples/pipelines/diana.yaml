@@ -33,7 +33,7 @@ task:
               max_concurrent: 1
               task_retries: 0
             imports:
-              - alphahebe.integrations.diana.benchmarks.ale_bench
+              - alphadiana.benchmarks.ale_bench
               - alphahebe.integrations.diana.benchmarks.source_submission
             timeout_seconds: 600
           executor: &source_executor
@@ -63,7 +63,7 @@ task:
           max_concurrent: 1
           task_retries: 0
         imports:
-          - alphahebe.integrations.diana.benchmarks.ale_bench
+          - alphadiana.benchmarks.ale_bench
           - alphahebe.integrations.diana.benchmarks.source_submission
         timeout_seconds: 600
       executor: *source_executor

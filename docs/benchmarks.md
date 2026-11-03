@@ -55,7 +55,7 @@ hle = EvaluationEnvelope(
         },
         "scorer_config": {"judge_model": "gpt-5-mini"},
     },
-    imports=("alphahebe.integrations.diana.benchmarks.hle_verified",),
+    imports=("alphadiana.benchmarks.hle_verified",),
     scorer_credential_env={"api_key": "OPENAI_API_KEY"},
     timeout_seconds=3600,
 )
@@ -92,12 +92,12 @@ common = {
 
 ale_search = EvaluationEnvelope(
     {**common, "scorer_config": {"evaluation_mode": "public"}},
-    imports=("alphahebe.integrations.diana.benchmarks.ale_bench",),
+    imports=("alphadiana.benchmarks.ale_bench",),
     timeout_seconds=7200,
 )
 ale_promotion = EvaluationEnvelope(
     {**common, "scorer_config": {"evaluation_mode": "private"}},
-    imports=("alphahebe.integrations.diana.benchmarks.ale_bench",),
+    imports=("alphadiana.benchmarks.ale_bench",),
     timeout_seconds=7200,
 )
 ```
@@ -146,7 +146,7 @@ evox_search = EvaluationEnvelope(
             ],
         },
     },
-    imports=("alphahebe.integrations.diana.benchmarks.evox_problems",),
+    imports=("alphadiana.benchmarks.evox_problems",),
     timeout_seconds=7200,
 )
 ```

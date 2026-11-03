@@ -143,7 +143,7 @@ def test_official_ale_submission_uses_scorer_owned_docker_without_host_trust(tmp
             "scorer_config": {"evaluation_mode": "public"},
             "max_concurrent": 1,
         },
-        imports=("alphahebe.integrations.diana.benchmarks.ale_bench",),
+        imports=("alphadiana.benchmarks.ale_bench",),
     )
     executor = SourceSubmissionDianaExecutor(
         tmp_path,
