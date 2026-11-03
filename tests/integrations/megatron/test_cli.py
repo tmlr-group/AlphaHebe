@@ -10,12 +10,21 @@ import pytest
 pytest.importorskip("torch")
 
 
-def test_mapping_cli_resolves_one_registered_implementation():
+@pytest.mark.parametrize(
+    "invocation",
+    [
+        ["-m", "alphahebe.integrations.megatron.converters.mapping_cli"],
+        [
+            "-c",
+            "from alphahebe.integrations.megatron.converters.mapping import _main; _main()",
+        ],
+    ],
+)
+def test_mapping_cli_resolves_one_registered_implementation(invocation):
     result = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "alphahebe.integrations.megatron.converters.mapping_cli",
+            *invocation,
             "--help",
         ],
         capture_output=True,

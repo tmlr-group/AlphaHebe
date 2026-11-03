@@ -223,3 +223,22 @@ The exact GEPA commit 0632cdb passed 427 affected optimizer/provider cases; its 
 A legacy custom off-policy recipe containing only `alphaapollo.off_policy_algo: dpo` previously reached the canonical SFT default after the namespace move. The public dispatcher now normalizes only the two training keys (`off_policy_algo`, `dpo`), rejects conflicting duplicate values, and preserves caller ownership, OmegaConf interpolation, readonly/struct flags, and unrelated configuration. Old interpolation paths remain aliases to canonical values. A thin `alphaapollo_on_policy.yaml` defaults resource preserves existing custom native recipe inheritance without duplicating settings.
 
 Fourteen CPU dispatch/configuration tests passed, including a guard that legacy DPO never calls SFT. The Apollo consumer subsequently passed all five native custom/default recipe checks; its earlier 173 algorithm/adapter/identity checks had already passed. These compatibility changes do not establish GPU training execution.
+
+## Observed native-provider corrections
+
+The Diana gitlink, packaged pin and reviewed package anchor advance atomically
+to `2d41e330`. The provider's actual local-model diagnostics exposed cached-token
+accounting, preservation of redacted partial failure evidence, and the SDK's
+`max-tokens` termination vocabulary. Hebe consumes the corrected canonical
+provider without changing scoring or relaxing trust. Every shipped package
+member was compared against the selected clean Git revision before freezing
+the anchor.
+
+All 105 provenance, registry ownership, private-worker, diagnosis
+search/promotion/resume and Adamast consumer cases passed without skips. A first
+restricted-tool run passed 104 cases and could not bind the diagnosis fixture's
+loopback server; the unchanged host-permission rerun passed all cases. The
+checkpoint mapping module also retains its historical `_main` entry as a thin
+forward to Core so old module aliases keep one owner and the same monkeypatch
+surface. The earlier 5c provider wheel is an intermediate candidate, superseded
+by this exact anchor.

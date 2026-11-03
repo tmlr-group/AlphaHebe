@@ -239,3 +239,10 @@ class MappingConverter(BaseCheckpointConverter):
             f.write(config_json)
         print(f"[mapping] exported {len(hf)} tensors -> {hf_out_dir} (num_layers={nl})")
         return hf_out_dir
+
+
+def _main():
+    """Keep the historical module entry while Core owns argument parsing."""
+    from alphacore_cli.checkpoint_mapping import main
+
+    return main()
