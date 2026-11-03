@@ -453,7 +453,7 @@ def test_real_native_episode_through_owned_policy_server(plan, native_name):
 
 
 @pytest.mark.parametrize("executable", ["pi_bin", "dsh_python"])
-def test_process_checkpoint_binding_accepts_owned_host_runtime(tmp_path, executable):
+def test_process_checkpoint_binding_requires_supported_owned_host_runtime(tmp_path, executable):
     root = tmp_path / "processes"
     root.mkdir(mode=0o700)
     config = {
@@ -462,6 +462,12 @@ def test_process_checkpoint_binding_accepts_owned_host_runtime(tmp_path, executa
         "process_root": str(root),
         "inference_python": sys.executable,
     }
+    if sys.platform != "linux":
+        with pytest.raises(
+            ValueError, match="requires Linux for reliable detached-process cleanup"
+        ):
+            checkpoint_settings(config)
+        return
     resolved = checkpoint_settings(config)
     assert resolved["runtime"] == "process"
     assert "image" not in resolved

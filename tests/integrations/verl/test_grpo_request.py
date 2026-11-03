@@ -273,6 +273,8 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
 
     def dispatch(*args):
         request = args[5]
+        assert request["runtime"] == module.verify_runtime(mode=envelope.provenance_mode)
+        assert request["provenance_mode"] == envelope.provenance_mode
         assert request["agent"]["config"] == {"sampling_plan": asdict(args[2])}
         evaluation = request["evaluation"]
         assert evaluation == {**configuration, "num_samples": 2}

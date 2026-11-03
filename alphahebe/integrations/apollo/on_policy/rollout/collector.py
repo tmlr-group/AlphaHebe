@@ -18,13 +18,11 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
 from transformers import PreTrainedTokenizer
-from verl import DataProto
-from verl.utils.dataset.rl_dataset import collate_fn
 
 from alphahebe.integrations.apollo.adapters import RolloutDataProtoAdapter
 from alphahebe.integrations.apollo.on_policy.rollout.execution import (
@@ -44,6 +42,9 @@ from alphahebe.integrations.apollo.on_policy.rollout.reasoning_consumer import (
 from alphahebe.integrations.apollo.on_policy.rollout.utils import filter_group_data
 from alphahebe.integrations.apollo.rollout_contract import LearningTrajectoryBatch, RolloutBatch
 from alphahebe.integrations.apollo.runtime import EnvironmentProvider
+
+if TYPE_CHECKING:
+    from verl import DataProto
 
 
 def _trajectory_success_metrics(
@@ -165,6 +166,9 @@ class TrajectoryCollector:
         Returns:
             DataProto: Collected and organized trajectory data
         """
+        from verl import DataProto
+        from verl.utils.dataset.rl_dataset import collate_fn
+
         batch_size = len(total_batch_list)
         trajectory_success = np.asarray(success["success_rate"]).reshape(-1)
         if len(trajectory_success) != batch_size:

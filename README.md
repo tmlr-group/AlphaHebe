@@ -48,6 +48,7 @@ git submodule update --init --recursive alphadiana
 conda create -n alphahebe python=3.12 -y
 conda activate alphahebe
 python -m pip install /path/to/reviewed/alphacore-0.1.0-py3-none-any.whl
+python -m pip install /path/to/reviewed/alphacore_cli-0.1.0-py3-none-any.whl
 python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
 python -m pip install -e '.[dev,diana]'
 ```
@@ -63,6 +64,20 @@ PyPI/Git install. See [package provenance](docs/package-provenance.md).
 For an existing clone, update the pinned submodule before reinstalling it.
 See [dependency boundaries](docs/integration.md) for upgrades and old
 `third_party/alphadiana` checkouts.
+
+The base Python API requires Core mechanisms but does not install a command
+application. User commands, including legacy `python -m alphahebe...` forwards,
+require the `cli` extra and the matching reviewed `alphacore-cli` artifact.
+The `dev` extra includes that dependency because command compatibility tests
+exercise the real application. For a complete approved wheelhouse containing
+the recorded Alpha artifacts and their third-party dependencies, install with:
+
+```bash
+python -m pip install --no-index --find-links /path/to/reviewed/wheelhouse 'alphahebe[cli,diana]'
+```
+
+Use the combination recorded in Apollo's compatibility document; version ranges
+express API compatibility and do not establish package provenance.
 
 Ordinary harness optimization does **not** require model-training engines or GPUs.
 The [Learning migration plan](docs/learning-migration.md) describes the owned verl
@@ -87,7 +102,9 @@ Its trusted Python subprocess path is not the isolated source sandbox below.
 
 This example runs **Codex sign-in + GPT-6-luna medium + Pi + Diana** on original
 square Circle Packing, with one source-level Meta-Harness iteration.
-It needs **no container, VM or local GPU**.
+It needs no local GPU. Native `runtime=process` requires Linux for reliable
+detached-process cleanup. On macOS, use an independently validated Linux runtime;
+the process adapter rejects the unsupported host rather than claiming isolation.
 
 ### 1. Prepare your runtime and login
 
