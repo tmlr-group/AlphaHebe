@@ -55,7 +55,7 @@ def _functions(path: Path) -> set[str]:
 def prepare_catalog(repository: Path, revision: str, task: str, output: Path) -> dict:
     """Validate original assets, then exclusively create one portable catalog."""
     from alphadiana.benchmarks.evox.catalog import validate_native_task
-    from alphadiana.benchmarks.evox_problems import _tree_digest, _verify_checkout
+    from alphadiana.benchmarks.evox_problems import source_tree_digest, verify_source_checkout
     from packaging.requirements import Requirement
 
     if task != _TASK:
@@ -66,7 +66,7 @@ def prepare_catalog(repository: Path, revision: str, task: str, output: Path) ->
         raise FileExistsError(f"Refusing to overwrite existing catalog: {output}")
     if output.is_relative_to(repository):
         raise ValueError("Catalog output must be outside the original SkyDiscover checkout")
-    repository, revision = _verify_checkout(repository, revision)
+    repository, revision = verify_source_checkout(repository, revision)
     task_root = repository / _TASK_PATH
     _check_tree(task_root, repository)
     seed = task_root / "initial_program.py"
@@ -106,7 +106,7 @@ def prepare_catalog(repository: Path, revision: str, task: str, output: Path) ->
         "evaluator_file": str(evaluator),
         "evaluator_sha256": _sha(evaluator),
         "evaluator_tree": str(task_root),
-        "evaluator_tree_sha256": _tree_digest(task_root),
+        "evaluator_tree_sha256": source_tree_digest(task_root),
         "official_config": str(configuration),
         "official_config_sha256": _sha(configuration),
         "dependency_requirements": sorted(requirements),

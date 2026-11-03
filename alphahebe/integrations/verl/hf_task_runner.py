@@ -103,3 +103,7 @@ class HFTaskRunner(BaseTaskRunner):
         self.role_worker_mapping[role] = ray.remote(actor_rollout_cls)
         self.mapping[role] = "global_pool"
         return actor_rollout_cls, ray_worker_group_cls
+
+
+# Legacy class spelling remains the same object for module compatibility.
+AlphaApolloHFTaskRunner = HFTaskRunner

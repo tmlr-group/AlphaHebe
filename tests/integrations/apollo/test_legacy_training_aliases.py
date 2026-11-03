@@ -1,0 +1,16 @@
+"""Legacy names resolve to the canonical provider objects, not copied classes."""
+
+from alphacore.inference import huggingface as core
+
+from alphahebe.integrations.apollo.on_policy import task_runner, trainer
+from alphahebe.integrations.verl import hf_rollout_worker, hf_task_runner
+
+
+def test_legacy_training_class_and_helper_names_are_exact_owner_aliases():
+    assert task_runner.AlphaApolloTaskRunner is task_runner.NativeTaskRunner
+    assert trainer.AlphaApolloRayPPOTrainer is trainer.NativeRayPPOTrainer
+    assert hf_task_runner.AlphaApolloHFTaskRunner is hf_task_runner.HFTaskRunner
+    assert hf_rollout_worker.AAHFRolloutWorker is hf_rollout_worker.HFRolloutWorker
+    assert hf_rollout_worker._Req is core._Req
+    assert hf_rollout_worker._first_eos_index is core._first_eos_index
+    assert hf_rollout_worker._load_checked is core._load_checked

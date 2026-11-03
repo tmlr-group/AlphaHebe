@@ -14,6 +14,9 @@ import sys as _sys
 
 import ray
 from alphacore.inference.huggingface import HFServerActor as CoreHFServerActor
+from alphacore.inference.huggingface import _first_eos_index as _first_eos_index
+from alphacore.inference.huggingface import _load_checked as _load_checked
+from alphacore.inference.huggingface import _Req as _Req
 from verl.single_controller.base.decorator import Dispatch, register
 from verl.workers.engine_workers import ActorRolloutRefWorker
 from verl.workers.rollout.base import BaseRollout
@@ -332,3 +335,7 @@ def ensure_hf_registered():
 
 
 ensure_hf_registered()
+
+
+# Legacy class spelling remains the same object for module compatibility.
+AAHFRolloutWorker = HFRolloutWorker
