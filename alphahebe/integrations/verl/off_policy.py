@@ -30,12 +30,54 @@ sample trajectories or replace Diana's sampler/evaluator.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 
 OFF_POLICY_TRAINING_API_VERSION = 1
 
 
+def normalize_training_namespace(config):
+    """Translate the two legacy training keys without modifying the caller's config."""
+    legacy = config.get("alphaapollo", {})
+    if not isinstance(legacy, Mapping):
+        return config
+    keys = tuple(key for key in ("off_policy_algo", "dpo") if key in legacy)
+    if not keys:
+        return config
+    from omegaconf import OmegaConf, open_dict, read_write
+
+    canonical = config.get("alphahebe", {})
+    if not isinstance(canonical, Mapping):
+        raise ValueError("alphahebe training configuration must be a mapping")
+    for key in keys:
+        if key in canonical and canonical[key] != legacy[key]:
+            raise ValueError(f"conflicting alphaapollo.{key} and alphahebe.{key}")
+    normalized = deepcopy(config)
+    if OmegaConf.is_config(normalized):
+        # Keep old interpolation references valid while the canonical namespace
+        # owns the values. Raw nodes and the caller's read-only/struct flags survive.
+        raw = OmegaConf.to_container(legacy, resolve=False)
+        with read_write(normalized), open_dict(normalized):
+            if "alphahebe" not in normalized:
+                normalized["alphahebe"] = {}
+            target = normalized["alphahebe"]
+            old = normalized["alphaapollo"]
+            with read_write(target), open_dict(target), read_write(old), open_dict(old):
+                for key in keys:
+                    if key not in target:
+                        target[key] = raw[key]
+                    old[key] = "${alphahebe." + key + "}"
+    else:
+        target = normalized.setdefault("alphahebe", {})
+        for key in keys:
+            if key not in target:
+                target[key] = normalized["alphaapollo"][key]
+            normalized["alphaapollo"][key] = target[key]
+    return normalized
+
+
 def main_entry(config):
     """Dispatch native optimizer updates; optional trainer imports stay at use."""
+    config = normalize_training_namespace(config)
     algorithm = str(config.get("alphahebe", {}).get("off_policy_algo", "sft"))
     if algorithm not in {"sft", "dpo"}:
         raise ValueError(f"Unsupported off-policy algorithm: {algorithm!r}")
