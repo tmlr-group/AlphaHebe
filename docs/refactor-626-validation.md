@@ -302,8 +302,9 @@ runs as passing; final candidate reruns are recorded separately.
 The API base stays independent of the command application. The `cli` extra
 explicitly selects Core CLI, and `dev` includes it because command compatibility
 is tested. CI installs Core and its CLI app from the same reviewed `f05c1dea`
-checkout. The authoritative release combination remains Apollo's compatibility
-record; an unpublished candidate checkout is not a claim of hosted CI success.
+checkout. The authoritative release combination belongs to AlphaCore's
+`docs/development/compatibility.md`; Apollo's former record is a redirect. An
+unpublished candidate checkout is not a claim of hosted CI success.
 
 
 ## Final frozen candidate acceptance
@@ -337,6 +338,6 @@ The [phase audit](validation/issue-626-final-phase-audit.md) recommends M2
 acceptance for Hebe's P0/P4/P5/P8/P9/P10 portions and names remaining M3 gates.
 Validation-only commits do not change any `alphahebe/` file or `pyproject.toml`;
 the frozen runtime wheel and Diana anchor remain valid. Final release source
-HEADs, exact artifacts and whole-combination rollback belong to the central
-Apollo compatibility record. No remote CI or scientific-quality result is
+HEADs, exact artifacts and whole-combination rollback belong to AlphaCore's
+`docs/development/compatibility.md`. No remote CI or scientific-quality result is
 implied by this local engineering acceptance.
