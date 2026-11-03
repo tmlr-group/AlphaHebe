@@ -46,8 +46,9 @@ lint and format checks passed. A clean environment containing only the three
 built Alpha wheels passed isolated import/ownership verification outside the
 checkout. Both a changed Diana file and a self-consistent forged RECORD were
 rejected; the installation was restored and reverified. A real interpreter probe
-also accepted a source invoker and the matching wheel worker. Real wheel-based
-evaluation and broader integration validation remain separate checks.
+also accepted a source invoker and the matching wheel worker. Two real installed-
+wheel checks subsequently passed: protected prompt evaluation/promotion and a
+separate interpreter probe. Broader integration validation remains a separate check.
 
 ## Shared immutable containers
 
@@ -58,3 +59,17 @@ one class. The class module changes to Core; the audit found no persisted
 FrozenMapping pickle or class-module consumer. JSON/wire schema identifiers,
 deepcopy/asdict behavior and custom leaf semantics remain unchanged. The
 consumer contract and owner-identity suite passed 146 tests without skips.
+
+## Diana measurement ownership
+
+Diana commit `834c0e6f45ec40810d1fc329c1bec1b2f654bd2f` owns measurement
+contracts, calibration, datasets, execution, scoring and their resources. Hebe
+consumes those types and retains only its development Observation projection at
+`integrations/diana/measurement_observation.py`. The seven provider test modules
+moved to Diana with their implementations; Hebe keeps consumer and optional-
+dependency boundary tests. Existing `alphahebe.*` wire schema identifiers stay
+unchanged. The submodule, packaged pin and trusted source/wheel anchor advance
+together to the reviewed provider commit. The consumer suite passed 19 tests
+without skips; exact committed-gitlink and worker validation follow the atomic
+pin commit. The measurement CLI is temporarily available from Diana pending the
+shared Core UI migration.

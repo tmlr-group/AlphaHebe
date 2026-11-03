@@ -11,15 +11,14 @@ Content-addressed solver references are retained for a future resolver but are
 marked unavailable here.  This adapter has no resolver and does not infer
 provenance or availability from a URI scheme.
 
-``alphahebe.improver`` is the #10 contract and is not imported at module load
-time.  This keeps the measurement package importable while #10 is an
-unmerged branch and makes the dependency failure explicit at the one function
-that needs it.
+The measurement provider and its contracts belong to Diana. This concrete
+Hebe adapter loads the improver observation contract only when projecting a
+development result; importing ordinary Hebe search does not load Diana.
 """
 
 from __future__ import annotations
 
-from alphahebe.integrations.diana.measurement.contracts import (
+from alphadiana.measurement.contracts import (
     MEASUREMENT_SCOPES,
     JudgmentRequest,
     JudgmentResult,

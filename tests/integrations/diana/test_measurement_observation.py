@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("alphahebe.improver")
 
-from alphahebe.integrations.diana.measurement.contracts import (
+from alphadiana.measurement.contracts import (
     JudgeIdentity,
     JudgmentRequest,
     MeasurementUsage,
@@ -17,7 +17,8 @@ from alphahebe.integrations.diana.measurement.contracts import (
     invalid_judgment,
     parse_judgment_output,
 )
-from alphahebe.integrations.diana.measurement.observation import project_observation
+
+from alphahebe.integrations.diana.measurement_observation import project_observation
 
 
 def _request(
