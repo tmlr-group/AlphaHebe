@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe.runs.errors import RunPersistenceError
 
 
 class SearchJournal:
@@ -37,7 +38,10 @@ class SearchJournal:
             self._save()
 
     def _save(self):
-        write_json(self.path, {"state": self.state, "digest": digest(self.state)})
+        try:
+            write_json(self.path, {"state": self.state, "digest": digest(self.state)})
+        except OSError as error:
+            raise RunPersistenceError(str(error)) from error
 
     def call(
         self,
