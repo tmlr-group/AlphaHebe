@@ -1,5 +1,5 @@
 {
-  "commit": "9095dcfad83d3a8153b36467ceda664b2dec70f7",
+  "commit": "9a27efe6a9e9f0cc54803bf95ad3bc0b20b81274",
   "package": "alphadiana",
   "schema": "alphahebe.diana-provenance.v1",
   "source_files": {
@@ -278,7 +278,7 @@
     "harness/_internal/capture_records.py": "0738208ed86c76747733cd0227dd629af91ec9c4103325dcb8cf2356b802997c",
     "harness/_internal/container_agent_runtime.py": "7ecbe2e3dcd17c1d6f7fded17b7dcb9b8e09820d756ac90fa3d1b8d77f82e13f",
     "harness/_internal/deploy/Containerfile": "27733f6de5f975f39c1f400f5583bba0770d88405c4421a5e6ab696bc998115e",
-    "harness/_internal/deploy/bridge.py": "f4cf5522cf0df50477c6b13a0f49c29488ba665fae9b4dff3a89ff0ef0c6e46a",
+    "harness/_internal/deploy/bridge.py": "c875b6cd0dd88858e5abeb160b4d03091cd01193eb183cc9c627c364d53bbe2a",
     "harness/_internal/deploy/package-lock.json": "342a82e25721e56bd3abdefc01af1dd082cc3c5f6e55686bc5624bfaf6ed9867",
     "harness/_internal/deploy/package.json": "a9c01216aebdbce24002c3beeb60353ac1c353a6fd1c5bc5496993fd51731945",
     "harness/_internal/deploy/requirements.in": "8f14f44e4c74d7e696e6b33f6b05f0bc9cdb9d86ed3004a0cb061a72a9d5367d",
@@ -1137,7 +1137,7 @@
     "harness/_internal/capture_records.py": "0738208ed86c76747733cd0227dd629af91ec9c4103325dcb8cf2356b802997c",
     "harness/_internal/container_agent_runtime.py": "7ecbe2e3dcd17c1d6f7fded17b7dcb9b8e09820d756ac90fa3d1b8d77f82e13f",
     "harness/_internal/deploy/Containerfile": "27733f6de5f975f39c1f400f5583bba0770d88405c4421a5e6ab696bc998115e",
-    "harness/_internal/deploy/bridge.py": "f4cf5522cf0df50477c6b13a0f49c29488ba665fae9b4dff3a89ff0ef0c6e46a",
+    "harness/_internal/deploy/bridge.py": "c875b6cd0dd88858e5abeb160b4d03091cd01193eb183cc9c627c364d53bbe2a",
     "harness/_internal/deploy/package-lock.json": "342a82e25721e56bd3abdefc01af1dd082cc3c5f6e55686bc5624bfaf6ed9867",
     "harness/_internal/deploy/package.json": "a9c01216aebdbce24002c3beeb60353ac1c353a6fd1c5bc5496993fd51731945",
     "harness/_internal/deploy/requirements.in": "8f14f44e4c74d7e696e6b33f6b05f0bc9cdb9d86ed3004a0cb061a72a9d5367d",
