@@ -11,11 +11,11 @@ from pathlib import Path
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.improver.session import ToolClient, TurnResult
 from alphahebe.integrations.improver_pi.runner import SYSTEM_PROMPT
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.optimizer.contracts import OptimizerTool
 from alphahebe.runs.search_journal import SearchJournal
+from alphahebe.search.decision import ToolClient, TurnResult
 
 
 def _schema(properties=None, required=()):
@@ -28,13 +28,79 @@ def _schema(properties=None, required=()):
 
 
 _STRING = {"type": "string"}
+_COUNT = {"type": "integer", "minimum": 0}
+_PLAN = _schema(
+    {
+        "parent_version_id": {**_STRING, "description": "Exact target_version_id from observe."},
+        "action": {"type": "string", "enum": ["improve_model", "improve_harness"]},
+        "rationale": _STRING,
+        "evidence_refs": {"type": "array", "items": _STRING},
+        "method": {**_STRING, "description": "An available method returned by capabilities."},
+        "configuration": {
+            "type": "object",
+            "description": "Fully resolved fields required by this method's configuration_schema.",
+            "additionalProperties": True,
+        },
+        "budget": _schema(
+            {
+                "improver_calls": _COUNT,
+                "wall_seconds": {"type": "number", "exclusiveMinimum": 0},
+                "diagnostics": _COUNT,
+                "target_measurements": _COUNT,
+                "optimizer_calls": _COUNT,
+                "training_steps": {"type": ["integer", "null"], "minimum": 0},
+            },
+            ("improver_calls", "wall_seconds"),
+        ),
+        "validation": _schema(
+            {
+                "measurement": {
+                    **_STRING,
+                    "description": "A permitted measurement from observe.",
+                },
+                "criteria": {"type": "object", "additionalProperties": True},
+            },
+            ("measurement",),
+        ),
+        "data_refs": {
+            "type": "array",
+            "items": _schema(
+                {"ref": _STRING, "kind": _STRING, "detail": {"type": ["string", "null"]}},
+                ("ref", "kind"),
+            ),
+        },
+    },
+    (
+        "parent_version_id",
+        "action",
+        "rationale",
+        "method",
+        "configuration",
+        "budget",
+        "validation",
+    ),
+)
+_SUBMIT = {
+    **_schema(
+        {
+            "plan": _PLAN,
+            "plan_json": {
+                **_STRING,
+                "description": "Legacy alternative: serialize the same flat plan object once.",
+            },
+        }
+    ),
+    "oneOf": [{"required": ["plan"]}, {"required": ["plan_json"]}],
+}
 _TOOLS = (
     ("observe", "Read current authorized measurements and evidence references.", _schema()),
     ("capabilities", "Read available methods and their exact prerequisites.", _schema()),
     (
         "submit",
-        "Submit one complete improvement plan as a JSON object string. The backend owns admission.",
-        _schema({"plan_json": _STRING}, ("plan_json",)),
+        "Submit one complete ImprovementPlan in plan. Its fields are flat: do not nest another "
+        "plan or decision inside it. Use only observed references and available capabilities. "
+        "The backend validates the plan and owns admission; this tool supplies no missing fields.",
+        _SUBMIT,
     ),
     (
         "status",
@@ -116,6 +182,15 @@ class PiSdkRuntime:
             "timeout_seconds": self.timeout_seconds,
             "status_wait_seconds": self.status_wait_seconds,
             "poll_interval": self.poll_interval,
+            "tools": [
+                {
+                    "name": name,
+                    "description": description,
+                    "parameters": schema,
+                    **({"strict_arguments": True} if name == "submit" else {}),
+                }
+                for name, description, schema in _TOOLS
+            ],
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with FileLease.acquire(self.path.with_suffix(".lock")):
@@ -148,7 +223,14 @@ class PiSdkRuntime:
                 calls.append({"name": name, "arguments": arguments, "status_polls": 0})
                 try:
                     if name == "submit":
-                        arguments = _object(arguments["plan_json"])
+                        if not isinstance(arguments, dict):
+                            raise ValueError("Submit arguments must be an object")
+                        if set(arguments) == {"plan"} and isinstance(arguments["plan"], dict):
+                            arguments = arguments["plan"]
+                        elif set(arguments) == {"plan_json"}:
+                            arguments = _object(arguments["plan_json"])
+                        else:
+                            raise ValueError("Supply exactly one plan object or legacy plan_json")
                     elif name == "diagnose":
                         arguments = {
                             "operation": arguments["operation"],
@@ -179,7 +261,13 @@ class PiSdkRuntime:
                     raise
 
             registered = [
-                OptimizerTool(name, description, schema, lambda args, n=name: invoke(n, args))
+                OptimizerTool(
+                    name,
+                    description,
+                    schema,
+                    lambda args, n=name: invoke(n, args),
+                    strict_arguments=name == "submit",
+                )
                 for name, description, schema in _TOOLS
             ]
 

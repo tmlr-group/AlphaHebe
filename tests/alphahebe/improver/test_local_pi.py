@@ -65,6 +65,7 @@ def runtime(tmp_path, execute, **options):
         ("observe", {}, {}),
         ("capabilities", {}, {}),
         ("submit", {"plan_json": '{"action":"improve_harness"}'}, {"action": "improve_harness"}),
+        ("submit", {"plan": {"action": "improve_harness"}}, {"action": "improve_harness"}),
         ("status", {"job_id": "same"}, {"job_id": "same"}),
         ("cancel", {"job_id": "same"}, {"job_id": "same"}),
         (
@@ -212,6 +213,88 @@ def test_malformed_model_json_is_structured_error_without_dispatch(tmp_path):
     client = Client()
     runner.run_turn("Decide", client, {})
     assert client.calls == [("observe", {})]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [None, [], {}, {"plan": []}, {"plan": {}, "plan_json": "{}"}, {"plan": {}, "extra": 1}],
+)
+def test_ambiguous_or_nonobject_plan_is_refused_before_dispatch(tmp_path, arguments):
+    client = Client()
+
+    def execute(tools, emit):
+        assert tools["submit"](arguments)["error"]["kind"] == "invalid_arguments"
+
+    runner, _ = runtime(tmp_path, execute)
+    runner.run_turn("Decide from evidence", client, {})
+    assert client.calls == []
+
+
+def test_structured_and_legacy_plans_reach_same_real_contract_without_autofill(tmp_path):
+    from alphahebe.control.improvement.tools import ToolError, _plan_from_arguments
+
+    plan = {
+        "parent_version_id": "observed-version",
+        "action": "improve_harness",
+        "rationale": "Measured objective permits a bounded comparison.",
+        "evidence_refs": ["observed-version"],
+        "method": "declared-method",
+        "configuration": {"seed": 0, "timeout_seconds": 60},
+        "budget": {"improver_calls": 1, "wall_seconds": 60, "optimizer_calls": 1},
+        "validation": {"measurement": "objective", "criteria": {"direction": "minimize"}},
+    }
+    admitted = []
+
+    def call(name, arguments):
+        assert name == "submit"
+        try:
+            value = _plan_from_arguments(arguments)
+        except ToolError as error:
+            return {"error": {"message": str(error)}}
+        admitted.append(value)
+        return {"request_digest": value.request_digest}
+
+    def execute(tools, emit):
+        first = tools["submit"]({"plan": plan})
+        assert first == tools["submit"]({"plan_json": json.dumps(plan)})
+        missing = {key: value for key, value in plan.items() if key != "budget"}
+        assert "error" in tools["submit"]({"plan": missing})
+        # A decision wrapped around a nested plan is not repaired into a job.
+        assert "error" in tools["submit"]({"plan": {"action": "improve_harness", "plan": plan}})
+
+    runner, _ = runtime(tmp_path, execute)
+    runner.run_turn("Choose using the declared capabilities", SimpleNamespace(call=call), {})
+    assert len(admitted) == 2 and admitted[0] == admitted[1]
+    assert dict(admitted[0].configuration) == plan["configuration"]
+    assert admitted[0].parent_version_id == plan["parent_version_id"]
+
+
+def test_session_identity_retains_the_actual_tool_contracts(tmp_path):
+    class RecordingSession(Session):
+        def run(self, prompt, **kwargs):
+            self.offered = [
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                    **({"strict_arguments": True} if t.strict_arguments else {}),
+                }
+                for t in kwargs["tools"]
+            ]
+            return super().run(prompt, **kwargs)
+
+    session = RecordingSession(lambda *args: None)
+    runner = PiSdkRuntime(
+        PiOptimizerConfig(provider="fixture", model="fixture", api_key_env="LOCAL_TEST_KEY"),
+        tmp_path / "turn.json",
+        _session=session,
+    )
+    runner.run_turn("Decide", Client(), {})
+    saved = json.loads((tmp_path / "turn.json").read_text())["state"]
+    assert saved["identity"]["tools"] == session.offered
+    assert [tool["name"] for tool in session.offered if tool.get("strict_arguments")] == [
+        "submit"
+    ]
 
 
 def test_lease_refuses_concurrent_session_before_model(tmp_path):

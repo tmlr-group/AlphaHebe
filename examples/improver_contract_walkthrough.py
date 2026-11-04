@@ -30,8 +30,8 @@ from alphahebe.improver import (
     ValidationPlan,
 )
 from alphahebe.improver.serialization import dumps
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost
 
 SFT_REQUIRED_KEYS = (

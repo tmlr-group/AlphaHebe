@@ -310,6 +310,7 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monke
 
     from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
 
+    from alphahebe.integrations.diana import execution as execution_module
     from alphahebe.integrations.source import SourceTree
 
     revision = "c" * 40
@@ -351,22 +352,24 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monke
                     seen.set()
                     return
 
-    original_wait = subprocess.Popen.wait
+    original_run = execution_module.run_process_group
 
-    def expire_after_container_exists(process, timeout=None):
-        if (
-            timeout is not None
-            and 0 < timeout <= 240
-            and isinstance(process.args, list)
-            and "alphahebe.integrations.diana.worker" in process.args
-        ):
+    def expire_after_container_exists(args, **kwargs):
+        timeout = kwargs["timeout"]
+        assert timeout is not None and 0 < timeout <= 240
+        assert "alphahebe.integrations.diana.worker" in args
+        original_record = kwargs["on_spawn"]
+
+        def expire(pid):
+            original_record(pid)
             # Exercise the actual parent timeout cleanup, without conflating a
             # slow cold import with the container-lifecycle behavior under test.
             assert seen.wait(180), "Worker never created an owned container"
-            raise subprocess.TimeoutExpired(process.args, timeout)
-        return original_wait(process, timeout=timeout)
+            raise subprocess.TimeoutExpired(args, timeout)
 
-    monkeypatch.setattr(subprocess.Popen, "wait", expire_after_container_exists)
+        return original_run(args, **{**kwargs, "on_spawn": expire})
+
+    monkeypatch.setattr(execution_module, "run_process_group", expire_after_container_exists)
     observer = threading.Thread(target=watch)
     observer.start()
     try:

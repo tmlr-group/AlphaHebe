@@ -15,7 +15,7 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
     """Check actual trainer imports and CUDA-extension ABI before paid sampling."""
     modules = {
         "sft": "verl.trainer.sft_trainer",
-        "grpo": "alphahebe.integrations.verl.grpo_runner",
+        "grpo": "alphahebe.backends.verl.grpo_runner",
     }
     if algorithm not in modules:
         raise ValueError("unsupported training algorithm")

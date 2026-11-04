@@ -1,6 +1,6 @@
 // Trusted IPC adapter. All optimization actions are Python controller tools.
 import { createHash } from "node:crypto";
-import { findPackageJSON } from "node:module";
+import { createRequire, findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
@@ -45,6 +45,12 @@ try {
   const aiManifest = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(config.sdk_path, "dist/index.js")));
   if (!aiManifest) throw new Error("Pinned Pi model runtime dependency is unavailable");
   const { validateToolArguments } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
+  let Compile;
+  if (config.tools.some((tool) => tool.strict_arguments === true)) {
+    // Resolve the validator through the pinned SDK, never an ambient package.
+    const require = createRequire(pathToFileURL(aiManifest));
+    ({ Compile } = await import(pathToFileURL(require.resolve("typebox/compile")).href));
+  }
   const skillIdentities = config.skills.map((skill) => {
     const digest = createHash("sha256").update(skill.instructions).digest("hex");
     if (digest !== skill.sha256) throw new Error("Skill content digest mismatch");
@@ -70,20 +76,29 @@ try {
   };
   let completedToolCalls = 0;
   let failedToolCall = false;
-  const customTools = config.tools.map((tool) => ({
-    ...tool,
-    label: tool.name,
-    execute: async (id, args) => {
-      const result = await new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        emit({ type: "tool_call", id, name: tool.name, arguments: args });
-      });
-      // Only an acknowledged controller operation counts, never assistant text
-      // or an attempted tool call whose handler failed.
-      completedToolCalls += 1;
-      return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
-    },
-  }));
+  const customTools = config.tools.map((tool) => {
+    const validator = tool.strict_arguments === true ? Compile(tool.parameters) : null;
+    return {
+      ...tool,
+      label: tool.name,
+      ...(validator ? { prepareArguments: (args) => {
+        // The SDK converts booleans/strings/nulls before ordinary validation.
+        // Opted-in contracts must refuse the raw input before that conversion.
+        if (!validator.Check(args)) throw new Error(`Raw arguments for ${tool.name} do not match its schema`);
+        return args;
+      } } : {}),
+      execute: async (id, args) => {
+        const result = await new Promise((resolve, reject) => {
+          pending.set(id, { resolve, reject });
+          emit({ type: "tool_call", id, name: tool.name, arguments: args });
+        });
+        // Only an acknowledged controller operation counts, never assistant text
+        // or an attempted tool call whose handler failed.
+        completedToolCalls += 1;
+        return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
+      },
+    };
+  });
   // SDK adds cwd to the model's system prompt. It is a logical context label;
   // all actual process and credential paths remain in the isolated workspace.
   const contextCwd = config.durable ? "/alphahebe-controlled-context" : config.workspace;
@@ -213,7 +228,9 @@ try {
         if (answered.has(call.id)) continue;
         const tool = session.agent.state.tools.find((item) => item.name === call.name);
         if (!tool) throw new Error("Saved tool call is not authorized");
-        const args = validateToolArguments(tool, call);
+        const preparedCall = tool.prepareArguments
+          ? { ...call, arguments: tool.prepareArguments(call.arguments) } : call;
+        const args = validateToolArguments(tool, preparedCall);
         const result = await tool.execute(call.id, args);
         const toolResult = {
           role: "toolResult", toolCallId: call.id, toolName: call.name,

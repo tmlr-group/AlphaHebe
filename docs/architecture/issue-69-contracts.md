@@ -178,3 +178,26 @@ server execution. Require changed parameters and an attributable full export
 loaded in a fresh consumer with Apollo/Diana absent. This proves update/reload
 mechanics only; additional affected algorithms and native/distributed rows remain
 required. Do not add a CPU/MPS trainer to substitute for S10 evidence.
+
+
+## SFT/GRPO ownership and compatibility
+
+Whole-trajectory SFT selection is owned by `model_opt_methods.sft.selection`.
+GRPO episode advantage projection and strict update evidence are owned by
+`model_opt_methods.grpo`. These modules import no trainer or business provider
+until an operation actually needs its optional numerical dependencies. Native
+verl execution, process jobs, export and rollout integration live in
+`backends.verl`. This is an ownership separation, not a new CPU/MPS trainer or
+a changed loss, grouping rule, checkpoint policy or optimizer continuation API.
+
+Diana collection and native/OpenCode sampling remain explicitly selected adapters
+under `integrations.diana.training`; the backend does not claim independent
+Diana-backed training. The optional Apollo `native_runtime` API is separate.
+
+Supported historical leaf imports resolve to the exact canonical module objects,
+including existing pickles and monkeypatch boundaries. Historical `-m` commands
+retain the same argv, signal handler and entry function. Internal subprocess
+selectors use the new backend owner. Hydra callers must use the explicit
+`alphahebe.integrations.verl.configs` resource package; deriving recipes from an
+implementation module's `__file__` is unsupported. All four YAML recipes and the
+reviewed Diana/verl pins remain unchanged by this slice.

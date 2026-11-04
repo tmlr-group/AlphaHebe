@@ -11,20 +11,20 @@ from urllib.parse import urlsplit
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.improver.contracts import (
+from alphahebe.control.improvement.contracts import (
     ExecutionReference,
     ImprovementBudget,
     Observation,
     TrajectoryReference,
 )
-from alphahebe.improver.session import ImproverCampaign
-from alphahebe.improver.tools import ImproverToolBackend
+from alphahebe.control.improvement.tools import ImproverToolBackend
 from alphahebe.integrations.improver_pi.local import PiSdkRuntime
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.workflows._internal.publication import parent_configuration
 from alphahebe.workflows.adaptive import NumericImprovementJobs
+from alphahebe.workflows.improvement import ImproverCampaign
 from alphahebe.workflows.jobs import NumericJobs
 from alphahebe.workflows.numeric import executor, fixed_recipe
 

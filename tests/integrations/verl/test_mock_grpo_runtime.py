@@ -64,9 +64,9 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
     from verl.utils import tensordict_utils as tu
     from verl.workers.rollout.replica import TokenOutput
 
-    package = importlib.import_module("alphahebe.integrations.verl")
+    package = importlib.import_module("alphahebe.backends.verl")
     rollout_package = importlib.import_module("verl.workers.rollout")
-    runner_name = "alphahebe.integrations.verl.grpo_runner"
+    runner_name = "alphahebe.backends.verl.grpo_runner"
     gpu_name = "verl.workers.rollout.vllm_rollout"
     old_runner = sys.modules.get(runner_name, _MISSING)
     old_runner_attribute = getattr(package, "grpo_runner", _MISSING)
@@ -215,7 +215,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
             patch.setattr(package, "grpo_runner", None, raising=False)
             runner = importlib.import_module(runner_name)
             assert Path(runner.__file__).resolve().is_relative_to(Path(__file__).parents[3])
-            from alphahebe.integrations.verl.diana_sampling import sample_with_diana
+            from alphahebe.integrations.diana.training.sampling import sample_with_diana
 
             def remote(*targets, **resources):
                 if targets:
@@ -358,17 +358,20 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
 
             from transformers import AutoTokenizer
 
-            verified_runtime = grpo.verify_runtime
-
             def load_tokenizer(directory, *, local_files_only, trust_remote_code):
                 assert directory == baseline.verify()
                 assert local_files_only is True and trust_remote_code is False
                 return Tokenizer()
 
             def mock_identity():
+                state.events.append("mock.source_admission")
                 return {
-                    **verified_runtime(),
-                    "test_validation": {"mode": "mock", "gpu_workers": False, "real_model": False},
+                    "test_validation": {
+                        "mode": "mock",
+                        "source_admission": False,
+                        "gpu_workers": False,
+                        "real_model": False,
+                    },
                 }
 
             patch.setattr(grpo, "verify_runtime", mock_identity)
@@ -430,6 +433,8 @@ def test_two_round_grpo_request_uses_real_diana_contracts_and_publishes_checkpoi
     final.verify()
     assert result["completed_steps"] == 2 and result["status"] == "complete"
     assert result["runtime"]["test_validation"]["mode"] == "mock"
+    assert result["runtime"]["test_validation"]["source_admission"] is False
+    assert "mock.source_admission" in state.events
     assert (
         len(
             {
