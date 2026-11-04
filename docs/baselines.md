@@ -160,7 +160,8 @@ silent re-execution.
 
 The entrypoint and the `configs/baselines/` examples live in the repository
 checkout; they are not part of the installed wheel. Run `scripts/run_baseline.py`
-from a checkout with the pinned AlphaDiana submodule present.
+from the matching Hebe checkout with the approved Diana wheel installed. The
+provider must pass Hebe's pin/anchor verification; no Diana submodule is required.
 
 ## Current limitations
 
@@ -208,8 +209,8 @@ benchmark results. DeepSeek arms reject generic or Pi sampling substitutions.
 Diana owns the actual DeepSeek tool loop and token capture. Hebe binds the
 checkpoint/live policy, validates native harness identity and owns promotion;
 Hebe/verl only updates weights. The native bridge must be rebuilt from the
-pinned Diana checkout: training turns reasoning off explicitly, while ordinary
-evaluation keeps its existing behavior. Only non-thinking text trajectories are
+trusted standalone Diana checkout at the reviewed pin: training turns reasoning
+off explicitly, while ordinary evaluation keeps its existing behavior. Only non-thinking text trajectories are
 supported; partial episodes and changed tool-call histories cannot train.
 
 Shared Hebe native lifecycle primitives live in
@@ -339,18 +340,21 @@ with the pinned verl checkout. Official verl requires Transformers
 Install a FlashAttention build matching Torch, then check the dependency resolver
 and actual trainer imports before sampling. See the pinned engine's installation guide and its V0 task-runner interface.
 
-When installing the pinned Diana and verl checkouts from the Hebe repository,
-use setuptools' path-based editable mode so the enclosing submodule directories
-cannot shadow the installed packages as namespace packages:
+Install the approved Hebe and Diana wheels into the isolated trainer environment
+using the [package installation procedure](../README.md#install). The external
+verl source pin remains under `third_party/verl`; install that engine separately
+with path-based editable mode so its enclosing directory cannot shadow the
+installed package:
 
 ```bash
-python -m pip install --config-settings editable_mode=compat \
-  -e ./alphadiana -e ./third_party/verl
+git submodule update --init --depth 1 third_party/verl
+python -m pip install --config-settings editable_mode=compat -e ./third_party/verl
 python -m pip check
 ```
 
-Install the Hebe wheel into that trainer environment, and verify its imports and
-pin metadata outside the source checkout as well as through the standard CLI.
+Verify the installed Alpha artifacts against the approved combination again after
+provisioning the trainer dependencies. Check imports and pin metadata outside the
+source checkout as well as through the standard CLI.
 
 Both SFT and native GRPO initialize the model in FP32 so Qwen's RoPE buffers
 are not rounded by an early whole-model cast. This increases initialization

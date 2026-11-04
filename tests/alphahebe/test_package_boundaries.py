@@ -37,14 +37,10 @@ from alphahebe.integrations.apollo.training import run_native_training
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
 
-def test_diana_submodule_is_declared_at_repository_root() -> None:
+def test_only_the_external_training_engine_uses_a_source_submodule() -> None:
     modules = configparser.ConfigParser()
     modules.read(_REPOSITORY_ROOT / ".gitmodules")
-    assert set(modules.sections()) == {'submodule "alphadiana"', 'submodule "third_party/verl"'}
-    assert modules['submodule "alphadiana"']["path"] == "alphadiana"
-    assert modules['submodule "alphadiana"']["url"] == (
-        "https://example.invalid/private-reference"
-    )
+    assert set(modules.sections()) == {'submodule "third_party/verl"'}
     assert modules['submodule "third_party/verl"']["path"] == "third_party/verl"
     assert modules['submodule "third_party/verl"']["url"] == (
         "https://github.com/verl-project/verl.git"

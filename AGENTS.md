@@ -6,20 +6,22 @@ Use the seven shared development entry points in [SKILLS.md](SKILLS.md).
 They forward to the exact AlphaCore bundle in `.agents/core-skills.json`.
 Read the selected full workflow and required references while applying Hebe's
 own instructions, GitHub target, contracts and validation commands. Loading
-these development instructions does not initialize the Diana runtime submodule
-or change its pin. Runtime integration still requires its verified provenance.
+these development instructions does not install the Diana runtime or change its
+reviewed pin. Runtime integration still requires its verified provenance.
 This relocation does not adopt Apollo's policy in Hebe.
 
 ## Architecture and validation
 
 AlphaHebe owns optimization, artifact mutation, promotion control and durable
-history. AlphaDiana provides harness execution and evaluation through the pinned
-Git submodule at `alphadiana/` in the repository root.
+history. AlphaDiana provides harness execution and evaluation through an optional,
+independently installed package. The approved combination, packaged pin and trusted
+file anchor bind the provider; no first-party source submodule is required.
 
 - Keep target-specific imports at the integration boundary; core methods,
   artifacts, search, control, evidence and runs remain provider-neutral.
-- Do not edit the AlphaDiana submodule or change its pin as an incidental fix.
-  An upstream change needs explicit authority and a published upstream commit.
+- Do not change the AlphaDiana pin or trusted anchor as an incidental fix.
+  An upstream change needs explicit authority, a published upstream commit and
+  reviewed matching artifacts. Keep provider imports on Diana's public ports.
 - Preserve protected evaluation boundaries, source-workspace isolation, artifact
   digests, lineage and replay identity.
 - Model-training engines belong to optional, isolated integrations (`verl`,
@@ -36,7 +38,8 @@ Git submodule at `alphadiana/` in the repository root.
 - Run focused tests, then the full suite and `ruff check alphahebe tests
   examples scripts` plus `ruff format --check alphahebe tests examples
   scripts`. Report missing checks honestly.
-- Check fresh installation and exact submodule provenance before claiming ready.
+- Check fresh independent-wheel installation and exact provider provenance before
+  claiming ready; preserve source/wheel drift and worker-identity rejection.
 - Acceptance is based on actual self-tests of the final commit, including relevant
   integration and clean-install/runtime checks; GitHub CI completion is not a
   delivery gate. Report failures and skips honestly. Keep CI enabled and report

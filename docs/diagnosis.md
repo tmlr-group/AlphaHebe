@@ -1,15 +1,10 @@
 # Optional diagnosis-guided optimization
 
-Install the pinned Diana checkout and optional dependencies:
-
-```bash
-git submodule update --init alphadiana
-python -m pip install --config-settings editable_mode=compat -e ./alphadiana -e '.[diana,gepa,adamast]'
-```
-
-Path-based editable installation avoids the enclosing submodule directory
-shadowing the actual Diana package. Core Hebe imports require neither AdaMAST
-nor Apollo. The provider checks the installed AdaMAST version before use.
+Use the [approved independent-wheel installation](../README.md#install) with
+`cli`, `diana`, `gepa` and `adamast` in the selected dependency profile. Provision
+the ordinary optional dependencies separately, then verify the recorded Alpha
+wheels; no Diana source checkout is needed. Core Hebe imports require neither
+AdaMAST nor Apollo. The provider checks the installed AdaMAST version before use.
 
 Add this block to `optimizer` in an existing
 `python -m alphahebe.integrations.diana.optimize` configuration:
