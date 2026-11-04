@@ -19,10 +19,10 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
 from alphahebe.integrations.verl.export_precision import preserve_export_precision
 from alphahebe.integrations.verl.lora_export import export_lora_checkpoint
-from alphahebe.integrations.verl.provenance import preflight_training, verify_runtime
 from alphahebe.search.model.selection import SFTDataset
 
 
@@ -120,7 +120,7 @@ def run_request(request: dict) -> dict:
     from hydra import compose, initialize_config_module
     from omegaconf import OmegaConf
 
-    from alphahebe.integrations.verl.off_policy import main_entry
+    from alphahebe.backends.verl.off_policy import main_entry
 
     with initialize_config_module(
         config_module="alphahebe.integrations.verl.configs", version_base=None

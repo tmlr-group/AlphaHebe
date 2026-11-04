@@ -4,10 +4,13 @@ This S2 contract draft is grounded in the frozen
 [baseline ledger](../development/issue-69-baseline.md). It specifies the next
 bounded changes; types and operations described as proposed do not exist yet.
 Broad module moves follow these contract tests and producer/consumer agreement.
+This is the frozen S2 design record. The linked baseline ledger records completed
+increments, including generic provenance and the later DPO/backend separation;
+historical problem statements below describe the original baseline.
 
 ## Three independent identities
 
-The current `integrations.verl.provenance.verify_runtime()` correctly verifies
+The baseline `integrations.verl.provenance.verify_runtime()` correctly verifies
 the actual clean pinned verl checkout, but calls Diana's
 `implementation_identity()` for Hebe identity. That helper requires metadata for
 `openai`, `httpx`, `datasets`, `scipy` and `pyyaml`. Merely importing no Diana package

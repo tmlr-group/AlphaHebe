@@ -446,3 +446,66 @@ Ruff check and format validation passed for all 583 Python files. Independent
 review accepted the five changed source/test/skill files. Fresh installed
 acceptance and one explicitly admitted revised local model profile remain pending;
 this feedback correction alone makes no model-competence claim.
+
+
+### DPO method and verl backend ownership
+
+The offline preference objective and reference-data contract now live in
+`model_opt_methods.dpo`. Native loss adaptation, dataset/collation, trainer
+allocation, namespace normalization and pinned-source admission live in
+`backends.verl`. The four supported historical `integrations.verl` leaves resolve
+to the exact canonical module objects; historical class/function pickle lookup
+continues to resolve. The cold package/dispatch/provenance imports do not import
+Torch, verl, Ray, Diana or Apollo. Selecting the tensor objective requires Torch
+but does not import or allocate verl. No objective, reference-cache schema,
+validation order, distributed lifecycle or source-admission rule changes.
+
+All original top-level functions/classes in the four split modules have exactly
+one equal AST implementation after qualified import-owner substitution. The
+static receipt is `hebe-69/dpo-owner-parity.json`, SHA-256
+`f3e34247e5d0be93dcf5204d537b3d307651f55f86c2eaa6f7f50ad8178e39ca`.
+The verl pin moved to packaged `backends.verl/pin.json` with identical bytes.
+The existing `integrations.verl.configs` resource package is retained deliberately;
+its DPO custom dataset selector now names the canonical backend. Code must use
+that resource package rather than guessing a config directory beside the moved
+Python module.
+
+The Python 3.10 profile with the actual pinned verl dependencies passed **149
+cases, zero skips**, in 12.40 seconds. Its existing dependencies were read-only,
+and the current Hebe source origin was explicitly asserted. This is source CPU
+validation, not an installed-wheel or CUDA-update claim. The first run retained
+148 passes and one test-fixture error: it guessed config resources beside the
+old module path. The corrected fixture uses the supported Hydra package resource.
+The final Python 3.13 profile passed **107 cases with eight explicit skips** in
+21.63 seconds. That environment has Torch but not the pinned verl package/config;
+its skips cover dataset/pair batching, the mocked native runtime, two ownership
+cases, native composition and two exact config comparisons. The corresponding
+3.10 selection covers the native dataset, mock-runtime and ownership contracts;
+the exact two configuration comparisons passed separately on Python 3.10 in
+2.91 seconds against the final resource-reader bytes, receipt
+`hebe-69/20261104T134205618439Z-dpo-final-resource-config310`.
+
+Final receipts are `hebe-69/20261104T133358798677Z-dpo-ownership-cpu310-final`
+(fingerprint `7652b66e2fbf4363cbb1e5d1f0651c778f7f187e69b9957112fbf91eff549e08`)
+and `hebe-69/20261104T133516733608Z-dpo-ownership-cpu313`
+(fingerprint `e7b581de48c71df3ab80553d39322e7f2cd4dd0b9a353ab49b14bbe2f4953f6a`).
+The latter includes the final resource-reader correction and import ordering.
+Final full-profile and installed-wheel resource checks remain required; native
+GPU weight updates and checkpoint reload remain S10 work.
+
+The immediate Core CLI contract is unchanged except for the new canonical
+import: `alphahebe.backends.verl.off_policy`,
+`OFF_POLICY_TRAINING_API_VERSION == 1`, `main_entry(config)`. Both old and new
+module commands forward to Core's CLI. Hydra still uses
+`pkg://alphahebe.integrations.verl.configs`; no consumer should infer resources
+from `off_policy.__file__`. Other HF/SFT/GRPO and Megatron callers remain supported
+at their existing paths until their separately reviewed ownership slices and the
+versioned improvement-service client migration. This slice does not claim that
+all training backends or the S4–S10 issue exits are complete.
+
+An initial static wrapper invocation contained an invalid placeholder command and
+failed before running a checker (`20261104T134137988280Z-dpo-ownership-final-static`).
+It is retained as a preparation error and is not validation evidence.
+The corrected static receipt `20261104T134244935490Z-dpo-ownership-final-static-v2`
+passed Ruff check, format validation for 594 Python files, whitespace validation
+and the unchanged function/class ownership proof.

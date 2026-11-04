@@ -17,11 +17,11 @@ import torch
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.backends.verl.provenance import verify_runtime
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import load_checkpoint
-from alphahebe.integrations.verl.provenance import verify_runtime
 from alphahebe.search.model.sampling import SamplingPlan
 from alphahebe.search.model.selection import SFTDataset, SFTSelection
 

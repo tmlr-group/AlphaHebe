@@ -11,7 +11,7 @@ HF_TRAINING_API_VERSION = 1
 
 def run_hf_training(config):
     """Hydra entry: run verl PPO with HFTaskRunner (HF rollout for custom arches)."""
-    from alphahebe.integrations.verl.provenance import verify_runtime
+    from alphahebe.backends.verl.provenance import verify_runtime
 
     verify_runtime()
 
