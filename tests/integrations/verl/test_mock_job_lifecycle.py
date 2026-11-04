@@ -105,7 +105,7 @@ def _request_and_backend(tmp_path, checkpoint, algorithm, scenario="normal", *, 
 def _child_observations(output):
     observed = json.loads((output / "mock-child.json").read_text())
     assert observed["mock_only"] is True
-    assert Path(observed["worker_source"]) == SOURCE / "alphahebe/integrations/verl/job_worker.py"
+    assert Path(observed["worker_source"]) == SOURCE / "alphahebe/backends/verl/job_worker.py"
     assert observed["cwd"] == str(output)
     assert observed["cuda_visible_devices"] == "2,4"
     assert observed["offline"] == ["1", "1"]

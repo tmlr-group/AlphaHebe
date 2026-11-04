@@ -13,6 +13,7 @@ from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.control.model import ModelOptimizationController
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.pipeline.task import (
     ModelTask,
     call_factory,
@@ -22,7 +23,6 @@ from alphahebe.pipeline.task import (
 )
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelSearchBudget, ModelTrainingRequest
 from alphahebe.search.scoring import ScoringConfig
 

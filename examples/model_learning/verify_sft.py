@@ -22,8 +22,8 @@ from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canoni
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import load_checkpoint
+from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTDataset, SFTSelection
 
 
 def main():
@@ -95,7 +95,7 @@ def main():
                 "--nproc-per-node="
                 f"{max(1, len(os.environ.get('CUDA_VISIBLE_DEVICES', '0').split(',')))}",
                 "-m",
-                "alphahebe.integrations.verl.sft",
+                "alphahebe.backends.verl.sft",
                 str(request_path),
             ],
             cwd=output,

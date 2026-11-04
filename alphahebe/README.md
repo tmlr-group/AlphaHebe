@@ -45,12 +45,14 @@ provider; the separately configured Apollo-native training integration is option
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
 - `model_opt_methods/dpo/`: sigmoid objective, causal pair/mask semantics and
   preference/reference identity. These method semantics allocate no verl trainer.
-- `backends/verl/`: native DPO trainer/data adapters, off-policy dispatch and
-  pinned-source admission. Legacy `integrations/verl/` leaves remain exact aliases;
-  the supported `integrations.verl.configs` resource package is retained.
-- `integrations/verl/`: remaining isolated SFT/GRPO jobs, the native stepwise
-  trainer and optional provider adaptation pending their separate ownership slices.
-  Diana owns sampling.
+- `model_opt_methods/sft/`: complete-trajectory selection and immutable selection manifests.
+- `model_opt_methods/grpo/`: per-episode advantages and strict training-boundary evidence.
+- `backends/verl/`: optional SFT/DPO/GRPO execution, native trainer/data adapters,
+  process jobs, HF rollout, checkpoint publication and pinned-source admission.
+  Historical `integrations/verl/` leaves remain exact aliases; the supported
+  `integrations.verl.configs` resource package is retained.
+- `integrations/diana/training/`: the explicitly selected Diana collector and
+  native/OpenCode sampling bridges. Their execution and scoring remain Diana-owned.
 - `backends/megatron/`: independent pretraining registries, model builders
   and checkpoint converters. Historical `integrations.megatron` exports retain
   exact class/registry identities and CLI forwarding. It has no verl or Apollo dependency.
@@ -71,7 +73,8 @@ provider; the separately configured Apollo-native training integration is option
 - `search/`: artifact-neutral model transport, compute budgets, and bounded trial
   contracts.
 - `search/model/`: existing provider-neutral training requests, results,
-  sampling groups and SFT selection; backend implementations remain optional.
+  sampling groups; SFT selection lives in `model_opt_methods/sft/` and backend
+  implementations remain optional.
 - `search/prompt/`: prompt-specific metering, sampling, scoring, identity, and recipe runtime.
 - `search/workflow/`: documented owner for future shared Workflow-search runtime; AFlow
   remains a method under `text_opt_methods/aflow`.

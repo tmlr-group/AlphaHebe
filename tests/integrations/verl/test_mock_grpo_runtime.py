@@ -64,9 +64,9 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
     from verl.utils import tensordict_utils as tu
     from verl.workers.rollout.replica import TokenOutput
 
-    package = importlib.import_module("alphahebe.integrations.verl")
+    package = importlib.import_module("alphahebe.backends.verl")
     rollout_package = importlib.import_module("verl.workers.rollout")
-    runner_name = "alphahebe.integrations.verl.grpo_runner"
+    runner_name = "alphahebe.backends.verl.grpo_runner"
     gpu_name = "verl.workers.rollout.vllm_rollout"
     old_runner = sys.modules.get(runner_name, _MISSING)
     old_runner_attribute = getattr(package, "grpo_runner", _MISSING)
@@ -215,7 +215,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
             patch.setattr(package, "grpo_runner", None, raising=False)
             runner = importlib.import_module(runner_name)
             assert Path(runner.__file__).resolve().is_relative_to(Path(__file__).parents[3])
-            from alphahebe.integrations.verl.diana_sampling import sample_with_diana
+            from alphahebe.integrations.diana.training.sampling import sample_with_diana
 
             def remote(*targets, **resources):
                 if targets:
