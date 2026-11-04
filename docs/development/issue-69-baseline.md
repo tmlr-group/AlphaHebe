@@ -360,3 +360,25 @@ test import mistakes were corrected, and the final host selection above exercise
 the affected source without those environment restrictions. No algorithm behavior
 was changed to accommodate those failures. Full final-combination acceptance and
 model-training backend relocation remain separate S4–S10 work.
+
+### Standalone Pi decision transport
+
+`integrations.improver_pi.PiSdkRuntime` now binds one fresh local SDK session to
+exactly the existing six improver tools. The tool backend retains admission,
+measurement, budget, cancellation and incumbent authority. A FileLease and
+SearchJournal precede model dispatch; reopening the same journal refuses a new
+session after either success or failure. This is inspection/reconciliation
+support, not optimizer continuation. Status waiting polls the same job and is
+bounded by the original turn deadline. Tool/event persistence failures remain
+fatal even when an SDK converts a handler exception to model-visible feedback.
+
+The final focused Python 3.10 and 3.13 checks each passed 38 cases, with the
+unaffected HTTP transport case explicitly deselected. The evidence wrappers are
+`20261104T130455634226Z-standalone-pi-improver-transport-final313` and
+`20261104T130512618287Z-standalone-pi-improver-transport-final310` under the local
+Hebe #69 evidence ledger. Two earlier attempts failed because the new test
+fixture omitted required Pi configuration fields; those attempts are retained.
+Independent review accepted the exact three source/test files. These tests use
+an explicit session fixture; they do not establish real model competence or
+complete adaptive campaign acceptance. The original Podman binding remains
+available and unchanged.
