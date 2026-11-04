@@ -308,7 +308,7 @@ The earlier test records retain their original dependency identities. The author
 unpublished candidate checkout is not a claim of hosted CI success.
 
 
-## Final frozen candidate acceptance
+## Historical frozen candidate acceptance
 
 Clean runtime candidate `e727c2f1` passed the complete Python 3.10 suite with
 3,042 passes and 78 explicit skips, and Python 3.13 with 2,950 passes and 94
@@ -343,9 +343,9 @@ HEADs, exact artifacts and whole-combination rollback belong to AlphaCore's
 `docs/development/compatibility.md`. No remote CI or scientific-quality result is
 implied by this local engineering acceptance.
 
-## Current V2 installed acceptance
+## Historical V2 installed acceptance
 
-The current installed combination is Core `5017f632`, CLI `6597211f`, GUI
+The V2 installed combination was Core `5017f632`, CLI `6597211f`, GUI
 `678b8894`, Apollo `708854d7`, Diana `2d41e330` and Hebe `e727c2f1`. It passed
 51 independent installation/identity commands in 18.731 seconds, including both
 opposite orders and trusted Diana verification. The six frozen Diana/Apollo
@@ -392,3 +392,16 @@ runtime nor its Diana source pin/anchor. Publication, verified server policies
 and post-merge checks remain distinct delivery work; Hebe has not adopted
 Apollo's human-review requirement. Native/GPU/scientific M3 exceptions remain
 explicit in the phase audit.
+
+## V3 review correction acceptance
+
+Substantive review found and corrected direct DPO legacy-namespace handling and
+lazy relative OmegaConf scope. The final runtime is `9a4b6e47`; Diana's exact
+2d41 pin/anchor is unchanged. Clean complete source runs passed 3,070 cases on
+Python 3.10 and 2,972 on Python 3.13, with 78 and 94 explicit skips respectively.
+The installed V3 combination passed both installation orders, protected
+consumers and the actual supported learning/DPO contracts. See the
+[review correction acceptance](validation/issue-626-review-correction-acceptance.md)
+for exact commits, wheel identity, measured environments, failed mixed-profile
+diagnosis and remaining M3 conditions. Earlier full-suite and post-main passes
+are retained as historical scope; they did not detect the direct-DPO defect.
