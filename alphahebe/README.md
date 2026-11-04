@@ -65,6 +65,13 @@ provider; the separately configured Apollo-native training integration is option
   algorithms. Supported `methods/` imports forward to these same objects.
 - `workflows/optimize_anything.py`: cross-artifact OptimizeAnything composition over
   a selected engine and the caller's trial authority.
+- `workflows/fixed/`: declarative fixed-pipeline configuration, composition and
+  execution. Historical `pipeline` leaves preserve exact module identity and CLI
+  forwarding; factory references keep their declared names and measured source bytes.
+- `_internal/bindings.py`: private callable resolution and source identity shared
+  by fixed workflows and integration replay.
+- `integrations/pi/target_identity.py`: Pi target-model identity without importing
+  fixed workflows or Diana.
 - `runs/records.py`: proposal, execution, promotion, run, checkpoint, and
   reproducibility records.
 - `runs/repository.py`: the public transactional repository API.

@@ -21,7 +21,7 @@ from alphahebe.runs import RunRepository, UnknownRecordError
 from alphahebe.workflows import jobs as jobs_module
 from alphahebe.workflows.adaptive import NumericImprovementJobs
 from alphahebe.workflows.jobs import NumericJobs
-from alphahebe.workflows.numeric import configuration_adapter, fixed_recipe
+from alphahebe.workflows.numeric import configuration_adapter
 
 
 def wait_for(predicate, *, timeout=15):
@@ -340,13 +340,48 @@ def test_unadmitted_endpoint_or_lifecycle_refuses_before_reservation(scenario, c
     assert not (fixture / "calls").exists()
 
 
-def test_recipe_uses_only_canonical_provider_neutral_factories(scenario):
-    jobs, fixture, arguments = scenario
-    config = fixed_recipe(arguments["optimizer"], output=fixture / "output", run_id="numeric")
-    encoded = json.dumps(config.identity)
-    assert "alphahebe.workflows.numeric:" in encoded
-    assert "alphadiana" not in encoded and "alphaapollo" not in encoded
-    assert "alphadiana" not in sys.modules and "alphaapollo" not in sys.modules
+def test_recipe_uses_only_canonical_provider_neutral_factories(tmp_path):
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            """
+import importlib.abc
+import json
+import sys
+from pathlib import Path
+
+class ForbidProviders(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'alphadiana', 'alphaapollo'}:
+            raise AssertionError('optional provider imported: ' + fullname)
+
+sys.meta_path.insert(0, ForbidProviders())
+sys.path.insert(0, sys.argv[1])
+from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.workflows.numeric import fixed_recipe
+
+optimizer = PiOptimizerConfig(
+    provider='local-fixture', model='numeric-fixture',
+    base_url='http://127.0.0.1:1/v1', api_key_env='ALPHAHEBE_TEST_LOCAL_KEY',
+    isolate_process_group=False, timeout_seconds=10,
+)
+config = fixed_recipe(optimizer, output=Path(sys.argv[2]), run_id='numeric')
+encoded = json.dumps(config.identity)
+assert 'alphahebe.workflows.numeric:' in encoded
+assert 'alphadiana' not in encoded and 'alphaapollo' not in encoded
+assert not any(name.split('.')[0] in {'alphadiana', 'alphaapollo'} for name in sys.modules)
+""",
+            str(Path(jobs_module.__file__).resolve().parents[2]),
+            str(tmp_path / "output"),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
 
 
 def improvement(scenario):

@@ -1,6 +1,6 @@
 """Configured composition of task, candidate, model, search and acceptance policies."""
 
-from .config import (
+from alphahebe.workflows.fixed.config import (
     PipelineConfig,
     PipelineConfigError,
     load_pipeline_config,
@@ -15,4 +15,4 @@ __all__ = [
     "run_pipeline",
 ]
 
-from alphahebe.pipeline.runtime import run_pipeline
+from alphahebe.workflows.fixed.runtime import run_pipeline
