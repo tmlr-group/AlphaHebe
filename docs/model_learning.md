@@ -346,7 +346,8 @@ Validated v2 caches need rebuilding. Model/data paths are explicit caller inputs
 and truncation defaults to `error`.
 
 Megatron pretraining and converters live under
-`alphahebe.integrations.megatron`; see its package README for native installation
+`alphahebe.backends.megatron`; historical module exports remain supported.
+See its package README for native installation
 and explicit corpus/model/converter arguments. It has no verl dependency and is
 not a `SamplingPlan` SFT/GRPO job. Checkpoint conversion remains an explicit
 operation; training does not accept an ignored export flag.

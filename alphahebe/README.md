@@ -51,8 +51,9 @@ provider; the separately configured Apollo-native training integration is option
 - `integrations/verl/`: remaining isolated SFT/GRPO jobs, the native stepwise
   trainer and optional provider adaptation pending their separate ownership slices.
   Diana owns sampling.
-- `integrations/megatron/`: independent pretraining registries, model builders
-  and checkpoint converters. It has no verl or Apollo dependency.
+- `backends/megatron/`: independent pretraining registries, model builders
+  and checkpoint converters. Historical `integrations.megatron` exports retain
+  exact class/registry identities and CLI forwarding. It has no verl or Apollo dependency.
 - `artifacts/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
 - `integrations/source.py`: revision-pinned, isolated source-tree mutation and export.
