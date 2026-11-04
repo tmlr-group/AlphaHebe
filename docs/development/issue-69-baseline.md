@@ -410,3 +410,39 @@ expectation changed. Independent review accepted the final two-file slice.
 This establishes composition and process contracts. It does not establish that a
 real model can finish the fixed search or choose an adaptive action. Those local
 profile gates and the remaining structural/provider/GPU stages remain open.
+
+### Repair-observation availability after the local fixed-profile failures
+
+The installed numeric candidate's original 0.5B attempt stopped after two model
+requests without entering a complete iteration. The explicitly selected 4B
+profile later made 21 requests and measured the draft, but asked seven times for
+`candidate-0001` repair observation zero after declaring no repair checks. The
+controller correctly refused its unfinished revision chain. The measured draft
+was not published as a successful improvement. Both attempts retain their
+original request/response evidence, unchanged package/runtime identities and
+confirmed owned cleanup; neither is a passing fixed-job acceptance result.
+
+Repair feedback now states `repair_observation_count` for the existing authorized
+retained observations. Zero-count reads refuse with a specific explanation and
+refer to the unchanged revision gate. The diagnosis skill explains that
+`sequential-repair` can require another measured revision even when there are no
+repair observations. The evidence filter, checks, scoring, admission, budgets
+and required revision count are unchanged. Checks cannot be declared after the
+proposal, and no new evidence becomes readable. The changed packaged skill hash
+continues to participate in the existing workflow recovery identity.
+
+The old implementation failed all four strengthened numeric-chain cases on the
+missing availability field. The repaired affected selection passed **187 tests,
+zero skips, on both Python 3.10 and 3.13**. It preserves the original six
+measurements/two revisions, rejects late checks without another execution, checks
+positive authorized observations, and retains historical replay assertions.
+Receipts under `hebe-69` are `20261104T132209958389Z-repair-feedback-old-runtime-negative`,
+`20261104T132255714044Z-repair-feedback-focused313`, and
+`20261104T132341585027Z-repair-feedback-focused310`. The latter uses read-only
+baseline dependencies with the current source origin explicitly asserted; it is
+not an installed-wheel check. Both positive runs bind source fingerprint
+`9dc2d736b7327517883964a197e03e727195087c5ed5a1f568a1d27306d349fe`.
+Ruff check and format validation passed for all 583 Python files. Independent
+review accepted the five changed source/test/skill files. Fresh installed
+acceptance and one explicitly admitted revised local model profile remain pending;
+this feedback correction alone makes no model-competence claim.

@@ -309,11 +309,18 @@ def test_unfulfilled_repair_returns_to_diagnosis_with_new_budgeted_candidate(tmp
             )
             measured = tools["evaluate_candidate"]({"candidate_id": name})
             assert measured["repair_acceptance"]["status"] == expected_status
+            assert measured["repair_acceptance"]["repair_observation_count"] == 2
             state = tools["read_state"]({})
             assert state["repair_feedback"][name]["status"] == expected_status
+            assert state["repair_feedback"][name]["repair_observation_count"] == 2
             observed = tools["read_repair_evidence"]({"candidate_id": name, "occurrence_index": 0})
+            assert observed["count"] == 2
             assert observed["example"]["score"] == (0.0 if text == "partial" else 1.0)
             assert observed["example"]["reason"] == "actual executor observation"
+            unavailable = tools["read_repair_evidence"](
+                {"candidate_id": name, "occurrence_index": 2}
+            )
+            assert unavailable["status"] == "rejected" and "count=2" in unavailable["error"]
             parent = name
         tools["finish"]({"candidate_id": parent, "reason": "Measured repair achieved"})
 

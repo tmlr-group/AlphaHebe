@@ -154,8 +154,18 @@ class WorkflowDiagnosis:
             raise ValueError("No independently measured repair feedback for this candidate")
         index = args["occurrence_index"]
         examples = state.repair_observations[name]
+        if not examples:
+            raise ValueError(
+                "No authorized repair observations (count=0). Do not repeat this read with an "
+                "index. Follow the measured feedback and hebe_acceptance.next_action; "
+                "repair_required may require a new revision without repair observations. "
+                "Checks cannot be added after proposing."
+            )
         if type(index) is not int or not 0 <= index < len(examples):
-            raise ValueError("Unknown repair observation index")
+            raise ValueError(
+                f"Unknown repair observation index; available count={len(examples)}, "
+                f"valid indices are 0 through {len(examples) - 1}"
+            )
         return {
             "candidate_id": name,
             "artifact_digest": state.rows[name]["artifact_digest"],
