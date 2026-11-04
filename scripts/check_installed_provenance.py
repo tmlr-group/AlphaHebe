@@ -21,9 +21,9 @@ def main() -> None:
     if not sys.flags.isolated:
         raise RuntimeError("Run this disposable-wheel check with python -I")
     import alphacore
+    import alphadiana
     from alphacore.identity import measure_package
 
-    import alphadiana
     import alphahebe
     from alphahebe.integrations.diana.provenance import verify_runtime
 
