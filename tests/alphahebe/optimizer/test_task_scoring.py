@@ -136,9 +136,29 @@ def test_single_task_numeric_full_chain_can_select_earliest_best(method, directi
         assert result["status"] == "repair_required"
         assert result["search_score"]["repair_fraction"] is None
         assert result["preservation_audit"]["status"] == "not_run"
+        acceptance = result["repair_acceptance"]
+        assert acceptance["status"] == "unverified"
+        assert acceptance["repair_observation_count"] == 0
+        assert "No repair checks were declared" in acceptance["next_action"]
+        used = runner.trials_used
+        unavailable = tools["read_repair_evidence"](
+            {"candidate_id": candidate, "occurrence_index": 0}
+        )
+        assert unavailable["status"] == "rejected"
+        assert "count=0" in unavailable["error"]
+        assert "Do not repeat" in unavailable["error"]
+        assert "example" not in unavailable
+        # This feedback does not retroactively authorize more observations or
+        # let the agent skip the outstanding measured revision chain.
+        diagnosis_id = tools["read_state"]({})["candidates"][candidate]["diagnosis_id"]
+        late = tools["record_repair_checks"]({"diagnosis_id": diagnosis_id, "checks": []})
+        assert late["status"] == "rejected" and "before proposing" in late["error"]
+        assert tools["begin_iteration"]({})["status"] == "rejected"
+        assert runner.trials_used == used
         for value in values[2:]:
             candidate = revision(tools, candidate, value)
             result = tools["evaluate_candidate"]({"candidate_id": candidate})
+            assert result["repair_acceptance"]["repair_observation_count"] == 0
         assert result["search_selection"]["selected"] == "candidate-0001"
         assert tools["begin_iteration"]({})["reason"] == "max_iterations"
 

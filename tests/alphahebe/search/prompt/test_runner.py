@@ -136,9 +136,9 @@ def test_run_prompt_search_dispatches_all_official_backends(
         }
 
     module_name = {
-        "textgrad": "alphahebe.methods.textgrad.optimizer",
-        "gepa": "alphahebe.methods.gepa.engine",
-        "skillopt": "alphahebe.methods.skillopt.optimizer",
+        "textgrad": "alphahebe.text_opt_methods.textgrad.optimizer",
+        "gepa": "alphahebe.text_opt_methods.gepa.engine",
+        "skillopt": "alphahebe.text_opt_methods.skillopt.optimizer",
     }[optimizer_name]
     optimizer_module = types.ModuleType(module_name)
     optimizer_module.optimize_text = fake_optimize_text

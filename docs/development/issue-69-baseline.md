@@ -323,3 +323,126 @@ This closes the concrete numeric job-store projection, not a model-driven adapti
 campaign or a training capability. Fresh installed fixed/adaptive execution and
 the remaining S4–S10 requirements remain open; no continuation of an interrupted
 optimizer or arbitrary trainer cleanup is claimed.
+
+## Text-method ownership
+
+Concrete GEPA/ComBEE, TextGrad, SkillOpt, AFlow and MetaHarness implementations
+now live in `text_opt_methods`. The artifact-to-text OptimizeAnything frontend
+lives in `workflows.optimize_anything`; generic search contracts do not import
+concrete methods. Internal imports and registry loaders use those canonical owners.
+Supported historical method leaves forward to the same module objects, and their
+package exports retain the same classes/functions. They contain no second algorithm
+implementation. Historical class deserialization and monkeypatch targets are covered.
+
+The 25 relocated implementation modules have equal non-import ASTs and import
+multisets after only qualified-owner substitutions; formatting/import order is
+not claimed byte-identical. The retained static proof is
+`hebe-69/text-method-relocation-static.json`, SHA-256
+`d82844a5ff6aa9eb215d5afccf34a08a96c0f62198ad3f856ae683706675b4ef`.
+The new canonical method package deliberately does not export the workflow frontend.
+
+A fresh Python 3.13 profile preserves the baseline's ordinary versions/sources and
+provider wheels, replacing only Core with reviewed `2c6e5216` wheel SHA-256
+`bf6bbfc4665a7ab9c985b73f35b6bd43f3e6cfbc85b755c03297553db7fcea0a`.
+The original environment was unchanged. The affected method/consumer host selection
+passed **284 tests with 34 explicit skips** in 83.89 seconds, including actual
+pinned GEPA, SkillOpt, TextGrad and AFlow contracts. Receipt
+`hebe-69/20261104T124243034475Z-text-methods-host` binds unchanged fingerprint
+`9eb5a7b5c846376ba7af79f5d803bdf5368f7b4a6b7b7da1080fc6f22a749df0`.
+The skips are 26 optional Bubblewrap/Codex/Qwen cases and eight native Diana image
+cases. This is not actual model or native-platform acceptance.
+
+Earlier attempts remain retained: one collection error used the method registry
+namespace for the relocated workflow frontend; the next restricted-agent run passed
+255 cases but encountered socket permissions, an absent Node PATH, a downstream
+zero-call assertion and one old test-helper import rewritten too broadly. The two
+test import mistakes were corrected, and the final host selection above exercised
+the affected source without those environment restrictions. No algorithm behavior
+was changed to accommodate those failures. Full final-combination acceptance and
+model-training backend relocation remain separate S4–S10 work.
+
+### Standalone Pi decision transport
+
+`integrations.improver_pi.PiSdkRuntime` now binds one fresh local SDK session to
+exactly the existing six improver tools. The tool backend retains admission,
+measurement, budget, cancellation and incumbent authority. A FileLease and
+SearchJournal precede model dispatch; reopening the same journal refuses a new
+session after either success or failure. This is inspection/reconciliation
+support, not optimizer continuation. Status waiting polls the same job and is
+bounded by the original turn deadline. Tool/event persistence failures remain
+fatal even when an SDK converts a handler exception to model-visible feedback.
+
+The final focused Python 3.10 and 3.13 checks each passed 38 cases, with the
+unaffected HTTP transport case explicitly deselected. The evidence wrappers are
+`20261104T130455634226Z-standalone-pi-improver-transport-final313` and
+`20261104T130512618287Z-standalone-pi-improver-transport-final310` under the local
+Hebe #69 evidence ledger. Two earlier attempts failed because the new test
+fixture omitted required Pi configuration fields; those attempts are retained.
+Independent review accepted the exact three source/test files. These tests use
+an explicit session fixture; they do not establish real model competence or
+complete adaptive campaign acceptance. The original Podman binding remains
+available and unchanged.
+
+### Standalone numeric campaign composition
+
+`workflows.campaign.run_numeric_campaign` composes the existing job store,
+measurement projection, improver tools and Pi decision transport. It measures the
+loaded parent once and debits one target-measurement unit before the decision
+session. Only the backend's measured promotion can change the observation's
+version; the resulting observation verifies the original owned publication
+receipt. A per-run lease and fresh output directory precede dispatch. Existing
+output supports inspection, not a fresh optimizer session or automatic retry.
+Cleanup requests cancellation for every admitted live job before waiting, retains
+unreadable/uncertain records, and cannot infer cleanup from releasing the lease.
+
+The final Python 3.13 host gate passed **7 tests, zero skips**, in 1.27 seconds
+(wrapper 1.49 seconds), receipt
+`hebe-69/20261104T131924992174Z-numeric-campaign-composition-host313-final`,
+source fingerprint `2e81000895560c5e378b71bb573374adc958f31bc75a311e9a18c455ee2c6e0e`.
+The actual worker case uses explicitly constructed decision and optimizer
+sessions: it executes the real pipeline, publishes and measures the selected
+version, and returns that measurement to the next decision action. The first
+host attempt retained six passes and one fixture failure: a successful submit
+includes `error: null`, while the fixture incorrectly required the key to be
+absent. Its admitted worker was cancelled and cleanup confirmed; only the test
+expectation changed. Independent review accepted the final two-file slice.
+
+This establishes composition and process contracts. It does not establish that a
+real model can finish the fixed search or choose an adaptive action. Those local
+profile gates and the remaining structural/provider/GPU stages remain open.
+
+### Repair-observation availability after the local fixed-profile failures
+
+The installed numeric candidate's original 0.5B attempt stopped after two model
+requests without entering a complete iteration. The explicitly selected 4B
+profile later made 21 requests and measured the draft, but asked seven times for
+`candidate-0001` repair observation zero after declaring no repair checks. The
+controller correctly refused its unfinished revision chain. The measured draft
+was not published as a successful improvement. Both attempts retain their
+original request/response evidence, unchanged package/runtime identities and
+confirmed owned cleanup; neither is a passing fixed-job acceptance result.
+
+Repair feedback now states `repair_observation_count` for the existing authorized
+retained observations. Zero-count reads refuse with a specific explanation and
+refer to the unchanged revision gate. The diagnosis skill explains that
+`sequential-repair` can require another measured revision even when there are no
+repair observations. The evidence filter, checks, scoring, admission, budgets
+and required revision count are unchanged. Checks cannot be declared after the
+proposal, and no new evidence becomes readable. The changed packaged skill hash
+continues to participate in the existing workflow recovery identity.
+
+The old implementation failed all four strengthened numeric-chain cases on the
+missing availability field. The repaired affected selection passed **187 tests,
+zero skips, on both Python 3.10 and 3.13**. It preserves the original six
+measurements/two revisions, rejects late checks without another execution, checks
+positive authorized observations, and retains historical replay assertions.
+Receipts under `hebe-69` are `20261104T132209958389Z-repair-feedback-old-runtime-negative`,
+`20261104T132255714044Z-repair-feedback-focused313`, and
+`20261104T132341585027Z-repair-feedback-focused310`. The latter uses read-only
+baseline dependencies with the current source origin explicitly asserted; it is
+not an installed-wheel check. Both positive runs bind source fingerprint
+`9dc2d736b7327517883964a197e03e727195087c5ed5a1f568a1d27306d349fe`.
+Ruff check and format validation passed for all 583 Python files. Independent
+review accepted the five changed source/test/skill files. Fresh installed
+acceptance and one explicitly admitted revised local model profile remain pending;
+this feedback correction alone makes no model-competence claim.

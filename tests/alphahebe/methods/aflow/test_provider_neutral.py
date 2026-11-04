@@ -9,18 +9,18 @@ import pytest
 
 from alphahebe.artifacts import ArtifactMutation
 from alphahebe.control import SearchTrialFeedback, TrialBudget
-from alphahebe.methods.aflow import AFlowAdapterError, AFlowWorkflowOptimizer
-from alphahebe.methods.aflow.contracts import (
+from alphahebe.text_opt_methods.aflow import AFlowAdapterError, AFlowWorkflowOptimizer
+from alphahebe.text_opt_methods.aflow.contracts import (
     AFlowSearchRecord,
     AFlowSearchResult,
     AFlowTrialResult,
 )
-from alphahebe.methods.aflow.runtime import AFlowGraphUtils
-from alphahebe.methods.aflow.search import run_aflow_search
+from alphahebe.text_opt_methods.aflow.runtime import AFlowGraphUtils
+from alphahebe.text_opt_methods.aflow.search import run_aflow_search
 
 
 def test_aflow_method_does_not_depend_on_prompt_search_implementation() -> None:
-    method_root = Path("alphahebe/methods/aflow")
+    method_root = Path("alphahebe/text_opt_methods/aflow")
 
     for source in method_root.glob("*.py"):
         assert "alphahebe.search.prompt" not in source.read_text(encoding="utf-8"), source
@@ -113,7 +113,7 @@ def test_search_rejects_unsafe_artifact_names_before_loading_upstream(
 
     UnsafeAdapter.artifact_name = artifact_name
     monkeypatch.setattr(
-        "alphahebe.methods.aflow.search.load_upstream_aflow",
+        "alphahebe.text_opt_methods.aflow.search.load_upstream_aflow",
         lambda _root: pytest.fail("upstream must not load for an unsafe artifact name"),
     )
 
@@ -257,7 +257,7 @@ def test_optimizer_uses_a_provider_neutral_artifact_adapter(
             workspace=tmp_path / "search" / "FakeArtifact" / "workflows",
         )
 
-    monkeypatch.setattr("alphahebe.methods.aflow.optimizer.run_aflow_search", fake_search)
+    monkeypatch.setattr("alphahebe.text_opt_methods.aflow.optimizer.run_aflow_search", fake_search)
     optimizer = AFlowWorkflowOptimizer(
         artifact_adapter=adapter,
         aflow_root=tmp_path / "aflow",

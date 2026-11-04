@@ -81,7 +81,8 @@ def test_search_does_not_import_concrete_methods() -> None:
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in search_root.rglob("*.py")
         if any(
-            module == "alphahebe.methods" or module.startswith("alphahebe.methods.")
+            module in {"alphahebe.methods", "alphahebe.text_opt_methods"}
+            or module.startswith(("alphahebe.methods.", "alphahebe.text_opt_methods."))
             for module in _imported_modules(path)
         )
     ]
