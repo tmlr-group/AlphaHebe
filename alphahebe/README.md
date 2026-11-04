@@ -43,8 +43,14 @@ provider; the separately configured Apollo-native training integration is option
   extension template and the disposable Podman session runner reusing the
   pinned Diana native-harness image.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
-- `integrations/verl/`: isolated SFT/GRPO jobs, the native stepwise trainer,
-  offline DPO and verified preference/reference data. Diana owns sampling.
+- `model_opt_methods/dpo/`: sigmoid objective, causal pair/mask semantics and
+  preference/reference identity. These method semantics allocate no verl trainer.
+- `backends/verl/`: native DPO trainer/data adapters, off-policy dispatch and
+  pinned-source admission. Legacy `integrations/verl/` leaves remain exact aliases;
+  the supported `integrations.verl.configs` resource package is retained.
+- `integrations/verl/`: remaining isolated SFT/GRPO jobs, the native stepwise
+  trainer and optional provider adaptation pending their separate ownership slices.
+  Diana owns sampling.
 - `integrations/megatron/`: independent pretraining registries, model builders
   and checkpoint converters. It has no verl or Apollo dependency.
 - `artifacts/structured.py`: bounded mutation shared by serialized and typed

@@ -91,7 +91,7 @@ def prepare_reference_cache(
     """Compute and publish a cache bound to the exact loaded preferences and reference."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    from alphahebe.integrations.verl.preference_dataset import (
+    from alphahebe.backends.verl.preference_dataset import (
         REF_CHOSEN_COLUMN,
         REF_REJECTED_COLUMN,
         PairedPreferenceDataset,
