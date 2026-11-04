@@ -1,0 +1,120 @@
+# Issue 69 baseline and execution ledger
+
+This is the implementation ledger for [Hebe #69](https://example.invalid/private-reference).
+The [shared coordination register](https://example.invalid/private-reference)
+owns cross-repository ordering and offline candidate qualification. The initial
+[contracts](../architecture/issue-69-contracts.md) distinguish existing behavior
+from the work still required. No stage is complete merely because this ledger exists.
+
+## Frozen source and package baseline
+
+The isolated implementation branch starts at
+`73004115955d4d0a4f2658f9645e46715564100f`. The original checkout is not an execution
+dependency; its preserved, untracked `alphadiana/` directory is neither removed nor
+imported. Only the external `third_party/verl` gitlink remains part of the project.
+The shared development bundle remains pinned to
+`5a7bf834463a7199ec4219a0bcae116c4c1101a6`. Hebe has not adopted Apollo's governance
+policy; local `AGENTS.md` supplies the validation rules.
+
+| Input | Frozen identity |
+| --- | --- |
+| Core main inspected | `b39f0292ee856bc3b6271a20bd077606386066cc` |
+| Apollo main inspected | `2ceca8e2ce64db943518c937cc22ac49afd6cc4f` |
+| Diana main inspected | `5f3ff1f55ece2e3dbe7d0118d8781bf63a129f8b` |
+| Hebe runtime Git tree | `cb853f09e4fcda7f05e76f09c3e059698e90133d` |
+| Hebe tests Git tree | `8f3537f232d38b4b61f9535957b6781fa610ac94` (225 tracked test-area files) |
+| Approved combination | `626-training-cleanup`, manifest SHA-256 `a67fcf52841dfbb8152ad0b5e12c8624c418275676133bce5c81de7fae812696` |
+| Diana runtime pin | `2c42d73e506dcd10337fcf8c4ce90658f27c4720` |
+| Diana trusted anchor SHA-256 | `e81bebc148f9e8e20e27959370591814d685450daa7ff0ef911041c30a627ed7` |
+| verl source pin | `1876b06d0a3e4e71e06230be10af14492ca8a75b` |
+| Pi SDK / lock | `@earendil-works/pi-coding-agent` 0.85.1; lock SHA-256 `de3c2e759f55252b98986f4dadb25378ee001fb8a3a6839160a3fe3446a21ec7` |
+
+The runtime and test trees equal the earlier full-suite candidate
+`5767a78731283504f1c182db94b3b17610f35600`; later publisher/tooling changes are not
+relabelled as having run in that suite. Historical results were 3.10: 3025 passed,
+162 skipped; 3.13: 2922 passed, 180 skipped. Separate optional-profile checks
+passed 84 and 86 respectively. These are historical profile results, not a new
+issue-69 full baseline or native acceptance. Preserve the previous exact wheels,
+compatible state snapshots and the original failure/skip records for rollback.
+
+## Observed local checks
+
+On 2026-11-04, the clean baseline above passed **193 tests, zero skips** in the
+existing read-only Python 3.13 dependency profile. The check asserted that Hebe
+loaded from the isolated source tree and disabled bytecode and pytest cache writes.
+It covered the following exact selection:
+
+```sh
+python -B -m pytest -q -ra -p no:cacheprovider \
+  tests/alphahebe/runs/test_repository.py \
+  tests/alphahebe/improver/test_contracts.py \
+  tests/alphahebe/improver/test_dispatch_recovery.py \
+  tests/alphahebe/search/model/test_sampling.py \
+  tests/integrations/verl/test_owned_provenance.py
+```
+
+The actual wrapper also asserted the import origin before calling `pytest.main`.
+Its source fingerprint was
+`e8e51cbdd26d1eee09fa1bb09910c982ce7a2ea6586d8fbf9b1a1555b2732dae` and remained unchanged.
+The retained task receipt is `hebe-69/20261104T102448732611Z-s1-pure-contract-baseline`
+(receipt SHA-256 `bbc67bfed8deff41fce227db009ffde6fbb8c87b30200d679d537c5d3ad92f4f`).
+This proves repository, campaign, sampling and constructed source-admission
+contracts only; it does not execute a trainer, real model, capture producer or service.
+
+## Reproducible validation matrix
+
+Fresh task environments must reproduce the ordinary dependency versions/sources
+of the approved 3.10 and 3.13 profiles, install exact provider wheels, and bind
+editable Hebe only to this worktree. Inspect distributions, import origins,
+RECORDs, provider bytes and Diana trust before and after a run. Preserve historical
+environments. Installed-wheel acceptance uses a separate fresh environment outside
+all source trees; editable source tests do not substitute for it.
+
+| Check | Command or scope | Scheduling / present status |
+| --- | --- | --- |
+| Full source baseline, each Python | `python -m pytest tests -q -ra -p no:cacheprovider --junitxml <new-output>/full.xml` | One heavy slot; estimated 5 minutes each from historical 285.780/266.947 seconds; fresh runs pending |
+| Static | `ruff check alphahebe tests examples scripts`; `ruff format --check alphahebe tests examples scripts` | Bounded; run on each frozen implementation slice |
+| Optional Pi/AFlow/resource delta | Existing `tests/integrations/pi`, skills and official-AFlow cases with exact SDK/Node/checkout inputs; two YAML comparison cases on 3.13 | Separate named profile, not silently folded into full results |
+| Base independence | Exact Core + Hebe wheels, selected ordinary dependencies, blocked Apollo/Diana imports in actual worker | Required before standalone claims |
+| Public training admission | Owned provenance, direct SFT/DPO entries, config-only imports and Core forwarding contracts | CPU contract proof; GPU backend still pending |
+| Numeric local | Profile in the contracts document; actual local Pi tool protocol and objective execution | Serialized model slot; no run yet |
+| Linux/NVIDIA | Tiny standalone SFT, then affected algorithms/native/distributed matrix | S10 only; no server/GPU execution in the Mac stages |
+
+For offline artifact-consumer tests set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to the
+verified approved bundle. Optional Pi/AFlow variables must name the measured
+inputs explicitly; leave unrequested native/paid opt-ins disabled. Inspect every
+skip and distinguish unsupported platform, missing optional dependency and
+unexecuted opt-in. No blanket exclusion of migrated training tests is permitted.
+
+## Migration and consumer inventory
+
+| Current owner | Required destination / boundary | Acceptance before removing old use |
+| --- | --- | --- |
+| `improver/tools.py`, `fixtures.py` | Real durable job adapter over `runs/`; campaign accounting stays campaign-owned | Restart/concurrent/ambiguous dispatch with actual fixed execution; fixture outcomes are insufficient |
+| `integrations/diana/provenance.py` | Generic Hebe/Core identity in a provider-neutral owner; Diana verification stays optional | Preserve measured executable resources and historical Diana shape; backend admission without unrelated evaluation metadata |
+| `integrations/verl`, `integrations/megatron` | Training semantics in `model_opt_methods`, execution in selected `backends` | Existing losses/config/source admission/export contracts and actual affected platform checks |
+| `pipeline`, `improver` | Fixed/adaptive `workflows` sharing the same job owner | No duplicated execution or budget state; unsupported continuation still refused |
+| `integrations/diana` | Evaluation/capture consumer, explicit provider identity | Public capture producer before consumer switch; protected projection and training batch policy remain distinct |
+| `integrations/apollo/runtime.py` | Sole Apollo native API import boundary | Preserve v1, injected-resource ownership and native episode behavior |
+| Core CLI training/config/converter imports | Coordinated public client migration | Installed old/new entry/config checks before any used facade disappears |
+| Apollo learning forwarders | Coordinated canonical Hebe owners | Exact object/public export identity and algorithm consumer checks |
+| Examples/configs/tests/docs | Target issue-69 layout, moved with their callers/resources | Discovery, installed resources and representative entry points; no empty organizational packages |
+
+## Stage ledger
+
+| Stage | Status | Next exit evidence |
+| --- | --- | --- |
+| S1 baseline/inventory | Active | Fresh full profiles and remaining consumer/profile inventory |
+| S2 contracts/profiles | Active | Agreed contracts, executable failure fixtures and measured local prerequisites |
+| S3 shared mechanisms/identity | Planned | Provider-neutral identity and needed Core contracts, then exact consumers |
+| S4 methods/backends/real job adapter | Planned | Real fixed-job lifecycle and local execution; GPU evidence separately pending S10 |
+| S5 fixed/adaptive workflows | Planned | Real runtime chooses from actual adapter evidence |
+| S6 optional integrations | Planned | Producer-first capture/native handoff and declared platform evidence |
+| S7 service/application callers | Planned | Thin facade over existing authoritative job records |
+| S8 whole-repository packaging | Planned | Mapped tree, installed resources, navigation and consumer compatibility |
+| S9 Mac acceptance | Planned | Full applicable checks and actual selected local profile |
+| S10 Linux/NVIDIA/final combination | Planned | Changed weights, fresh reload and remaining required native/distributed evidence |
+
+Issue closure requires every accepted exit. Mac completion, server handoff readiness
+and completed server acceptance are separate states. Hosted registry/access remains
+deferred under the offline delivery decision, without changing CI or inventing a pass.
