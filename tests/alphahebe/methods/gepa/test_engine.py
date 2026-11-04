@@ -72,14 +72,14 @@ def _install_fake_gepa(monkeypatch, *, evaluate_twice: bool = True) -> dict:
     monkeypatch.setitem(sys.modules, "gepa", package)
     monkeypatch.setitem(sys.modules, "gepa.optimize_anything", module)
     monkeypatch.setattr(
-        "alphahebe.methods.gepa.engine.distribution_version",
+        "alphahebe.text_opt_methods.gepa.engine.distribution_version",
         lambda name: "0.1.4" if name == "gepa" else "unknown",
     )
     return captured
 
 
 def _install_fake_combee(monkeypatch) -> None:
-    strategy_module = types.ModuleType("alphahebe.methods.gepa.reflection.combee")
+    strategy_module = types.ModuleType("alphahebe.text_opt_methods.gepa.reflection.combee")
 
     class Strategy:
         def __init__(self, lm, **kwargs):  # noqa: ANN001
@@ -94,7 +94,7 @@ def _install_fake_combee(monkeypatch) -> None:
     strategy_module.validate_reflection_templates = lambda *args: None
     monkeypatch.setitem(
         sys.modules,
-        "alphahebe.methods.gepa.reflection.combee",
+        "alphahebe.text_opt_methods.gepa.reflection.combee",
         strategy_module,
     )
 
@@ -105,7 +105,7 @@ def test_calls_official_optimize_anything_with_gold_free_examples(monkeypatch) -
     reflection = RecordingLLM("improved system prompt")
     gold = "GROUND-TRUTH-SENTINEL"
 
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     best, extras = optimize_text(
         seed_text="seed system prompt",
@@ -151,7 +151,7 @@ def test_calls_official_optimize_anything_with_gold_free_examples(monkeypatch) -
 
 def test_parallel_evaluation_requires_explicit_thread_safety(monkeypatch) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match="task_llm, score_fn"):
         optimize_text(
@@ -171,7 +171,7 @@ def test_parallel_evaluation_is_forwarded_for_thread_safe_components(
     monkeypatch,
 ) -> None:
     captured = _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     task = RecordingLLM("completion")
     task.thread_safe = True
@@ -206,7 +206,7 @@ def test_budget_exhaustion_returns_last_known_candidate(monkeypatch) -> None:
 
     sys.modules["gepa.optimize_anything"].optimize_anything = exceed_budget
 
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     best, extras = optimize_text(
         seed_text="seed",
@@ -234,7 +234,7 @@ def test_existing_run_state_requires_explicit_resume(monkeypatch, tmp_path) -> N
     _install_fake_gepa(monkeypatch)
     (tmp_path / "gepa_state.bin").write_bytes(b"existing")
 
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match="resume=true"):
         optimize_text(
@@ -254,7 +254,7 @@ def test_existing_run_state_requires_explicit_resume(monkeypatch, tmp_path) -> N
 def test_resume_rejects_legacy_state_without_manifest(monkeypatch, tmp_path) -> None:
     _install_fake_gepa(monkeypatch)
     (tmp_path / "gepa_state.bin").write_bytes(b"legacy")
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match="no AlphaHebe run manifest"):
         optimize_text(
@@ -273,7 +273,7 @@ def test_resume_rejects_legacy_state_without_manifest(monkeypatch, tmp_path) -> 
 
 def test_resume_rejects_state_from_different_run_identity(monkeypatch, tmp_path) -> None:
     _install_fake_gepa(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     common = {
         "trainset": [{"problem": "question", "gold": "answer"}],
@@ -336,7 +336,7 @@ def test_resume_rejects_changed_combee_identity(
 ) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
     _install_fake_combee(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     common = {
         "seed_text": "seed",
@@ -374,7 +374,7 @@ def test_resume_rejects_changed_combee_identity(
 
 def test_resume_rejects_changed_installed_gepa_version(monkeypatch, tmp_path) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     common = {
         "seed_text": "seed",
@@ -390,7 +390,7 @@ def test_resume_rejects_changed_installed_gepa_version(monkeypatch, tmp_path) ->
     optimize_text(optimizer_config={"run_dir": str(tmp_path)}, **common)
     (tmp_path / "gepa_state.bin").write_bytes(b"state")
     monkeypatch.setattr(
-        "alphahebe.methods.gepa.engine.distribution_version",
+        "alphahebe.text_opt_methods.gepa.engine.distribution_version",
         lambda name: "0.1.5" if name == "gepa" else "unknown",
     )
 
@@ -403,7 +403,7 @@ def test_resume_rejects_changed_installed_gepa_version(monkeypatch, tmp_path) ->
 
 def test_resume_rejects_changed_reflection_model_identity(monkeypatch, tmp_path) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     class IdentifiedLLM(RecordingLLM):
         def __init__(self, model: str) -> None:
@@ -437,7 +437,7 @@ def test_resume_rejects_changed_reflection_model_identity(monkeypatch, tmp_path)
 
 def test_gepa_resume_requires_run_dir(monkeypatch) -> None:
     _install_fake_gepa(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match="requires run_dir"):
         optimize_text(
@@ -455,7 +455,7 @@ def test_gepa_resume_requires_run_dir(monkeypatch) -> None:
 
 def test_gepa_persisted_run_requires_identity(monkeypatch, tmp_path) -> None:
     _install_fake_gepa(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match="run_identity"):
         optimize_text(
@@ -483,7 +483,7 @@ def test_gepa_persisted_run_requires_identity(monkeypatch, tmp_path) -> None:
 )
 def test_gepa_rejects_coerced_option_values(monkeypatch, optimizer_config) -> None:
     _install_fake_gepa(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(TypeError):
         optimize_text(
@@ -502,7 +502,7 @@ def test_gepa_rejects_coerced_option_values(monkeypatch, optimizer_config) -> No
 
 def test_gepa_rejects_nonfinite_score(monkeypatch) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match="finite"):
         optimize_text(
@@ -520,7 +520,7 @@ def test_gepa_rejects_nonfinite_score(monkeypatch) -> None:
 def test_combee_strategy_is_explicit_and_uses_effective_config(monkeypatch) -> None:
     captured = _install_fake_gepa(monkeypatch, evaluate_twice=False)
     _install_fake_combee(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     _, extras = optimize_text(
         seed_text="seed",
@@ -589,7 +589,7 @@ def test_combee_strategy_is_explicit_and_uses_effective_config(monkeypatch) -> N
 )
 def test_gepa_rejects_invalid_combee_configuration(monkeypatch, optimizer_config) -> None:
     _install_fake_gepa(monkeypatch)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises((TypeError, ValueError)):
         optimize_text(
@@ -624,7 +624,7 @@ def test_adaptive_combee_rejects_unusable_configuration(
     message,
 ) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     with pytest.raises(ValueError, match=message):
         optimize_text(
@@ -648,7 +648,7 @@ def test_adaptive_combee_rejects_sequential_backend_before_creating_run(
     tmp_path,
 ) -> None:
     _install_fake_gepa(monkeypatch, evaluate_twice=False)
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     reflection = RecordingLLM("candidate")
     reflection.run_identity = {"model": "sequential-reflection"}
@@ -686,7 +686,7 @@ def test_adaptive_combee_rejects_sequential_backend_before_creating_run(
 def test_rejects_invalid_run_shape(monkeypatch, kwargs, message) -> None:
     _install_fake_gepa(monkeypatch)
 
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     call = {
         "seed_text": "seed",
@@ -718,7 +718,7 @@ def test_unclean_runtime_sample_is_persisted_but_never_scored(
         scored = True
         return 1.0, "should not run"
 
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     _, extras = optimize_text(
         seed_text="seed",

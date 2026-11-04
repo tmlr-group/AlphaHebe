@@ -50,8 +50,10 @@ provider; the separately configured Apollo-native training integration is option
 - `artifacts/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
 - `integrations/source.py`: revision-pinned, isolated source-tree mutation and export.
-- `methods/`: concrete TextGrad, GEPA/ComBEE, SkillOpt, and AFlow methods plus the
-  cross-artifact OptimizeAnything frontend under `methods/frontends/`.
+- `text_opt_methods/`: concrete TextGrad, GEPA/ComBEE, SkillOpt, MetaHarness, and AFlow
+  algorithms. Supported `methods/` imports forward to these same objects.
+- `workflows/optimize_anything.py`: cross-artifact OptimizeAnything composition over
+  a selected engine and the caller's trial authority.
 - `runs/records.py`: proposal, execution, promotion, run, checkpoint, and
   reproducibility records.
 - `runs/repository.py`: the public transactional repository API.
@@ -65,7 +67,7 @@ provider; the separately configured Apollo-native training integration is option
   sampling groups and SFT selection; backend implementations remain optional.
 - `search/prompt/`: prompt-specific metering, sampling, scoring, identity, and recipe runtime.
 - `search/workflow/`: documented owner for future shared Workflow-search runtime; AFlow
-  remains a method under `methods/aflow`.
+  remains a method under `text_opt_methods/aflow`.
 - `search/tool/`: documented owner for future shared tool-search runtime.
 
 Diana-specific files under `integrations/diana/`:

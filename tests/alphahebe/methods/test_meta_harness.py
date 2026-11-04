@@ -14,10 +14,10 @@ from alphahebe.integrations.source import (
     SourceWorkspaceMaterializer,
 )
 from alphahebe.integrations.source_search import SourceFileAdapter
-from alphahebe.methods.meta_harness import MetaHarnessOptimizer
-from alphahebe.methods.meta_harness.contracts import CodeProposal
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
+from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 
 
 def adapter():

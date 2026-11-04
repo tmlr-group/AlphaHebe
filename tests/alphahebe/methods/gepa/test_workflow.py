@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from alphahebe.methods.gepa.workflow import _workflow_reflection as _WorkflowReflection
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.compute import ComputeBudget, ComputeMeter
 from alphahebe.search.prompt.metering import MeteredLLM
 from alphahebe.search.sampling import MessageLLMResult
+from alphahebe.text_opt_methods.gepa.workflow import _workflow_reflection as _WorkflowReflection
 
 
 class ObservedReflection:

@@ -83,10 +83,16 @@ authorized evidence. Do not check inputs, labels or training notes themselves.
 Preservation expectations must match the parent's actual observation.
 
 Read `repair_acceptance` returned by evaluation and `repair_feedback` in state.
-Use `read_repair_evidence` with the candidate ID and a zero-based
+Check `repair_observation_count` before reading. When it is positive, use
+`read_repair_evidence` with the candidate ID and a zero-based
 `occurrence_index` to inspect one retained authorized training observation,
 including the actual reasons and outputs of a rejected proposal. This inspection
-does not rerun the candidate or consume an evaluator trial.
+does not rerun the candidate or consume an evaluator trial. A zero count means
+there is no authorized repair observation index: do not keep requesting index
+zero or invent another index. This can occur when no checks were declared, even
+though the numeric objective was independently measured. Checks cannot be added
+after proposing; use the permitted measured feedback and the revision gate's
+next action without expanding the original evidence scope.
 An unmet promise, regression or unverified check goes back to diagnosis: inspect
 the actual expected/before/after evidence, revise the hypothesis if necessary,
 and propose a new artifact under the declared features and budgets. Preserve
@@ -121,8 +127,12 @@ policy and budget. Do not retry an operation of unknown completion as if it neve
 ran.
 
 If evaluation returns `hebe_acceptance.status=repair_required`, Hebe has deferred
-admission irrespective of the paired score. Read the failed repair observations
-and any worse/non-comparable preservation observations, explain the cause, then
+admission irrespective of the paired score. With `sequential-repair`, this can
+mean the declared revision chain is still incomplete, even with zero repair
+observations or no failed declared checks. Read available authorized failed repair
+observations and any worse/non-comparable preservation observations. When the
+repair count is zero, use the measured objective and existing diagnosis; do not
+wait for nonexistent observations or declare new checks. Explain the revision, then
 use `revise_candidate` to submit new allowlisted files and a repair rationale.
 With authorized choices, you may call select_strategy at this measured repair boundary with
 an evidence-based reason before revising. Switching changes the declared search/mutation choice for the
