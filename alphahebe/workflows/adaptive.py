@@ -39,8 +39,32 @@ class NumericImprovementJobs:
                 supported_artifacts=frozenset({"workflow"}),
                 available=True,
                 configuration_schema={
+                    "type": "object",
+                    "properties": {
+                        "seed": {"type": "integer", "minimum": 0},
+                        "timeout_seconds": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 600,
+                        },
+                    },
                     "required": ["seed", "timeout_seconds"],
                     "additionalProperties": False,
+                    "description": (
+                        "This capability accepts improve_harness plans whose parent_version_id "
+                        "is the observed numeric configuration. evidence_refs may contain only "
+                        "that parent version ID or its artifact reference; "
+                        "data_refs must be empty. "
+                        'Validation must be {"measurement": "objective", "criteria": '
+                        '{"direction": "minimize", "comparison": "strict"}}. '
+                        "The plan budget requires improver_calls >= 1, optimizer_calls >= 1, "
+                        "target_measurements >= 9, wall_seconds >= timeout_seconds, and "
+                        "training_steps equal to 0 or null. Nine measurements cover six search "
+                        "executions, one independent repeat and two publication measurements. "
+                        "Submission does not guarantee improvement; inspect the measured result. "
+                        "If the observed evidence or remaining budget does not justify this "
+                        "capability, retain or stop remains a valid decision."
+                    ),
                 },
             ),
         )
