@@ -286,9 +286,9 @@ def test_meta_harness_consumes_journaled_diagnosis_in_proposal(tmp_path, monkeyp
     from alphahebe.integrations.adamast import backend
     from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
     from alphahebe.integrations.source import SourceTree
-    from alphahebe.methods.meta_harness import MetaHarnessOptimizer
     from alphahebe.runs.search_journal import SearchJournal
     from alphahebe.search import TrialBudget
+    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
     from tests.alphahebe.methods.test_meta_harness import Proposer, Trials, adapter
     from tests.integrations.adamast.test_adamast_backend import _Api
 

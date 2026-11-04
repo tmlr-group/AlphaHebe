@@ -8,15 +8,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.methods.gepa.reflection.controller import (
+from alphahebe.search.compute import ComputeBudget, ComputeMeter
+from alphahebe.text_opt_methods.gepa.reflection.controller import (
     BatchControllerConfig,
     BatchTimingObservation,
     ComBEEBatchController,
 )
-from alphahebe.methods.gepa.reflection.sampling import (
+from alphahebe.text_opt_methods.gepa.reflection.sampling import (
     AdaptiveFeedbackBatchSampler,
 )
-from alphahebe.search.compute import ComputeBudget, ComputeMeter
 
 
 def _meter(**kwargs) -> ComputeMeter:  # noqa: ANN003

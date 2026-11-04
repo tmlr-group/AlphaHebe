@@ -6,8 +6,8 @@ Algorithm provenance is retained independently of the caller's feature choices.
 import math
 from types import SimpleNamespace
 
-from alphahebe.methods.gepa.provenance import PIN as PIN
-from alphahebe.methods.gepa.provenance import backend_identity as backend_identity
+from alphahebe.text_opt_methods.gepa.provenance import PIN as PIN
+from alphahebe.text_opt_methods.gepa.provenance import backend_identity as backend_identity
 
 
 def native_helpers():

@@ -4,13 +4,13 @@ import sys
 
 import pytest
 
-from alphahebe.methods import (
-    OptimizeAnythingRequest,
+from alphahebe.text_opt_methods import (
     OptimizerCapabilities,
     OptimizerRegistry,
     OptimizerSpec,
     builtin_optimizer_specs,
 )
+from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
 
 
 def test_capabilities_reject_before_optional_import(monkeypatch) -> None:
@@ -18,7 +18,7 @@ def test_capabilities_reject_before_optional_import(monkeypatch) -> None:
     imported: list[str] = []
 
     monkeypatch.setattr(
-        "alphahebe.methods.registry.import_module",
+        "alphahebe.text_opt_methods.registry.import_module",
         lambda name: imported.append(name),
     )
 
@@ -35,7 +35,7 @@ def test_registry_keeps_optional_dependencies_lazy_and_refuses_unknown_frontends
 
     with pytest.raises(ValueError, match="unknown optimizer"):
         registry.resolve("optimize_anything", artifact_kind="prompt", media_type="text/plain")
-    assert OptimizeAnythingRequest.__module__ == ("alphahebe.methods.frontends.optimize_anything")
+    assert OptimizeAnythingRequest.__module__ == ("alphahebe.workflows.optimize_anything")
     optional_modules_after = {
         name for name in sys.modules if name == "textgrad" or name.startswith("skillopt")
     }
@@ -105,7 +105,7 @@ def test_meta_harness_resolves_the_materialized_source_payload():
         SourceTree,
         SourceWorkspaceMaterializer,
     )
-    from alphahebe.methods.meta_harness import MetaHarnessOptimizer
+    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
     materializer = SourceWorkspaceMaterializer(
         "a" * 40,

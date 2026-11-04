@@ -15,12 +15,12 @@ from tests.alphahebe.optimizer.strategy_fixture import choice_id
 pytest.importorskip("gepa")
 
 from alphahebe._internal.json_file import digest
-from alphahebe.methods.gepa.provenance import PIN, backend_identity
 from alphahebe.optimizer.gepa import GEPASearchConfig, GEPAToolState
 from alphahebe.optimizer.recovery import JournaledTrials, OptimizerRecovery
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
+from alphahebe.text_opt_methods.gepa.provenance import PIN, backend_identity
 from tests.alphahebe.optimizer.test_gepa_alignment import BatchTrials, Components
 
 

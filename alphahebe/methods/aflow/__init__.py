@@ -1,8 +1,8 @@
 """Provider-neutral integration helpers for the official AFlow controller."""
 
-from alphahebe.methods.aflow.contracts import AFlowArtifactAdapter
-from alphahebe.methods.aflow.optimizer import AFlowWorkflowOptimizer
-from alphahebe.methods.aflow.upstream import (
+from alphahebe.text_opt_methods.aflow.contracts import AFlowArtifactAdapter
+from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
+from alphahebe.text_opt_methods.aflow.upstream import (
     AFlowAdapterError,
     AFlowUpstream,
     BoundedExperienceUtils,

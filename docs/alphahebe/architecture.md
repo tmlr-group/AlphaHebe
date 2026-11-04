@@ -107,25 +107,32 @@ claim an unsupported lifecycle and is intentionally absent.
 
 - GEPA, TextGrad, and SkillOpt use artifact-neutral budgets from `search` and
   prompt-specific runtime contracts from `search.prompt`, while remaining concrete
-  methods under `alphahebe.methods`.
-- AFlow remains under `methods.aflow`: it is a Workflow search method that consumes
+  methods under `alphahebe.text_opt_methods`.
+- AFlow remains under `text_opt_methods.aflow`: it is a Workflow search method that consumes
   `search.trials` and provider-owned materialization. `search.workflow` is reserved for
   shared Workflow-specific runtime behavior, not for concrete algorithms.
-- OptimizeAnything lives under `methods.frontends` as an artifact-to-text frontend. It
+- OptimizeAnything lives under `workflows.optimize_anything` as an artifact-to-text frontend. It
   records both the frontend and selected engine and does not own a second candidate
   lifecycle.
 - AFlow's provider-neutral source loading and search mechanics live under
-  `alphahebe.methods.aflow`; AlphaApollo-specific Workflow conversion and execution
+  `alphahebe.text_opt_methods.aflow`; AlphaApollo-specific Workflow conversion and execution
   remain in the application adapter.
 - The application composition root injects a capability-checked optimizer resolver into
   configured prompt search. The generic `search` package never imports concrete methods.
   OptimizeAnything is selected through its explicit frontend request rather than the
   incompatible `optimize_text(...)` method registry contract.
 
-## Migration map
+Supported `alphahebe.methods` imports retain exact canonical objects for existing
+callers and historical class deserialization. Internal callers use the canonical
+owners; forwarding modules do not contain algorithm implementations.
 
-This PR is not yet released, so ambiguous AlphaHebe paths are removed rather than
-kept as compatibility aliases:
+## Historical migration map
+
+The following table records the earlier #626 migration. Issue #69 subsequently
+moved concrete methods from `alphahebe.methods` to `alphahebe.text_opt_methods`
+and the OptimizeAnything frontend to `alphahebe.workflows.optimize_anything`, as
+described above. Those supported intermediate paths remain exact-object exports.
+The earlier ambiguous paths in this table were removed during #626:
 
 | Old path | Canonical path |
 | --- | --- |
