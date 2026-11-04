@@ -15,7 +15,7 @@ from alphahebe import (
     StructuredMutationPolicy,
     structured_value_digest,
 )
-from alphahebe.integrations.structured import read_mapping_path, replace_mapping_path
+from alphahebe.artifacts.structured import read_mapping_path, replace_mapping_path
 
 
 class _JsonFileCodec:

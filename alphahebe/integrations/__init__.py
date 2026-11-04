@@ -1,5 +1,15 @@
 """Provider-neutral harness integration contracts and materializers."""
 
+from alphahebe.artifacts.structured import (
+    BoundedStructuredConfigMaterializer,
+    ConfigSelector,
+    StructuredConfigCodec,
+    StructuredMutation,
+    StructuredMutationPolicy,
+    read_mapping_path,
+    replace_mapping_path,
+    structured_value_digest,
+)
 from alphahebe.integrations.contracts import (
     ArtifactExecutor,
     HarnessIntegration,
@@ -14,16 +24,6 @@ from alphahebe.integrations.source import (
     SourceSelector,
     SourceTree,
     SourceWorkspaceMaterializer,
-)
-from alphahebe.integrations.structured import (
-    BoundedStructuredConfigMaterializer,
-    ConfigSelector,
-    StructuredConfigCodec,
-    StructuredMutation,
-    StructuredMutationPolicy,
-    read_mapping_path,
-    replace_mapping_path,
-    structured_value_digest,
 )
 
 __all__ = [
