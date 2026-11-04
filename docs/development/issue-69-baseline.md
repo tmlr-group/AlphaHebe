@@ -382,3 +382,31 @@ Independent review accepted the exact three source/test files. These tests use
 an explicit session fixture; they do not establish real model competence or
 complete adaptive campaign acceptance. The original Podman binding remains
 available and unchanged.
+
+### Standalone numeric campaign composition
+
+`workflows.campaign.run_numeric_campaign` composes the existing job store,
+measurement projection, improver tools and Pi decision transport. It measures the
+loaded parent once and debits one target-measurement unit before the decision
+session. Only the backend's measured promotion can change the observation's
+version; the resulting observation verifies the original owned publication
+receipt. A per-run lease and fresh output directory precede dispatch. Existing
+output supports inspection, not a fresh optimizer session or automatic retry.
+Cleanup requests cancellation for every admitted live job before waiting, retains
+unreadable/uncertain records, and cannot infer cleanup from releasing the lease.
+
+The final Python 3.13 host gate passed **7 tests, zero skips**, in 1.27 seconds
+(wrapper 1.49 seconds), receipt
+`hebe-69/20261104T131924992174Z-numeric-campaign-composition-host313-final`,
+source fingerprint `2e81000895560c5e378b71bb573374adc958f31bc75a311e9a18c455ee2c6e0e`.
+The actual worker case uses explicitly constructed decision and optimizer
+sessions: it executes the real pipeline, publishes and measures the selected
+version, and returns that measurement to the next decision action. The first
+host attempt retained six passes and one fixture failure: a successful submit
+includes `error: null`, while the fixture incorrectly required the key to be
+absent. Its admitted worker was cancelled and cleanup confirmed; only the test
+expectation changed. Independent review accepted the final two-file slice.
+
+This establishes composition and process contracts. It does not establish that a
+real model can finish the fixed search or choose an adaptive action. Those local
+profile gates and the remaining structural/provider/GPU stages remain open.
