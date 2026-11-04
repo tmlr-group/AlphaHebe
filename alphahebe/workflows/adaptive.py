@@ -41,11 +41,33 @@ class NumericImprovementJobs:
                 configuration_schema={
                     "type": "object",
                     "properties": {
-                        "seed": {"type": "integer", "minimum": 0},
+                        "seed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": (
+                                "Reproducibility control for the optimization run; "
+                                "not an objective variable."
+                            ),
+                        },
                         "timeout_seconds": {
                             "type": "number",
                             "exclusiveMinimum": 0,
                             "maximum": 600,
+                            "description": (
+                                "Actual wall-time deadline for the whole owned numeric job, "
+                                "including pipeline startup, optimizer model/tool rounds, "
+                                "search executions, independent repeat and publication "
+                                "measurements. This is an execution control, not an objective "
+                                "variable or the separate 30-second per-measurement timeout. "
+                                "Increasing plan budget.wall_seconds alone does not extend "
+                                "this deadline. The bound optimizer has configured session "
+                                f"timeout_seconds={self.optimizer.timeout_seconds!r} and "
+                                "request_timeout_seconds="
+                                f"{self.optimizer.request_timeout_seconds!r}; these are ceilings, "
+                                "not duration estimates, required minima or selected job "
+                                "deadlines. A shorter job deadline can terminate the optimizer "
+                                "before either ceiling is reached."
+                            ),
                         },
                     },
                     "required": ["seed", "timeout_seconds"],

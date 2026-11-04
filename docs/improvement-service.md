@@ -57,6 +57,19 @@ invent training capabilities. Reopening a repository preserves the same job
 identity and current lifecycle sequence. No training-continuation operation is
 exported; the existing training/pipeline refusal remains in force.
 
+For the numeric capability, `seed` controls reproducibility and
+`configuration.timeout_seconds` is the actual deadline for the whole owned job:
+pipeline startup, optimizer model/tool rounds, search executions, independent
+repeat and publication measurements. These are execution controls, not objective
+variables. The individual target measurement has a separate 30-second timeout.
+The capability reports the bound optimizer's session and request timeout ceilings;
+they are not duration estimates, required minima or selected job deadlines. A
+shorter job deadline can terminate that optimizer before either ceiling is reached.
+The plan must declare `budget.wall_seconds >= configuration.timeout_seconds`, but
+changing that budget field alone does not change the job deadline. The generic
+campaign's wall-clock budget remains advisory; its existing count limits and the
+numeric worker's explicit deadline retain their separate enforcement.
+
 This API does not imply installed-combination or GPU acceptance. Numerical
 quality, real fixed/adaptive behavior and native execution retain their own
 explicit profile evidence and limits.
