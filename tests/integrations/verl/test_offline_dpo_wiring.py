@@ -13,11 +13,12 @@ import yaml
 
 pytest.importorskip("hydra", reason="optional native-training configuration contract")
 
-from alphahebe.integrations.verl import off_policy
+from alphahebe.integrations.verl import off_policy, provenance
 
 
 def _native_module(monkeypatch):
     calls = []
+    monkeypatch.setattr(provenance, "verify_runtime", lambda: calls.append(("verified", None)))
     trainer = ModuleType("verl.trainer.sft_trainer")
     trainer.auto_set_device = lambda config: calls.append(("device", config))
     trainer.run_sft = lambda config: calls.append(("sft", config))
@@ -31,7 +32,7 @@ def test_default_dispatch_uses_native_sft_and_device_selection(monkeypatch):
 
     off_policy.main_entry(config)
 
-    assert calls == [("device", config), ("sft", config)]
+    assert calls == [("verified", None), ("device", config), ("sft", config)]
 
 
 def test_dpo_dispatch_uses_the_owned_objective(monkeypatch):
@@ -47,7 +48,7 @@ def test_dpo_dispatch_uses_the_owned_objective(monkeypatch):
 
     off_policy.main_entry(config)
 
-    assert calls == [("device", config), ("dpo", config)]
+    assert calls == [("verified", None), ("device", config), ("dpo", config)]
 
 
 def test_unsupported_algorithm_fails_before_optional_engine_imports():
@@ -108,7 +109,7 @@ def test_composed_dpo_recipe_does_not_retain_upstream_model_or_dataset_defaults(
     module.run_dpo = lambda value: calls.append(("dpo", value))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     off_policy.main_entry(configured)
-    assert calls == [("device", configured), ("dpo", configured)]
+    assert calls == [("verified", None), ("device", configured), ("dpo", configured)]
 
 
 @pytest.mark.parametrize("model", [None, {}, {"path": None}, {"path": " "}])
