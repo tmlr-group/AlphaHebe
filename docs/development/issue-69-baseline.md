@@ -232,3 +232,53 @@ transport: both 4096 cases serialized one token and both 8192 cases serialized
 128, with zero fetch calls. The new profile changed both context declarations;
 it did not override the SDK safety clamp or loosen any completion predicate.
 That diagnosis is `hebe-69/numeric-context-budget-offline/report.json`.
+
+## Real fixed numeric job lifecycle
+
+`workflows.jobs.NumericJobs` now reserves the existing canonical job record before
+launching its one bounded execution. It binds a local-only Pi configuration and
+the canonical `workflows.numeric` factories. A detached supervisor owns a live
+process-group guardian and the existing fixed pipeline. Loss of either owner pipe
+stops that owned group; no persisted PID grants cancellation authority. Explicit
+cancellation is durable intent consumed by the original supervisor. The model
+endpoint is external to this group and is not claimed as cleaned by the job.
+
+`status` reads durable dispatch state; `running` is not a live-process assertion.
+`reconcile` records missing ownership/receipt as uncertain and never dispatches.
+A completed result requires original phase, configuration, selected artifact,
+search journal, independent repeat journal and execution receipt bytes. Its
+result reader verifies those hashes without invoking a method or model. Neither
+exit zero nor an available lease supplies success or cleanup evidence.
+
+Seventeen cases passed on **both Python 3.13 and Python 3.10** in fresh Core/Hebe
+source-development profiles without Apollo, Diana or Torch. They execute actual
+subprocess pipelines with an explicitly bound scripted optimizer: measured numeric
+trials, concurrent single dispatch, duplicate/reopen reads, cancellation and timeout
+of a nested child, supervisor death, submission-process exit, terminal receipt
+write failure, immediate postcommit crash and changed output refusal. These are
+execution and recovery contracts, not model-driven optimization acceptance.
+
+Final receipts are `hebe-69/20261104T114936357638Z-numeric-job-process-host-second-py313`
+(7.849 seconds), `hebe-69/20261104T115113010024Z-numeric-job-process-host-py310`
+(7.635 seconds) and `hebe-69/20261104T115256803032Z-numeric-job-static-final`.
+All bind unchanged source fingerprint
+`5c8e1ed7534f8dd28d0f56f297e83d917fc0043ec7c73c534b61ff1facb4edaa`.
+Ruff and format checks passed on all 567 Python files. The new Core dependency
+profile uses the reviewed lifecycle candidate wheel with SHA-256
+`04322ce561eed715e8c6a88055c83a6ab8f17babbb1cd36ef000dbf2533bf8e8`;
+the previously accepted environments were not changed.
+
+Earlier attempts remain separate: initial fixtures omitted explicit Pi credential
+configuration and the parent run record; a restricted-agent run could not inspect
+processes or execute Core's Darwin cleanup verification; the first host attempt
+passed twelve cases and rejected a scripted optimizer that omitted its final
+controller termination tool. The corrected fixture acknowledges that transition.
+The first Python 3.10 profile preparation omitted pytest's two Python-version
+dependencies and failed `pip check` before tests; a separate fresh profile includes
+their exact approved pins. None of those attempts is counted as acceptance.
+
+The generic `ImprovementJobStore` projection, original artifact publication and
+loaded-version measurement linkage remain the next adapter work. Fixed/adaptive
+actual-model execution, fresh installed-worker acceptance and later native/GPU
+rows are still required for the issue's S4–S10 exits. This lifecycle slice does
+not authorize generic trainer continuation or complete the issue.
