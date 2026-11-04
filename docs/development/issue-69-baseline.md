@@ -802,3 +802,36 @@ Evidence under `hebe-69`: `fixed-owner-parity.json` (SHA-256
 `20261104T145849293910Z-fixed-factory-cold-warm-negative`,
 `20261104T150824202538Z-fixed-owner-import-boundary-final313`, and
 `20261104T151008674756Z-fixed-ownership-host313-corrected`.
+
+### Optional Pi/Podman loopback selection
+
+The optional Podman improver transport previously selected slirp4netns even on
+Podman 6, where that transport is removed. An omitted network now asks Diana's
+public `PodmanCLI.host_loopback_network()` at execution; the provider selects
+its supported isolated loopback mode. Explicit networks and already-declared
+endpoints are not changed, and no automatic host-network fallback is introduced.
+The URL helper accepts an explicit network and maps only HTTP loopback endpoints
+to the corresponding slirp gateway or pasta host alias. Non-loopback,
+credentialed and HTTPS URLs, plus host/custom-network addresses, stay unchanged.
+The existing no-keyword URL helper retains its historical slirp gateway.
+
+The live fixture example resolves the network before starting endpoints, uses
+the same selected network for both URL conversion and container creation, and
+journals the effective choice. Explicit host networking still records its
+isolation deviation. This example's job outcomes remain fixtures; it is not the
+standalone real numeric adaptive acceptance path.
+
+Both Python 3.10 and 3.13 source gates passed **40 tests without skips**, including
+version-selection timing, unchanged explicit configuration, refusal before
+container creation, owned cleanup and local SDK contracts. Running the selected
+new default-network tests against the exact pre-fix module produced two failures
+with four explicit-network controls passing. Independent review accepted the
+three source/test paths. No container or model was run for this source gate;
+actual supported Podman 6 execution requires the forthcoming exact Diana artifact
+and its reviewed Hebe pin/anchor. The standalone local SDK profile is unaffected.
+
+Evidence under `hebe-69`: `podman6-consumer-independent-review.json` (SHA-256
+`8033e77d627c94a1e1a5cf5b0e292ad7f70eeccf6c05cd3bbacd65e79ce3316c`),
+`20261104T152529142614Z-podman-network-contracts313`,
+`20261104T152554069126Z-podman-network-contracts310`, and
+`20261104T152543051116Z-podman-network-old-default-negative`.
