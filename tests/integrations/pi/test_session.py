@@ -1830,3 +1830,164 @@ def test_explicit_proxy_uses_real_sdk_connect_tunnel(real_pi, model_server, monk
         proxy.shutdown()
         proxy.server_close()
         thread.join()
+
+
+@pytest.mark.parametrize("flag", [None, 0, 1, "true"])
+def test_strict_arguments_requires_an_explicit_boolean(flag):
+    with pytest.raises(ValueError, match="strict_arguments must be a boolean"):
+        OptimizerTool("inspect", "Inspect", {"type": "object"}, lambda _: {}, flag)
+
+
+def _typed_plan_tool(executions, *, strict_arguments=True):
+    # Exercise the actual offered plan schema through the real pinned bridge.
+    from alphahebe.integrations.improver_pi.local import _SUBMIT
+
+    return OptimizerTool(
+        "read_evidence",
+        "Submit a bounded plan fixture",
+        _SUBMIT,
+        lambda args: executions.append(args) or {"acknowledged": True},
+        strict_arguments=strict_arguments,
+    )
+
+
+def _typed_plan_arguments():
+    return {
+        "plan": {
+            "parent_version_id": "observed-version",
+            "action": "improve_harness",
+            "rationale": "A synthetic transport contract, not a model decision.",
+            "evidence_refs": ["observed-version"],
+            "method": "numeric-configuration",
+            "configuration": {"seed": 0, "timeout_seconds": 60},
+            "budget": {
+                "improver_calls": 1,
+                "wall_seconds": 60,
+                "optimizer_calls": 1,
+                "training_steps": None,
+            },
+            "validation": {"measurement": "objective", "criteria": {}},
+            "data_refs": [{"ref": "observed-ref", "kind": "fixture", "detail": None}],
+        }
+    }
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_strict_plan_arguments_reach_pinned_sdk_unchanged(required_tool_transport, legacy):
+    session, _, executions, requests, control = required_tool_transport
+    arguments = _typed_plan_arguments()
+    if legacy:
+        arguments = {"plan_json": json.dumps(arguments["plan"])}
+    control["arguments"] = arguments
+    tool = _typed_plan_tool(executions)
+    session.run("Inspect", system_prompt="System", skills=[], tools=[tool])
+    assert executions == [arguments]
+    assert len(requests) == 2
+    assert requests[0]["tools"][0]["function"]["parameters"] == tool.parameters
+
+
+@pytest.mark.parametrize("value", [True, "1", None])
+def test_strict_plan_refuses_sdk_budget_coercion_before_handler(required_tool_transport, value):
+    session, _, executions, requests, control = required_tool_transport
+    arguments = _typed_plan_arguments()
+    arguments["plan"]["budget"]["improver_calls"] = value
+    control["arguments"] = arguments
+    events = []
+    with pytest.raises(PiSessionError, match="inspect the recorded error event"):
+        session.run(
+            "Inspect",
+            system_prompt="System",
+            skills=[],
+            tools=[_typed_plan_tool(executions)],
+            on_event=events.append,
+        )
+    assert executions == [] and len(requests) == 2
+    assert not any(event["type"] == "tool_call" for event in events)
+    assert any(
+        "Raw arguments" in json.dumps(event.get("event", {}).get("message", {})) for event in events
+    )
+    # Strictness is opt-in; the historical SDK conversion remains unchanged.
+    requests.clear()
+    session.run(
+        "Inspect",
+        system_prompt="System",
+        skills=[],
+        tools=[_typed_plan_tool(executions, strict_arguments=False)],
+    )
+    assert len(executions) == 1 and len(requests) == 2
+    assert executions[0]["plan"]["budget"]["improver_calls"] == (0 if value is None else 1)
+    assert type(executions[0]["plan"]["budget"]["improver_calls"]) is int
+
+
+@pytest.mark.parametrize("case", ["valid", "legacy", "boolean", "string", "null"])
+def test_strict_plan_restored_call_checks_original_arguments(
+    real_pi,
+    model_server,
+    monkeypatch,
+    case,
+):
+    url, requests, control = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = PiOptimizerSession(
+        replace(_durable_fixture_session(real_pi, url).config, timeout_seconds=30)
+    )
+    arguments = _typed_plan_arguments()
+    if case == "legacy":
+        arguments = {"plan_json": json.dumps(arguments["plan"])}
+    elif case not in {"valid", "legacy"}:
+        arguments["plan"]["budget"]["improver_calls"] = {
+            "boolean": True,
+            "string": "1",
+            "null": None,
+        }[case]
+    control["arguments"] = arguments
+    snapshots, executions = [], []
+    tool = _typed_plan_tool(executions)
+
+    def interrupt(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any(message["role"] == "assistant" for message in snapshot["messages"]):
+            raise RuntimeError("Synthetic interruption before tool dispatch")
+
+    options = dict(system_prompt="System", skills=[], tools=[tool])
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable("Inspect", on_checkpoint=interrupt, **options)
+    checkpoint = snapshots[-1]
+    assert executions == [] and len(requests) == 1
+    assert checkpoint["binding"]["tools"][0]["strict_arguments"] is True
+    assert checkpoint["messages"][-1]["content"][0]["arguments"] == arguments
+    # A changed argument policy cannot reuse the same saved session.
+    with pytest.raises(ValueError, match="checkpoint identity"):
+        session.run_durable(
+            "Inspect",
+            system_prompt="System",
+            skills=[],
+            tools=[replace(tool, strict_arguments=False)],
+            checkpoint=checkpoint,
+            on_checkpoint=snapshots.append,
+        )
+    if case in {"valid", "legacy"}:
+        session.run_durable(
+            "Inspect",
+            checkpoint=checkpoint,
+            on_checkpoint=snapshots.append,
+            **options,
+        )
+        assert executions == [arguments] and len(requests) == 2
+    else:
+        events = []
+        with pytest.raises(PiSessionError, match="inspect the recorded error event"):
+            session.run_durable(
+                "Inspect",
+                checkpoint=checkpoint,
+                on_checkpoint=snapshots.append,
+                on_event=events.append,
+                **options,
+            )
+        assert executions == [] and len(requests) == 1
+        assert not any(event["type"] == "tool_call" for event in events)
+        assert any(
+            event["type"] == "error"
+            and event["message"] == "Raw arguments for read_evidence do not match its schema"
+            for event in events
+        )
