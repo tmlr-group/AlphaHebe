@@ -94,9 +94,9 @@ def source_candidate(
 
 def configuration_candidate(*, repository, run_id, output, resume, agent, mutable_paths):
     """Use the existing bounded configuration adapter as an agent.json view."""
+    from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
     from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
     from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-    from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 
     if not isinstance(mutable_paths, list) or not mutable_paths:
         raise ValueError("mutable_paths must be a nonempty list of configuration paths")

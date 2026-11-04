@@ -72,12 +72,12 @@ all source trees; editable source tests do not substitute for it.
 
 | Check | Command or scope | Scheduling / present status |
 | --- | --- | --- |
-| Full source baseline, each Python | `python -m pytest tests -q -ra -p no:cacheprovider --junitxml <new-output>/full.xml` | One heavy slot; estimated 5 minutes each from historical 285.780/266.947 seconds; fresh runs pending |
+| Full source baseline, each Python | `python -m pytest tests -q -ra -p no:cacheprovider --junitxml <new-output>/full.xml` | Frozen `1e2bb45` passed: 3.10 3025/162 skips; 3.13 2922/180 skips; later implementation is outside this baseline |
 | Static | `ruff check alphahebe tests examples scripts`; `ruff format --check alphahebe tests examples scripts` | Bounded; run on each frozen implementation slice |
 | Optional Pi/AFlow/resource delta | Existing `tests/integrations/pi`, skills and official-AFlow cases with exact SDK/Node/checkout inputs; two YAML comparison cases on 3.13 | Separate named profile, not silently folded into full results |
 | Base independence | Exact Core + Hebe wheels, selected ordinary dependencies, blocked Apollo/Diana imports in actual worker | Required before standalone claims |
 | Public training admission | Owned provenance, direct SFT/DPO entries, config-only imports and Core forwarding contracts | CPU contract proof; GPU backend still pending |
-| Numeric local | Profile in the contracts document; actual local Pi tool protocol and objective execution | Serialized model slot; no run yet |
+| Numeric local | Profile in the contracts document; actual local Pi tool protocol and objective execution | Bounded tool-protocol preflight passed; fixed/adaptive optimization acceptance remains pending |
 | Linux/NVIDIA | Tiny standalone SFT, then affected algorithms/native/distributed matrix | S10 only; no server/GPU execution in the Mac stages |
 
 For offline artifact-consumer tests set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to the
@@ -173,3 +173,62 @@ and `hebe-69/20261104T105148150833Z-durable-job-records-py310`, both with unchan
 source fingerprint `0e95341b9d6e9a981c80cb668ff64067fd88d82331d404cf0a1baba2c2782571`.
 The worker dispatch, actual controller result projection, cancellation of nested
 processes and crash/reconciliation witnesses remain required before S4/S5 exit.
+
+## Provider-neutral configuration artifacts
+
+`artifacts.configuration` and `artifacts.structured` now own generic named
+configuration serialization, allowlisted mutation and repository lineage. The
+numeric example uses this owner directly. The Diana adapter specializes the
+generic implementation while retaining `alphadiana.agent-config.v1`, its typed
+`ExperimentConfig` projection, native model/runtime guard and original proposal
+instructions. New standalone payloads use `alphahebe.configuration.v1`; neither
+codec silently accepts or relabels the other's historical payloads. The documented
+`integrations.structured` import remains an exact-object export of the canonical
+owner, including lookup of a trusted pickle produced by the frozen baseline.
+Internal callers use the new owner; there is no second implementation.
+
+Focused checks passed **109 tests and seven explicitly unexecuted Podman/native
+opt-ins on each Python version**. The cold numeric subprocess blocks Diana,
+Apollo and trainer imports and executes the actual objective at the initial
+configuration. It is not an installed-package absence test or a model-driven
+optimization. The first run retained one stale test assertion expecting the
+Diana codec after its test consumer moved to the neutral owner; the corrected
+expectation and distinct-identity regression passed. Ruff and format passed on
+all 542 Python files. An initial static launcher could not find `ruff` on PATH;
+the recorded retry used the task interpreter's explicit module, without changing
+dependencies.
+
+Final source receipts are `hebe-69/20261104T112504834662Z-neutral-configuration-compat-py313`,
+`hebe-69/20261104T112652743216Z-neutral-configuration-compat-py310` and
+`hebe-69/20261104T112734804255Z-neutral-configuration-compat-static`, with unchanged
+fingerprint `922f66a1b3ddeb857d11d95775db96c2fa8ab948132a41124c1239d232de354f`.
+
+## Actual baseline and local-model prerequisite
+
+The separate frozen `1e2bb45` source completed both fresh full profiles:
+Python 3.10 **3025 passed / 162 skipped** and Python 3.13 **2922 passed / 180 skipped**.
+The differing optional inventories, complete JUnit records and provider/original
+environment equality are retained in `hebe-69/baseline/hebe-full-310/report.json`
+and `hebe-69/baseline/hebe-full-313/report.json`. These runs do not cover the later
+provenance, job-record or configuration implementation slices.
+
+The local tool-protocol prerequisite passed in 2.489 seconds at
+`hebe-69/numeric-tool-preflight-host-4/report.json`: the pinned model actually
+called `measure_numeric(x=2)` and consumed its returned objective. Its owned
+server exited. This uses the declared model/server hashes, Pi 0.85.1 and measured
+Node 24.22.1, temperature zero, top-p one, seed zero, at most three requests,
+128 output tokens per request, 30 seconds per request and 120 seconds per session.
+The server and Pi both declare an 8192-token context. It proves this small tool
+protocol only, not standalone installed execution, search quality or adaptive
+workflow completion.
+
+All earlier attempts remain evidence: host-1 refused an incorrectly transcribed
+model hash before launch; host-2 refused the SDK's `max_completion_tokens` payload
+at the task gate before generation; host-3 generated one token and stopped at
+length. The pinned SDK reserves 4096 context tokens, so the original 4096-context
+profile left one output token regardless of an explicit 128-token option. An
+actual model-runtime/SDK serializer witness intercepted four requests before
+transport: both 4096 cases serialized one token and both 8192 cases serialized
+128, with zero fetch calls. The new profile changed both context declarations;
+it did not override the SDK safety clamp or loosen any completion predicate.
+That diagnosis is `hebe-69/numeric-context-budget-offline/report.json`.

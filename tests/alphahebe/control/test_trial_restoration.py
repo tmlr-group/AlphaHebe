@@ -8,12 +8,12 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe import ExecutionEvidence, RunRepository
+from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control.controller import TrialBudgetExceeded, _MeteredSearchTrials
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import ExecutionCost, SearchTrialFeedback
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RepositoryError
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget

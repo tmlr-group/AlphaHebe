@@ -293,8 +293,8 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restri
 def test_native_configuration_cannot_allowlist_runtime_changes(field, value):
     import copy
 
+    from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
     from alphahebe.integrations.diana.artifacts import validate_configuration_candidate
-    from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 
     parent = agent()
     changed = copy.deepcopy(parent)
