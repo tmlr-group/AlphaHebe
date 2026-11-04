@@ -1,24 +1,11 @@
 """Attest native training inputs without requiring Apollo or allocating workers."""
 
-import json
-import subprocess
-from importlib.resources import files
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from alphahebe.integrations.diana import provenance as implementation
 from alphahebe.integrations.verl import provenance
-
-
-def test_packaged_diana_identity_matches_the_unchanged_recorded_gitlink():
-    root = Path(__file__).parents[3]
-    expected = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD:alphadiana"], text=True
-    ).strip()
-    pin = json.loads(files("alphahebe.integrations.diana").joinpath("pin.json").read_text())
-    assert pin["commit"] == expected
 
 
 def test_yaml_training_resources_change_implementation_identity(tmp_path, monkeypatch):

@@ -31,7 +31,9 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         agent: dict,
         entrypoint: str,
     ):
-        from alphadiana.harness._internal.podman_agent import relative_file, validate_config
+        from alphahebe.integrations.diana.native import native_harness
+
+        native = native_harness()
 
         fixed = DianaAgentConfigCodec().load(agent)
         if fixed["name"] not in {"pi", "deepseek_harness"}:
@@ -40,8 +42,8 @@ class HarnessSourceDianaExecutor(DianaExecutor):
             fixed["config"]
         ):
             raise ValueError("Source binding owns candidate paths and execution identifiers")
-        validate_config(fixed["config"], harness=fixed["name"])
-        self.entrypoint = relative_file(entrypoint)
+        native.validate_config(fixed["config"], harness=fixed["name"])
+        self.entrypoint = native.relative_file(entrypoint)
         if not self.entrypoint.endswith((".ts", ".js", ".mjs")):
             raise ValueError("Harness candidate entry must be a TypeScript/JavaScript module")
         for selector in materializer.policy.allowed_selectors:
@@ -78,7 +80,9 @@ class HarnessSourceDianaExecutor(DianaExecutor):
 
     def execute(self, payload, *, candidate_id, timeout_s=None):
         deadline = Deadline(timeout_s)
-        from alphadiana.harness._internal.podman_agent import tree_digest
+        from alphahebe.integrations.diana.native import native_harness
+
+        native = native_harness()
 
         tree = self.materializer.load(payload)
         if self.entrypoint not in tree.files:
@@ -98,7 +102,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
             material["config"].update(
                 candidate_root=str(workspace),
                 candidate_entry=self.entrypoint,
-                candidate_digest=tree_digest(workspace),
+                candidate_digest=native.tree_digest(workspace),
             )
             return self._execute_material(
                 payload, material, candidate_id=candidate_id, **deadline.kwargs()

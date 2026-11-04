@@ -70,13 +70,13 @@ def cleanup_execution(directory):
     ):
         raise ValueError("invalid native execution cleanup lease")
     if record.get("runtime") == "process":
-        from alphadiana.harness._internal.native_process import cleanup_execution as cleanup_native
+        from alphahebe.integrations.diana.native import native_harness
 
-        cleanup_native(execution_id, record["process_root"])
+        native_harness().cleanup_process_execution(execution_id, record["process_root"])
     else:
-        from alphadiana.harness._internal.podman_agent import cleanup_execution as cleanup_native
+        from alphahebe.integrations.diana.native import native_harness
 
-        cleanup_native(execution_id)
+        native_harness().cleanup_podman_execution(execution_id)
 
 
 def new_native_agent(name):

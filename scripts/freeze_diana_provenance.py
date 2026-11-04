@@ -2,7 +2,7 @@
 
 The wheel does not authorize itself: every package member must equal a blob in
 the independently selected Git revision. Review the resulting anchor together
-with the submodule and pin changes. This script never changes either pin.
+with the approved package combination and pin changes. This script never changes the pin.
 """
 
 from __future__ import annotations

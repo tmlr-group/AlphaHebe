@@ -19,7 +19,8 @@ import sys
 class RejectTargets(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in {
-            'alphaapollo', 'mmsearch', 'engine', 'services', 'torch', 'ray', 'verl', 'megatron'
+            'alphadiana', 'alphaapollo', 'mmsearch', 'engine', 'services',
+            'torch', 'ray', 'verl', 'megatron'
         }:
             raise AssertionError('Target project imported: ' + fullname)
 sys.meta_path.insert(0, RejectTargets())
@@ -36,14 +37,10 @@ from alphahebe.integrations.apollo.training import run_native_training
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
 
-def test_diana_submodule_is_declared_at_repository_root() -> None:
+def test_only_the_external_training_engine_uses_a_source_submodule() -> None:
     modules = configparser.ConfigParser()
     modules.read(_REPOSITORY_ROOT / ".gitmodules")
-    assert set(modules.sections()) == {'submodule "alphadiana"', 'submodule "third_party/verl"'}
-    assert modules['submodule "alphadiana"']["path"] == "alphadiana"
-    assert modules['submodule "alphadiana"']["url"] == (
-        "https://example.invalid/private-reference"
-    )
+    assert set(modules.sections()) == {'submodule "third_party/verl"'}
     assert modules['submodule "third_party/verl"']["path"] == "third_party/verl"
     assert modules['submodule "third_party/verl"']["url"] == (
         "https://github.com/verl-project/verl.git"
@@ -197,3 +194,16 @@ assert not any(name == "alphadiana" or name.startswith("alphadiana.") for name i
         [sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=30
     )
     assert completed.returncode == 0, completed.stderr
+
+
+def test_runtime_uses_only_public_diana_modules() -> None:
+    violations = [
+        str(path.relative_to(_ALPHAHEBE_ROOT))
+        for path in _ALPHAHEBE_ROOT.rglob("*.py")
+        if any(
+            module.startswith("alphadiana.")
+            and any(part.startswith("_") for part in module.split(".")[1:])
+            for module in _imported_modules(path)
+        )
+    ]
+    assert violations == []

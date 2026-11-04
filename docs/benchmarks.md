@@ -1,18 +1,15 @@
 # Benchmark integrations
 
-AlphaHebe ships three evaluator-owned AlphaDiana plugins for HLE-Verified,
-ALE-Bench, and the SkyDiscover/EvoX problem corpus. They are deliberately
-registered through `EvaluationEnvelope.imports`: AlphaDiana remains pinned and
-unchanged, while benchmark answers, private seeds, and evaluator files stay on
-the evaluator side of the worker boundary.
+AlphaDiana owns the HLE-Verified, ALE-Bench and SkyDiscover/EvoX benchmark and
+scorer implementations. Hebe binds those installed providers through its
+integration boundary; benchmark answers, private seeds and evaluator files stay
+on the evaluator side of the worker boundary. Hebe's public feedback and
+source-submission adapters do not own benchmark truth or judging policy.
 
-Install AlphaDiana and the base Diana dependencies first. Add the relevant
-benchmark extra when ALE-Bench or EvoX Problems is used:
-
-```bash
-python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
-python -m pip install -e '.[diana,ale-bench,evox-problems]'
-```
+Use the [approved independent-wheel installation](../README.md#install), with
+`diana` and the relevant `ale-bench` or `evox-problems` extra in the selected
+dependency profile. Diana must match Hebe's reviewed pin and trusted file anchor;
+no nested source checkout is needed.
 
 The optional dependencies use exact upstream Git commits. A benchmark may have
 additional system or Python requirements; install those from its own directory

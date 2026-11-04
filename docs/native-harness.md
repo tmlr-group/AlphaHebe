@@ -11,22 +11,24 @@ integration's scope.
 
 ### Host process execution
 
-Use Hebe's PR #15 branch `feat/unified-baseline` with its pinned Diana commit,
-which is published on Diana's `release`. Do not substitute either repository's
-latest `main`, or update the submodule to a floating branch tip.
+Install the approved independent Hebe and Diana wheels as described in the
+[root README](../README.md#install). Select the `cli`, `diana`, `ale-bench`,
+`evox-problems` and `gepa` dependencies required by the intended recipe in its
+reviewed execution profile; do not substitute a floating provider version.
+The source examples require the corresponding Hebe checkout, but no Diana
+submodule. The older PR #15 branch instructions in the
+[process smoke guide](process-smoke-guide.md) are historical validation context.
 
-Fetch the Hebe branch and initialize its exact pins:
+Only model training needs the external pinned verl engine:
 
 ```bash
-git fetch origin feat/unified-baseline
-git switch feat/unified-baseline
-git pull --ff-only origin feat/unified-baseline
-git submodule update --init alphadiana
-# Only model training needs the pinned verl engine:
 git submodule update --init --depth 1 third_party/verl
-python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
-python -m pip install '.[diana,ale-bench,evox-problems,gepa]'
 ```
+
+Native `runtime: process` requires the supported Linux process-isolation profile.
+The Darwin adapter refuses unsupported detached-process cleanup; a macOS install
+alone does not establish this execution capability. Use a separately validated
+Linux runtime where required.
 
 Install the host harnesses separately in caller-owned environments. Use an
 installed Node runtime compatible with Pi (Node 22 or newer for this profile):
@@ -70,12 +72,17 @@ official ALE/EvoX/HLE acceptance.
 
 ### Podman execution
 
-Install Hebe/Diana as described in the root README, then build the fixed image:
+Install the approved Hebe/Diana wheels as described in the root README. For this
+source-based image build, explicitly provide a separate trusted Diana checkout
+whose clean revision matches Hebe's packaged pin. The build recipe is provider
+source material, not a path inferred from the installed Python package or Hebe's
+working directory:
 
 ```bash
+DIANA_SOURCE=/absolute/path/to/trusted/alphadiana
 podman build -t localhost/diana-native:1 \
-  -f alphadiana/alphadiana/harness/_internal/deploy/Containerfile \
-  alphadiana/alphadiana/harness/_internal/deploy
+  -f "$DIANA_SOURCE/alphadiana/harness/_internal/deploy/Containerfile" \
+  "$DIANA_SOURCE/alphadiana/harness/_internal/deploy"
 podman image inspect localhost/diana-native:1 --format '{{.Id}}'
 ```
 
@@ -171,7 +178,7 @@ remain distinct; protected evidence references are not exposed by public history
 
 Replay still requires the original model endpoint, credentials and fixed image.
 The convenience `--fixture` server stops with the example. For standalone replay,
-start `python alphadiana/scripts/native_model_fixture.py --port 8765` separately
+start `python -m alphadiana.testing.native_model_fixture --port 8765` separately
 and pass `--api-base http://host.containers.internal:8765/v1` to the example.
 Keep it running for replay (or restart on that same port). Integration tests keep
 the service alive around both execution and replay. Source reconstruction does not promise stochastic numeric equivalence.
