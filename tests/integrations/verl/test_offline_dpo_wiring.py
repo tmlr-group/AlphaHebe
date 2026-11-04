@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 import sys
 from importlib.resources import files
-from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -37,7 +36,7 @@ def test_default_dispatch_uses_native_sft_and_device_selection(monkeypatch):
 
 def test_dpo_dispatch_uses_the_owned_objective(monkeypatch):
     calls = _native_module(monkeypatch)
-    module = ModuleType("alphahebe.integrations.verl.dpo")
+    module = ModuleType("alphahebe.backends.verl.dpo")
     module.run_dpo = lambda config: calls.append(("dpo", config))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     config = {
@@ -86,17 +85,18 @@ def test_dpo_recipe_has_caller_owned_paths_and_atomic_pair_contract():
     assert recipe["data"]["require_reference_logps"] is True
     assert recipe["data"]["validate_reference_metadata"] is True
     assert recipe["data"]["custom_cls"] == {
-        "path": "pkg://alphahebe.integrations.verl.preference_dataset",
+        "path": "pkg://alphahebe.backends.verl.preference_dataset",
         "name": "PairedPreferenceDataset",
     }
 
 
 def test_composed_dpo_recipe_does_not_retain_upstream_model_or_dataset_defaults(monkeypatch):
     pytest.importorskip("verl", reason="native recipe composition needs the pinned config package")
-    from hydra import compose, initialize_config_dir
+    from hydra import compose, initialize_config_module
 
-    directory = Path(off_policy.__file__).parent / "configs"
-    with initialize_config_dir(config_dir=str(directory), version_base=None):
+    with initialize_config_module(
+        config_module="alphahebe.integrations.verl.configs", version_base=None
+    ):
         config = compose(config_name="dpo")
         assert config.model.path is None
         assert config.data.train_files is None
@@ -105,7 +105,7 @@ def test_composed_dpo_recipe_does_not_retain_upstream_model_or_dataset_defaults(
             overrides=["model.path=/model", "data.train_files=[/first,/second]"],
         )
     calls = _native_module(monkeypatch)
-    module = ModuleType("alphahebe.integrations.verl.dpo")
+    module = ModuleType("alphahebe.backends.verl.dpo")
     module.run_dpo = lambda value: calls.append(("dpo", value))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     off_policy.main_entry(configured)

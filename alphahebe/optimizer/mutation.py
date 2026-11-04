@@ -45,11 +45,15 @@ class WorkflowMutation:
 
     def read_candidate(self, args):
         state = self.state
-        return {
+        result = {
             "files": state._candidate(args["candidate_id"])["files"],
             "edit_policy": state.owner.edit_policy.identity,
             "editing_instructions": state.owner.edit_policy.instructions,
         }
+        describe = getattr(state.owner.adapter, "proposal_instructions", None)
+        if callable(describe):
+            result["proposal_instructions"] = describe()
+        return result
 
     def edit_audit(self, parent, files, args, diagnosis_id):
         state = self.state
