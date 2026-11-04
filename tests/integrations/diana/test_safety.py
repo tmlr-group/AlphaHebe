@@ -9,6 +9,7 @@ from importlib.resources import files
 from types import SimpleNamespace
 
 import pytest
+from alphacore.execution.owned_process import ProcessGroupCleanupError
 
 from alphahebe.artifacts import ArtifactPayload
 from alphahebe.evidence import ExecutionEvidence
@@ -154,25 +155,28 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")
 def test_container_cleanup_is_attempted_when_process_group_cleanup_fails(tmp_path, monkeypatch):
-    from alphahebe.integrations.diana import opencode_worker
+    from alphahebe.integrations.diana import execution, opencode_worker
 
     executor = DianaExecutor(tmp_path / "private", envelope())
     cleaned = []
+    observed = []
     monkeypatch.setattr(opencode_worker, "cleanup_worker", cleaned.append)
-    monkeypatch.setattr(
-        subprocess, "Popen", lambda *a, **k: SimpleNamespace(pid=123, wait=lambda **k: 0)
-    )
 
-    def denied(*args):
-        raise PermissionError("process cleanup denied")
+    def denied(command, **kwargs):
+        assert kwargs["terminate_grace"] == 0
+        kwargs["on_spawn"](123)
+        assert (kwargs["cwd"] / "execution.json").is_file()
+        observed.append(kwargs["cwd"])
+        raise ProcessGroupCleanupError("process cleanup denied")
 
-    monkeypatch.setattr(os, "killpg", denied)
+    monkeypatch.setattr(execution, "run_process_group", denied)
     result = executor.execute(
         DianaAgentConfigCodec().dump({"name": "hebe_opencode", "version": "1", "config": {}}),
         candidate_id="candidate",
     )
-    assert result.status == "failed" and "PermissionError" in result.error
-    assert len(cleaned) == 1
+    assert result.status == "failed" and "(ProcessGroupCleanupError)" in result.error
+    assert len(observed) == 1 and cleaned == observed
+    assert not list(executor.root.rglob("request.json"))
 
 
 def history(tmp_path):
