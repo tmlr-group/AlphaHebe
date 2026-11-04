@@ -5,12 +5,12 @@ import copy
 import pytest
 import yaml
 
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.integrations.diana.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
 )
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
 
 

@@ -20,6 +20,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts import WorkflowCandidateProposal
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
@@ -31,7 +32,6 @@ from alphahebe.integrations.diana.execution import (
 from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
 from alphahebe.integrations.diana.source import SourceArtifactAdapter
 from alphahebe.integrations.source import SourceMutation, SourceMutationPolicy, SourceSelector
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
 from alphahebe.search import TrialBudget

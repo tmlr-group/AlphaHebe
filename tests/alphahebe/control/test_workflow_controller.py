@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import (
     ArtifactVersion,
     ExecutionEvidence,
@@ -17,7 +18,6 @@ from alphahebe.integrations.diana.artifacts import (
     DianaAgentConfigCodec,
     validate_configuration_candidate,
 )
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 
 
 def config_digest(config: dict) -> str:

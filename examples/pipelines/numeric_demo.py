@@ -1,9 +1,9 @@
 """A deterministic numeric objective for checking YAML composition without model calls."""
 
+from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
 from alphahebe.integrations.prompt_workflow import PromptFileAdapter
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 
 
 def setup(repository, run_id):

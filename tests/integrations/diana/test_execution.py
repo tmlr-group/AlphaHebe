@@ -11,6 +11,7 @@ import pytest
 
 from alphahebe.artifacts import PromptCandidateProposal, PromptPatch, RolePromptTarget
 from alphahebe.artifacts.prompt.proposal import text_digest
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import PromptOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.diana.artifacts import (
@@ -22,7 +23,6 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
 
 

@@ -25,6 +25,7 @@ from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRu
 from packaging.requirements import Requirement
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
@@ -39,7 +40,6 @@ from alphahebe.integrations.diana.pi_target import (
     validate_target_artifact,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository

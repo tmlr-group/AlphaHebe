@@ -6,9 +6,9 @@ import os
 
 import pytest
 
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
 from alphahebe.integrations.diana.optimize import _aflow_policy, run
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.methods.aflow.contracts import AFlowTrialResult
 from alphahebe.methods.aflow.search import run_aflow_search
 from alphahebe.runs import RunRepository
