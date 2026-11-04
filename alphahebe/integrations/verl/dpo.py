@@ -30,6 +30,8 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from alphahebe.integrations.verl.off_policy import normalize_training_namespace
+
 
 def _validate_objective(beta, label_smoothing, reference_free) -> None:
     if (
@@ -285,6 +287,7 @@ def _mean_nested_numbers(value: Any) -> float:
 
 def run_dpo(config) -> None:
     """Initialize distributed state, train offline DPO, and tear it down."""
+    config = normalize_training_namespace(config)
     _validate_config_objective(config)
 
     from verl.utils.distributed import destroy_global_process_group, initialize_global_process_group
@@ -304,6 +307,7 @@ def build_dpo_trainer(config):
     Hydra ``--cfg job`` introspection stay lightweight.
     """
 
+    config = normalize_training_namespace(config)
     _validate_config_objective(config)
 
     from torch.utils.data import DistributedSampler
