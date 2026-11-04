@@ -7,10 +7,7 @@ on:
 
 permissions:
   contents: read
-
-env:
-  # Approved immutable package combination; wheel bytes remain independently verified.
-  ALPHACORE_COMBINATION_REVISION: 6517153d50530e948db9c070030a96be95e4d116
+  packages: read
 
 jobs:
   core:
@@ -24,43 +21,24 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Require private Core read access
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '${{ matrix.python }}'
+      - name: Fetch and verify the approved provider artifacts
         env:
-          CORE_READ_TOKEN: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
         shell: bash
         run: |
-          if [[ -z "$CORE_READ_TOKEN" ]]; then
-            echo 'Missing ALPHACORE_READ_TOKEN (or ALPHADIANA_READ_TOKEN fallback): Contents: read on AlphaCore is required.'
-            exit 1
-          fi
-      - name: Check out the approved package-combination manifest and tool
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: release-owner/AlphaCore
-          ref: ${{ env.ALPHACORE_COMBINATION_REVISION }}
-          path: .optional/alphacore
-          fetch-depth: 0
-          token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        id: builder-python
-        with:
-          python-version: '3.13.18'
-      - name: Build and verify the selected independent provider wheels
-        shell: bash
-        run: |
-          "${{ steps.builder-python.outputs.python-path }}" -m venv "$RUNNER_TEMP/alpha-builder"
-          "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
-          "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
-            --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-pre-server.json \
-            --wheelhouse "$RUNNER_TEMP/alpha-providers" \
-            --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
-            --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
-            --cache-dir "$RUNNER_TEMP/alpha-build-cache"
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: ${{ matrix.python }}
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          python scripts/fetch_artifacts.py \
+            --manifest artifacts/combination.json \
+            --registry artifacts/registry.json \
+            --output "$RUNNER_TEMP/alpha-providers" \
+            --packages alphacore,alphacore-cli --candidate alphahebe
+          echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
       - name: Create the isolated test environment
         shell: bash
         run: |
@@ -79,43 +57,24 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Require private Core read access
-        env:
-          CORE_READ_TOKEN: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "$CORE_READ_TOKEN" ]]; then
-            echo 'Missing ALPHACORE_READ_TOKEN (or ALPHADIANA_READ_TOKEN fallback): Contents: read on AlphaCore is required.'
-            exit 1
-          fi
-      - name: Check out the approved package-combination manifest and tool
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: release-owner/AlphaCore
-          ref: ${{ env.ALPHACORE_COMBINATION_REVISION }}
-          path: .optional/alphacore
-          fetch-depth: 0
-          token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        id: builder-python
-        with:
-          python-version: '3.13.18'
-      - name: Build and verify the selected independent provider wheels
-        shell: bash
-        run: |
-          "${{ steps.builder-python.outputs.python-path }}" -m venv "$RUNNER_TEMP/alpha-builder"
-          "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
-          "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
-            --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-pre-server.json \
-            --wheelhouse "$RUNNER_TEMP/alpha-providers" \
-            --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
-            --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
-            --cache-dir "$RUNNER_TEMP/alpha-build-cache"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      - name: Fetch and verify the approved provider artifacts
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          python scripts/fetch_artifacts.py \
+            --manifest artifacts/combination.json \
+            --registry artifacts/registry.json \
+            --output "$RUNNER_TEMP/alpha-providers" \
+            --packages alphacore,alphacore-cli --candidate alphahebe
+          echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
       - name: Create the isolated test environment
         shell: bash
         run: |
@@ -139,61 +98,24 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Require private Core read access
-        env:
-          CORE_READ_TOKEN: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "$CORE_READ_TOKEN" ]]; then
-            echo 'Missing ALPHACORE_READ_TOKEN (or ALPHADIANA_READ_TOKEN fallback): Contents: read on AlphaCore is required.'
-            exit 1
-          fi
-      - name: Check out the approved package-combination manifest and tool
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: release-owner/AlphaCore
-          ref: ${{ env.ALPHACORE_COMBINATION_REVISION }}
-          path: .optional/alphacore
-          fetch-depth: 0
-          token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-          persist-credentials: false
-      - name: Require private Diana read access
-        env:
-          DIANA_READ_TOKEN: ${{ secrets.ALPHADIANA_READ_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "$DIANA_READ_TOKEN" ]]; then
-            echo 'Missing ALPHADIANA_READ_TOKEN: Contents: read on AlphaDiana is required.'
-            exit 1
-          fi
-      - name: Check out the exact independent Diana build source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: release-owner/AlphaDiana
-          ref: 2c42d73e506dcd10337fcf8c4ce90658f27c4720
-          path: .optional/alphadiana
-          token: ${{ secrets.ALPHADIANA_READ_TOKEN }}
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        id: builder-python
-        with:
-          python-version: '3.13.18'
-      - name: Build and verify the selected independent provider wheels
-        shell: bash
-        run: |
-          "${{ steps.builder-python.outputs.python-path }}" -m venv "$RUNNER_TEMP/alpha-builder"
-          "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
-          "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
-            --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-pre-server.json \
-            --diana-checkout .optional/alphadiana \
-            --wheelhouse "$RUNNER_TEMP/alpha-providers" \
-            --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
-            --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
-            --cache-dir "$RUNNER_TEMP/alpha-build-cache"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      - name: Fetch and verify the approved provider artifacts
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          python scripts/fetch_artifacts.py \
+            --manifest artifacts/combination.json \
+            --registry artifacts/registry.json \
+            --output "$RUNNER_TEMP/alpha-providers" \
+            --packages alphacore,alphacore-cli,alphadiana --candidate alphahebe
+          echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
       - name: Create the isolated test environment
         shell: bash
         run: |
@@ -235,43 +157,24 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Require private Core read access
-        env:
-          CORE_READ_TOKEN: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "$CORE_READ_TOKEN" ]]; then
-            echo 'Missing ALPHACORE_READ_TOKEN (or ALPHADIANA_READ_TOKEN fallback): Contents: read on AlphaCore is required.'
-            exit 1
-          fi
-      - name: Check out the approved package-combination manifest and tool
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: release-owner/AlphaCore
-          ref: ${{ env.ALPHACORE_COMBINATION_REVISION }}
-          path: .optional/alphacore
-          fetch-depth: 0
-          token: ${{ secrets.ALPHACORE_READ_TOKEN || secrets.ALPHADIANA_READ_TOKEN }}
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        id: builder-python
-        with:
-          python-version: '3.13.18'
-      - name: Build and verify the selected independent provider wheels
-        shell: bash
-        run: |
-          "${{ steps.builder-python.outputs.python-path }}" -m venv "$RUNNER_TEMP/alpha-builder"
-          "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
-          "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
-            --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-pre-server.json \
-            --wheelhouse "$RUNNER_TEMP/alpha-providers" \
-            --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
-            --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
-            --cache-dir "$RUNNER_TEMP/alpha-build-cache"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      - name: Fetch and verify the approved provider artifacts
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          python scripts/fetch_artifacts.py \
+            --manifest artifacts/combination.json \
+            --registry artifacts/registry.json \
+            --output "$RUNNER_TEMP/alpha-providers" \
+            --packages alphacore,alphacore-cli --candidate alphahebe
+          echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
       - name: Create the isolated test environment
         shell: bash
         run: |
