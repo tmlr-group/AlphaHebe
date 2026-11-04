@@ -181,14 +181,22 @@ def mock_native_allocation(monkeypatch, tmp_path):
     return observed
 
 
-def test_mock_sft_runs_native_recipe_dataset_loss_fit_and_metrics(tmp_path, mock_native_allocation):
+@pytest.mark.parametrize("entrypoint", ["hebe", "core"])
+def test_mock_sft_runs_native_recipe_dataset_loss_fit_and_metrics(
+    tmp_path, mock_native_allocation, entrypoint
+):
     path = tmp_path / "selected.json"
     _sft_data(path)
     config = _recipe("sft", path)
     config.data.custom_cls.path = "pkg://alphahebe.integrations.verl.sft_dataset"
     config.data.custom_cls.name = "NativeTokenDataset"
 
-    main_entry(config)
+    call = (
+        main_entry
+        if entrypoint == "hebe"
+        else pytest.importorskip("alphacore_cli.off_policy").main_entry
+    )
+    call(config)
 
     observed = mock_native_allocation
     assert observed.distributed == ["open", "close"]
@@ -267,7 +275,9 @@ def test_mock_dpo_rejects_torn_pair_batch_before_fit(tmp_path, mock_native_alloc
 
 
 @pytest.mark.parametrize("namespace", ["alphaapollo", "alphahebe"])
-@pytest.mark.parametrize("entrypoint", ["main_entry", "run_dpo", "build_dpo_trainer"])
+@pytest.mark.parametrize(
+    "entrypoint", ["main_entry", "core_main_entry", "run_dpo", "build_dpo_trainer"]
+)
 def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
     tmp_path, mock_native_allocation, namespace, entrypoint
 ):
@@ -294,6 +304,8 @@ def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
 
     if entrypoint == "main_entry":
         main_entry(config)
+    elif entrypoint == "core_main_entry":
+        pytest.importorskip("alphacore_cli.off_policy").main_entry(config)
     elif entrypoint == "run_dpo":
         dpo.run_dpo(config)
     else:

@@ -7,11 +7,14 @@ Hebe records the actual Core content digest from the first use of shared code.
 
 The default installation uses independent first-party wheels. In an approved
 AlphaCore checkout, `scripts/package_combination.py` validates
-`combinations/626-package-boundary.json` against a staged wheelhouse and can install
+`combinations/626-pre-server.json` against a staged wheelhouse and can install
 the recorded six-artifact combination into a fresh environment. It verifies wheel
 hashes, package ownership and installed contents without resolving Alpha packages
 from a public index. Ordinary dependencies are provisioned separately for the
-selected profile; see the [installation guide](../README.md#install).
+selected profile; see the [installation guide](../README.md#install). The previous
+`626-package-boundary` manifest remains a historical combination, not the current
+installation default. The [pre-server correction record](validation/issue-626-pre-server-admission.md)
+distinguishes its evidence from the corrected training runtime.
 
 The base Hebe API does not require Diana. Selecting `diana` declares the provider
 dependency, while the reviewed manifest and Hebe's anchor establish its identity.
