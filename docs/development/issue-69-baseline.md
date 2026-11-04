@@ -729,3 +729,28 @@ skips** on the prior service snapshot `e236d91`, wrapper
 Node/Pi SDK with a constructed local model endpoint and training seams, and
 verifies their identities before and after. It does not run an actual model or
 trainer and does not turn the native/GPU skips into passes.
+
+### Numeric capability disclosure before the adaptive model gate
+
+The numeric capability now publishes the existing seed/finite-timeout schema
+and the already-enforced parent/evidence, empty-data, strict objective-validation
+and measurement-budget requirements. The actual model can inspect these through
+the ordinary `capabilities` tool before choosing an action. The description
+contains neither an answer value nor a scripted submission; retain/stop remains
+valid. Admission, job dispatch, measurement, status and refusal code are unchanged.
+
+The final source gate passed **145 tests without skips on both Python 3.10 and
+3.13**, including one valid plan stopped at the actual reservation boundary and
+11 invalid variants that create no jobs. Replacing only the catalog method with
+its exact prior implementation makes the final disclosure test fail while all
+11 refusal controls pass. Initial test preparation failures (omitted explicit
+fixture auth-variable name and incorrect tool-envelope indexing) are retained
+and were fixed only in the test. No model execution occurred in this slice.
+
+Evidence: `numeric-capability-independent-review.json`, final gates
+`20261104T145122536484Z-numeric-capability-final313` /
+`20261104T145146193044Z-numeric-capability-final310`, and exact old-catalog witness
+`20261104T145213221027Z-numeric-capability-final-old-catalog-negative` under the
+`hebe-69` evidence directory. A separately frozen installed profile must still
+prove the real runtime chooses a job and a subsequent decision from returned
+measurements within the original declared limits.
