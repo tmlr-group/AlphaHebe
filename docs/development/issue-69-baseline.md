@@ -554,3 +554,40 @@ existing dependencies read-only and explicitly asserts the active source origin.
 No accepted environment was changed. Ruff check/format validation covers all
 633 Python files. These are source CPU/constructed-native contracts. Final
 installed resource/export checks and real GPU pretraining remain separate gates.
+
+
+### Configuration mutation feedback after the second 4B profile failure
+
+The reviewed feedback-corrected numeric candidate made 23 actual local requests
+in 91.9 seconds but did not complete its revision chain. Its repeated revision
+changed `config.x` and the immutable `version` field. The original allowlist
+rejected that proposal, and no successful improvement was published. The original
+`numeric-fixed-real-4b-feedback-host-1` receipt retains the failure, confirmed
+owned job cleanup, server reaping/listener closure and unchanged runtime inputs.
+No model retry is included in this correction.
+
+Inspection of the actual transcript showed that `read_context` returned no
+context files and `read_candidate` returned the configuration with empty text-edit
+instructions. The structured adapter's allowlist/preservation guidance was not
+connected to these file tools. The configuration file adapter now exposes that
+trusted scope using the actual `files["agent.json"]` format; the old graph proposer
+keeps its own envelope format. Rejections identify allowed and forbidden changed
+JSON paths without returning field values. The original reconstruction equality
+check remains the authority. Identity fields, unlisted nested fields and new keys
+remain forbidden; Diana's additional native-runtime guard is unchanged.
+
+Six new regression cases failed against the old runtime on missing guidance/path
+feedback. Both final Python 3.10 and 3.13 affected selections passed **92 cases,
+zero skips**, including existing revision, evidence, recovery and native-policy
+contracts. The new cases check unchanged parent/history after rejection and accept
+only the corrected allowlisted edit. The first repaired run retained 57 passes
+and five fixture failures because the test compared the repository's tuple result
+to a list; only that assertion changed. Final receipts are
+`hebe-69/20261104T135841080048Z-configuration-feedback-final313` (0.74 seconds)
+and `hebe-69/20261104T135853794774Z-configuration-feedback-final310` (0.81 seconds),
+both binding fingerprint
+`977997493cb53c94f71d5633082ea6743b1240a9babb859965cb6918941b293a`.
+The negative receipt is `20261104T135730565910Z-configuration-feedback-old-runtime-negative`.
+These tests establish safe feedback and unchanged enforcement, not real-model
+competence. A new installed combination and explicitly authorized profile remain
+required before another actual model acceptance attempt.

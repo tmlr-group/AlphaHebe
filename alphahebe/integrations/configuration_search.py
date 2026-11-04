@@ -19,6 +19,13 @@ class ConfigurationFileAdapter:
         self.validate(candidate)
         return {"agent.json": self.adapter.serialize_artifact(candidate)}
 
+    def proposal_instructions(self):
+        """Expose only the trusted adapter's existing scope in the file-tool format."""
+        return (
+            'Return the complete configuration JSON in files["agent.json"]. '
+            + self.adapter.mutation_instructions()
+        )
+
     def candidate_digest(self, candidate):
         return self.adapter.candidate_digest(candidate)
 
