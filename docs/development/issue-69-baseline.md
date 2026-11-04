@@ -754,3 +754,51 @@ Evidence: `numeric-capability-independent-review.json`, final gates
 `hebe-69` evidence directory. A separately frozen installed profile must still
 prove the real runtime chooses a job and a subsequent decision from returned
 measurements within the original declared limits.
+
+### Fixed workflow ownership and stable factory identity
+
+Eight complete fixed-pipeline modules now belong to `workflows.fixed`. The
+historical `pipeline` package keeps exact leaf aliases and existing command
+forwarding. Three callable-binding functions live in `_internal.bindings` and
+six Pi target-identity functions live in `integrations.pi.target_identity`;
+Diana replay consumes those lower-level owners instead of fixed workflows.
+The application service and numeric jobs use the canonical fixed owners.
+Whole-framework implementation hashing and output-directory protection retain
+their original scope after the directory move.
+
+The pre-repair witness exposed three cold/warm identity failures: a declared
+legacy factory hashed its wrapper before import and its canonical implementation
+after import. An exact eight-module source-owner map now makes that identity
+stable without changing the declared reference. External factories retain their
+existing lookup and source-edit detection; unlisted legacy modules gain no alias.
+Old code digests remain different and are not reinterpreted as current bindings.
+The parity proof preserves all eight complete non-import bodies, their expected
+import sets and nine extracted functions, apart from this reviewed lookup and
+two directory-depth adjustments.
+
+The final rich Python 3.13 host gate passed **306 tests with four explicit
+installed real-Pi/native/source opt-ins skipped** in 32.85 seconds. Its pinned
+Node and SDK were exposed explicitly, so 13 Node-dependent rows and two SDK
+transport rows excluded by the first environment setup actually ran. Those
+transport tests use constructed endpoints and do not claim real generation or
+training. The final cold-import/ownership selection separately passed 17 tests.
+The source snapshot stayed unchanged throughout each run, and independent
+review accepted the complete runtime/test slice.
+
+Earlier failures are retained: the first 3.13 selection had one order-dependent
+test assertion against the shared interpreter's imported modules. The corrected
+test constructs the real numeric recipe in a fresh isolated interpreter with a
+finder that rejects any Diana/Apollo import. The first 3.10 profile had no Hebe
+installation for isolated child processes and carried a Diana revision that
+correctly failed the old trusted pin; the attempted minimal replacement could
+not collect explicitly selected Diana replay tests. Neither attempt is a 3.10
+candidate pass, and no production admission was relaxed. A correctly provisioned
+final six-wheel 3.10 gate, the four native opt-ins and final installed/model
+qualification remain required.
+
+Evidence under `hebe-69`: `fixed-owner-parity.json` (SHA-256
+`0e3310db1e321d5669aadca54dc57894cedb271b679ea70877e7fbbea167838e`),
+`fixed-ownership-independent-review.json`,
+`20261104T145849293910Z-fixed-factory-cold-warm-negative`,
+`20261104T150824202538Z-fixed-owner-import-boundary-final313`, and
+`20261104T151008674756Z-fixed-ownership-host313-corrected`.

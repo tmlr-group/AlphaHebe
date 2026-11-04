@@ -14,9 +14,9 @@ from pathlib import Path
 
 from alphacore.storage import FileLease, LeaseBusyError, read_bytes
 
+from alphahebe._internal.bindings import factory_identity
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.pipeline.task import factory_identity
 from alphahebe.runs import JobRecord, RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity

@@ -11,7 +11,7 @@ from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.pipeline.config import PipelineConfig, parse_pipeline_config
+from alphahebe.workflows.fixed.config import PipelineConfig, parse_pipeline_config
 
 
 def configuration_adapter(repository, run_id):
