@@ -102,6 +102,10 @@ def main_entry(config):
     if not valid_files:
         raise ValueError("data.train_files requires explicit training data path(s)")
 
+    from alphahebe.integrations.verl.provenance import verify_runtime
+
+    verify_runtime()
+
     from verl.trainer.sft_trainer import auto_set_device
 
     auto_set_device(config)
