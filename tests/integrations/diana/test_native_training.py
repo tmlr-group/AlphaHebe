@@ -467,7 +467,14 @@ def test_real_native_episode_through_owned_policy_server(plan, native_name):
     response = native_training.run_episode(
         BenchmarkTask("task", "Run the shell then answer.", None, metadata={"sample_index": 0}),
         plan,
-        {"image": image, "timeout": 45, "max_model_calls": 2},
+        checkpoint_settings(
+            {
+                "image": image,
+                "inference_python": sys.executable,
+                "timeout": 45,
+                "max_model_calls": 2,
+            }
+        ),
         SimpleNamespace(model_name="owned-model"),
         native_name=native_name,
         execution_id="e" * 32,
