@@ -1,21 +1,14 @@
-"""Forward-step components for pretrain (registry + selection)."""
+"""Historical package exports from :mod:`alphahebe.backends.megatron.forward`.
 
-from __future__ import annotations
+Keep this package path distinct so legacy child imports cannot load a second
+copy of a canonical registry or implementation.
+"""
 
-from alphahebe.integrations.megatron.base import BaseForwardStep, Registry
+from importlib import import_module as _import_module
 
-FORWARD = Registry("forward step")
-
-
-def get_forward_step(name: str) -> BaseForwardStep:
-    """Resolve ``--forward`` to a ``BaseForwardStep`` instance (name or ``custom:<mod>:<Cls>``)."""
-    return FORWARD.get_or_custom(name)
+_implementation = _import_module("alphahebe.backends.megatron.forward")
+__all__ = list(getattr(_implementation, "__all__", ()))
 
 
-# Side-effect registration — MUST follow the FORWARD definition above.
-from alphahebe.integrations.megatron.forward import (  # noqa: E402,F401
-    causal_lm,
-    masked_diffusion,
-)
-
-__all__ = ["FORWARD", "get_forward_step"]
+def __getattr__(name):
+    return getattr(_implementation, name)

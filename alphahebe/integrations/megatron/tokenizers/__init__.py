@@ -1,21 +1,14 @@
-"""Tokenizer components for pretrain (registry + selection)."""
+"""Historical package exports from :mod:`alphahebe.backends.megatron.tokenizers`.
 
-from __future__ import annotations
+Keep this package path distinct so legacy child imports cannot load a second
+copy of a canonical registry or implementation.
+"""
 
-from alphahebe.integrations.megatron.base import BaseTokenizer, Registry
+from importlib import import_module as _import_module
 
-TOKENIZERS = Registry("tokenizer")
-
-
-def get_tokenizer(name: str) -> BaseTokenizer:
-    """Resolve ``--tokenizer`` to a ``BaseTokenizer`` (name or ``custom:<mod>:<Cls>``)."""
-    return TOKENIZERS.get_or_custom(name)
+_implementation = _import_module("alphahebe.backends.megatron.tokenizers")
+__all__ = list(getattr(_implementation, "__all__", ()))
 
 
-# Side-effect registration — MUST follow the TOKENIZERS definition above.
-from alphahebe.integrations.megatron.tokenizers import (  # noqa: E402,F401
-    hf_tokenizer,
-    null_tokenizer,
-)
-
-__all__ = ["TOKENIZERS", "get_tokenizer"]
+def __getattr__(name):
+    return getattr(_implementation, name)

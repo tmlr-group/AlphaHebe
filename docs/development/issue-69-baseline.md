@@ -509,3 +509,48 @@ It is retained as a preparation error and is not validation evidence.
 The corrected static receipt `20261104T134244935490Z-dpo-ownership-final-static-v2`
 passed Ruff check, format validation for 594 Python files, whitespace validation
 and the unchanged function/class ownership proof.
+
+
+### Megatron execution ownership
+
+The pretraining framework adapters, component registries, architectures, tokenizers,
+datasets, native forward components and checkpoint converters now live in
+`backends.megatron`. All 38 original Python modules have equal complete ASTs after
+only the qualified owner-prefix substitution, including the masked-diffusion
+math and constructor/dispatch order. Framework-specific forward hooks remain
+backend extensions; this relocation does not claim a new trainer or algorithm.
+The static receipt is `hebe-69/megatron-owner-parity.json`, SHA-256
+`c250761e253f3a05b47634885c2ae365fda7dedd4fc80435b8273cc2067dd12e`.
+
+Historical leaf imports return the canonical module object. Historical package
+exports delegate to canonical objects but retain their own package paths, so old
+and new child imports cannot create a second registry or duplicate factories.
+Both import orders, old pickle references and custom selector paths are covered.
+The historical commands still delegate parsing to Core CLI. The canonical
+pretraining API is `alphahebe.backends.megatron.main_pretrain`, version 1,
+`main_entry(*, extra_args_provider, program_start_time=None)`; selectors and
+Megatron's parser behavior are unchanged. Conversion remains explicit through
+`alphahebe.backends.megatron.converters.get_converter(name).export(...)`.
+
+The canonical backend owns the HF modeling implementation copied into exported
+checkpoints. Its resource path and package-data entry moved together. The two
+small documented JSON templates remain byte-identical at both the historical
+`integrations.megatron.converters/examples` resource path and the canonical path;
+a regression checks that equality. The historical guide redirects to the current
+backend guide and identifies the canonical modeling resource. Native checkpoint
+read, actual CPU safetensors export, dtype/scalar preservation, mapping rejection
+and CausalMLP round-trip tests remain part of the affected selection.
+
+Both Python profiles passed **79 cases with one explicit skip**: the optional
+`megatron.bridge` package is absent. Python 3.13 took 21.71 seconds, receipt
+`hebe-69/20261104T134910296103Z-megatron-ownership-cpu313-first`, fingerprint
+`5b3437537cee9a3654fa97f809e2bf7d8d6ebf2e5e7dae646dfa165a0355b0c1`.
+Python 3.10 took 11.00 seconds, receipt
+`hebe-69/20261104T135018878754Z-megatron-ownership-cpu310`, fingerprint
+`e53129b2d6e3d57f2856a4d4082d3ba731708c50ca2c488364e83277e4ea8468`.
+Between those checks only a long test-script string was split into adjacent
+literals for formatting; product bytes were unchanged. The 3.10 check uses the
+existing dependencies read-only and explicitly asserts the active source origin.
+No accepted environment was changed. Ruff check/format validation covers all
+633 Python files. These are source CPU/constructed-native contracts. Final
+installed resource/export checks and real GPU pretraining remain separate gates.
