@@ -54,7 +54,10 @@ def test_normalization_preserves_raw_interpolation_flags_and_other_fields():
     before = OmegaConf.to_container(config, resolve=False)
     normalized = normalize_training_namespace(config)
     assert normalized.alphahebe.dpo.beta == normalized.readback == 0.3
-    assert OmegaConf.to_container(normalized.alphahebe, resolve=False)["dpo"]["beta"] == "${beta}"
+    assert OmegaConf.to_container(normalized.alphaapollo, resolve=False)["dpo"]["beta"] == "${beta}"
+    assert (
+        OmegaConf.to_container(normalized.alphahebe, resolve=False)["dpo"] == "${alphaapollo.dpo}"
+    )
     assert normalized.alphaapollo.keep.value == 9
     assert OmegaConf.is_readonly(normalized) is True
     assert OmegaConf.is_struct(normalized) is True
@@ -79,3 +82,35 @@ def test_equal_duplicate_values_have_one_canonical_omegaconf_owner():
     assert normalized.alphaapollo.dpo.beta == 0.7
     assert normalized.alphahebe.other is True
     assert config.alphaapollo.dpo.beta == 0.1
+
+
+def test_relative_interpolations_keep_original_scope_across_all_three_entries():
+    config = OmegaConf.create(
+        {
+            "alphaapollo": {
+                "desired_algo": "dpo",
+                "desired_beta": 0.7,
+                "off_policy_algo": "${.desired_algo}",
+                "dpo": {
+                    "beta": "${..desired_beta}",
+                    "nested": {"beta": "${oc.select:missing,${...desired_beta}}"},
+                },
+            },
+            "alphahebe": {"desired_algo": "sft", "desired_beta": 0.1},
+        }
+    )
+    before = OmegaConf.to_container(config, resolve=False)
+    normalized = config
+    for _ in range(3):  # Dispatcher, run_dpo and build_dpo_trainer all normalize.
+        normalized = normalize_training_namespace(normalized)
+        assert normalized.alphahebe.off_policy_algo == "dpo"
+        assert normalized.alphahebe.dpo.beta == 0.7
+        assert normalized.alphahebe.dpo.nested.beta == 0.7
+        assert OmegaConf.to_container(normalized.alphahebe, resolve=False)["dpo"] == (
+            "${alphaapollo.dpo}"
+        )
+    normalized.alphaapollo.desired_beta = 0.8
+    assert normalized.alphahebe.dpo.beta == normalized.alphahebe.dpo.nested.beta == 0.8
+    normalized.alphahebe.dpo.beta = 0.9
+    assert normalized.alphaapollo.dpo.beta == 0.9
+    assert OmegaConf.to_container(config, resolve=False) == before

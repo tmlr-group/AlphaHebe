@@ -267,7 +267,7 @@ def test_mock_dpo_rejects_torn_pair_batch_before_fit(tmp_path, mock_native_alloc
 
 
 @pytest.mark.parametrize("namespace", ["alphaapollo", "alphahebe"])
-@pytest.mark.parametrize("entrypoint", ["run_dpo", "build_dpo_trainer"])
+@pytest.mark.parametrize("entrypoint", ["main_entry", "run_dpo", "build_dpo_trainer"])
 def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
     tmp_path, mock_native_allocation, namespace, entrypoint
 ):
@@ -285,10 +285,16 @@ def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
     if namespace == "alphaapollo":
         with open_dict(config):
             config.alphaapollo = config.alphahebe
-            del config.alphahebe
+            config.alphaapollo.desired_beta = 0.7
+            config.alphaapollo.desired_smoothing = 0.2
+            config.alphaapollo.dpo.beta = "${..desired_beta}"
+            config.alphaapollo.dpo.label_smoothing = "${oc.select:missing,${..desired_smoothing}}"
+            config.alphahebe = {"desired_beta": 0.1, "desired_smoothing": 0.0}
     before = OmegaConf.to_container(config, resolve=False)
 
-    if entrypoint == "run_dpo":
+    if entrypoint == "main_entry":
+        main_entry(config)
+    elif entrypoint == "run_dpo":
         dpo.run_dpo(config)
     else:
         trainer = dpo.build_dpo_trainer(config)
@@ -297,7 +303,7 @@ def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
         trainer.fit()
 
     observed = mock_native_allocation
-    assert observed.distributed == (["open", "close"] if entrypoint == "run_dpo" else [])
+    assert observed.distributed == ([] if entrypoint == "build_dpo_trainer" else ["open", "close"])
     assert observed.saved == [1, 2]
     assert len(observed.batches) == 2
     metrics = [json.loads(line) for line in observed.metrics.read_text().splitlines()]

@@ -53,19 +53,22 @@ def normalize_training_namespace(config):
             raise ValueError(f"conflicting alphaapollo.{key} and alphahebe.{key}")
     normalized = deepcopy(config)
     if OmegaConf.is_config(normalized):
-        # Keep old interpolation references valid while the canonical namespace
-        # owns the values. Raw nodes and the caller's read-only/struct flags survive.
-        raw = OmegaConf.to_container(legacy, resolve=False)
+        # Keep legacy nodes at their original location: moving a raw node changes
+        # relative interpolation scope. A canonical alias shares that one owner.
+        # Existing canonical values remain authoritative when both were supplied.
         with read_write(normalized), open_dict(normalized):
             if "alphahebe" not in normalized:
                 normalized["alphahebe"] = {}
             target = normalized["alphahebe"]
             old = normalized["alphaapollo"]
+            raw_target = OmegaConf.to_container(target, resolve=False)
             with read_write(target), open_dict(target), read_write(old), open_dict(old):
                 for key in keys:
+                    legacy_alias = "${alphaapollo." + key + "}"
                     if key not in target:
-                        target[key] = raw[key]
-                    old[key] = "${alphahebe." + key + "}"
+                        target[key] = legacy_alias
+                    elif raw_target[key] != legacy_alias:
+                        old[key] = "${alphahebe." + key + "}"
     else:
         target = normalized.setdefault("alphahebe", {})
         for key in keys:
