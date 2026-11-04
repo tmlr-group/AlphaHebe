@@ -7,10 +7,11 @@ import json
 import math
 import os
 import re
-import signal
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
+
+from alphacore.execution.owned_process import run_process_group
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.integrations.diana.artifacts import canonical_bytes
@@ -130,58 +131,46 @@ class VerlTrainingBackend:
             env["LD_LIBRARY_PATH"] = self.library_path
         if self.allocator_strategy == "expandable_segments":
             env["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
-        with (output / "job.log").open("xb") as log:
-            process = subprocess.Popen(
-                [str(self.python), "-m", "alphahebe.backends.verl.job_worker", str(path)],
-                cwd=output,
-                env=env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
+
+        def record_process(pid):
+            (output / "process.json").write_text(
+                json.dumps({"pid": pid, "job_id": job_id, "request_digest": request.digest})
             )
+
+        with (output / "job.log").open("xb") as log:
             try:
-                (output / "process.json").write_text(
-                    json.dumps(
-                        {"pid": process.pid, "job_id": job_id, "request_digest": request.digest}
-                    )
+                completed = run_process_group(
+                    [str(self.python), "-m", "alphahebe.backends.verl.job_worker", str(path)],
+                    cwd=output,
+                    env=env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    timeout=self.timeout,
+                    terminate_grace=10,
+                    on_spawn=record_process,
                 )
-                if process.wait(timeout=self.timeout) != 0:
+                if completed.returncode != 0:
                     raise RuntimeError(f"training job failed; inspect private log in {output}")
             finally:
-                # TERM allows nested Diana workers and Ray shutdown to run their
-                # owned cleanup before the bounded hard-kill fallback.
-                try:
-                    if process.poll() is None:
-                        process.terminate()
-                        try:
-                            process.wait(timeout=10)
-                        except subprocess.TimeoutExpired:
-                            pass
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    process.wait()
-                finally:
-                    if request.algorithm == "grpo" and self.harness is not None:
-                        # Also reclaim after outer timeout or process cleanup failure,
-                        # when the Ray driver's collector finally could not run.
-                        if self.harness.name in {"hebe_pi", "hebe_deepseek"}:
-                            from alphahebe.integrations.diana._internal.native_training import (
-                                cleanup_execution,
-                            )
+                if request.algorithm == "grpo" and self.harness is not None:
+                    # Also reclaim after process cleanup failure, when the Ray
+                    # driver's collector finally could not run its owned cleanup.
+                    if self.harness.name in {"hebe_pi", "hebe_deepseek"}:
+                        from alphahebe.integrations.diana._internal.native_training import (
+                            cleanup_execution,
+                        )
 
-                            for lease in (output / "native" / "sampling").glob(
-                                "step-*/native-execution.json"
-                            ):
-                                cleanup_execution(lease.parent)
-                        else:
-                            from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+                        for lease in (output / "native" / "sampling").glob(
+                            "step-*/native-execution.json"
+                        ):
+                            cleanup_execution(lease.parent)
+                    else:
+                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
-                            for lease in (output / "native" / "sampling").glob(
-                                "step-*/opencode-worker.json"
-                            ):
-                                cleanup_worker(lease.parent)
+                        for lease in (output / "native" / "sampling").glob(
+                            "step-*/opencode-worker.json"
+                        ):
+                            cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)
