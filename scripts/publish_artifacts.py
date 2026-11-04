@@ -19,7 +19,7 @@ import sys
 import tarfile
 import zipfile
 from email.parser import BytesParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 OWNER = "release-owner"
 REPOSITORIES = {
@@ -173,6 +173,45 @@ def verify_wheel(path, name, item):
     )
 
 
+def extract_source_archive(archive, directory):
+    """Extract the approved Git file tree without version-dependent tar filters.
+
+    The qualified source snapshots contain only directories and regular files.
+    Reject links and special files rather than delegating their interpretation
+    to older Python versions' unrestricted tar extraction.
+    """
+    require(not any(directory.iterdir()), "Source extraction directory must be empty")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as stream:
+        members = stream.getmembers()
+        seen = set()
+        for member in members:
+            path = PurePosixPath(member.name)
+            require(
+                path.parts
+                and not path.is_absolute()
+                and ".." not in path.parts
+                and "\\" not in member.name
+                and path.as_posix() == member.name.rstrip("/")
+                and path not in seen,
+                "Unsafe or duplicate source archive path",
+            )
+            require(
+                member.isdir() or member.isfile(),
+                "Source archive links or special files are unsupported",
+            )
+            seen.add(path)
+        for member in members:
+            destination = directory / member.name
+            if member.isdir():
+                destination.mkdir(parents=True, exist_ok=True)
+            else:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with stream.extractfile(member) as source, destination.open("xb") as target:
+                    shutil.copyfileobj(source, target)
+                destination.chmod(0o755 if member.mode & 0o111 else 0o644)
+                os.utime(destination, (member.mtime,) * 2)
+
+
 def stage(repo, repository, manifest_path, build_python, output):
     manifest_bytes = manifest_path.read_bytes()
     manifest, selected = read_selection(manifest_path, repository)
@@ -248,8 +287,7 @@ def stage(repo, repository, manifest_path, build_python, output):
             archive = run(["git", "-C", repo, "archive", revision], name + "-archive", binary=True)
             directory = output / (name + "-source")
             directory.mkdir()
-            with tarfile.open(fileobj=io.BytesIO(archive)) as stream:
-                stream.extractall(directory, filter="data")
+            extract_source_archive(archive, directory)
             target = output / (name + "-build")
             run(
                 [
