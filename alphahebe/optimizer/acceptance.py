@@ -36,7 +36,6 @@ class WorkflowAcceptance:
             if result["requires_repair"]
             else "Declared repair expectations met in this measurement; not proof of stability.",
         )
-        row["repair_acceptance"] = copy.deepcopy(result)
         # Retain only cases authorized by this diagnosis, not full-selection data.
         state.repair_observations[name] = copy.deepcopy(
             [
@@ -48,6 +47,20 @@ class WorkflowAcceptance:
         state.repair_parent_observations[name] = copy.deepcopy(
             state.diagnosis_observations.get(row["diagnosis_id"], [])
         )
+        result["repair_observation_count"] = len(state.repair_observations[name])
+        if not result["repair_observation_count"]:
+            result["next_action"] = (
+                "No repair checks were declared before proposing; "
+                if not result["checks"]
+                else "This measurement contains no authorized repair observations; "
+            ) + (
+                "zero repair observation indices are available. Do not repeat read_repair_evidence "
+                "or add checks after proposing. Follow hebe_acceptance.next_action using the "
+                "authorized measured feedback; if repair_required, submit changed allowlisted "
+                "files through revise_candidate within the original scope and budget. "
+                "Unverified checks are not a successful repair."
+            )
+        row["repair_acceptance"] = copy.deepcopy(result)
         return result
 
     def measure_candidate(self, args):
