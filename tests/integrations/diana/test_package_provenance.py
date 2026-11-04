@@ -74,7 +74,7 @@ def test_source_snapshot_records_dirty_content_without_authorizing_release(measu
     assert snapshot["source"] == {"commit": "1" * 40, "dirty": True}
     assert snapshot["code_digest"] == "2" * 64
     assert snapshot["mode"] == "source_snapshot"
-    with pytest.raises(RuntimeError, match="supported submodule pin"):
+    with pytest.raises(RuntimeError, match="approved Diana package pin"):
         provenance.verify_runtime()
     result["install_kind"] = "wheel"
     with pytest.raises(RuntimeError, match="source checkout"):

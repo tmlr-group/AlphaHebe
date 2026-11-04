@@ -916,7 +916,7 @@ def test_executor_rejects_a_stale_worker_installation(tmp_path):
     """A foreign Diana pin or Hebe build in the configured environment is a
     preflight failure even though the child validates against itself."""
     stale_pin = _stub_worker_interpreter(tmp_path / "stale-pin", commit="a3fb5a11" + "0" * 32)
-    with pytest.raises(ValueError, match="supported submodule pin"):
+    with pytest.raises(ValueError, match="approved Diana package pin"):
         DianaExecutor(tmp_path / "stale-pin-out", envelope(), python=stale_pin)
 
     stale_hebe = _stub_worker_interpreter(tmp_path / "stale-hebe", code_digest="f" * 64)
@@ -981,6 +981,6 @@ def test_executor_probe_executes_under_a_real_interpreter(tmp_path):
 def test_executor_preflight_cleans_up_a_freshly_created_root(tmp_path):
     stale = _stub_worker_interpreter(tmp_path / "stale", commit="dead" * 10)
     root = tmp_path / "fresh-root"
-    with pytest.raises(ValueError, match="supported submodule pin"):
+    with pytest.raises(ValueError, match="approved Diana package pin"):
         DianaExecutor(root, envelope(), python=stale)
     assert not root.exists()

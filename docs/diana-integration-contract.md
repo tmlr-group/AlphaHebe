@@ -1,5 +1,7 @@
 # AlphaDiana integration contract (issue #14 coordination)
 
+> Historical coordination record: the proposed contracts and revisions below describe the 2026-09-16 integration discussion. Current package installation and verified execution are documented in [provider integration](integration.md) and [package provenance](package-provenance.md); the old submodule paths are not current installation requirements.
+
 Status: proposed by the AlphaHebe side, 2026-09-16; Diana-side work split
 confirmed 2026-09-16 on the issue (integration counterpart @tsrigo;
 evaluation trust and operational examples @T1an-Cheng; entrypoint, contract

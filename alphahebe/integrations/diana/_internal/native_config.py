@@ -123,9 +123,9 @@ def checkpoint_settings(config):
     if settings["max_model_calls"] > 1024:
         raise ValueError("Native max_model_calls must be no greater than 1024")
     if runtime == "process":
-        from alphadiana.harness._internal.native_process import validate_process_settings
+        from alphahebe.integrations.diana.native import native_harness
 
-        validate_process_settings(settings, next(iter(executables)))
+        native_harness().validate_process_settings(settings, next(iter(executables)))
         return settings
     if not isinstance(settings["image"], str) or not re.fullmatch(
         r"(?:sha256:|[^\s]+@sha256:)[0-9a-f]{64}", settings["image"]

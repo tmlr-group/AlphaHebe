@@ -5,14 +5,19 @@ prompt runner requires an optimizer resolver; consumers must use the standalone
 registry and preserve timeout propagation rather than copying a provider tree.
 Hebe records the actual Core content digest from the first use of shared code.
 
-CI installs Core from the full reviewed revision recorded in its workflow before
-resolving Hebe. Private checkout requires `ALPHACORE_READ_TOKEN` with Contents:
-read access to AlphaCore, and that revision must be available on the remote.
-The existing `ALPHADIANA_READ_TOKEN` is an explicit fallback; checkout verifies
-its actual permissions rather than assuming it can read Core. The current Core
-revision is a local refactor candidate pending provider publication.
-Local validation uses the explicit matching wheel. A successful local run does
-not imply these remote CI prerequisites have been configured or exercised.
+The default installation uses independent first-party wheels. In an approved
+AlphaCore checkout, `scripts/package_combination.py` validates
+`combinations/626-package-boundary.json` against a staged wheelhouse and can install
+the recorded six-artifact combination into a fresh environment. It verifies wheel
+hashes, package ownership and installed contents without resolving Alpha packages
+from a public index. Ordinary dependencies are provisioned separately for the
+selected profile; see the [installation guide](../README.md#install).
+
+The base Hebe API does not require Diana. Selecting `diana` declares the provider
+dependency, while the reviewed manifest and Hebe's anchor establish its identity.
+Source revisions in that manifest must be published and the matching artifacts
+accessible. Private CI access remains a separate prerequisite; local validation
+does not imply hosted credentials have been configured or exercised.
 
 ## Verified evaluation
 
@@ -42,16 +47,18 @@ checkout, then run:
 
 ```bash
 python scripts/freeze_diana_provenance.py \
-  --source alphadiana \
-  --wheel /path/to/built/alphadiana-0.1.0-py3-none-any.whl \
+  --source /path/to/trusted/AlphaDiana \
+  --wheel /path/to/built/alphadiana-0.1.1-py3-none-any.whl \
   --pin alphahebe/integrations/diana/pin.json \
   --output alphahebe/integrations/diana/provenance-anchor.json
 ```
 
 The generator verifies every wheel package member against a tracked Git blob,
-rejects omitted Python modules and never changes the gitlink or pin itself.
-Review all three changes together, then test source and clean-wheel execution,
-drift rejection, old history reading and explicit replay refusal on changed
+rejects omitted Python modules and never changes the pin itself. The source path
+must be an explicit standalone checkout at the selected clean revision. Review
+the pin, generated anchor and approved package combination together, then test
+source and clean-wheel execution, drift rejection, old history reading and
+explicit replay refusal on changed
 identities. Updating a pin is a new runtime identity; existing evidence must not
 be relabeled.
 

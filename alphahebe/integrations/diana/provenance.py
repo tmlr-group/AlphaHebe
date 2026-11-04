@@ -92,7 +92,9 @@ def verify_runtime(*, mode: str = "verified") -> dict:
     pin = json.loads(files(__package__).joinpath("pin.json").read_text())
     spec = importlib.util.find_spec("alphadiana")
     if spec is None or spec.origin is None:
-        raise RuntimeError("Install the pinned alphadiana/ checkout first")
+        raise RuntimeError(
+            "Install the pinned alphadiana package from the approved combination first"
+        )
     try:
         measured = measure_package(importlib.import_module("alphadiana"), "alphadiana")
     except (OSError, ValueError, RuntimeError, PackageNotFoundError) as error:
@@ -103,14 +105,14 @@ def verify_runtime(*, mode: str = "verified") -> dict:
         or anchor.get("package") != "alphadiana"
         or anchor.get("commit") != pin["commit"]
     ):
-        raise RuntimeError("AlphaDiana trust anchor does not match the supported submodule pin")
+        raise RuntimeError("AlphaDiana trust anchor does not match the approved Diana package pin")
     kind = measured["install_kind"]
     if mode == "source_snapshot":
         if kind != "source":
             raise RuntimeError("Development provenance requires an inspectable source checkout")
     elif kind == "source":
         if measured["revision"] != pin["commit"]:
-            raise RuntimeError("Loaded AlphaDiana does not match the supported submodule pin")
+            raise RuntimeError("Loaded AlphaDiana does not match the approved Diana package pin")
         if measured["dirty"] is not False:
             raise RuntimeError("AlphaDiana checkout must be clean before execution")
         if measured["files"] != anchor["source_files"]:

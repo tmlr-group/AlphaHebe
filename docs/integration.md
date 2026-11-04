@@ -11,7 +11,7 @@ AlphaHebe method → bounded artifact mutation → AlphaDiana Runner → native 
 Core `artifacts`, `search`, `methods`, `control`, `evidence` and `runs` are provider
 neutral. Diana-specific imports live only at integration boundaries
 (`integrations/diana`, and `integrations/improver_pi` for the improver's Pi
-runtime, which reuses Diana's pinned Podman harness helpers). Optimizer-model
+runtime, which uses Diana's versioned public native port). Optimizer-model
 reflection/proposal traffic can use `integrations/openai.py`; that transport does
 not run target agents or replace Diana's evaluator.
 
@@ -142,30 +142,35 @@ Diana replay command does **not** pretend to run an old Apollo Workflow; use the
 original provider/version for those records or explicitly create a new migration
 run with separate lineage. Do not rewrite their digests in place.
 
-## Submodule lifecycle
+## Provider package lifecycle
 
-The Gitlink and packaged `integrations/diana/pin.json` identify the reviewed revision of
-`https://example.invalid/private-reference`. The Apache-2.0 license remains
-in the submodule. The wheel contains AlphaHebe, not a copied Diana package.
+The optional `diana` dependency installs AlphaDiana independently. Hebe's wheel
+owns only `alphahebe`; Diana's wheel owns `alphadiana` and its packaged resources.
+No Diana Gitlink or repository-root checkout is part of normal installation.
+The reviewed `integrations/diana/pin.json` and trusted file anchor remain the
+execution authority, together with the approved package combination. A version
+number or a provider's own commit claim cannot replace that verification.
 
-Reuse `alphadiana/.agents/skills/` as described in the root `AGENTS.md`.
-The exact revision still participates in provenance: older experiment evidence
-retains its original pin and must not be relabeled as a run on this revision.
+Use the approved AlphaCore package-combination tool and staged wheels described
+in the [installation guide](../README.md#install). For an intentional source
+installation, supply a separate clean Diana checkout at the exact approved pin.
+A dirty development snapshot requires explicit `source_snapshot` mode and cannot
+satisfy protected promotion. Development skills come from the pinned Core bundle
+referenced by [AGENTS.md](../AGENTS.md), not the Diana runtime package.
 
-Initialize with `git submodule update --init --recursive`. For an intentional
-editable installation from the root-level checkout, use
-`python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'`.
-The explicit mode avoids namespace shadowing by the outer `alphadiana/` directory.
-For an intentional
-upgrade, fetch an approved upstream commit inside the submodule, check it out,
-update the packaged pin and [trusted file anchor](package-provenance.md) in the
-**same reviewed commit**, and rerun integration,
-replay and clean-install checks. To return to the superproject's recorded version,
-use `git submodule update --init --recursive`; do not discard dirty submodule work.
-No runtime startup operation pulls latest or edits upstream code.
+For an intentional provider upgrade, review the published source revision, built
+wheel, packaged pin, [trusted file anchor](package-provenance.md) and approved
+combination together. Rerun independent installation, worker, integration and
+replay checks. Old experiment evidence retains its original identity; changed
+providers require an explicit new run or the original environment for replay.
+No startup operation pulls latest, updates a checkout or edits upstream code.
+Preserve any old standalone/submodule checkout containing user work separately;
+removing the first-party Gitlink is not permission to discard it. The external
+`third_party/verl` training pin is unaffected.
 
-Private-repository CI needs repository secret `ALPHADIANA_READ_TOKEN`, restricted
-to Contents: read on AlphaDiana. Do not paste a token into chat, YAML or source.
+Private repository/artifact access is still required to prepare and run the
+hosted installation gate. Report unavailable credentials separately from local
+validation; never place tokens in chat, YAML or source.
 
 Native Pi/DeepSeek container source bindings and their replay identity are documented
 in [native harness integration](native-harness.md).

@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
 import json
 import math
 import subprocess
@@ -53,13 +52,9 @@ def module_source(agent: str, marker: str) -> str:
 
 def fixture_server():
     """Load only the pinned upstream test fixture, never candidate code."""
-    import alphadiana
+    from alphadiana.testing.native_model_fixture import model_server
 
-    script = Path(alphadiana.__file__).resolve().parents[1] / "scripts/native_model_fixture.py"
-    spec = importlib.util.spec_from_file_location("native_fixture", script)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.model_server()
+    return model_server()
 
 
 def git(root, *args):

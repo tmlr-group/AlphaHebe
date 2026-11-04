@@ -1,7 +1,9 @@
 # AlphaHebe module map
 
 The independent runtime integration is described in [the root README](../README.md)
-and [provider integration](../docs/integration.md). No AlphaApollo package is required.
+and [provider integration](../docs/integration.md). Ordinary optimization and
+Diana evaluation require no AlphaApollo package. Diana is an optional installed
+provider; the separately configured Apollo-native training integration is optional.
 
 ## Module map
 
@@ -83,7 +85,11 @@ Diana-specific files under `integrations/diana/`:
   development Observations. Judgment contracts, execution and scoring belong to
   `alphadiana.measurement`; see the [measurement-agent guide](../docs/measurement-agent.md).
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
-- `provenance.py` and `pin.json`: imported runtime verification and installed-code identity.
+- `native.py`: Hebe's lazy adapter to Diana's public native execution port.
+- `provenance.py`, `pin.json` and `provenance-anchor.json`: imported runtime
+  verification against a reviewed source revision and trusted file maps. Installed
+  wheels are verified without a nested source checkout; the worker must match the
+  invoker's provider and Core identities.
 - `replay.py`: strict, new-process linked replay without rewriting old records.
 
 `integrations/openai.py` supplies bounded optimizer-model reflection/proposal calls;
