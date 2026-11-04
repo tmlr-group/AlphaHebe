@@ -5,27 +5,115 @@ Select one idle GPU and the matching isolated SFT or GRPO environment:
     CUDA_VISIBLE_DEVICES=0 python examples/model_learning/verify_lifecycle.py grpo /new/output
 """
 
+import hashlib
 import json
+import math
 import os
-import subprocess
+import signal
 import sys
+import threading
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
 from verify_sampling import create_tiny_checkpoint
 
+from alphahebe.backends.verl.jobs import VerlTrainingBackend
 from alphahebe.control.model import ModelOptimizationController
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 from alphahebe.integrations.huggingface import load_checkpoint
-from alphahebe.integrations.verl.jobs import VerlTrainingBackend
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RunRepository
-from alphahebe.runs.models import export_model
+from alphahebe.runs.models import export_model, load_exported_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelTrainingRequest
+
+
+def parameter_digest(model):
+    """Bind the tensors actually loaded by the consumer, independently of the manifest."""
+    import torch
+
+    digest = hashlib.sha256()
+    for name, value in sorted(model.state_dict().items()):
+        tensor = value.detach().cpu().contiguous()
+        digest.update(json.dumps([name, str(tensor.dtype), list(tensor.shape)]).encode())
+        digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+    return digest.hexdigest()
+
+
+def reload_exports(specification):
+    """Load candidate, selected model, then the preserved baseline in a fresh consumer.
+
+    This is checkpoint reload/rollback, not a hot deployment switch or a new
+    promotion decision. The selected model can legitimately be the baseline.
+    """
+    reports = []
+    for label in ("candidate", "selected", "baseline"):
+        expected = specification[label]
+        directory = Path(expected["directory"])
+        location = json.loads((directory / "model-location.json").read_text())
+        assert location["version_id"] == expected["version_id"]
+        checkpoint = load_exported_model(directory)
+        assert asdict(checkpoint.policy) == expected["policy"]
+        model, tokenizer = load_checkpoint(checkpoint, device="cpu")
+        actual = parameter_digest(model)
+        assert actual == expected["parameter_sha256"], f"{label} loaded different model tensors"
+        reports.append({"role": label, **expected, "loaded_parameter_sha256": actual})
+        del model, tokenizer
+    return {"mode": "fresh_consumer_checkpoint_reload", "loads": reports}
+
+
+@contextmanager
+def replay_deadline(seconds):
+    """Interrupt this owner so the actual worker's cleanup can finish in its finally."""
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("Replay deadline requires the main thread")
+    if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Replay deadline must be positive and finite")
+    previous_timer = signal.getitimer(signal.ITIMER_REAL)
+    if previous_timer != (0.0, 0.0):
+        raise RuntimeError("Replay deadline refuses an active or periodic real-time timer")
+    previous_handler = signal.getsignal(signal.SIGALRM)
+
+    def expire(signum, frame):
+        raise TimeoutError("Model evaluation replay exceeded its deadline")
+
+    signal.signal(signal.SIGALRM, expire)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+
+
+def replay_evaluation(repository_path, spec_path, output, execution_id, idempotency_key):
+    """Reopen history here; the actual Diana model worker is a fresh owned process."""
+    with replay_deadline(240):
+        spec = json.loads(Path(spec_path).read_text())
+        envelope = EvaluationEnvelope(**spec.pop("envelope"))
+        evaluator = DianaModelEvaluator(RunRepository(repository_path), output, envelope, **spec)
+        return asdict(evaluator.replay(execution_id, idempotency_key=idempotency_key))
+
+
+def load_in_fresh_consumer(spec_path, output):
+    from alphacore.execution.owned_process import run_process_group
+
+    stdout = output / "reload-result.json"
+    with stdout.open("xb") as result, (output / "reload.log").open("xb") as log:
+        completed = run_process_group(
+            [sys.executable, str(Path(__file__).resolve()), "--reload", str(spec_path)],
+            timeout=180,
+            terminate_grace=0,
+            stdout=result,
+            stderr=log,
+        )
+    completed.check_returncode()
+    return json.loads(stdout.read_text())
 
 
 def main():
@@ -118,55 +206,57 @@ def main():
         for key, value in before.state_dict().items()
     )
     assert delta > 0
+    parameter_digests = {
+        result.baseline_version.version_id: parameter_digest(before),
+        result.candidate_versions[-1].version_id: parameter_digest(after),
+    }
     del before, after
     native_output = output / "jobs" / result.training_execution_id / "native"
     native = json.loads((native_output / "result.json").read_text())
     if algorithm == "grpo":
-        from verify_grpo import verify_numeric_boundary
+        from verify_grpo import verify_numeric_boundary, verify_policy_rounds
 
+        verify_policy_rounds(native["rounds"], baseline, candidate)
         numeric = verify_numeric_boundary(native_output, native["rounds"], baseline)
     else:
         numeric = native["metrics"]
     assert result.decision.outcome in {"promoted", "retained"}
     assert len(repository.list_versions("model-smoke")) == (3 if algorithm == "grpo" else 2)
-    exported = export_model(
-        repository, result.candidate_versions[-1].version_id, output / "exported-model"
-    )
-    load_code = (
-        "import json,sys; from dataclasses import asdict; "
-        "from alphahebe.runs.models import load_exported_model; "
-        "from alphahebe.integrations.huggingface import load_checkpoint; "
-        "c=load_exported_model(sys.argv[1]); m,t=load_checkpoint(c); "
-        "print(json.dumps(asdict(c.policy)))"
-    )
-    loaded = subprocess.run(
-        [sys.executable, "-c", load_code, str(exported)],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=180,
-    )
-    assert json.loads(loaded.stdout) == asdict(candidate.policy)
+    assert result.selected_version.version_id == result.decision.selected_version_id
+    assert repository.current_version("model-smoke") == result.selected_version.version_id
+    reload_specification = {}
+    for label, version in (
+        ("candidate", result.candidate_versions[-1]),
+        ("selected", result.selected_version),
+        ("baseline", result.baseline_version),
+    ):
+        checkpoint = ModelCheckpoint.from_payload(repository.load_payload(version.version_id))
+        export_name = "exported-model" if label == "candidate" else "exported-" + label
+        exported = export_model(repository, version.version_id, output / export_name)
+        reload_specification[label] = {
+            "directory": str(exported),
+            "version_id": version.version_id,
+            "policy": asdict(checkpoint.policy),
+            "parameter_sha256": parameter_digests[version.version_id],
+        }
+    reload_spec = output / "reload-spec.json"
+    reload_spec.write_text(json.dumps(reload_specification))
+    reload_evidence = load_in_fresh_consumer(reload_spec, output)
+    assert [item["role"] for item in reload_evidence["loads"]] == [
+        "candidate",
+        "selected",
+        "baseline",
+    ]
     spec = output / "private-evaluation-spec.json"
     spec.write_text(json.dumps({"envelope": asdict(heldout), **settings}))
     execution_id = result.decision.candidate_execution_id
-    replay = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "alphahebe.integrations.diana.model_evaluation",
-            str(repository.root),
-            str(spec),
-            str(output / "private-replay"),
-            execution_id,
-            "fresh-process-replay",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=240,
+    replay_evidence = replay_evaluation(
+        repository.root,
+        spec,
+        output / "private-replay",
+        execution_id,
+        "owner-local-replay",
     )
-    replay_evidence = json.loads(replay.stdout)
     assert replay_evidence["status"] == "complete"
     reopened = RunRepository(repository.root)
     replays = [
@@ -176,6 +266,7 @@ def main():
     ]
     assert len(replays) == 1 and replays[0].status == "complete"
     assert reopened.get_promotion(result.decision.decision_id) == result.decision
+    assert reopened.current_version("model-smoke") == result.selected_version.version_id
     report = {
         "status": "passed",
         "algorithm": algorithm,
@@ -184,7 +275,10 @@ def main():
         "selected_version_id": result.selected_version.version_id,
         "exported_model_reload_in_new_process": True,
         "exported_version_id": result.candidate_versions[-1].version_id,
-        "linked_diana_replay_in_new_process": True,
+        "selected_consumer_and_baseline_rollback": reload_evidence,
+        "linked_diana_replay": True,
+        "replay_driver": "same_process_reopened_repository",
+        "replay_model_worker": "fresh_process",
         "replay_score": replay_evidence["score"],
         "numeric": numeric,
         "history": inspect_run(reopened, "model-smoke"),
@@ -194,4 +288,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--reload":
+
+        def cancel(signum, frame):
+            raise KeyboardInterrupt("lifecycle verification cancellation requested")
+
+        signal.signal(signal.SIGTERM, cancel)
+        evidence = reload_exports(json.loads(Path(sys.argv[2]).read_text()))
+        print(json.dumps(evidence, allow_nan=False))
+    else:
+        main()

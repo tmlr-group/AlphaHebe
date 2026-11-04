@@ -591,3 +591,324 @@ The negative receipt is `20261104T135730565910Z-configuration-feedback-old-runti
 These tests establish safe feedback and unchanged enforcement, not real-model
 competence. A new installed combination and explicitly authorized profile remain
 required before another actual model acceptance attempt.
+
+### SFT/GRPO methods, optional engines and Diana sampling ownership
+
+The next bounded slice moves 25 existing modules to their responsibility owners:
+whole-trajectory SFT selection to `model_opt_methods.sft`; per-episode GRPO
+advantage projection and strict update evidence to `model_opt_methods.grpo`;
+native verl execution, process jobs, HF rollout, exports and replay to
+`backends.verl`; and explicitly selected Diana sampling/collection adapters to
+`integrations.diana.training`. Supported old leaf imports share exact module
+objects, classes/functions and pickle resolution. Historical module commands
+preserve argv, signal handling and entry calls. Internal workers select the
+canonical backend. No trainer algorithm, grouping, data masks, native update,
+checkpoint requirement, cleanup rule or continuation capability was changed.
+
+The independent parity record compares all 25 complete module ASTs after only
+qualified owner substitution and import ordering. All four Hydra YAML resources
+and both reviewed Diana/verl pins remain byte-identical. The explicit supported
+Hydra package remains `alphahebe.integrations.verl.configs`; callers must not
+infer recipe directories from implementation-module file locations.
+
+The first focused Python 3.13 gate passed 125 tests with seven explicit optional
+native/verl skips. The first complete affected host runs retained 12 failures
+on Python 3.10 (508 passed, 10 skipped) and two failures on Python 3.13
+(428 passed, 24 skipped). Two cost fixtures substituted only the old module key,
+so the canonical backend correctly rejected their synthetic checkpoint; the
+fixture now patches the supported shared module's actual function. Ten actual
+child-process cases had a stale exact source-path assertion after the worker
+move. Only that expected path changed. Their original receipt, CPU checkpoint,
+tamper, timeout, failure and cleanup checks remain. Product bytes were unchanged
+between those failed runs and the final repeats; failures were not excluded.
+
+Final source-bound affected results are **520 passed / 10 skipped on Python 3.10**
+(48.91 seconds) and **430 passed / 24 skipped on Python 3.13** (10.79 seconds).
+The 3.10 gate uses the frozen rich dependency profile read-only with the active
+source origin explicitly asserted. It exercises actual child isolation and
+CPU checkpoint/export mechanics with clearly constructed native/GPU seams.
+The 3.13 profile lacks pinned verl, so additional native configuration/data/engine
+cases are explicitly skipped. Both profiles skip vLLM/GPU-specific rows. The
+separate actual Pi tool-transport case also skips because the selected command
+omits its Node/SDK opt-in; this is a **Mac-capable pending row**, not a server-only
+limitation. Final installed-wheel, real-model fixed/adaptive and Linux/GPU gates
+remain separate and are not implied by these results.
+
+Evidence: `training-owner-parity.json` (`f2919aae0382d895203516ce0668ba0f61b9279fe27ebbb8f08e4b38e100a179`),
+`training-owner-first-attempt-disposition.json`, and host wrappers
+`20261104T142109836088Z-training-owners-final-host310` /
+`20261104T142131626115Z-training-owners-final-host313` under the task's
+`hebe-69` evidence directory. The local source snapshot remained unchanged
+through each run; accepted environments and provider pins were not mutated.
+
+### Versioned in-process application port
+
+`improvement_service.api` exposes API version 1 with lazy exact-object exports
+for existing fixed/numeric workflows, authoritative job/history operations,
+optional training entries and checkpoint operations. Explicit training-resource
+queries preserve the existing Hydra package URIs and do not load native engines.
+The facade introduces no job store, dispatcher, argument conversion or training
+continuation. The [service contract](../improvement-service.md) lists the frozen
+operation names for the coordinated Core application migration.
+
+The source gate passed **52 tests without skips on Python 3.13** and **36 tests
+with 16 explicit skips on Python 3.10**. All new service tests passed on both.
+The minimal 3.10 lifecycle profile has neither Core CLI nor Torch: eight legacy
+CLI admission rows and eight direct Torch/DPO admission rows therefore skip;
+those existing direct-owner contracts have separate rich-profile evidence.
+The source tests cover cold imports, exact callable/signature identity, resource
+queries, unsupported capability refusal, actual durable read/reconcile/cancel
+and reopening without dispatch, and preservation of the original native
+admission exception. The first run retained one test-fixture error: it treated
+the lifecycle event sequence as immutable across reconcile/cancel. The corrected
+assertion checks stable job/request identity and the exact current stored record.
+No product behavior changed to satisfy that fixture. Installed Core client
+qualification remains separate from these source contracts.
+
+### Actual bounded fixed numeric profile on the immutable feedback candidate
+
+The separately installed Hebe candidate
+`0e20e79894e0cd5a095efe43b55695363c1874d3` (same tree as the configuration-feedback
+slice `72aec73`) passed the reviewed one-attempt local profile with Qwen3-4B
+Q4_K_M, llama-b11960 and Pi SDK 0.85.1. Its Hebe wheel SHA-256 is
+`101acccb8781d533aaa2ff66045c20a09e38d4aef74e07bb05989f3c01f87737`.
+The selected Core artifact remains the explicitly bound `2c6e5216` provider.
+The actual model made 23 generation requests, used six trials and selected
+`x=2`: the declared numeric objective changed from 14 at `x=0` to 10.
+The job took 102.16 seconds. Original bounds remained 48 generation requests,
+1024 output tokens, 32768 context, 64 tool calls, one iteration, six trials and
+600 seconds; no fallback or hidden reroll was added.
+
+This run verified actual artifact publication, independent post-selection
+measurement, loaded configuration/history, identity/refusal behavior, and
+zero extra generation requests on duplicate submission/readback. Owned job
+cleanup, server exit/reaping/listener closure, and installed package/SDK/model/
+backend identities passed. It proves improvement on this declared numeric
+objective, not general optimizer quality, adaptive acceptance or GPU training.
+The three prior failed fixed attempts remain unchanged in the evidence history.
+
+The authoritative report is `numeric-fixed-real-4b-configuration-host-1/report.json`
+under the task's `hebe-69` evidence directory, SHA-256
+`8be29bf08e63dbf211c769080260fa1610c47b1518d61e32ff05965cd561f265`.
+It binds the immutable candidate above; later ownership/service commits do not
+inherit installed or real-model acceptance without explicit final-combination
+checks. Real adaptive acceptance remains pending a separately frozen profile.
+
+### Improvement control, workflow and decision protocol ownership
+
+The next S5 increment moves the unchanged plan/observation/job contracts,
+serialization and admission/accounting implementation to `control.improvement`.
+`workflows.improvement` owns the campaign orchestration. The three neutral
+runtime protocol/result definitions live in `search.decision`, so Pi transports
+consume no workflow or historical improver module. Four historical leaves remain
+exact module aliases; class identity, monkeypatch targets and old pickle lookups
+remain intact. Existing wire identifiers, decisions, journal records, budget
+reservation, measured settlement and uncertain-dispatch refusal are unchanged.
+The existing loopback tool server remains with its unchanged tool-admission
+implementation in this bounded increment; no new transport or journal authority
+was introduced.
+
+The parity record checks all four complete non-import module bodies, their exact
+expected import sets and all three extracted class ASTs. Nine new tests cover
+cold provider/runtime imports, exact old/new leaf identity and historical pickle
+resolution. The pure initial gate passed 158 tests. Complete affected host gates
+then passed **275 tests without skips on both Python 3.10 and 3.13** in 13.17 and
+13.21 seconds respectively, including actual loopback and owned numeric workers.
+Both runs kept the source snapshot unchanged. Independent review accepted the
+exact 18 runtime/test paths. This is source/contract acceptance, not a new
+installed-combination or adaptive-model result.
+
+Evidence: `improvement-owner-parity.json` (`b3260d344a4935accc48bcb05d30a6c643675d7e1fb145053936691306bf0a2e`),
+`improvement-ownership-independent-review.json` (`044cbcb59400de48c08a3590ffdf600d4cde498e58c37db3c96ea4f75d0f6477`),
+and host wrappers `20261104T144446489649Z-improvement-ownership-host313` /
+`20261104T144512085227Z-improvement-ownership-host310` under `hebe-69` evidence.
+
+The separate Mac-capable Pi transport row subsequently passed **one test without
+skips** on the prior service snapshot `e236d91`, wrapper
+`20261104T143728837825Z-actual-pi-training-transport`. It uses the pinned real
+Node/Pi SDK with a constructed local model endpoint and training seams, and
+verifies their identities before and after. It does not run an actual model or
+trainer and does not turn the native/GPU skips into passes.
+
+### Numeric capability disclosure before the adaptive model gate
+
+The numeric capability now publishes the existing seed/finite-timeout schema
+and the already-enforced parent/evidence, empty-data, strict objective-validation
+and measurement-budget requirements. The actual model can inspect these through
+the ordinary `capabilities` tool before choosing an action. The description
+contains neither an answer value nor a scripted submission; retain/stop remains
+valid. Admission, job dispatch, measurement, status and refusal code are unchanged.
+
+The final source gate passed **145 tests without skips on both Python 3.10 and
+3.13**, including one valid plan stopped at the actual reservation boundary and
+11 invalid variants that create no jobs. Replacing only the catalog method with
+its exact prior implementation makes the final disclosure test fail while all
+11 refusal controls pass. Initial test preparation failures (omitted explicit
+fixture auth-variable name and incorrect tool-envelope indexing) are retained
+and were fixed only in the test. No model execution occurred in this slice.
+
+Evidence: `numeric-capability-independent-review.json`, final gates
+`20261104T145122536484Z-numeric-capability-final313` /
+`20261104T145146193044Z-numeric-capability-final310`, and exact old-catalog witness
+`20261104T145213221027Z-numeric-capability-final-old-catalog-negative` under the
+`hebe-69` evidence directory. A separately frozen installed profile must still
+prove the real runtime chooses a job and a subsequent decision from returned
+measurements within the original declared limits.
+
+### Fixed workflow ownership and stable factory identity
+
+Eight complete fixed-pipeline modules now belong to `workflows.fixed`. The
+historical `pipeline` package keeps exact leaf aliases and existing command
+forwarding. Three callable-binding functions live in `_internal.bindings` and
+six Pi target-identity functions live in `integrations.pi.target_identity`;
+Diana replay consumes those lower-level owners instead of fixed workflows.
+The application service and numeric jobs use the canonical fixed owners.
+Whole-framework implementation hashing and output-directory protection retain
+their original scope after the directory move.
+
+The pre-repair witness exposed three cold/warm identity failures: a declared
+legacy factory hashed its wrapper before import and its canonical implementation
+after import. An exact eight-module source-owner map now makes that identity
+stable without changing the declared reference. External factories retain their
+existing lookup and source-edit detection; unlisted legacy modules gain no alias.
+Old code digests remain different and are not reinterpreted as current bindings.
+The parity proof preserves all eight complete non-import bodies, their expected
+import sets and nine extracted functions, apart from this reviewed lookup and
+two directory-depth adjustments.
+
+The final rich Python 3.13 host gate passed **306 tests with four explicit
+installed real-Pi/native/source opt-ins skipped** in 32.85 seconds. Its pinned
+Node and SDK were exposed explicitly, so 13 Node-dependent rows and two SDK
+transport rows excluded by the first environment setup actually ran. Those
+transport tests use constructed endpoints and do not claim real generation or
+training. The final cold-import/ownership selection separately passed 17 tests.
+The source snapshot stayed unchanged throughout each run, and independent
+review accepted the complete runtime/test slice.
+
+Earlier failures are retained: the first 3.13 selection had one order-dependent
+test assertion against the shared interpreter's imported modules. The corrected
+test constructs the real numeric recipe in a fresh isolated interpreter with a
+finder that rejects any Diana/Apollo import. The first 3.10 profile had no Hebe
+installation for isolated child processes and carried a Diana revision that
+correctly failed the old trusted pin; the attempted minimal replacement could
+not collect explicitly selected Diana replay tests. Neither attempt is a 3.10
+candidate pass, and no production admission was relaxed. A correctly provisioned
+final six-wheel 3.10 gate, the four native opt-ins and final installed/model
+qualification remain required.
+
+Evidence under `hebe-69`: `fixed-owner-parity.json` (SHA-256
+`0e3310db1e321d5669aadca54dc57894cedb271b679ea70877e7fbbea167838e`),
+`fixed-ownership-independent-review.json`,
+`20261104T145849293910Z-fixed-factory-cold-warm-negative`,
+`20261104T150824202538Z-fixed-owner-import-boundary-final313`, and
+`20261104T151008674756Z-fixed-ownership-host313-corrected`.
+
+### Optional Pi/Podman loopback selection
+
+The optional Podman improver transport previously selected slirp4netns even on
+Podman 6, where that transport is removed. An omitted network now asks Diana's
+public `PodmanCLI.host_loopback_network()` at execution; the provider selects
+its supported isolated loopback mode. Explicit networks and already-declared
+endpoints are not changed, and no automatic host-network fallback is introduced.
+The URL helper accepts an explicit network and maps only HTTP loopback endpoints
+to the corresponding slirp gateway or pasta host alias. Non-loopback,
+credentialed and HTTPS URLs, plus host/custom-network addresses, stay unchanged.
+The existing no-keyword URL helper retains its historical slirp gateway.
+
+The live fixture example resolves the network before starting endpoints, uses
+the same selected network for both URL conversion and container creation, and
+journals the effective choice. Explicit host networking still records its
+isolation deviation. This example's job outcomes remain fixtures; it is not the
+standalone real numeric adaptive acceptance path.
+
+Both Python 3.10 and 3.13 source gates passed **40 tests without skips**, including
+version-selection timing, unchanged explicit configuration, refusal before
+container creation, owned cleanup and local SDK contracts. Running the selected
+new default-network tests against the exact pre-fix module produced two failures
+with four explicit-network controls passing. Independent review accepted the
+three source/test paths. No container or model was run for this source gate;
+actual supported Podman 6 execution requires the forthcoming exact Diana artifact
+and its reviewed Hebe pin/anchor. The standalone local SDK profile is unaffected.
+
+Evidence under `hebe-69`: `podman6-consumer-independent-review.json` (SHA-256
+`8033e77d627c94a1e1a5cf5b0e292ad7f70eeccf6c05cd3bbacd65e79ce3316c`),
+`20261104T152529142614Z-podman-network-contracts313`,
+`20261104T152554069126Z-podman-network-contracts310`, and
+`20261104T152543051116Z-podman-network-old-default-negative`.
+
+### Diana capture API and deliberate local candidate binding
+
+Native training now requires Diana's public `harness.capture` API version 1 before
+allocating its agent or policy server. It validates the returned native record
+through the provider's exact `TrainingCapture.from_dict` reader after the existing
+policy, model, task, plan and attestation comparisons. Training projection uses
+that reader only for the Diana native wire namespace and binds its task/sample
+identity to the scored row. Hebe's own schema-less model/OpenCode captures retain
+their existing owner and behavior. Projection does not replace original metadata
+with a reserialized record, so omitted private `calls` remain omitted.
+
+The explicitly authorized **local candidate** is Diana source
+`da4a2b6f81d26ecbea67cfd857f0282a328447f5`, wheel SHA-256
+`2a62b15daadd07724ff199b5b239b84cf1bddc26f39394fe2b8eddce9e0e5721`.
+The unchanged anchor freezer reproduced all 861 source and 856 shipped member
+hashes and exactly the new packaged anchor. This is a deliberate pin/anchor
+transition, not an incidental dependency upgrade. Publication is still pending;
+this local identity must be preserved or explicitly rebound at delivery. Existing
+pin, clean-source, wheel RECORD, worker equality and replay refusals are unchanged.
+Apollo native API v1 remains a separate integration.
+
+Focused source contracts passed **122 tests on each of Python 3.10 and 3.13**,
+with two real-container cases explicitly deselected. They cover cold optional
+imports, missing/transitive dependency refusal, strict API version, actual native
+capture projection without private calls, invalid wire/usage/attempt/row identity,
+unchanged Hebe capture, and existing provenance/anchor rejection. Substituting the
+exact old projection yields five required validation failures while its valid-row
+control passes. These are explicit-source tests using unchanged historical
+ordinary dependencies, not installed-wheel or native execution acceptance.
+An exploratory verification with source imports over old installed Diana metadata
+correctly refused the mixed origin; the final fresh combination must verify its
+own actual installation. No guard was relaxed to make that profile pass.
+
+Evidence under `hebe-69`: `s6-candidate-anchor.json`,
+`s6-source-overlay-provenance-refusal.json`,
+`20261104T154213248799Z-s6-native-capture-source313`,
+`20261104T154306477549Z-s6-native-capture-source310`,
+`20261104T154332632994Z-s6-native-capture-old-projection-negative`, and
+`20261104T154446817453Z-s6-candidate-anchor-reproduction`.
+Independent review accepted all seven source/test/pin files and independently
+recomputed both complete file maps; receipt
+`s6-capture-consumer-independent-review.json` has SHA-256
+`11cc56a1b764b36a8d846dd1210fca42b79ff9064ff1ed99339c120bd88dce25`.
+
+### S8 navigation and declared profile boundaries
+
+New root installation/development guides and ownership, tests, examples and docs
+indexes describe the implemented owners, exact compatibility leaves and explicit
+resource packages. The packaged module map now points to the canonical fixed,
+adaptive, control, method and backend owners. Existing test paths, baseline
+presets, optional examples and historical receipts are retained; no empty setup
+framework or duplicate configuration authority is introduced. The root README
+identifies its previous approved installation recipe as historical and directs
+new candidate users to the final combination register rather than implying that
+the old wheel satisfies the new pin.
+
+These documentation and local-link checks establish discoverability only.
+Final installed resource/example checks, rich Python 3.10/3.13 qualification,
+Core CLI/new-provider contracts, actual native execution and the separate real
+adaptive decision profile remain open until their exact candidate receipts pass.
+The prior successful fixed local-model run remains bound to its original wheel;
+it does not silently qualify every later ownership or provider change. S10 CUDA
+changed-weights/reload acceptance is still a separate Linux/NVIDIA gate.
+
+Local checks validated nine documents, 104 relative links and 11 declared source
+resource locations. Full Ruff check and format checks passed for 691 files.
+The first navigation helper attempt finished its checks but used an incorrect
+external report destination; that helper-only error is retained and the corrected
+attempt passed without source changes. Evidence:
+`20261104T155004728119Z-s8-navigation-static-final` and
+`20261104T155005061827Z-s8-final-source-static`.
+A separate test-only correction derives the capture cold child's root from the
+actually imported package, preserving installed-harness isolation. Its 15 tests
+passed on both interpreters; independent review accepted the exact two-line delta
+in `s6-capture-import-origin-independent-review.json` (SHA-256
+`29f9a7ec76af381850b649839f9c9a336a4843abe3f4cdb513c9b5761145fa4d`).

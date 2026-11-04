@@ -23,7 +23,7 @@ import pytest
 
 if find_spec("verl") is None:
     pytest.skip(
-        "Real private job provenance/configuration requires pinned verl (Python 3.10-3.12)",
+        "Mock native fit/configuration requires optional verl (Python 3.10-3.12)",
         allow_module_level=True,
     )
 
@@ -105,7 +105,10 @@ def _request_and_backend(tmp_path, checkpoint, algorithm, scenario="normal", *, 
 def _child_observations(output):
     observed = json.loads((output / "mock-child.json").read_text())
     assert observed["mock_only"] is True
-    assert Path(observed["worker_source"]) == SOURCE / "alphahebe/integrations/verl/job_worker.py"
+    assert (
+        Path(observed["worker_source"])
+        == (SOURCE / "alphahebe/backends/verl/job_worker.py").resolve()
+    )
     assert observed["cwd"] == str(output)
     assert observed["cuda_visible_devices"] == "2,4"
     assert observed["offline"] == ["1", "1"]
@@ -126,8 +129,9 @@ def test_real_child_worker_returns_content_bound_mock_updates(
     _child_observations(output)
     result.verify(request)
     checkpoint.verify()
-    assert result.provenance["runtime"]["commits"] == {
-        "verl": "1876b06d0a3e4e71e06230be10af14492ca8a75b"
+    assert result.provenance["runtime"] == {
+        "commits": {},
+        "test_validation": {"mode": "mock", "source_admission": False},
     }
     assert result.checkpoints[-1].step == 2
     assert result.cost.wall_seconds > 0
@@ -251,6 +255,24 @@ def test_real_worker_timeout_retains_partial_data_without_success(tmp_path, chec
     assert (output / "native/resolved-config.yaml").is_file()
     assert not (output / "receipt.json").exists()
     assert not (output / "native/result.json").exists()
+    pid = json.loads((output / "process.json").read_text())["pid"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_real_worker_refuses_unowned_source_before_sampling_or_native_dispatch(
+    tmp_path, checkpoint
+):
+    request, backend = _request_and_backend(tmp_path, checkpoint, "sft", "unverified-source")
+    with pytest.raises(RuntimeError, match="training job failed"):
+        backend.train(request, job_id="unverified")
+    output = backend.root / "unverified"
+    _child_observations(output)
+    assert "verl must load from its pinned Git checkout" in (output / "job.log").read_text()
+    assert not (output / "selection.json").exists()
+    assert not (output / "source-batch.json").exists()
+    assert not (output / "native").exists()
+    assert not (output / "receipt.json").exists()
     pid = json.loads((output / "process.json").read_text())["pid"]
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)

@@ -23,13 +23,13 @@ from pathlib import Path
 from alphacore.execution.process_group import stop_process_group
 from alphacore.storage import FileLease, read_bytes
 
+from alphahebe._internal.bindings import factory_identity, resolve_callable
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.configuration import ConfigurationCodec
-from alphahebe.pipeline.config import parse_pipeline_config
-from alphahebe.pipeline.task import factory_identity, resolve_callable
 from alphahebe.runs import RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity
+from alphahebe.workflows.fixed.config import parse_pipeline_config
 
 
 def _load(repository, job_id, dispatch_id):
@@ -80,8 +80,8 @@ def _command(mode, repository, job_id, dispatch_id):
 def _execute(repository, job_id, dispatch_id):
     _watch_owner()
     job, inputs, config = _load(repository, job_id, dispatch_id)
-    from alphahebe.pipeline.runtime import run_pipeline
     from alphahebe.workflows._internal.publication import publish_and_measure
+    from alphahebe.workflows.fixed.runtime import run_pipeline
 
     factory = inputs["session_factory"]
     session = resolve_callable(factory["reference"])() if factory else None

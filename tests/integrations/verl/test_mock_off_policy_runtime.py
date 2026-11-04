@@ -88,7 +88,15 @@ def _sft_data(path):
 
 @pytest.fixture
 def mock_native_allocation(monkeypatch, tmp_path):
+    from alphahebe.backends.verl import provenance
+
     observed = SimpleNamespace(distributed=[], workers=[], batches=[], saved=[], profiled=[])
+    observed.admissions = []
+    # These are CPU native-loop contracts, not a claim that a wheel satisfies
+    # the real clean-Git training guard. Its entry-point tests remain separate.
+    monkeypatch.setattr(
+        provenance, "verify_runtime", lambda: observed.admissions.append("mock-admitted")
+    )
     observed.metrics = tmp_path / "native-metrics.jsonl"
     monkeypatch.setenv("VERL_FILE_LOGGER_PATH", str(observed.metrics))
     monkeypatch.setattr(
@@ -178,7 +186,8 @@ def mock_native_allocation(monkeypatch, tmp_path):
         engine_workers.TrainingWorker, "step_profile", lambda self: observed.profiled.append(1)
     )
     monkeypatch.setattr(native.SFTTrainer, "_build_ckpt_handler", checkpoint_boundary)
-    return observed
+    yield observed
+    assert observed.admissions, "the CPU double must still enter native source admission"
 
 
 @pytest.mark.parametrize("entrypoint", ["hebe", "core"])

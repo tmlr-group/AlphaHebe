@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -15,6 +14,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from alphacore.execution.owned_process import run_process_group
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
@@ -457,22 +458,8 @@ class DianaExecutor:
                 # worker must not be able to leave an unidentifiable Pi container.
                 record_execution(destination, execution_id, settings=material["config"])
             with (destination / "worker.log").open("xb") as log:
-                process = subprocess.Popen(
-                    [
-                        interpreter,
-                        "-m",
-                        "alphahebe.integrations.diana.worker",
-                        str(request_path),
-                        str(result_path),
-                    ],
-                    cwd=destination,
-                    stdout=log,
-                    stderr=log,
-                    env=process_env,
-                    start_new_session=True,
-                )
-                try:
-                    wait_timeout = deadline.kwargs().get("timeout_s")
+
+                def record_worker(_pid):
                     (destination / "execution.json").write_text(
                         json.dumps(
                             {
@@ -482,61 +469,65 @@ class DianaExecutor:
                             }
                         )
                     )
-                    returncode = process.wait(timeout=wait_timeout)
-                except BaseException:
-                    if process.poll() is None:
-                        if os.name == "posix":
-                            os.killpg(process.pid, signal.SIGKILL)
-                        else:
-                            process.kill()
-                        process.wait()
-                    raise
+
+                try:
+                    wait_timeout = deadline.kwargs().get("timeout_s")
+                    completed = run_process_group(
+                        [
+                            interpreter,
+                            "-m",
+                            "alphahebe.integrations.diana.worker",
+                            str(request_path),
+                            str(result_path),
+                        ],
+                        cwd=destination,
+                        stdout=log,
+                        stderr=log,
+                        env=process_env,
+                        timeout=wait_timeout,
+                        terminate_grace=0,
+                        on_spawn=record_worker,
+                    )
+                    returncode = completed.returncode
                 finally:
-                    # A child can outlive a normally exited worker, or a source
-                    # harness can time out inside Diana. Own the entire group.
-                    try:
-                        if os.name == "posix":
-                            try:
-                                os.killpg(process.pid, signal.SIGKILL)
-                            except ProcessLookupError:
-                                pass
-                    finally:
-                        if self.envelope.configuration["scorer_name"] == "evox_native":
-                            from alphadiana.engine.native_runtime import (
-                                cleanup_native_processes,
+                    # Core settles the group before reaping. Detached source
+                    # processes and native containers retain their distinct owners.
+                    if self.envelope.configuration["scorer_name"] == "evox_native":
+                        from alphadiana.engine.native_runtime import (
+                            cleanup_native_processes,
+                        )
+
+                        # Seatbelt blocks new processes but macOS still
+                        # permits setsid/setpgid. The private worker records
+                        # PID+creation time before candidate import, so a
+                        # detached candidate cannot escape outer cleanup.
+                        try:
+                            cleanup_native_processes(destination / "native-processes")
+                        finally:
+                            from alphahebe.integrations.pi.source_target import (
+                                cleanup_source_processes,
                             )
 
-                            # Seatbelt blocks new processes but macOS still
-                            # permits setsid/setpgid. The private worker records
-                            # PID+creation time before candidate import, so a
-                            # detached candidate cannot escape outer cleanup.
-                            try:
-                                cleanup_native_processes(destination / "native-processes")
-                            finally:
-                                from alphahebe.integrations.pi.source_target import (
-                                    cleanup_source_processes,
-                                )
+                            cleanup_source_processes(destination / "source-processes")
+                    if material["name"] in {"pi", "deepseek_harness"}:
+                        from alphahebe.integrations.diana.native import native_harness
 
-                                cleanup_source_processes(destination / "source-processes")
-                        if material["name"] in {"pi", "deepseek_harness"}:
-                            from alphahebe.integrations.diana.native import native_harness
-
-                            if material["config"].get("runtime") == "process":
-                                native_harness().cleanup_process_execution(
-                                    execution_id, material["config"]["process_root"]
-                                )
-                            else:
-                                native_harness().cleanup_podman_execution(execution_id)
-                        if material["name"] == "hebe_opencode":
-                            from alphahebe.integrations.diana.opencode_worker import cleanup_worker
-
-                            cleanup_worker(destination)
-                        if material["name"] in {"hebe_pi", "hebe_deepseek"}:
-                            from alphahebe.integrations.diana._internal.native_training import (
-                                cleanup_execution,
+                        if material["config"].get("runtime") == "process":
+                            native_harness().cleanup_process_execution(
+                                execution_id, material["config"]["process_root"]
                             )
+                        else:
+                            native_harness().cleanup_podman_execution(execution_id)
+                    if material["name"] == "hebe_opencode":
+                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
-                            cleanup_execution(destination)
+                        cleanup_worker(destination)
+                    if material["name"] in {"hebe_pi", "hebe_deepseek"}:
+                        from alphahebe.integrations.diana._internal.native_training import (
+                            cleanup_execution,
+                        )
+
+                        cleanup_execution(destination)
             if returncode != 0:
                 raise RuntimeError("AlphaDiana worker failed; inspect its private execution log")
             result = json.loads(result_path.read_text())
