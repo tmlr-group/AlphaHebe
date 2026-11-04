@@ -835,3 +835,47 @@ Evidence under `hebe-69`: `podman6-consumer-independent-review.json` (SHA-256
 `20261104T152529142614Z-podman-network-contracts313`,
 `20261104T152554069126Z-podman-network-contracts310`, and
 `20261104T152543051116Z-podman-network-old-default-negative`.
+
+### Diana capture API and deliberate local candidate binding
+
+Native training now requires Diana's public `harness.capture` API version 1 before
+allocating its agent or policy server. It validates the returned native record
+through the provider's exact `TrainingCapture.from_dict` reader after the existing
+policy, model, task, plan and attestation comparisons. Training projection uses
+that reader only for the Diana native wire namespace and binds its task/sample
+identity to the scored row. Hebe's own schema-less model/OpenCode captures retain
+their existing owner and behavior. Projection does not replace original metadata
+with a reserialized record, so omitted private `calls` remain omitted.
+
+The explicitly authorized **local candidate** is Diana source
+`da4a2b6f81d26ecbea67cfd857f0282a328447f5`, wheel SHA-256
+`2a62b15daadd07724ff199b5b239b84cf1bddc26f39394fe2b8eddce9e0e5721`.
+The unchanged anchor freezer reproduced all 861 source and 856 shipped member
+hashes and exactly the new packaged anchor. This is a deliberate pin/anchor
+transition, not an incidental dependency upgrade. Publication is still pending;
+this local identity must be preserved or explicitly rebound at delivery. Existing
+pin, clean-source, wheel RECORD, worker equality and replay refusals are unchanged.
+Apollo native API v1 remains a separate integration.
+
+Focused source contracts passed **122 tests on each of Python 3.10 and 3.13**,
+with two real-container cases explicitly deselected. They cover cold optional
+imports, missing/transitive dependency refusal, strict API version, actual native
+capture projection without private calls, invalid wire/usage/attempt/row identity,
+unchanged Hebe capture, and existing provenance/anchor rejection. Substituting the
+exact old projection yields five required validation failures while its valid-row
+control passes. These are explicit-source tests using unchanged historical
+ordinary dependencies, not installed-wheel or native execution acceptance.
+An exploratory verification with source imports over old installed Diana metadata
+correctly refused the mixed origin; the final fresh combination must verify its
+own actual installation. No guard was relaxed to make that profile pass.
+
+Evidence under `hebe-69`: `s6-candidate-anchor.json`,
+`s6-source-overlay-provenance-refusal.json`,
+`20261104T154213248799Z-s6-native-capture-source313`,
+`20261104T154306477549Z-s6-native-capture-source310`,
+`20261104T154332632994Z-s6-native-capture-old-projection-negative`, and
+`20261104T154446817453Z-s6-candidate-anchor-reproduction`.
+Independent review accepted all seven source/test/pin files and independently
+recomputed both complete file maps; receipt
+`s6-capture-consumer-independent-review.json` has SHA-256
+`11cc56a1b764b36a8d846dd1210fca42b79ff9064ff1ed99339c120bd88dce25`.
