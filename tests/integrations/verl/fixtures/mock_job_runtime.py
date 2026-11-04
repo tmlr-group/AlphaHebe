@@ -96,7 +96,26 @@ def main():
             assert bound.policy == plan.policy and value["config"]["device"] == "cuda"
             return sample(plan, algorithm)
 
-    runtime = job_worker.verify_runtime()
+    if scenario == "unverified-source":
+        # Exercise the real private-worker guard with an actual unowned package
+        # before any sampling/native mocks can run, independent of host installs.
+        from alphahebe.backends.verl import provenance
+
+        unowned = output / "unowned" / "verl" / "__init__.py"
+        unowned.parent.mkdir(parents=True)
+        unowned.write_text("")
+        provenance.importlib.util.find_spec = lambda name: SimpleNamespace(origin=str(unowned))
+        job_worker.run_job(body)
+        raise AssertionError("unowned source reached the mock worker")
+
+    runtime = {
+        "commits": {},
+        "test_validation": {"mode": "mock", "source_admission": False},
+    }
+    # This child verifies real transport/receipts and synthetic CPU updates.
+    # Installed wheel bytes cannot satisfy the production clean-Git guard.
+    job_worker.verify_runtime = lambda: runtime
+    sft.verify_runtime = lambda: runtime
     updates = []
 
     import torch
@@ -276,8 +295,8 @@ def main():
     job_worker.preflight_training = lambda algorithm, **kwargs: None
     sft.preflight_training = lambda algorithm, **kwargs: None
     job_worker.DianaTrainingSampler = Sampler
-    # Keep real subprocess module/ABI provenance functions intact. Only the
-    # worker's native torchrun dispatch is replaced inside this test child.
+    # Keep the real subprocess module intact. Only the worker's native torchrun
+    # dispatch is replaced inside this explicitly admitted mock child.
     job_worker.subprocess = SimpleNamespace(run=mock_torchrun)
     off_policy.main_entry = mock_native_sft
     grpo.run_request = mock_grpo
