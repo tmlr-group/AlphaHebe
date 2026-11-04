@@ -1,10 +1,10 @@
 {
-  "commit": "2d41e330c6772e9abf3cf2eb3992562435f968ea",
+  "commit": "2c42d73e506dcd10337fcf8c4ce90658f27c4720",
   "package": "alphadiana",
   "schema": "alphahebe.diana-provenance.v1",
   "source_files": {
     "README.md": "c8e2d48c088b0acc0bdbfd79d3cff499f4912f2358c52585ba466ce76d587af6",
-    "__init__.py": "f55956416bf1ac1a57bb80e79966580b3b8b586edacd162ff5d8849f39ae35a4",
+    "__init__.py": "1667797cad02a55e5e0677190d53e1c1ecf5a01e6cdc6d549698102fbeec1e27",
     "_cli_compat.py": "a3730dcf5c74c4cdd6adcc2ddc51081aca12af2071f383c2619c12390e09417d",
     "analysis/README.md": "bcd3250210b60c176903ea6a7f7d59abbe03eacf0eaf811617877b20db8de696",
     "analysis/__init__.py": "ed12f5c40b3f6d089c317c2c7bf9539963dc40b7f56295976943beffe2eae60c",
@@ -298,6 +298,7 @@
     "harness/direct_vla/provenance.py": "3682b84493f473d1e50b61e17516e7c9952a49073657491d36da4eb3ed4b06ee",
     "harness/direct_vla/runtime_reference.json": "a934470efe961e0227391a8fc52766f7049830f35be65b1de5dc43f2b319baee",
     "harness/direct_vla/worker.py": "0fc7a41db32c687fbda2765c9a20fbe70796dc77cc13130c38982d705c745c97",
+    "harness/native.py": "42abaa28f5c03d004d2cb2b4909dba26148c030e5332c481079d56d20e9d3b19",
     "harness/openclaw/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "harness/openclaw/agent.py": "608ec08c642d9516dd812f559bb1611d38fdc5e0861c9faa5a28241a4ed4f034",
     "harness/openclaw/container_runtime.py": "80a0249ae09aadd5e963fcef3ff2b34a33e64fe5a2a9f1425b6177a0087ac54c",
@@ -830,10 +831,12 @@
     "scorer/native_episode.py": "5e945d8085380de39b76e70977d79ca9aba979c099caacedf3373de03e188af3",
     "scorer/numeric.py": "b792f3d7cebc1017a37cdb08c7fc0ff1facbb5fd130c8a6ef5fc3f6b6bb9a15a",
     "scorer/prepared.py": "b8a38d1f70afcbb42913cd56bf0b813c57cff4d698ddb8fc56a4dfead48006ac",
-    "scorer/registry.py": "8929803c9decfc005d403ecead51a1d59ea51e6797bd69eafad8154124f50eb3"
+    "scorer/registry.py": "8929803c9decfc005d403ecead51a1d59ea51e6797bd69eafad8154124f50eb3",
+    "testing/__init__.py": "a3f0da0257576336af01b936467880987dbb35d376c2ef500c902dc48cfc8b54",
+    "testing/native_model_fixture.py": "a6f5e6514057e7a6b9d0dc7c56a1b00752682ef07d43cac963d73ce7e782a346"
   },
   "wheel_files": {
-    "__init__.py": "f55956416bf1ac1a57bb80e79966580b3b8b586edacd162ff5d8849f39ae35a4",
+    "__init__.py": "1667797cad02a55e5e0677190d53e1c1ecf5a01e6cdc6d549698102fbeec1e27",
     "_cli_compat.py": "a3730dcf5c74c4cdd6adcc2ddc51081aca12af2071f383c2619c12390e09417d",
     "analysis/__init__.py": "ed12f5c40b3f6d089c317c2c7bf9539963dc40b7f56295976943beffe2eae60c",
     "analysis/actions/__init__.py": "d9507c512854f47f2ae4a327c7eb7b94ce8c575666fb93120b05838e1baffc1c",
@@ -1124,6 +1127,7 @@
     "harness/direct_vla/provenance.py": "3682b84493f473d1e50b61e17516e7c9952a49073657491d36da4eb3ed4b06ee",
     "harness/direct_vla/runtime_reference.json": "a934470efe961e0227391a8fc52766f7049830f35be65b1de5dc43f2b319baee",
     "harness/direct_vla/worker.py": "0fc7a41db32c687fbda2765c9a20fbe70796dc77cc13130c38982d705c745c97",
+    "harness/native.py": "42abaa28f5c03d004d2cb2b4909dba26148c030e5332c481079d56d20e9d3b19",
     "harness/openclaw/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "harness/openclaw/agent.py": "608ec08c642d9516dd812f559bb1611d38fdc5e0861c9faa5a28241a4ed4f034",
     "harness/openclaw/container_runtime.py": "80a0249ae09aadd5e963fcef3ff2b34a33e64fe5a2a9f1425b6177a0087ac54c",
@@ -1655,6 +1659,8 @@
     "scorer/native_episode.py": "5e945d8085380de39b76e70977d79ca9aba979c099caacedf3373de03e188af3",
     "scorer/numeric.py": "b792f3d7cebc1017a37cdb08c7fc0ff1facbb5fd130c8a6ef5fc3f6b6bb9a15a",
     "scorer/prepared.py": "b8a38d1f70afcbb42913cd56bf0b813c57cff4d698ddb8fc56a4dfead48006ac",
-    "scorer/registry.py": "8929803c9decfc005d403ecead51a1d59ea51e6797bd69eafad8154124f50eb3"
+    "scorer/registry.py": "8929803c9decfc005d403ecead51a1d59ea51e6797bd69eafad8154124f50eb3",
+    "testing/__init__.py": "a3f0da0257576336af01b936467880987dbb35d376c2ef500c902dc48cfc8b54",
+    "testing/native_model_fixture.py": "a6f5e6514057e7a6b9d0dc7c56a1b00752682ef07d43cac963d73ce7e782a346"
   }
 }

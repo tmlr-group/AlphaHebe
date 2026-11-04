@@ -60,7 +60,7 @@ class PiPodmanRuntime:
         # host-loopback traffic; the extension still blocks every non-improver
         # tool, but the container then shares the host network namespace —
         # record it as an isolation deviation when used.
-        from alphadiana.harness._internal.podman_agent import validate_config
+        from alphahebe.integrations.diana.native import native_harness
 
         self._request_config = {
             "image": image,
@@ -75,18 +75,16 @@ class PiPodmanRuntime:
         self._tool_base_url = tool_base_url
         self._session_token = session_token
         self._network = network
-        validate_config(self._request_config)
+        native_harness().validate_config(self._request_config)
 
     def run_turn(
         self, instructions: str, tools: ToolClient, context: Mapping[str, object]
     ) -> TurnResult:
         from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
-        from alphadiana.harness._internal.podman_agent import (
-            remove_container,
-            tree_digest,
-            validate_config,
-        )
 
+        from alphahebe.integrations.diana.native import native_harness
+
+        native = native_harness()
         runtime = PodmanCLI()
         if not runtime.rootless():
             raise PiRuntimeError("the improver Pi session requires rootless Podman")
@@ -105,9 +103,9 @@ class PiPodmanRuntime:
                 **self._request_config,
                 "candidate_root": str(candidate),
                 "candidate_entry": "extension.ts",
-                "candidate_digest": tree_digest(candidate),
+                "candidate_digest": native.tree_digest(candidate),
             }
-            validate_config(config)
+            native_harness().validate_config(config)
             request = json.dumps(
                 {
                     "harness": "pi",
@@ -153,7 +151,7 @@ class PiPodmanRuntime:
             except Exception as exc:  # PodmanError shapes differ across pins
                 raise PiRuntimeError(f"improver Pi session failed: {exc}") from exc
             finally:
-                remove_container(runtime, name)
+                native.remove_container(runtime, name)
             return self._parse(result.stdout)
 
     def _extension_source(self) -> str:

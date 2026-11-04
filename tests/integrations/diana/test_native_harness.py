@@ -187,13 +187,9 @@ def restrictive_umask():
 def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restrictive_umask):
     demo = load_demo()
     output = tmp_path / "demo"
-    import alphadiana
+    from alphadiana.testing.native_model_fixture import model_server
 
-    fixture_path = Path(alphadiana.__file__).parents[1] / "scripts/native_model_fixture.py"
-    fixture_spec = importlib.util.spec_from_file_location("native_review_fixture", fixture_path)
-    fixture = importlib.util.module_from_spec(fixture_spec)
-    fixture_spec.loader.exec_module(fixture)
-    with fixture.model_server(
+    with model_server(
         final_finish_reason="length" if name == "pi" else "stop",
         reasoning_text="Check the observed marker.",
     ) as (

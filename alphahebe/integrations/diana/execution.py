@@ -343,7 +343,7 @@ class DianaExecutor:
                 f"Evaluation python {str(self.python)!r} pins AlphaDiana "
                 f"{runtime['commit']!r}, but this Hebe installation requires "
                 f"{required_runtime['commit']!r}; update the configured "
-                "environment to the supported submodule pin"
+                "environment to the approved Diana package pin"
             )
         contract = ("package", "runtime", "mode", "anchor_digest", "core")
         if self.envelope.provenance_mode == "source_snapshot":
@@ -519,16 +519,14 @@ class DianaExecutor:
 
                                 cleanup_source_processes(destination / "source-processes")
                         if material["name"] in {"pi", "deepseek_harness"}:
-                            from alphadiana.harness._internal.podman_agent import cleanup_execution
+                            from alphahebe.integrations.diana.native import native_harness
 
                             if material["config"].get("runtime") == "process":
-                                from alphadiana.harness._internal.native_process import (
-                                    cleanup_execution as cleanup_process,
+                                native_harness().cleanup_process_execution(
+                                    execution_id, material["config"]["process_root"]
                                 )
-
-                                cleanup_process(execution_id, material["config"]["process_root"])
                             else:
-                                cleanup_execution(execution_id)
+                                native_harness().cleanup_podman_execution(execution_id)
                         if material["name"] == "hebe_opencode":
                             from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 

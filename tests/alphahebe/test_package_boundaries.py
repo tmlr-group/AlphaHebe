@@ -19,7 +19,8 @@ import sys
 class RejectTargets(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in {
-            'alphaapollo', 'mmsearch', 'engine', 'services', 'torch', 'ray', 'verl', 'megatron'
+            'alphadiana', 'alphaapollo', 'mmsearch', 'engine', 'services',
+            'torch', 'ray', 'verl', 'megatron'
         }:
             raise AssertionError('Target project imported: ' + fullname)
 sys.meta_path.insert(0, RejectTargets())
@@ -197,3 +198,16 @@ assert not any(name == "alphadiana" or name.startswith("alphadiana.") for name i
         [sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=30
     )
     assert completed.returncode == 0, completed.stderr
+
+
+def test_runtime_uses_only_public_diana_modules() -> None:
+    violations = [
+        str(path.relative_to(_ALPHAHEBE_ROOT))
+        for path in _ALPHAHEBE_ROOT.rglob("*.py")
+        if any(
+            module.startswith("alphadiana.")
+            and any(part.startswith("_") for part in module.split(".")[1:])
+            for module in _imported_modules(path)
+        )
+    ]
+    assert violations == []
