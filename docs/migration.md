@@ -45,15 +45,18 @@ The user explicitly replaced the CI-completion requirement with final-commit
 self-validation. Relevant tests, independent installation, native Diana execution
 and version reconstruction/replay must actually pass; failures and skips must be
 reported. The other migration requirements remain unchanged. CI is retained,
-but a missing `ALPHADIANA_READ_TOKEN` is not a delivery blocker or a runtime key.
+but unavailable hosted infrastructure is reported separately from that local
+delivery gate. The original source-checkout integration used
+`ALPHADIANA_READ_TOKEN`; that is historical setup, not a current runtime key or
+required secret for the artifact workflow.
 
-To enable the separate Diana integration CI job, a repository administrator can
-configure `ALPHADIANA_READ_TOKEN` with Contents: read on private alphadiana.
-That optional infrastructure follow-up is not required for migration acceptance.
-
-No further repository permission/visibility changes or upstream patches are part
-of this delivery. The task's existing GitHub identity can read both repositories;
-the Actions job's default token cannot read the other private repository.
+Current CI fetches approved wheels with its built-in `GITHUB_TOKEN` and
+`packages: read`. Each selected private GHCR package must grant this repository
+Read access through its Actions access settings. Follow the current
+[artifact distribution guide](artifact-distribution.md); no cross-repository
+source checkout or custom source-read token is needed. Package access and an
+observed hosted pass remain separate from local validation. This guidance does
+not change repository or package visibility.
 
 ## AlphaDiana pin and discovery
 
