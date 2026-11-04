@@ -14,11 +14,16 @@ from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.pipeline.config import PipelineConfig, parse_pipeline_config
 
 
+def configuration_adapter(repository, run_id):
+    """The declared numeric mutation is the single config.x slot."""
+    policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "x"))}))
+    return ConfigurationArtifactAdapter(repository, run_id, policy=policy, method_id="numeric")
+
+
 def setup(repository, run_id, initial_x=0):
     if type(initial_x) not in (int, float) or not math.isfinite(initial_x):
         raise ValueError("initial_x must be finite")
-    policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "x"))}))
-    adapter = ConfigurationArtifactAdapter(repository, run_id, policy=policy, method_id="numeric")
+    adapter = configuration_adapter(repository, run_id)
     return {
         "candidate_kind": "configuration",
         "incumbent": {"name": "numeric-demo", "version": "1", "config": {"x": initial_x}},

@@ -282,3 +282,44 @@ loaded-version measurement linkage remain the next adapter work. Fixed/adaptive
 actual-model execution, fresh installed-worker acceptance and later native/GPU
 rows are still required for the issue's S4–S10 exits. This lifecycle slice does
 not authorize generic trainer continuation or complete the issue.
+
+## Numeric publication and campaign job projection
+
+The numeric capability now implements `ImprovementJobStore` over the existing
+`NumericJobs` records. Admission binds the canonical parent payload, the explicit
+numeric method, strict minimization, parent evidence references and a budget for
+one optimizer session plus at most nine target measurements. Invalid or missing
+parents and insufficient budgets refuse before reservation or worker dispatch.
+
+The original owned worker publishes the selected configuration into the campaign
+repository, reloads both parent and selected versions, and measures them through
+the numeric executor. Publication and each measurement have separate durable
+intent/result journal entries. A failure in the second measurement retains the
+first measurement and a pending second dispatch; reopening refuses re-execution.
+The status projection verifies original receipt bytes and canonical artifacts.
+A successful process without those receipts cannot become a measured improvement.
+The objective is the declared ordinary numeric example, not protected evaluation.
+
+The measured receipt accounts the search executions, independent repeat and two
+loaded-version measurements. It records zero target model/tool usage because this
+numeric target is pure computation; optimizer token usage remains in the original
+session record. Missing owner acknowledgement stays uncertain without taking a
+lease that a starting original supervisor still needs. The original dispatch can
+subsequently finish that reservation; no new dispatch authority is created.
+
+All **28 cases passed with zero skips on both Python 3.13 and Python 3.10** in the
+same isolated development profiles. This includes an actual subprocess pipeline
+whose selected version is published, loaded and measured; duplicate status/submit
+never invokes the optimizer again, and missing measurement files refuse. The new
+pure boundary cases also retain partial evidence after failure and reject a wrong
+selection digest or nonnumeric mutation before publication. Receipts are
+`hebe-69/20261104T121404720620Z-numeric-projection-host-py313` and
+`hebe-69/20261104T121405878146Z-numeric-projection-host-py310`, binding fingerprint
+`23a8ac149d3c6293f31938cb2fed07708f7c4cb9337781a89db0fd6a2a440371`.
+The earlier pure selection passed 18 cases with 10 process cases deselected; its
+preceding attempt retained one test expectation error for `UnknownRecordError`.
+
+This closes the concrete numeric job-store projection, not a model-driven adaptive
+campaign or a training capability. Fresh installed fixed/adaptive execution and
+the remaining S4–S10 requirements remain open; no continuation of an interrupted
+optimizer or arbitrary trainer cleanup is claimed.

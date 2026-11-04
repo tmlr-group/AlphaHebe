@@ -15,11 +15,13 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from alphahebe.improver.contracts import ImprovementBudget, ImprovementPlan, ValidationPlan
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.runs import RunRepository
+from alphahebe.runs import RunRepository, UnknownRecordError
 from alphahebe.workflows import jobs as jobs_module
+from alphahebe.workflows.adaptive import NumericImprovementJobs
 from alphahebe.workflows.jobs import NumericJobs
-from alphahebe.workflows.numeric import fixed_recipe
+from alphahebe.workflows.numeric import configuration_adapter, fixed_recipe
 
 
 def wait_for(predicate, *, timeout=15):
@@ -202,7 +204,7 @@ def test_receipt_write_failure_or_postcommit_crash_never_repeats_execution(
     original_popen = subprocess.Popen
     code = """
 import os, sys
-from alphahebe.runs import RunRepository
+from alphahebe.runs import RunRepository, UnknownRecordError
 from alphahebe.workflows._internal import job_worker
 phase = sys.argv.pop(1)
 original = RunRepository.finish_job
@@ -258,7 +260,7 @@ def test_submitting_process_can_exit_without_abandoning_owned_job(scenario):
     code = """
 import json, os, sys
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.runs import RunRepository
+from alphahebe.runs import RunRepository, UnknownRecordError
 from alphahebe.workflows.jobs import NumericJobs
 arguments = json.loads(sys.argv[3])
 arguments['optimizer'] = PiOptimizerConfig(**arguments['optimizer'])
@@ -345,3 +347,85 @@ def test_recipe_uses_only_canonical_provider_neutral_factories(scenario):
     assert "alphahebe.workflows.numeric:" in encoded
     assert "alphadiana" not in encoded and "alphaapollo" not in encoded
     assert "alphadiana" not in sys.modules and "alphaapollo" not in sys.modules
+
+
+def improvement(scenario):
+    jobs, fixture, arguments = scenario
+    adapter = configuration_adapter(jobs.repository, "campaign")
+    parent = adapter.seed({"name": "numeric-demo", "version": "1", "config": {"x": 0}})
+    store = NumericImprovementJobs(
+        jobs, arguments["optimizer"], _session_factory=arguments["_session_factory"]
+    )
+    plan = ImprovementPlan(
+        parent.version_id,
+        "improve_harness",
+        "Measure and improve the public numeric objective",
+        evidence_refs=(parent.artifact_ref,),
+        method="numeric-configuration",
+        configuration={"seed": 0, "timeout_seconds": 10},
+        budget=ImprovementBudget(
+            improver_calls=1,
+            optimizer_calls=1,
+            target_measurements=9,
+            wall_seconds=10,
+            training_steps=0,
+        ),
+        validation=ValidationPlan("objective", {"direction": "minimize", "comparison": "strict"}),
+    )
+    return store, plan, parent
+
+
+def test_real_improvement_projection_loads_canonical_version_and_accounts_all_measurements(
+    scenario, monkeypatch
+):
+    jobs, fixture, arguments = scenario
+    store, plan, parent = improvement(scenario)
+    store.submit(plan, arguments["job_id"], "campaign")
+    info = started(fixture)
+    assert terminal(jobs, arguments["job_id"]).state == "succeeded"
+    assert wait_for(lambda: dead(info))
+    result = store.status(arguments["job_id"])
+    assert result.status == "succeeded" and result.outcome == "improved" and result.validated
+    assert result.usage.target_measurements == 9
+    assert result.usage.optimizer_calls == result.usage.improver_calls == 1
+    assert result.usage.training_steps == 0 and result.usage.wall_seconds > 0
+    version = jobs.repository.get_version(result.effective_version_id)
+    assert version.parent_version_ids == (parent.version_id,)
+    loaded = configuration_adapter(jobs.repository, "campaign").read_config(version)
+    assert loaded["config"]["x"] == 2
+    publication = json.loads(Path(result.measurement_refs[0]).read_text())
+    rows = publication["state"]["terminal"]
+    assert rows["selected"]["version_id"] == version.version_id
+    assert rows["parent"]["result"]["score"] == 14
+    assert rows["selected"]["result"]["score"] == 10
+    monkeypatch.setattr(
+        jobs_module,
+        "subprocess",
+        SimpleNamespace(Popen=lambda *a, **kw: pytest.fail("campaign receipt redispatch")),
+    )
+    assert store.submit(plan, arguments["job_id"], "campaign") == result
+    assert store.status(arguments["job_id"]) == result
+    assert (fixture / "calls").read_text() == "optimizer\n"
+    Path(result.measurement_refs[0]).unlink()
+    with pytest.raises(FileNotFoundError):
+        store.status(arguments["job_id"])
+
+
+@pytest.mark.parametrize("defect", ["budget", "criteria", "evidence", "method", "parent"])
+def test_numeric_campaign_refuses_uncovered_or_unbound_plan_before_dispatch(scenario, defect):
+    jobs, fixture, arguments = scenario
+    store, plan, parent = improvement(scenario)
+    if defect == "budget":
+        plan = replace(plan, budget=replace(plan.budget, target_measurements=8))
+    elif defect == "criteria":
+        plan = replace(plan, validation=ValidationPlan("objective", {"direction": "maximize"}))
+    elif defect == "evidence":
+        plan = replace(plan, evidence_refs=("invented-measurement",))
+    elif defect == "method":
+        plan = replace(plan, method="training")
+    else:
+        plan = replace(plan, parent_version_id="missing-version")
+    with pytest.raises((ValueError, UnknownRecordError)):
+        store.submit(plan, arguments["job_id"], "campaign")
+    assert jobs.repository.list_jobs("campaign") == ()
+    assert not (fixture / "calls").exists()
