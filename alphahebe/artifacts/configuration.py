@@ -238,12 +238,18 @@ class ConfigurationArtifactAdapter:
         paths = [list(item.path) for item in sorted(self.policy.allowed_selectors, key=repr)]
         return f"Edit only these allowlisted configuration paths: {json.dumps(paths)}."
 
+    def mutation_instructions(self) -> str:
+        """Describe the bound mutation scope independently of proposer wire format."""
+        return (
+            "Keep name, version and every non-allowlisted field unchanged. "
+            + self.operator_description()
+        )
+
     def proposal_instructions(self) -> str:
         return (
             "Return the complete named configuration as JSON in <graph>. "
-            "Keep name, version and every non-allowlisted field unchanged. "
             "Put all changes in the configuration; leave <prompt> empty. "
-            + self.operator_description()
+            + self.mutation_instructions()
         )
 
     def validate_candidate(self, incumbent: dict, candidate: dict, mutation_policy: object) -> None:
@@ -295,4 +301,37 @@ def validate_configuration_candidate(
             raise ValueError("Agent identity is immutable")
         projected = codec.replace(projected, selector, codec.read(candidate, selector))
     if projected != candidate:
-        raise PermissionError("Candidate changed fields outside its mutation allowlist")
+        allowed = [list(item.path) for item in sorted(policy.allowed_selectors, key=repr)]
+        forbidden = _changed_json_paths(projected, candidate)
+        raise PermissionError(
+            "Candidate changed fields outside its mutation allowlist. "
+            f"Allowed JSON paths: {json.dumps(allowed)}. "
+            f"Forbidden changed JSON paths: {json.dumps(forbidden)}. "
+            "Keep name, version and every non-allowlisted field unchanged; "
+            "revise only the allowed paths relative to the same parent."
+        )
+
+
+def _changed_json_paths(before, after, path=()):
+    """Describe differences between already-visible candidate files, without values."""
+    if before == after:
+        return []
+    if isinstance(before, dict) and isinstance(after, dict):
+        changed = []
+        for key in sorted(before.keys() | after.keys()):
+            child = (*path, key)
+            if key not in before or key not in after:
+                changed.append(list(child))
+            else:
+                changed.extend(_changed_json_paths(before[key], after[key], child))
+        return changed
+    if isinstance(before, list) and isinstance(after, list):
+        changed = []
+        for index in range(max(len(before), len(after))):
+            child = (*path, index)
+            if index >= len(before) or index >= len(after):
+                changed.append(list(child))
+            else:
+                changed.extend(_changed_json_paths(before[index], after[index], child))
+        return changed
+    return [list(path)]
