@@ -1,20 +1,6 @@
-"""Null tokenizer component (synthesizes mock tokens; wraps Megatron's ``NullTokenizer``)."""
+"""Compatibility module for :mod:`alphahebe.backends.megatron.tokenizers.null_tokenizer`."""
 
-from __future__ import annotations
+import sys
+from importlib import import_module
 
-from alphahebe.integrations.megatron.base import BaseTokenizer
-from alphahebe.integrations.megatron.tokenizers import TOKENIZERS
-
-
-@TOKENIZERS.register("NullTokenizer")
-@TOKENIZERS.register("null")
-class NullTokenizer(BaseTokenizer):
-    """Configures Megatron to build a NullTokenizer (no corpus;
-    uses ``--null-tokenizer-eod-id``)."""
-
-    name = "null"
-
-    def apply(self, args) -> None:
-        args.tokenizer_type = "NullTokenizer"
-        if getattr(args, "null_tokenizer_eod_id", None) is None:
-            raise ValueError("NullTokenizer requires --null-tokenizer-eod-id <id>.")
+sys.modules[__name__] = import_module("alphahebe.backends.megatron.tokenizers.null_tokenizer")

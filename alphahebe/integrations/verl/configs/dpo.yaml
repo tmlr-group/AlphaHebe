@@ -37,7 +37,7 @@ data:
   reference_model_path: ${alphahebe.dpo.reference_model_path}
   reference_model_revision: ${alphahebe.dpo.reference_model_revision}
   custom_cls:
-    path: pkg://alphahebe.integrations.verl.preference_dataset
+    path: pkg://alphahebe.backends.verl.preference_dataset
     name: PairedPreferenceDataset
 
 model:

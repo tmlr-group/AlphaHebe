@@ -332,9 +332,13 @@ environment; they do not certify that full native CUDA profile. Source, YAML and
 JSON changes all affect Hebe implementation identity. New backend bindings use
 provider `verl`, so old Apollo-bound search histories cannot silently resume.
 
-Offline DPO lives under `alphahebe.integrations.verl.off_policy` with packaged
-`dpo` configuration. Its paired dataset and reference-cache producer are owned
-alongside it. Reference metadata v3 binds local full-safetensors checkpoint
+Offline DPO dispatch lives under `alphahebe.backends.verl.off_policy`. Its
+method objective and reference-data contract live in `model_opt_methods.dpo`;
+verl dataset/collation and trainer allocation live in `backends.verl`. The
+historical `integrations.verl` leaves remain exact module aliases. The packaged
+`dpo` recipe remains in `alphahebe.integrations.verl.configs`, so existing Core CLI
+configuration lookup stays supported. Reference-cache production still uses the
+existing explicit preprocessing command. Reference metadata v3 binds local full-safetensors checkpoint
 content through the existing Hebe checkpoint manifest; same-path weight changes
 invalidate the cache. Remote references require an explicit immutable revision
 and record revision identity rather than claiming local content attestation.
@@ -342,7 +346,8 @@ Validated v2 caches need rebuilding. Model/data paths are explicit caller inputs
 and truncation defaults to `error`.
 
 Megatron pretraining and converters live under
-`alphahebe.integrations.megatron`; see its package README for native installation
+`alphahebe.backends.megatron`; historical module exports remain supported.
+See its package README for native installation
 and explicit corpus/model/converter arguments. It has no verl dependency and is
 not a `SamplingPlan` SFT/GRPO job. Checkpoint conversion remains an explicit
 operation; training does not accept an ignored export flag.

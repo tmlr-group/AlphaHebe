@@ -12,10 +12,10 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
+from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import validate_checkpoint
-from alphahebe.integrations.verl.provenance import preflight_training, verify_runtime
 from alphahebe.search.model.sampling import SamplingPlan
 
 

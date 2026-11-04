@@ -446,3 +446,148 @@ Ruff check and format validation passed for all 583 Python files. Independent
 review accepted the five changed source/test/skill files. Fresh installed
 acceptance and one explicitly admitted revised local model profile remain pending;
 this feedback correction alone makes no model-competence claim.
+
+
+### DPO method and verl backend ownership
+
+The offline preference objective and reference-data contract now live in
+`model_opt_methods.dpo`. Native loss adaptation, dataset/collation, trainer
+allocation, namespace normalization and pinned-source admission live in
+`backends.verl`. The four supported historical `integrations.verl` leaves resolve
+to the exact canonical module objects; historical class/function pickle lookup
+continues to resolve. The cold package/dispatch/provenance imports do not import
+Torch, verl, Ray, Diana or Apollo. Selecting the tensor objective requires Torch
+but does not import or allocate verl. No objective, reference-cache schema,
+validation order, distributed lifecycle or source-admission rule changes.
+
+All original top-level functions/classes in the four split modules have exactly
+one equal AST implementation after qualified import-owner substitution. The
+static receipt is `hebe-69/dpo-owner-parity.json`, SHA-256
+`f3e34247e5d0be93dcf5204d537b3d307651f55f86c2eaa6f7f50ad8178e39ca`.
+The verl pin moved to packaged `backends.verl/pin.json` with identical bytes.
+The existing `integrations.verl.configs` resource package is retained deliberately;
+its DPO custom dataset selector now names the canonical backend. Code must use
+that resource package rather than guessing a config directory beside the moved
+Python module.
+
+The Python 3.10 profile with the actual pinned verl dependencies passed **149
+cases, zero skips**, in 12.40 seconds. Its existing dependencies were read-only,
+and the current Hebe source origin was explicitly asserted. This is source CPU
+validation, not an installed-wheel or CUDA-update claim. The first run retained
+148 passes and one test-fixture error: it guessed config resources beside the
+old module path. The corrected fixture uses the supported Hydra package resource.
+The final Python 3.13 profile passed **107 cases with eight explicit skips** in
+21.63 seconds. That environment has Torch but not the pinned verl package/config;
+its skips cover dataset/pair batching, the mocked native runtime, two ownership
+cases, native composition and two exact config comparisons. The corresponding
+3.10 selection covers the native dataset, mock-runtime and ownership contracts;
+the exact two configuration comparisons passed separately on Python 3.10 in
+2.91 seconds against the final resource-reader bytes, receipt
+`hebe-69/20261104T134205618439Z-dpo-final-resource-config310`.
+
+Final receipts are `hebe-69/20261104T133358798677Z-dpo-ownership-cpu310-final`
+(fingerprint `7652b66e2fbf4363cbb1e5d1f0651c778f7f187e69b9957112fbf91eff549e08`)
+and `hebe-69/20261104T133516733608Z-dpo-ownership-cpu313`
+(fingerprint `e7b581de48c71df3ab80553d39322e7f2cd4dd0b9a353ab49b14bbe2f4953f6a`).
+The latter includes the final resource-reader correction and import ordering.
+Final full-profile and installed-wheel resource checks remain required; native
+GPU weight updates and checkpoint reload remain S10 work.
+
+The immediate Core CLI contract is unchanged except for the new canonical
+import: `alphahebe.backends.verl.off_policy`,
+`OFF_POLICY_TRAINING_API_VERSION == 1`, `main_entry(config)`. Both old and new
+module commands forward to Core's CLI. Hydra still uses
+`pkg://alphahebe.integrations.verl.configs`; no consumer should infer resources
+from `off_policy.__file__`. Other HF/SFT/GRPO and Megatron callers remain supported
+at their existing paths until their separately reviewed ownership slices and the
+versioned improvement-service client migration. This slice does not claim that
+all training backends or the S4–S10 issue exits are complete.
+
+An initial static wrapper invocation contained an invalid placeholder command and
+failed before running a checker (`20261104T134137988280Z-dpo-ownership-final-static`).
+It is retained as a preparation error and is not validation evidence.
+The corrected static receipt `20261104T134244935490Z-dpo-ownership-final-static-v2`
+passed Ruff check, format validation for 594 Python files, whitespace validation
+and the unchanged function/class ownership proof.
+
+
+### Megatron execution ownership
+
+The pretraining framework adapters, component registries, architectures, tokenizers,
+datasets, native forward components and checkpoint converters now live in
+`backends.megatron`. All 38 original Python modules have equal complete ASTs after
+only the qualified owner-prefix substitution, including the masked-diffusion
+math and constructor/dispatch order. Framework-specific forward hooks remain
+backend extensions; this relocation does not claim a new trainer or algorithm.
+The static receipt is `hebe-69/megatron-owner-parity.json`, SHA-256
+`c250761e253f3a05b47634885c2ae365fda7dedd4fc80435b8273cc2067dd12e`.
+
+Historical leaf imports return the canonical module object. Historical package
+exports delegate to canonical objects but retain their own package paths, so old
+and new child imports cannot create a second registry or duplicate factories.
+Both import orders, old pickle references and custom selector paths are covered.
+The historical commands still delegate parsing to Core CLI. The canonical
+pretraining API is `alphahebe.backends.megatron.main_pretrain`, version 1,
+`main_entry(*, extra_args_provider, program_start_time=None)`; selectors and
+Megatron's parser behavior are unchanged. Conversion remains explicit through
+`alphahebe.backends.megatron.converters.get_converter(name).export(...)`.
+
+The canonical backend owns the HF modeling implementation copied into exported
+checkpoints. Its resource path and package-data entry moved together. The two
+small documented JSON templates remain byte-identical at both the historical
+`integrations.megatron.converters/examples` resource path and the canonical path;
+a regression checks that equality. The historical guide redirects to the current
+backend guide and identifies the canonical modeling resource. Native checkpoint
+read, actual CPU safetensors export, dtype/scalar preservation, mapping rejection
+and CausalMLP round-trip tests remain part of the affected selection.
+
+Both Python profiles passed **79 cases with one explicit skip**: the optional
+`megatron.bridge` package is absent. Python 3.13 took 21.71 seconds, receipt
+`hebe-69/20261104T134910296103Z-megatron-ownership-cpu313-first`, fingerprint
+`5b3437537cee9a3654fa97f809e2bf7d8d6ebf2e5e7dae646dfa165a0355b0c1`.
+Python 3.10 took 11.00 seconds, receipt
+`hebe-69/20261104T135018878754Z-megatron-ownership-cpu310`, fingerprint
+`e53129b2d6e3d57f2856a4d4082d3ba731708c50ca2c488364e83277e4ea8468`.
+Between those checks only a long test-script string was split into adjacent
+literals for formatting; product bytes were unchanged. The 3.10 check uses the
+existing dependencies read-only and explicitly asserts the active source origin.
+No accepted environment was changed. Ruff check/format validation covers all
+633 Python files. These are source CPU/constructed-native contracts. Final
+installed resource/export checks and real GPU pretraining remain separate gates.
+
+
+### Configuration mutation feedback after the second 4B profile failure
+
+The reviewed feedback-corrected numeric candidate made 23 actual local requests
+in 91.9 seconds but did not complete its revision chain. Its repeated revision
+changed `config.x` and the immutable `version` field. The original allowlist
+rejected that proposal, and no successful improvement was published. The original
+`numeric-fixed-real-4b-feedback-host-1` receipt retains the failure, confirmed
+owned job cleanup, server reaping/listener closure and unchanged runtime inputs.
+No model retry is included in this correction.
+
+Inspection of the actual transcript showed that `read_context` returned no
+context files and `read_candidate` returned the configuration with empty text-edit
+instructions. The structured adapter's allowlist/preservation guidance was not
+connected to these file tools. The configuration file adapter now exposes that
+trusted scope using the actual `files["agent.json"]` format; the old graph proposer
+keeps its own envelope format. Rejections identify allowed and forbidden changed
+JSON paths without returning field values. The original reconstruction equality
+check remains the authority. Identity fields, unlisted nested fields and new keys
+remain forbidden; Diana's additional native-runtime guard is unchanged.
+
+Six new regression cases failed against the old runtime on missing guidance/path
+feedback. Both final Python 3.10 and 3.13 affected selections passed **92 cases,
+zero skips**, including existing revision, evidence, recovery and native-policy
+contracts. The new cases check unchanged parent/history after rejection and accept
+only the corrected allowlisted edit. The first repaired run retained 57 passes
+and five fixture failures because the test compared the repository's tuple result
+to a list; only that assertion changed. Final receipts are
+`hebe-69/20261104T135841080048Z-configuration-feedback-final313` (0.74 seconds)
+and `hebe-69/20261104T135853794774Z-configuration-feedback-final310` (0.81 seconds),
+both binding fingerprint
+`977997493cb53c94f71d5633082ea6743b1240a9babb859965cb6918941b293a`.
+The negative receipt is `20261104T135730565910Z-configuration-feedback-old-runtime-negative`.
+These tests establish safe feedback and unchanged enforcement, not real-model
+competence. A new installed combination and explicitly authorized profile remain
+required before another actual model acceptance attempt.

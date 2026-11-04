@@ -1,30 +1,6 @@
-"""Abstract base for pluggable pretrain model architectures."""
+"""Compatibility module for :mod:`alphahebe.backends.megatron.base.model`."""
 
-from __future__ import annotations
+import sys
+from importlib import import_module
 
-from abc import ABC, abstractmethod
-from typing import Any
-
-
-class BaseModelBuilder(ABC):
-    """A pluggable model-architecture component.
-
-    ``build`` returns a Megatron model (e.g. ``megatron.core.models.gpt.GPTModel``) for the
-    live ``args`` and parallelism placement — the same contract the package's ``--arch``
-    builders always had, now formalized. Subclasses set ``name``.
-    """
-
-    name: str
-
-    @abstractmethod
-    def build(
-        self,
-        args: Any,
-        pre_process: bool,
-        post_process: bool,
-        vp_stage: Any = None,
-        config: Any = None,
-        pg_collection: Any = None,
-    ) -> Any:
-        """Return a Megatron model for this architecture."""
-        ...
+sys.modules[__name__] = import_module("alphahebe.backends.megatron.base.model")

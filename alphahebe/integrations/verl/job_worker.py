@@ -14,11 +14,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.artifacts.model import CheckpointFile
+from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.sampling import DianaTrainingSampler
-from alphahebe.integrations.verl.provenance import preflight_training, verify_runtime
 from alphahebe.search.model.sampling import TrainingBatch
 from alphahebe.search.model.selection import SFTDataset
 from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost

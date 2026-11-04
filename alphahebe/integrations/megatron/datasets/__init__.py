@@ -1,18 +1,14 @@
-"""Dataset-provider components for pretrain (registry + selection)."""
+"""Historical package exports from :mod:`alphahebe.backends.megatron.datasets`.
 
-from __future__ import annotations
+Keep this package path distinct so legacy child imports cannot load a second
+copy of a canonical registry or implementation.
+"""
 
-from alphahebe.integrations.megatron.base import BaseDatasetProvider, Registry
+from importlib import import_module as _import_module
 
-DATASETS = Registry("dataset")
-
-
-def get_dataset_provider(name: str) -> BaseDatasetProvider:
-    """Resolve ``--dataset`` to a ``BaseDatasetProvider`` (name or ``custom:<mod>:<Cls>``)."""
-    return DATASETS.get_or_custom(name)
+_implementation = _import_module("alphahebe.backends.megatron.datasets")
+__all__ = list(getattr(_implementation, "__all__", ()))
 
 
-# Side-effect registration — MUST follow the DATASETS definition above.
-from alphahebe.integrations.megatron.datasets import gpt_mmap, mock  # noqa: E402,F401
-
-__all__ = ["DATASETS", "get_dataset_provider"]
+def __getattr__(name):
+    return getattr(_implementation, name)

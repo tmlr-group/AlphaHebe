@@ -1,24 +1,14 @@
-"""Abstract base classes + the generic registry for the modular pretrain package.
+"""Historical package exports from :mod:`alphahebe.backends.megatron.base`.
 
-These are the stable contracts every pluggable pretrain component implements. Concrete
-components live one-file-each under ``../tokenizers``, ``../datasets``, ``../archs``,
-``../forward``, ``../converters`` and register into a per-kind ``Registry``.
+Keep this package path distinct so legacy child imports cannot load a second
+copy of a canonical registry or implementation.
 """
 
-from __future__ import annotations
+from importlib import import_module as _import_module
 
-from alphahebe.integrations.megatron.base.converter import BaseCheckpointConverter
-from alphahebe.integrations.megatron.base.dataset import BaseDatasetProvider
-from alphahebe.integrations.megatron.base.forward import BaseForwardStep
-from alphahebe.integrations.megatron.base.model import BaseModelBuilder
-from alphahebe.integrations.megatron.base.registry import Registry
-from alphahebe.integrations.megatron.base.tokenizer import BaseTokenizer
+_implementation = _import_module("alphahebe.backends.megatron.base")
+__all__ = list(getattr(_implementation, "__all__", ()))
 
-__all__ = [
-    "Registry",
-    "BaseTokenizer",
-    "BaseDatasetProvider",
-    "BaseModelBuilder",
-    "BaseForwardStep",
-    "BaseCheckpointConverter",
-]
+
+def __getattr__(name):
+    return getattr(_implementation, name)
