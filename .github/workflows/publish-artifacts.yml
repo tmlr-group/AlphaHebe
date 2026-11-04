@@ -1,0 +1,76 @@
+name: Publish approved wheel artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/publish_artifacts.py
+      - scripts/package_combination.py
+      - artifacts/combination.json
+      - .github/workflows/publish-artifacts.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-approved-wheel-artifacts
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Dispatch from an unmerged branch must not replace the discovery tag.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.18'
+      - name: Prepare isolated pinned build tools
+        run: |
+          python -m venv "$RUNNER_TEMP/alpha-artifact-builder"
+          "$RUNNER_TEMP/alpha-artifact-builder/bin/python" -m pip install \
+            'setuptools==84.2.1' 'uv==0.13.7'
+      - name: Build and verify only this repository's artifacts
+        run: |
+          python scripts/publish_artifacts.py \
+            --repository "$GITHUB_REPOSITORY" \
+            --manifest artifacts/combination.json \
+            --build-python "$RUNNER_TEMP/alpha-artifact-builder/bin/python" \
+            --output "$RUNNER_TEMP/alpha-artifact-publication"
+      - name: Build artifact-only image without networking
+        id: image
+        run: |
+          image=$(python -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/alpha-artifact-publication/receipt.json"))["image"])')
+          docker build --platform linux/amd64 --network none --tag "$image" "$RUNNER_TEMP/alpha-artifact-publication/context"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Authenticate to this repository's package registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish and record the registry digest
+        shell: bash
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE" | tee "$RUNNER_TEMP/alpha-artifact-publication/push.log"
+          docker inspect --format '{{json .RepoDigests}}' "$IMAGE" \
+            > "$RUNNER_TEMP/alpha-artifact-publication/registry-digests.json"
+      - name: Preserve publication evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: approved-wheel-publication
+          path: |
+            ${{ runner.temp }}/alpha-artifact-publication/receipt.json
+            ${{ runner.temp }}/alpha-artifact-publication/*.log
+            ${{ runner.temp }}/alpha-artifact-publication/registry-digests.json
+            ${{ runner.temp }}/alpha-artifact-publication/context/alpha/provenance.json
+          if-no-files-found: warn
