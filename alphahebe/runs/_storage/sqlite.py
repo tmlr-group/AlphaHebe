@@ -8,13 +8,19 @@ import json
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
 from alphahebe.artifacts.version import ARTIFACT_VERSION_SCHEMA
 from alphahebe.runs._storage.blobs import BlobIntegrityError, ContentAddressedBlobStore
+from alphahebe.runs.jobs import (
+    JOB_RECORD_SCHEMA,
+    TERMINAL_JOB_STATES,
+    JobRecord,
+    JobReservation,
+)
 from alphahebe.runs.records import (
     PROMOTION_DECISION_SCHEMA,
     PROPOSAL_ATTEMPT_SCHEMA,
@@ -162,6 +168,183 @@ class RunRepository:
             schema_version=row["schema_version"],
             sequence=row["sequence"],
         )
+
+    def reserve_job(
+        self,
+        *,
+        job_id: str,
+        run_id: str,
+        request_digest: str,
+        plan_digest: str,
+        inputs: Mapping[str, Any],
+        implementation: Mapping[str, Any],
+    ) -> JobReservation:
+        """Commit an operation before dispatch; duplicates only reconcile.
+
+        The first presentation's plan digest is retained. An equivalent request
+        may have a different rationale/plan digest, but its full resolved inputs
+        and implementation binding must still match. A reused display ID or
+        request digest cannot alias different operational inputs.
+        """
+        candidate = JobRecord(
+            job_id=job_id,
+            run_id=run_id,
+            request_digest=request_digest,
+            plan_digest=plan_digest,
+            inputs=json.loads(_canonical_json(inputs)),
+            implementation=json.loads(_canonical_json(implementation)),
+        )
+        with self._transaction() as connection:
+            self.get_run(run_id, connection=connection)
+            rows = connection.execute(
+                "SELECT job_id FROM jobs WHERE job_id = ? OR (run_id = ? AND request_digest = ?)",
+                (job_id, run_id, request_digest),
+            ).fetchall()
+            if rows:
+                if len(rows) != 1 or rows[0]["job_id"] != job_id:
+                    raise IdempotencyConflict("job identity is already bound to another request")
+                existing = self.get_job(job_id, connection=connection)
+                for name in ("run_id", "request_digest", "inputs", "implementation"):
+                    if getattr(existing, name) != getattr(candidate, name):
+                        raise IdempotencyConflict(f"job {job_id!r} has conflicting {name}")
+                return JobReservation(existing, created=False)
+            sequence = self._append_event(
+                connection, run_id, "job.reserved", job_id, asdict(candidate)
+            )
+            candidate = replace(candidate, sequence=sequence)
+            connection.execute(
+                "INSERT INTO jobs(job_id, run_id, request_digest, record_json) VALUES (?, ?, ?, ?)",
+                (job_id, run_id, request_digest, _canonical_json(asdict(candidate))),
+            )
+        return JobReservation(candidate, created=True)
+
+    def get_job(self, job_id: str, *, connection: sqlite3.Connection | None = None) -> JobRecord:
+        """Read without acquiring a worker, dispatching, or inferring cleanup."""
+        with self._connection_or_existing(connection) as active:
+            row = active.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise UnknownRecordError(f"unknown job {job_id!r}")
+        try:
+            value = json.loads(row["record_json"])
+            _expect_schema(value.get("schema_version"), JOB_RECORD_SCHEMA, "job")
+            job = JobRecord(**value)
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise IntegrityError(f"invalid stored job {job_id!r}") from exc
+        if (job.job_id, job.run_id, job.request_digest) != (
+            row["job_id"],
+            row["run_id"],
+            row["request_digest"],
+        ):
+            raise IntegrityError("stored job identity differs from its repository index")
+        return job
+
+    def list_jobs(self, run_id: str) -> tuple[JobRecord, ...]:
+        with self._connection() as connection:
+            self.get_run(run_id, connection=connection)
+            rows = connection.execute(
+                "SELECT job_id FROM jobs WHERE run_id = ? ORDER BY rowid", (run_id,)
+            ).fetchall()
+            return tuple(self.get_job(row["job_id"], connection=connection) for row in rows)
+
+    def record_job_dispatch(
+        self, job_id: str, dispatch_id: str, *, implementation: Mapping[str, Any]
+    ) -> JobRecord:
+        """Persist owner identity before external effects, never authorize retry.
+
+        Calling this method again reads the original dispatch. Only the caller
+        that created the reservation may attempt its one initial dispatch.
+        """
+        _require_text(dispatch_id, "dispatch_id")
+        with self._transaction() as connection:
+            job = self.get_job(job_id, connection=connection)
+            if job.implementation != json.loads(_canonical_json(implementation)):
+                raise IntegrityError("job implementation identity changed; execution refused")
+            if job.dispatch_id is not None:
+                if job.dispatch_id != dispatch_id:
+                    raise IdempotencyConflict("job already has a different dispatch owner")
+                return job
+            if job.state != "pending" or job.cancel_requested:
+                raise RepositoryError("job is not eligible for its initial dispatch")
+            return self._save_job(
+                connection, replace(job, state="running", dispatch_id=dispatch_id), "job.dispatched"
+            )
+
+    def request_job_cancel(self, job_id: str) -> JobRecord:
+        """Persist intent only; the execution owner must confirm cleanup."""
+        with self._transaction() as connection:
+            job = self.get_job(job_id, connection=connection)
+            if job.state in TERMINAL_JOB_STATES or job.cancel_requested:
+                return job
+            return self._save_job(
+                connection,
+                replace(job, state="cancelling", cancel_requested=True),
+                "job.cancel_requested",
+            )
+
+    def record_job_uncertain(
+        self, job_id: str, *, dispatch_id: str | None, error: str
+    ) -> JobRecord:
+        """Preserve ambiguous ownership or incomplete cleanup without redispatch."""
+        with self._transaction() as connection:
+            job = self.get_job(job_id, connection=connection)
+            self._require_job_owner(job, dispatch_id)
+            if job.state in TERMINAL_JOB_STATES:
+                return job
+            candidate = replace(job, state="uncertain", error=error)
+            if candidate == job:
+                return job
+            return self._save_job(connection, candidate, "job.uncertain")
+
+    def finish_job(
+        self,
+        job_id: str,
+        *,
+        dispatch_id: str | None,
+        state: str,
+        receipt: Mapping[str, Any],
+        cleanup_confirmed: bool,
+        error: str | None = None,
+    ) -> JobRecord:
+        """Bind one immutable owned completion receipt; no fabricated usage.
+
+        A definitive non-start may finish failed/cancelled with no dispatch.
+        Unknown acknowledgement or unconfirmed cleanup must remain uncertain.
+        Receipt content and referenced measurement validation are the adapter's
+        responsibility; storage does not turn exit status into a promotion.
+        """
+        if state not in TERMINAL_JOB_STATES:
+            raise ValueError("finish_job requires a terminal state")
+        with self._transaction() as connection:
+            job = self.get_job(job_id, connection=connection)
+            self._require_job_owner(job, dispatch_id)
+            candidate = replace(
+                job,
+                state=state,
+                receipt=json.loads(_canonical_json(receipt)),
+                cleanup_confirmed=cleanup_confirmed,
+                error=error,
+            )
+            if job.state in TERMINAL_JOB_STATES:
+                if candidate != job:
+                    raise IdempotencyConflict("job already has a different terminal receipt")
+                return job
+            return self._save_job(connection, candidate, "job.finished")
+
+    @staticmethod
+    def _require_job_owner(job: JobRecord, dispatch_id: str | None) -> None:
+        if job.dispatch_id != dispatch_id:
+            raise IdempotencyConflict("job dispatch owner does not match")
+
+    def _save_job(
+        self, connection: sqlite3.Connection, job: JobRecord, event_type: str
+    ) -> JobRecord:
+        sequence = self._append_event(connection, job.run_id, event_type, job.job_id, asdict(job))
+        job = replace(job, sequence=sequence)
+        connection.execute(
+            "UPDATE jobs SET record_json = ? WHERE job_id = ?",
+            (_canonical_json(asdict(job)), job.job_id),
+        )
+        return job
 
     def record_attempt(
         self,
@@ -1185,6 +1368,22 @@ class RunRepository:
                     self._protected_access_digest = bytes.fromhex(stored_digest)
                 except ValueError as exc:
                     raise IntegrityError("protected access metadata is corrupt") from exc
+            # Additive, versioned migration: existing run/artifact/history rows
+            # remain byte-for-byte unchanged, and old readers ignore this table.
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS jobs("
+                "job_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(run_id), "
+                "request_digest TEXT NOT NULL, record_json TEXT NOT NULL, "
+                "UNIQUE(run_id, request_digest))"
+            )
+            connection.execute(
+                "INSERT OR IGNORE INTO repository_metadata(key, value) VALUES ('jobs_schema', ?)",
+                (JOB_RECORD_SCHEMA,),
+            )
+            jobs_schema = connection.execute(
+                "SELECT value FROM repository_metadata WHERE key = 'jobs_schema'"
+            ).fetchone()
+            _expect_schema(jobs_schema["value"], JOB_RECORD_SCHEMA, "jobs repository")
             connection.commit()
 
     @contextmanager
