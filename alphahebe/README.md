@@ -47,7 +47,7 @@ provider; the separately configured Apollo-native training integration is option
   offline DPO and verified preference/reference data. Diana owns sampling.
 - `integrations/megatron/`: independent pretraining registries, model builders
   and checkpoint converters. It has no verl or Apollo dependency.
-- `integrations/structured.py`: bounded mutation shared by serialized and typed
+- `artifacts/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
 - `integrations/source.py`: revision-pinned, isolated source-tree mutation and export.
 - `methods/`: concrete TextGrad, GEPA/ComBEE, SkillOpt, and AFlow methods plus the

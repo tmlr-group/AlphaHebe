@@ -142,9 +142,10 @@ Apollo `native_runtime` version 1 is an independent contract and acceptance row.
 `examples/pipelines/numeric_demo.py`. Its declared bounds are one iteration, six
 trials, 64 tool calls, 30 seconds per candidate and 600 seconds per optimizer
 session. Only selected Core/Hebe and Pi dependencies may be present in the worker.
-The source example currently imports a neutral configuration adapter through a
-Diana-named integration module; its actual dependency direction must be corrected
-and installed-worker absence tested before this is called standalone.
+The source example now imports the generic `artifacts.configuration` owner.
+The Diana-specific codec keeps its historical identity and native guards in its
+optional integration. Installed-worker absence remains required before this is
+called standalone acceptance.
 
 Use the cached Qwen2.5-0.5B-Instruct Q4_K_M and llama-b11960 as the initial resource
 candidate. Model SHA-256 is

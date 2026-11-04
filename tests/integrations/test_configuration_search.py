@@ -4,10 +4,10 @@ import json
 
 import pytest
 
+from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.runs import RunRepository
 
 
@@ -35,7 +35,7 @@ def test_configuration_file_view_rejects_scope_and_semantic_changes(tmp_path):
     version = adapter.materialize_workflow(baseline, changed, "candidate")
     assert adapter.read_config(version) == changed
     assert version.parent_version_ids == (baseline.version_id,)
-    assert repository.load_payload(version.version_id).codec == "alphadiana.agent-config"
+    assert repository.load_payload(version.version_id).codec == "alphahebe.configuration"
     assert seed["config"]["steps"] == ["plan"]
 
     for bad in (
