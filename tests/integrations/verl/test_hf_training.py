@@ -38,6 +38,7 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
     import ray
     from omegaconf import OmegaConf
 
+    from alphahebe.integrations.verl import provenance
     from alphahebe.integrations.verl.hf_task_runner import HFTaskRunner
     from alphahebe.integrations.verl.hf_training import run_hf_training
 
@@ -45,6 +46,9 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
     reward = importlib.import_module("verl.experimental.reward_loop")
     device = importlib.import_module("verl.utils.device")
     events = []
+    # Native source admission has its own real-Git positive/negative contracts.
+    # This fixture exercises dispatch with allocation and admission doubled.
+    monkeypatch.setattr(provenance, "verify_runtime", lambda: events.append(("verified", None)))
     config = OmegaConf.create({"trainer": {"n_gpus_per_node": 2, "nnodes": 1}})
     if existing is None:
         monkeypatch.delenv("NCCL_P2P_DISABLE", raising=False)
@@ -55,8 +59,9 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
     monkeypatch.setattr(ray, "remote", lambda **kw: lambda cls: (kw, cls))
     monkeypatch.setattr(parent, "run_ppo", lambda c, **kw: events.append(("run", c, kw)))
     run_hf_training(config)
-    assert events[0] == ("device", config)
-    assert events[1] == ("run", config, {"task_runner_class": ({"num_cpus": 1}, HFTaskRunner)})
+    assert events[0] == ("verified", None)
+    assert events[1] == ("device", config)
+    assert events[2] == ("run", config, {"task_runner_class": ({"num_cpus": 1}, HFTaskRunner)})
     import os
 
     assert os.environ["NCCL_P2P_DISABLE"] == ("1" if existing is None else existing)
