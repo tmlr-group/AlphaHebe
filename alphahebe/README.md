@@ -5,6 +5,10 @@ and [provider integration](../docs/integration.md). Ordinary optimization and
 Diana evaluation require no AlphaApollo package. Diana is an optional installed
 provider; the separately configured Apollo-native training integration is optional.
 
+See the [canonical ownership and compatibility map](../docs/architecture/ownership.md),
+[installation profiles](../INSTALL.md) and [test map](../tests/README.md) for the
+current source, installed-resource and acceptance boundaries.
+
 ## Module map
 
 - `_internal/immutable.py`: private immutable containers shared across AlphaHebe domains.
@@ -33,11 +37,13 @@ provider; the separately configured Apollo-native training integration is option
   configuration artifacts, without inventing a source-tree revision.
 - `improvement_service/api.py`: versioned lazy application operations over the
   existing job, history, workflow and optional training owners; no second state store.
-- `improver/`: provider-neutral agent-facing observation, capability, plan, and
-  job contracts for the improver loop (`contracts.py`), the machine-readable
-  record codec (`serialization.py`), the contract-enforcing tool backend with
-  journal recovery (`tools.py`), the multi-turn campaign session
-  (`session.py`) and the controlled execution fixtures (`fixtures.py`).
+- `control/improvement/`: provider-neutral observations, capabilities, plans,
+  serialization, bounded tool admission and durable campaign accounting.
+- `workflows/improvement.py`, `campaign.py`: decision orchestration and actual
+  numeric adaptive composition. `workflows/jobs.py` and `adaptive.py` use the
+  existing run repository for durable owned jobs and measured outcomes.
+- `improver/`: exact historical leaf aliases plus explicitly constructed fixtures;
+  canonical runtime ownership is control/workflows/search.
 - `integrations/codex_loopback.py`: OpenAI-compatible loopback serving
   GPT-5.6 (default reasoning effort xhigh) over the locally authenticated
   Codex account.
@@ -107,6 +113,8 @@ Diana-specific files under `integrations/diana/`:
   `alphadiana.measurement`; see the [measurement-agent guide](../docs/measurement-agent.md).
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
 - `native.py`: Hebe's lazy adapter to Diana's public native execution port.
+- `capture.py`: lazy API-1 native capture reader; Diana owns the wire records,
+  while `sampling.py` projects validated native tokens into Hebe training batches.
 - `provenance.py`, `pin.json` and `provenance-anchor.json`: imported runtime
   verification against a reviewed source revision and trusted file maps. Installed
   wheels are verified without a nested source checkout; the worker must match the

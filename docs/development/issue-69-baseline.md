@@ -879,3 +879,36 @@ Independent review accepted all seven source/test/pin files and independently
 recomputed both complete file maps; receipt
 `s6-capture-consumer-independent-review.json` has SHA-256
 `11cc56a1b764b36a8d846dd1210fca42b79ff9064ff1ed99339c120bd88dce25`.
+
+### S8 navigation and declared profile boundaries
+
+New root installation/development guides and ownership, tests, examples and docs
+indexes describe the implemented owners, exact compatibility leaves and explicit
+resource packages. The packaged module map now points to the canonical fixed,
+adaptive, control, method and backend owners. Existing test paths, baseline
+presets, optional examples and historical receipts are retained; no empty setup
+framework or duplicate configuration authority is introduced. The root README
+identifies its previous approved installation recipe as historical and directs
+new candidate users to the final combination register rather than implying that
+the old wheel satisfies the new pin.
+
+These documentation and local-link checks establish discoverability only.
+Final installed resource/example checks, rich Python 3.10/3.13 qualification,
+Core CLI/new-provider contracts, actual native execution and the separate real
+adaptive decision profile remain open until their exact candidate receipts pass.
+The prior successful fixed local-model run remains bound to its original wheel;
+it does not silently qualify every later ownership or provider change. S10 CUDA
+changed-weights/reload acceptance is still a separate Linux/NVIDIA gate.
+
+Local checks validated nine documents, 104 relative links and 11 declared source
+resource locations. Full Ruff check and format checks passed for 691 files.
+The first navigation helper attempt finished its checks but used an incorrect
+external report destination; that helper-only error is retained and the corrected
+attempt passed without source changes. Evidence:
+`20261104T155004728119Z-s8-navigation-static-final` and
+`20261104T155005061827Z-s8-final-source-static`.
+A separate test-only correction derives the capture cold child's root from the
+actually imported package, preserving installed-harness isolation. Its 15 tests
+passed on both interpreters; independent review accepted the exact two-line delta
+in `s6-capture-import-origin-independent-review.json` (SHA-256
+`29f9a7ec76af381850b649839f9c9a336a4843abe3f4cdb513c9b5761145fa4d`).

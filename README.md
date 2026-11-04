@@ -2,12 +2,14 @@
 
 **Improve agent harnesses and models through measured, versioned experiments.**
 
-AlphaHebe proposes bounded changes, measures them through
-[AlphaDiana](https://example.invalid/private-reference), and retains or
-rejects each candidate using independent evaluation. Every tested version keeps
-its source/configuration, lineage and execution evidence.
+AlphaHebe proposes bounded changes, measures their outcomes and retains or rejects
+candidates using explicit acceptance rules. Standalone numeric jobs use Core and
+Hebe; optional [AlphaDiana](https://example.invalid/private-reference) integration
+provides independent harness evaluation and native capture. Every tested version
+keeps its source/configuration, lineage and execution evidence.
 
-[Install](#install) · [Offline example](#run-an-offline-optimization) ·
+[Install profiles](INSTALL.md) · [Ownership](docs/architecture/ownership.md) ·
+[Offline example](#run-an-offline-optimization) ·
 [Real Circle Packing RSI](#run-source-level-rsi) ·
 [Results](#inspect-results-and-versions) · [Documentation](#documentation)
 
@@ -37,6 +39,12 @@ Search improvement is not final promotion. A completed run may correctly return
 `no_change`; a failed execution is not converted into a successful zero score.
 
 ## Install
+
+[INSTALL.md](INSTALL.md) is the current profile and dependency guide. The concrete
+`626-training-cleanup` recipe below remains a historical approved combination for
+its matching source and wheels; it does not qualify the local issue-69 candidate
+or its new Diana pin. Use the final approved compatibility-register entry when
+that candidate is delivered.
 
 Use an isolated Python **3.12** environment for the recipes below. The default
 installation uses independently built Alpha wheels from an approved combination;
