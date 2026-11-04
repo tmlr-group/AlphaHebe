@@ -640,3 +640,56 @@ Evidence: `training-owner-parity.json` (`f2919aae0382d895203516ce0668ba0f61b9279
 `20261104T142131626115Z-training-owners-final-host313` under the task's
 `hebe-69` evidence directory. The local source snapshot remained unchanged
 through each run; accepted environments and provider pins were not mutated.
+
+### Versioned in-process application port
+
+`improvement_service.api` exposes API version 1 with lazy exact-object exports
+for existing fixed/numeric workflows, authoritative job/history operations,
+optional training entries and checkpoint operations. Explicit training-resource
+queries preserve the existing Hydra package URIs and do not load native engines.
+The facade introduces no job store, dispatcher, argument conversion or training
+continuation. The [service contract](../improvement-service.md) lists the frozen
+operation names for the coordinated Core application migration.
+
+The source gate passed **52 tests without skips on Python 3.13** and **36 tests
+with 16 explicit skips on Python 3.10**. All new service tests passed on both.
+The minimal 3.10 lifecycle profile has neither Core CLI nor Torch: eight legacy
+CLI admission rows and eight direct Torch/DPO admission rows therefore skip;
+those existing direct-owner contracts have separate rich-profile evidence.
+The source tests cover cold imports, exact callable/signature identity, resource
+queries, unsupported capability refusal, actual durable read/reconcile/cancel
+and reopening without dispatch, and preservation of the original native
+admission exception. The first run retained one test-fixture error: it treated
+the lifecycle event sequence as immutable across reconcile/cancel. The corrected
+assertion checks stable job/request identity and the exact current stored record.
+No product behavior changed to satisfy that fixture. Installed Core client
+qualification remains separate from these source contracts.
+
+### Actual bounded fixed numeric profile on the immutable feedback candidate
+
+The separately installed Hebe candidate
+`0e20e79894e0cd5a095efe43b55695363c1874d3` (same tree as the configuration-feedback
+slice `72aec73`) passed the reviewed one-attempt local profile with Qwen3-4B
+Q4_K_M, llama-b11960 and Pi SDK 0.85.1. Its Hebe wheel SHA-256 is
+`101acccb8781d533aaa2ff66045c20a09e38d4aef74e07bb05989f3c01f87737`.
+The selected Core artifact remains the explicitly bound `2c6e5216` provider.
+The actual model made 23 generation requests, used six trials and selected
+`x=2`: the declared numeric objective changed from 14 at `x=0` to 10.
+The job took 102.16 seconds. Original bounds remained 48 generation requests,
+1024 output tokens, 32768 context, 64 tool calls, one iteration, six trials and
+600 seconds; no fallback or hidden reroll was added.
+
+This run verified actual artifact publication, independent post-selection
+measurement, loaded configuration/history, identity/refusal behavior, and
+zero extra generation requests on duplicate submission/readback. Owned job
+cleanup, server exit/reaping/listener closure, and installed package/SDK/model/
+backend identities passed. It proves improvement on this declared numeric
+objective, not general optimizer quality, adaptive acceptance or GPU training.
+The three prior failed fixed attempts remain unchanged in the evidence history.
+
+The authoritative report is `numeric-fixed-real-4b-configuration-host-1/report.json`
+under the task's `hebe-69` evidence directory, SHA-256
+`8be29bf08e63dbf211c769080260fa1610c47b1518d61e32ff05965cd561f265`.
+It binds the immutable candidate above; later ownership/service commits do not
+inherit installed or real-model acceptance without explicit final-combination
+checks. Real adaptive acceptance remains pending a separately frozen profile.

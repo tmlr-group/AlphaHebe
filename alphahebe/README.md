@@ -31,6 +31,8 @@ provider; the separately configured Apollo-native training integration is option
   evidence and CAS-bound training feedback through Diana.
 - `integrations/configuration_search.py`: JSON proposal view over existing bounded
   configuration artifacts, without inventing a source-tree revision.
+- `improvement_service/api.py`: versioned lazy application operations over the
+  existing job, history, workflow and optional training owners; no second state store.
 - `improver/`: provider-neutral agent-facing observation, capability, plan, and
   job contracts for the improver loop (`contracts.py`), the machine-readable
   record codec (`serialization.py`), the contract-enforcing tool backend with
