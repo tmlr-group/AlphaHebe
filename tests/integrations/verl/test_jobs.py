@@ -172,11 +172,12 @@ def test_process_record_failure_reaps_owned_child_group(tmp_path, monkeypatch):
         os.close(read_fd)
         os.close(write_fd)
         for process in processes:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait(timeout=5)
+            if process.returncode is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
 
 
 def test_explicit_allocator_strategy_reaches_training_child(tmp_path, monkeypatch):
@@ -186,11 +187,12 @@ def test_explicit_allocator_strategy_reaches_training_child(tmp_path, monkeypatc
 
     def spawn(args, **kwargs):
         observed.update(kwargs["env"])
-        return SimpleNamespace(pid=123, wait=lambda **k: 1, poll=lambda: 1)
+        assert kwargs["terminate_grace"] == 10
+        kwargs["on_spawn"](123)
+        return subprocess.CompletedProcess(args, 1)
 
     monkeypatch.setenv("PRIVATE_TOKEN", "must-not-leak")
-    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
-    monkeypatch.setattr(jobs.os, "killpg", lambda *args: None)
+    monkeypatch.setattr(jobs, "run_process_group", spawn)
     with pytest.raises(RuntimeError, match="failed"):
         backend.train(request, job_id="allocator-test")
     assert observed["PYTORCH_ALLOC_CONF"] == "expandable_segments:True"
@@ -223,13 +225,9 @@ def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeyp
         directory = kwargs["cwd"] / "native" / "sampling" / "step-1"
         directory.mkdir(parents=True)
         (directory / "opencode-worker.json").write_text('{"pid":123}')
-        return SimpleNamespace(pid=123, wait=lambda **k: 0, poll=lambda: 0)
-
-    def denied(*args):
         raise PermissionError("process cleanup denied")
 
-    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
-    monkeypatch.setattr(jobs.os, "killpg", denied)
+    monkeypatch.setattr(jobs, "run_process_group", spawn)
     with pytest.raises(PermissionError, match="cleanup denied"):
         backend.train(request, job_id="cleanup-failure")
     assert cleaned == [backend.root / "cleanup-failure" / "native" / "sampling" / "step-1"]
@@ -392,6 +390,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     monkeypatch.setattr(grpo, "run_request", lambda body: native_result())
 
     def spawn(args, **kwargs):
+        kwargs["on_spawn"](123)
         with monkeypatch.context() as context:
             context.chdir(kwargs["cwd"])
             job_worker.run_job(json.loads(Path(args[-1]).read_text()))
@@ -400,10 +399,9 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
                 value = json.loads(receipt.read_text())
                 value.pop("cost")
                 receipt.write_text(json.dumps(value))
-        return SimpleNamespace(pid=123, wait=lambda **k: 0, poll=lambda: 0)
+        return subprocess.CompletedProcess(args, 0)
 
-    monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
-    monkeypatch.setattr(jobs.os, "killpg", lambda *args: None)
+    monkeypatch.setattr(jobs, "run_process_group", spawn)
     result = backend.train(request, job_id="cost-test")
     if legacy_receipt:
         assert all(value is None for value in asdict(result.cost).values())

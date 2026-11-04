@@ -1,4 +1,4 @@
-"""Two real GRPO rounds using Diana sampling and native Apollo actor updates.
+"""Two real GRPO rounds using Diana sampling and native verl actor updates.
 
 Run only on an explicitly selected idle GPU in the isolated training environment:
     CUDA_VISIBLE_DEVICES=0 python examples/model_learning/verify_grpo.py /absolute/new/output
@@ -104,6 +104,14 @@ def verify_numeric_boundary(job, rounds, baseline):
     return reports
 
 
+def verify_policy_rounds(rounds, baseline, candidate):
+    """Require the two sampled policies and final updated policy to be distinct."""
+    assert len(rounds) == 2 and [record["step"] for record in rounds] == [1, 2]
+    assert rounds[0]["policy"] == asdict(baseline.policy)
+    assert rounds[0]["policy"] != rounds[1]["policy"]
+    assert rounds[1]["policy"] != asdict(candidate.policy)
+
+
 def main():
     verify_runtime()
     if "CUDA_VISIBLE_DEVICES" not in os.environ or torch.cuda.device_count() != 1:
@@ -167,8 +175,7 @@ def verify_result(output):
     candidate = ModelCheckpoint.from_dict(result["checkpoint"])
     rounds = result["rounds"]
     numeric = verify_numeric_boundary(output / "grpo-job", rounds, baseline)
-    assert len(rounds) == 2 and rounds[0]["policy"] != rounds[1]["policy"]
-    assert rounds[1]["policy"] != asdict(candidate.policy)
+    verify_policy_rounds(rounds, baseline, candidate)
     for record in rounds:
         assert min(record["rewards"]) < max(record["rewards"]), "degenerate reward smoke"
     before, _ = load_checkpoint(baseline)
