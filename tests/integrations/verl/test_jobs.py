@@ -1,6 +1,9 @@
 """Real process timeout/exit tests; no simulated training success is claimed."""
 
 import json
+import os
+import select
+import signal
 import subprocess
 import sys
 import time
@@ -89,6 +92,91 @@ def test_native_failure_is_not_a_completed_result(tmp_path, monkeypatch):
     )
     with pytest.raises(RuntimeError, match="failed"):
         backend.train(request, job_id="failed-job")
+
+
+@pytest.mark.parametrize("filename", ["job.json", "job.log"])
+def test_startup_write_failure_does_not_spawn_worker(tmp_path, monkeypatch, filename):
+    request, backend = request_and_backend(tmp_path)
+    original_open = Path.open
+    failure = OSError("startup storage failure")
+
+    def fail_open(path, *args, **kwargs):
+        if path.name == filename:
+            raise failure
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_open)
+    monkeypatch.setattr(
+        jobs.subprocess,
+        "Popen",
+        lambda *a, **k: pytest.fail("worker started before durable input/log"),
+    )
+    with pytest.raises(OSError) as raised:
+        backend.train(request, job_id="startup-failure")
+    assert raised.value is failure
+
+
+def test_process_record_failure_reaps_owned_child_group(tmp_path, monkeypatch):
+    request, backend = request_and_backend(tmp_path)
+    original_popen = subprocess.Popen
+    original_write = Path.write_text
+    failure = OSError("process record storage failure")
+    read_fd, write_fd = os.pipe()
+    processes = []
+    child_pid = None
+    script = (
+        "import os,subprocess,sys,time; "
+        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+        "os.write(int(sys.argv[1]),str(child.pid).encode()); time.sleep(60)"
+    )
+
+    def spawn(args, **kwargs):
+        nonlocal child_pid
+        process = original_popen(
+            [sys.executable, "-c", script, str(write_fd)], pass_fds=(write_fd,), **kwargs
+        )
+        processes.append(process)
+        ready, _, _ = select.select([read_fd], [], [], 5)
+        assert ready, "worker did not acknowledge its live child"
+        child_pid = int(os.read(read_fd, 64))
+        return process
+
+    def fail_record(path, *args, **kwargs):
+        if path.name == "process.json":
+            raise failure
+        return original_write(path, *args, **kwargs)
+
+    try:
+        monkeypatch.setattr(jobs.subprocess, "Popen", spawn)
+        monkeypatch.setattr(Path, "write_text", fail_record)
+        with pytest.raises(OSError) as raised:
+            backend.train(request, job_id="record-failure")
+        monkeypatch.undo()
+        assert raised.value is failure
+        assert len(processes) == 1 and processes[0].poll() is not None
+        assert child_pid is not None
+        for _ in range(50):
+            probe = subprocess.run(
+                ["ps", "-o", "stat=", "-p", str(child_pid)], capture_output=True, text=True
+            )
+            assert probe.returncode in (0, 1) and not probe.stderr.strip(), probe
+            if not probe.stdout.strip() or probe.stdout.strip().startswith("Z"):
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail(f"owned child {child_pid} survived process-record failure")
+        assert not (backend.root / "record-failure" / "receipt.json").exists()
+    finally:
+        # Also reclaim the witness when testing the unrepaired implementation.
+        monkeypatch.undo()
+        os.close(read_fd)
+        os.close(write_fd)
+        for process in processes:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=5)
 
 
 def test_explicit_allocator_strategy_reaches_training_child(tmp_path, monkeypatch):
