@@ -20,6 +20,7 @@ from alphahebe.pipeline.task import factory_identity
 from alphahebe.runs import JobRecord, RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity
+from alphahebe.workflows._internal.publication import parent_configuration
 from alphahebe.workflows.numeric import fixed_recipe
 
 
@@ -51,6 +52,7 @@ class NumericJobs:
         initial_x=0,
         seed=0,
         timeout_seconds=600,
+        parent_version_id: str | None = None,
         _session_factory: str | None = None,
     ) -> JobRecord:
         """Reserve before launch; the optional session factory is a bound test seam."""
@@ -64,12 +66,17 @@ class NumericJobs:
         config = fixed_recipe(
             optimizer, output=directory / "execution", run_id=job_id, initial_x=initial_x, seed=seed
         )
+        if parent_version_id is not None:
+            _, parent = parent_configuration(self.repository, run_id, parent_version_id)
+            if parent["config"]["x"] != initial_x:
+                raise ValueError("numeric initial configuration differs from the bound parent")
         inputs = {
             "schema": "alphahebe.numeric-job.v1",
             "directory": str(directory),
             "configuration": config.identity,
             "timeout_seconds": timeout_seconds,
             "session_factory": factory_identity(_session_factory) if _session_factory else None,
+            "parent_version_id": parent_version_id,
         }
         identity = implementation_identity()
         reservation = self.repository.reserve_job(
@@ -136,7 +143,12 @@ class NumericJobs:
         if job.state in TERMINAL_JOB_STATES:
             return job
         directory = self._directory(job_id)
-        if directory.is_dir():
+        acknowledgement = directory / "owner.json"
+        if acknowledgement.exists():
+            if json.loads(read_bytes(directory, "owner.json", limit=4096)) != {
+                "dispatch_id": job.dispatch_id
+            }:
+                raise ValueError("numeric owner acknowledgement differs from its reservation")
             try:
                 with FileLease.acquire(directory / "owner.lock"):
                     pass
@@ -168,4 +180,12 @@ class NumericJobs:
                 raise ValueError("numeric execution receipt bytes changed")
         if digest(receipt["result"]) != receipt["result_digest"]:
             raise ValueError("numeric execution result digest changed")
+        if "publication" in receipt:
+            for name in ("parent", "selected"):
+                row = receipt["publication"][name]
+                version, candidate = parent_configuration(
+                    self.repository, job.run_id, row["version_id"]
+                )
+                if version.artifact_digest != row["artifact_digest"]:
+                    raise ValueError("numeric published artifact identity changed")
         return receipt

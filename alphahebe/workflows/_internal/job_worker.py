@@ -23,7 +23,7 @@ from pathlib import Path
 from alphacore.execution.process_group import stop_process_group
 from alphacore.storage import FileLease, read_bytes
 
-from alphahebe._internal.json_file import digest
+from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.configuration import ConfigurationCodec
 from alphahebe.pipeline.config import parse_pipeline_config
 from alphahebe.pipeline.task import factory_identity, resolve_callable
@@ -79,12 +79,14 @@ def _command(mode, repository, job_id, dispatch_id):
 
 def _execute(repository, job_id, dispatch_id):
     _watch_owner()
-    _, inputs, config = _load(repository, job_id, dispatch_id)
+    job, inputs, config = _load(repository, job_id, dispatch_id)
     from alphahebe.pipeline.runtime import run_pipeline
+    from alphahebe.workflows._internal.publication import publish_and_measure
 
     factory = inputs["session_factory"]
     session = resolve_callable(factory["reference"])() if factory else None
     run_pipeline(config, session=session)
+    publish_and_measure(repository, job, config)
 
 
 def _guardian(repository, job_id, dispatch_id):
@@ -109,7 +111,7 @@ def _guardian(repository, job_id, dispatch_id):
             child.stdin.close()
 
 
-def _receipt(output: Path, config, elapsed):
+def _receipt(output: Path, config, elapsed, job):
     names = [
         "private/phase.json",
         "private/configuration.json",
@@ -124,6 +126,8 @@ def _receipt(output: Path, config, elapsed):
         path.relative_to(output).as_posix()
         for path in sorted((output / "private/executions/receipts").glob("*.json"))
     )
+    if job.inputs["parent_version_id"] is not None:
+        names.append("private/publication.json")
     contents = {name: read_bytes(output, name, limit=16 * 1024 * 1024) for name in names}
     if json.loads(contents["private/phase.json"]) != {"stage": "complete"}:
         raise ValueError("numeric pipeline has no complete phase receipt")
@@ -158,7 +162,7 @@ def _receipt(output: Path, config, elapsed):
         or state["calls"][0]["result"] != result["acceptance"]
     ):
         raise ValueError("numeric independent repeat receipt is missing or changed")
-    return {
+    receipt = {
         "schema": "alphahebe.numeric-job-receipt.v1",
         "started": True,
         "result": result,
@@ -167,6 +171,80 @@ def _receipt(output: Path, config, elapsed):
         "wall_seconds": elapsed,
         "cleanup_scope": "owned numeric pipeline and Pi process group only",
     }
+    if job.inputs["parent_version_id"] is not None:
+        journal = json.loads(contents["private/publication.json"])
+        state = journal["state"]
+        if (
+            digest(state) != journal["digest"]
+            or state["identity"]
+            != {
+                "schema": "alphahebe.numeric-publication.v1",
+                "job_id": job.job_id,
+                "dispatch_id": job.dispatch_id,
+                "run_id": job.run_id,
+                "implementation": asdict(job)["implementation"],
+            }
+            or len(state["calls"]) != 3
+            or any(call["status"] != "complete" for call in state["calls"])
+            or "terminal" not in state
+            or state["calls"][0]["request"]
+            != {
+                "operation": "publish",
+                "parent_version_id": job.inputs["parent_version_id"],
+                "selected_digest": result["artifact_digest"],
+            }
+        ):
+            raise ValueError("numeric publication has no bound completed measurement")
+        terminal = state["terminal"]
+        if state["calls"][0]["result"] != {
+            "version_id": terminal["selected"]["version_id"],
+            "artifact_digest": result["artifact_digest"],
+        }:
+            raise ValueError("numeric publication selected version changed")
+        for index, role in enumerate(("parent", "selected"), 1):
+            row, call = terminal[role], state["calls"][index]
+            if call != {
+                "request": {
+                    "operation": "measure",
+                    "role": role,
+                    "version_id": row["version_id"],
+                    "artifact_digest": row["artifact_digest"],
+                },
+                "status": "complete",
+                "result": row["result"],
+            }:
+                raise ValueError("numeric publication measurement differs from its journal")
+        if terminal["parent"]["version_id"] != job.inputs["parent_version_id"]:
+            raise ValueError("numeric publication measured another parent")
+        receipt["publication"] = state["terminal"]
+        search_result = json.loads(contents["private/search-result.json"])
+        measurements = 0
+        for name, raw in contents.items():
+            if name.startswith("private/executions/receipts/"):
+                measurement = json.loads(raw)
+                calls = measurement["state"]["calls"]
+                if (
+                    digest(measurement["state"]) != measurement["digest"]
+                    or len(calls) != 1
+                    or calls[0]["status"] != "complete"
+                ):
+                    raise ValueError("numeric execution receipt is incomplete")
+                measurements += len(calls[0]["result"]["outcomes"])
+        # This profile disables session retries/rollovers. Count original
+        # completed sessions and every numeric execution, including the
+        # independent repeat and the two fresh loaded-version measurements.
+        session_count = len(search_result["sessions"])
+        if session_count != 1 or measurements > 6:
+            raise ValueError("numeric execution exceeded the admitted profile")
+        receipt["usage"] = {
+            "improver_calls": session_count,
+            "optimizer_calls": session_count,
+            "target_measurements": measurements + 3,
+            "training_steps": 0,
+            "diagnostics": 0,
+            "wall_seconds": elapsed,
+        }
+    return receipt
 
 
 def _supervise(repository, job_id, dispatch_id):
@@ -180,6 +258,7 @@ def _supervise(repository, job_id, dispatch_id):
         terminal = None
         try:
             job, inputs, config = _load(repository, job_id, dispatch_id)
+            write_json(directory / "owner.json", {"dispatch_id": dispatch_id})
             if job.cancel_requested:
                 terminal = "cancelled"
             else:
@@ -233,7 +312,7 @@ def _supervise(repository, job_id, dispatch_id):
             "cleanup_scope": "owned numeric pipeline and Pi process group only",
         }
         if terminal == "succeeded":
-            receipt = _receipt(Path(config.run["output"]), config, elapsed)
+            receipt = _receipt(Path(config.run["output"]), config, elapsed, job)
         repository.finish_job(
             job_id,
             dispatch_id=dispatch_id,
