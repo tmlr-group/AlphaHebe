@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
-from alphahebe.methods.meta_harness.contracts import ProposalRequest
+from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
 @pytest.fixture(autouse=True)

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
-from alphahebe.methods.meta_harness.contracts import CodeProposal, ProposalRequest
+from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRequest
 
 _INSTRUCTIONS = """Propose one basic Meta-Harness source change using only the supplied
 training observations, evaluated population and frontier. Inspect both successes

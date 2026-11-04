@@ -274,7 +274,7 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     tmp_path, model_endpoint, monkeypatch
 ):
     pytest.importorskip("gepa")
-    import alphahebe.methods.gepa.engine as engine
+    import alphahebe.text_opt_methods.gepa.engine as engine
     from alphahebe.search.compute import ComputeMeter
 
     endpoint, requests = model_endpoint
@@ -308,7 +308,7 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     def forbidden(*args, **kwargs):
         pytest.fail("A completed method must not restart the GEPA engine")
 
-    monkeypatch.setattr("alphahebe.methods.gepa.workflow.optimize_text", forbidden)
+    monkeypatch.setattr("alphahebe.text_opt_methods.gepa.workflow.optimize_text", forbidden)
     assert run(config, output, resume=True, reflection=reflection) == original
     assert len(requests) == request_count and reflection.calls == 1
     assert repository.list_executions("gepa") == executions

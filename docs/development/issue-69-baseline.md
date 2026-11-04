@@ -323,3 +323,40 @@ This closes the concrete numeric job-store projection, not a model-driven adapti
 campaign or a training capability. Fresh installed fixed/adaptive execution and
 the remaining S4–S10 requirements remain open; no continuation of an interrupted
 optimizer or arbitrary trainer cleanup is claimed.
+
+## Text-method ownership
+
+Concrete GEPA/ComBEE, TextGrad, SkillOpt, AFlow and MetaHarness implementations
+now live in `text_opt_methods`. The artifact-to-text OptimizeAnything frontend
+lives in `workflows.optimize_anything`; generic search contracts do not import
+concrete methods. Internal imports and registry loaders use those canonical owners.
+Supported historical method leaves forward to the same module objects, and their
+package exports retain the same classes/functions. They contain no second algorithm
+implementation. Historical class deserialization and monkeypatch targets are covered.
+
+The 25 relocated implementation modules have equal non-import ASTs and import
+multisets after only qualified-owner substitutions; formatting/import order is
+not claimed byte-identical. The retained static proof is
+`hebe-69/text-method-relocation-static.json`, SHA-256
+`d82844a5ff6aa9eb215d5afccf34a08a96c0f62198ad3f856ae683706675b4ef`.
+The new canonical method package deliberately does not export the workflow frontend.
+
+A fresh Python 3.13 profile preserves the baseline's ordinary versions/sources and
+provider wheels, replacing only Core with reviewed `2c6e5216` wheel SHA-256
+`bf6bbfc4665a7ab9c985b73f35b6bd43f3e6cfbc85b755c03297553db7fcea0a`.
+The original environment was unchanged. The affected method/consumer host selection
+passed **284 tests with 34 explicit skips** in 83.89 seconds, including actual
+pinned GEPA, SkillOpt, TextGrad and AFlow contracts. Receipt
+`hebe-69/20261104T124243034475Z-text-methods-host` binds unchanged fingerprint
+`9eb5a7b5c846376ba7af79f5d803bdf5368f7b4a6b7b7da1080fc6f22a749df0`.
+The skips are 26 optional Bubblewrap/Codex/Qwen cases and eight native Diana image
+cases. This is not actual model or native-platform acceptance.
+
+Earlier attempts remain retained: one collection error used the method registry
+namespace for the relocated workflow frontend; the next restricted-agent run passed
+255 cases but encountered socket permissions, an absent Node PATH, a downstream
+zero-call assertion and one old test-helper import rewritten too broadly. The two
+test import mistakes were corrected, and the final host selection above exercised
+the affected source without those environment restrictions. No algorithm behavior
+was changed to accommodate those failures. Full final-combination acceptance and
+model-training backend relocation remain separate S4–S10 work.
