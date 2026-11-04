@@ -278,16 +278,43 @@ def test_dpo_loss_hook_rejects_reordered_pairs():
         {"reference_free": "false"},
     ],
 )
-def test_invalid_objective_refused_before_loading_distributed_runtime(options, monkeypatch):
+@pytest.mark.parametrize("namespace", ["alphaapollo", "alphahebe"])
+@pytest.mark.parametrize("entrypoint", ["run_dpo", "build_dpo_trainer"])
+def test_invalid_objective_refused_before_loading_distributed_runtime(
+    options, namespace, entrypoint, monkeypatch
+):
     from alphahebe.integrations.verl import dpo
 
     original_import = builtins.__import__
 
     def forbid_distributed(name, *args, **kwargs):
-        if name == "verl.utils.distributed":
-            raise AssertionError("invalid objective reached distributed runtime")
+        if name == "verl" or name.startswith("verl."):
+            raise AssertionError("invalid objective reached native runtime")
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", forbid_distributed)
     with pytest.raises(ValueError):
-        dpo.run_dpo({"alphahebe": {"dpo": options}})
+        getattr(dpo, entrypoint)({namespace: {"dpo": options}})
+
+
+@pytest.mark.parametrize("entrypoint", ["run_dpo", "build_dpo_trainer"])
+@pytest.mark.parametrize(
+    "key, old, new",
+    [("beta", 0.7, 0.1), ("label_smoothing", 0.2, 0.0), ("reference_free", True, False)],
+)
+def test_public_dpo_entries_reject_conflicting_namespaces_before_native_runtime(
+    entrypoint, key, old, new, monkeypatch
+):
+    from alphahebe.integrations.verl import dpo
+
+    original_import = builtins.__import__
+
+    def forbid_native(name, *args, **kwargs):
+        if name == "verl" or name.startswith("verl."):
+            raise AssertionError("conflicting namespaces reached native runtime")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", forbid_native)
+    config = {"alphaapollo": {"dpo": {key: old}}, "alphahebe": {"dpo": {key: new}}}
+    with pytest.raises(ValueError, match="conflicting alphaapollo.dpo and alphahebe.dpo"):
+        getattr(dpo, entrypoint)(config)

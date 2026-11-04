@@ -20,6 +20,7 @@ pytest.importorskip("hydra")
 pd = pytest.importorskip("pandas")
 
 from hydra import compose, initialize_config_module
+from omegaconf import OmegaConf, open_dict
 from verl.trainer import sft_trainer as native
 from verl.utils import config as native_config
 from verl.utils import device as native_device
@@ -263,6 +264,52 @@ def test_mock_dpo_rejects_torn_pair_batch_before_fit(tmp_path, mock_native_alloc
         main_entry(config)
     assert mock_native_allocation.distributed == ["open", "close"]
     assert not mock_native_allocation.batches
+
+
+@pytest.mark.parametrize("namespace", ["alphaapollo", "alphahebe"])
+@pytest.mark.parametrize("entrypoint", ["run_dpo", "build_dpo_trainer"])
+def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
+    tmp_path, mock_native_allocation, namespace, entrypoint
+):
+    """Exercise the native fit loop and actual loss; only allocation/compute is doubled."""
+    from alphahebe.integrations.verl import dpo
+
+    path = tmp_path / "preferences.parquet"
+    pd.DataFrame(
+        {"prompt": ["q0", "q1"], "chosen": ["yes", "okay"], "rejected": ["no", "bad"]}
+    ).to_parquet(path)
+    config = _recipe("dpo", path)
+    config.alphahebe.dpo.beta = 0.7
+    config.alphahebe.dpo.label_smoothing = 0.2
+    config.alphahebe.dpo.reference_free = True
+    if namespace == "alphaapollo":
+        with open_dict(config):
+            config.alphaapollo = config.alphahebe
+            del config.alphahebe
+    before = OmegaConf.to_container(config, resolve=False)
+
+    if entrypoint == "run_dpo":
+        dpo.run_dpo(config)
+    else:
+        trainer = dpo.build_dpo_trainer(config)
+        assert trainer.config.data.require_reference_logps is False
+        assert trainer.config.data.validate_reference_metadata is False
+        trainer.fit()
+
+    observed = mock_native_allocation
+    assert observed.distributed == (["open", "close"] if entrypoint == "run_dpo" else [])
+    assert observed.saved == [1, 2]
+    assert len(observed.batches) == 2
+    metrics = [json.loads(line) for line in observed.metrics.read_text().splitlines()]
+    # Preferred completions have one more token: the initial policy margin is -0.25.
+    logit = torch.tensor(-0.25 * 0.7)
+    expected = -torch.nn.functional.logsigmoid(logit) * 0.8
+    expected -= torch.nn.functional.logsigmoid(-logit) * 0.2
+    assert metrics[0]["data"]["train/loss"] == pytest.approx(expected.item())
+    assert metrics[1]["data"]["train/loss"] < metrics[0]["data"]["train/loss"]
+    assert all(row["data"]["train/grad_norm"] > 0 for row in metrics)
+    if namespace == "alphaapollo":
+        assert OmegaConf.to_container(config, resolve=False) == before
 
 
 def test_mock_sft_compute_failure_propagates_to_its_owned_launcher(
