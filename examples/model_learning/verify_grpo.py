@@ -141,7 +141,7 @@ def main():
     request_path.write_text(json.dumps(request))
     with (output / "training.log").open("x") as log:
         process = subprocess.Popen(
-            [sys.executable, "-m", "alphahebe.integrations.verl.grpo", str(request_path)],
+            [sys.executable, "-m", "alphahebe.backends.verl.grpo", str(request_path)],
             cwd=output,
             stdout=log,
             stderr=subprocess.STDOUT,

@@ -591,3 +591,52 @@ The negative receipt is `20261104T135730565910Z-configuration-feedback-old-runti
 These tests establish safe feedback and unchanged enforcement, not real-model
 competence. A new installed combination and explicitly authorized profile remain
 required before another actual model acceptance attempt.
+
+### SFT/GRPO methods, optional engines and Diana sampling ownership
+
+The next bounded slice moves 25 existing modules to their responsibility owners:
+whole-trajectory SFT selection to `model_opt_methods.sft`; per-episode GRPO
+advantage projection and strict update evidence to `model_opt_methods.grpo`;
+native verl execution, process jobs, HF rollout, exports and replay to
+`backends.verl`; and explicitly selected Diana sampling/collection adapters to
+`integrations.diana.training`. Supported old leaf imports share exact module
+objects, classes/functions and pickle resolution. Historical module commands
+preserve argv, signal handling and entry calls. Internal workers select the
+canonical backend. No trainer algorithm, grouping, data masks, native update,
+checkpoint requirement, cleanup rule or continuation capability was changed.
+
+The independent parity record compares all 25 complete module ASTs after only
+qualified owner substitution and import ordering. All four Hydra YAML resources
+and both reviewed Diana/verl pins remain byte-identical. The explicit supported
+Hydra package remains `alphahebe.integrations.verl.configs`; callers must not
+infer recipe directories from implementation-module file locations.
+
+The first focused Python 3.13 gate passed 125 tests with seven explicit optional
+native/verl skips. The first complete affected host runs retained 12 failures
+on Python 3.10 (508 passed, 10 skipped) and two failures on Python 3.13
+(428 passed, 24 skipped). Two cost fixtures substituted only the old module key,
+so the canonical backend correctly rejected their synthetic checkpoint; the
+fixture now patches the supported shared module's actual function. Ten actual
+child-process cases had a stale exact source-path assertion after the worker
+move. Only that expected path changed. Their original receipt, CPU checkpoint,
+tamper, timeout, failure and cleanup checks remain. Product bytes were unchanged
+between those failed runs and the final repeats; failures were not excluded.
+
+Final source-bound affected results are **520 passed / 10 skipped on Python 3.10**
+(48.91 seconds) and **430 passed / 24 skipped on Python 3.13** (10.79 seconds).
+The 3.10 gate uses the frozen rich dependency profile read-only with the active
+source origin explicitly asserted. It exercises actual child isolation and
+CPU checkpoint/export mechanics with clearly constructed native/GPU seams.
+The 3.13 profile lacks pinned verl, so additional native configuration/data/engine
+cases are explicitly skipped. Both profiles skip vLLM/GPU-specific rows. The
+separate actual Pi tool-transport case also skips because the selected command
+omits its Node/SDK opt-in; this is a **Mac-capable pending row**, not a server-only
+limitation. Final installed-wheel, real-model fixed/adaptive and Linux/GPU gates
+remain separate and are not implied by these results.
+
+Evidence: `training-owner-parity.json` (`f2919aae0382d895203516ce0668ba0f61b9279fe27ebbb8f08e4b38e100a179`),
+`training-owner-first-attempt-disposition.json`, and host wrappers
+`20261104T142109836088Z-training-owners-final-host310` /
+`20261104T142131626115Z-training-owners-final-host313` under the task's
+`hebe-69` evidence directory. The local source snapshot remained unchanged
+through each run; accepted environments and provider pins were not mutated.

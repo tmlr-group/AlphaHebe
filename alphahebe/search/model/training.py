@@ -11,8 +11,8 @@ from typing import Protocol
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint, PolicyIdentity
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTSelection
 
 
 @dataclass(frozen=True, slots=True)

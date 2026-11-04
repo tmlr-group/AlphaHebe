@@ -19,7 +19,7 @@ from typing import Any
 import yaml
 
 from alphahebe._internal.json_file import digest
-from alphahebe.search.model.selection import SFTSelection
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 
 SCHEMA = "alphahebe.baseline-experiment.v1"
 

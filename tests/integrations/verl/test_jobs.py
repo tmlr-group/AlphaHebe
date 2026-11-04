@@ -384,11 +384,12 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         return result
 
     monkeypatch.setattr(job_worker.subprocess, "run", lambda *a, **k: native_result())
-    monkeypatch.setitem(
-        sys.modules,
-        "alphahebe.integrations.verl.grpo",
-        SimpleNamespace(run_request=lambda body: native_result()),
-    )
+    # Patch the supported historical export's actual function. The old and
+    # canonical modules share this object; replacing only a sys.modules key
+    # would not substitute the backend's explicitly owned import.
+    from alphahebe.integrations.verl import grpo
+
+    monkeypatch.setattr(grpo, "run_request", lambda body: native_result())
 
     def spawn(args, **kwargs):
         with monkeypatch.context() as context:
