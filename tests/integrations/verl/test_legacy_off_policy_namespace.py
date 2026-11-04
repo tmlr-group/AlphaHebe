@@ -15,7 +15,10 @@ from alphahebe.integrations.verl.off_policy import main_entry, normalize_trainin
 
 
 def test_legacy_dpo_dispatch_never_falls_back_to_sft(monkeypatch):
+    from alphahebe.integrations.verl import provenance
+
     events = []
+    monkeypatch.setattr(provenance, "verify_runtime", lambda: events.append("verified"))
     parent = types.ModuleType("verl.trainer.sft_trainer")
     parent.auto_set_device = lambda config: events.append("device")
     parent.run_sft = lambda config: pytest.fail("legacy DPO selected SFT")
@@ -32,7 +35,7 @@ def test_legacy_dpo_dispatch_never_falls_back_to_sft(monkeypatch):
     )
     original = deepcopy(config)
     main_entry(config)
-    assert events == ["device", 0.2]
+    assert events == ["verified", "device", 0.2]
     assert config == original
     assert "alphahebe" not in config
 

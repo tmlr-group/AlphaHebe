@@ -45,8 +45,10 @@ those packages. Private source/artifact access is still required to obtain the
 approved artifacts.
 
 In the approved AlphaCore checkout, `scripts/package_combination.py` and
-`combinations/626-package-boundary.json` define the controlled installation gate.
+`combinations/626-pre-server.json` define the controlled installation gate.
 Use the manifest shipped with that reviewed checkout and its matching wheelhouse.
+The previous `626-package-boundary` manifest remains available for exact historical
+reproduction; its Hebe wheel predates the public training admission correction.
 For ordinary Hebe evaluation, select Core, CLI, Diana and Hebe. The combination
 tool checks those artifacts and exports constraints that bind every Alpha name;
 unselected providers cannot fall back to a public-index package. Pip may fetch
@@ -54,11 +56,11 @@ ordinary third-party dependencies when provisioning the selected extras.
 
 ```bash
 # Run from the approved AlphaCore checkout. Replace these absolute paths.
-python scripts/package_combination.py validate combinations/626-package-boundary.json \
+python scripts/package_combination.py validate combinations/626-pre-server.json \
   --wheelhouse /path/to/approved/wheelhouse \
   --packages alphacore,alphacore-cli,alphadiana,alphahebe \
   --report /path/to/validation.json
-python scripts/package_combination.py export combinations/626-package-boundary.json \
+python scripts/package_combination.py export combinations/626-pre-server.json \
   --wheelhouse /path/to/approved/wheelhouse \
   --packages alphacore,alphacore-cli,alphadiana,alphahebe \
   --output /path/to/first-party.txt

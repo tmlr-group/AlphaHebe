@@ -290,6 +290,10 @@ def run_dpo(config) -> None:
     config = normalize_training_namespace(config)
     _validate_config_objective(config)
 
+    from alphahebe.integrations.verl.provenance import verify_runtime
+
+    verify_runtime()
+
     from verl.utils.distributed import destroy_global_process_group, initialize_global_process_group
 
     initialize_global_process_group()
@@ -309,6 +313,10 @@ def build_dpo_trainer(config):
 
     config = normalize_training_namespace(config)
     _validate_config_objective(config)
+
+    from alphahebe.integrations.verl.provenance import verify_runtime
+
+    verify_runtime()
 
     from torch.utils.data import DistributedSampler
     from torchdata.stateful_dataloader import StatefulDataLoader

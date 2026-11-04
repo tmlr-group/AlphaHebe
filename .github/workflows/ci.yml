@@ -10,7 +10,7 @@ permissions:
 
 env:
   # Approved immutable package combination; wheel bytes remain independently verified.
-  ALPHACORE_COMBINATION_REVISION: e12cba781bfc0174987762ceced4d523b9af487d
+  ALPHACORE_COMBINATION_REVISION: 6517153d50530e948db9c070030a96be95e4d116
 
 jobs:
   core:
@@ -53,7 +53,7 @@ jobs:
           "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
           "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
             --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-package-boundary.json \
+            --manifest .optional/alphacore/combinations/626-pre-server.json \
             --wheelhouse "$RUNNER_TEMP/alpha-providers" \
             --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
             --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
@@ -108,7 +108,7 @@ jobs:
           "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
           "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
             --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-package-boundary.json \
+            --manifest .optional/alphacore/combinations/626-pre-server.json \
             --wheelhouse "$RUNNER_TEMP/alpha-providers" \
             --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
             --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
@@ -185,7 +185,7 @@ jobs:
           "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
           "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
             --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-package-boundary.json \
+            --manifest .optional/alphacore/combinations/626-pre-server.json \
             --diana-checkout .optional/alphadiana \
             --wheelhouse "$RUNNER_TEMP/alpha-providers" \
             --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
@@ -264,7 +264,7 @@ jobs:
           "$RUNNER_TEMP/alpha-builder/bin/python" -m pip install setuptools==84.2.1 uv==0.13.7
           "$RUNNER_TEMP/alpha-builder/bin/python" scripts/prepare_ci_dependencies.py \
             --core-checkout .optional/alphacore \
-            --manifest .optional/alphacore/combinations/626-package-boundary.json \
+            --manifest .optional/alphacore/combinations/626-pre-server.json \
             --wheelhouse "$RUNNER_TEMP/alpha-providers" \
             --builder-python "$RUNNER_TEMP/alpha-builder/bin/python" \
             --uv "$RUNNER_TEMP/alpha-builder/bin/uv" \
