@@ -268,9 +268,9 @@ def test_execution_lease_is_created_once_and_rejects_malformed_cleanup(tmp_path)
 
 
 def test_cleanup_uses_only_durable_execution_label(tmp_path, monkeypatch):
-    native = pytest.importorskip("alphadiana.harness._internal.podman_agent")
+    native = pytest.importorskip("alphadiana.harness.native")
     calls = []
-    monkeypatch.setattr(native, "cleanup_execution", calls.append)
+    monkeypatch.setattr(native, "cleanup_podman_execution", calls.append)
     native_training.cleanup_execution(tmp_path)
     assert not calls
     native_training.record_execution(tmp_path, "f" * 32)

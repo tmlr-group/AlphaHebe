@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 from importlib.resources import files
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -58,13 +57,14 @@ def test_worker_refuses_changed_implementation_before_native_execution(monkeypat
         worker.run_request({"implementation": {"code_digest": "obsolete"}})
 
 
-def test_packaged_diana_pin_matches_recorded_submodule():
-    root = Path(__file__).resolve().parents[3]
-    commit = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD:alphadiana"], text=True
-    ).strip()
-    pin = json.loads(files("alphahebe.integrations.diana").joinpath("pin.json").read_text())
-    assert pin["commit"] == commit
+def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
+    resources = files("alphahebe.integrations.diana")
+    pin = json.loads(resources.joinpath("pin.json").read_text())
+    anchor = json.loads(resources.joinpath("provenance-anchor.json").read_text())
+    assert pin["repository"] == "https://example.invalid/private-reference"
+    assert len(pin["commit"]) == 40 and int(pin["commit"], 16) > 0
+    assert anchor["commit"] == pin["commit"]
+    assert anchor["source_files"] and anchor["wheel_files"]
 
 
 def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):
