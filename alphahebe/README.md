@@ -111,3 +111,8 @@ it is not a second agent runtime or evaluator.
 
 The [Learning migration plan](../docs/learning-migration.md) records source
 disposition, interface ownership and the validation boundary for model learning.
+
+Improvement plans, observations, serialization and budget admission live in
+`control.improvement`; `workflows.improvement` composes decision turns. Pi
+transports use the neutral `search.decision` protocol. Historical `improver`
+leaves preserve exact object identity while callers migrate to these owners.

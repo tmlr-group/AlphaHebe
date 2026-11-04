@@ -693,3 +693,39 @@ under the task's `hebe-69` evidence directory, SHA-256
 It binds the immutable candidate above; later ownership/service commits do not
 inherit installed or real-model acceptance without explicit final-combination
 checks. Real adaptive acceptance remains pending a separately frozen profile.
+
+### Improvement control, workflow and decision protocol ownership
+
+The next S5 increment moves the unchanged plan/observation/job contracts,
+serialization and admission/accounting implementation to `control.improvement`.
+`workflows.improvement` owns the campaign orchestration. The three neutral
+runtime protocol/result definitions live in `search.decision`, so Pi transports
+consume no workflow or historical improver module. Four historical leaves remain
+exact module aliases; class identity, monkeypatch targets and old pickle lookups
+remain intact. Existing wire identifiers, decisions, journal records, budget
+reservation, measured settlement and uncertain-dispatch refusal are unchanged.
+The existing loopback tool server remains with its unchanged tool-admission
+implementation in this bounded increment; no new transport or journal authority
+was introduced.
+
+The parity record checks all four complete non-import module bodies, their exact
+expected import sets and all three extracted class ASTs. Nine new tests cover
+cold provider/runtime imports, exact old/new leaf identity and historical pickle
+resolution. The pure initial gate passed 158 tests. Complete affected host gates
+then passed **275 tests without skips on both Python 3.10 and 3.13** in 13.17 and
+13.21 seconds respectively, including actual loopback and owned numeric workers.
+Both runs kept the source snapshot unchanged. Independent review accepted the
+exact 18 runtime/test paths. This is source/contract acceptance, not a new
+installed-combination or adaptive-model result.
+
+Evidence: `improvement-owner-parity.json` (`b3260d344a4935accc48bcb05d30a6c643675d7e1fb145053936691306bf0a2e`),
+`improvement-ownership-independent-review.json` (`044cbcb59400de48c08a3590ffdf600d4cde498e58c37db3c96ea4f75d0f6477`),
+and host wrappers `20261104T144446489649Z-improvement-ownership-host313` /
+`20261104T144512085227Z-improvement-ownership-host310` under `hebe-69` evidence.
+
+The separate Mac-capable Pi transport row subsequently passed **one test without
+skips** on the prior service snapshot `e236d91`, wrapper
+`20261104T143728837825Z-actual-pi-training-transport`. It uses the pinned real
+Node/Pi SDK with a constructed local model endpoint and training seams, and
+verifies their identities before and after. It does not run an actual model or
+trainer and does not turn the native/GPU skips into passes.
