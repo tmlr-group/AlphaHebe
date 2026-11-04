@@ -139,10 +139,12 @@ class VerlTrainingBackend:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-            (output / "process.json").write_text(
-                json.dumps({"pid": process.pid, "job_id": job_id, "request_digest": request.digest})
-            )
             try:
+                (output / "process.json").write_text(
+                    json.dumps(
+                        {"pid": process.pid, "job_id": job_id, "request_digest": request.digest}
+                    )
+                )
                 if process.wait(timeout=self.timeout) != 0:
                     raise RuntimeError(f"training job failed; inspect private log in {output}")
             finally:
