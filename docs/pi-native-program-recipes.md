@@ -38,14 +38,11 @@ tested x86_64 setup and limitations; Windows is unsupported.
 
 ## First-time setup
 
-Use the [repository installation instructions](../README.md#install) to initialize
-and install the pinned private AlphaDiana submodule. Then install native scientific
-dependencies into the same activated Python 3.12 Conda environment:
-
-```sh
-conda activate alphahebe
-python -m pip install -e '.[diana,evox-native]'
-```
+Use the [approved independent-wheel installation](../README.md#install) with
+`cli`, `diana` and `evox-native` in the Python 3.12 execution profile. Provision
+its ordinary scientific dependencies separately and verify the approved Alpha
+artifacts in that same environment. Diana is installed as a package and must
+match Hebe's reviewed pin and anchor; no Diana source submodule is needed.
 
 Install Node.js >=22.19 and pnpm before preparing the Pi SDK. Neither a global Pi
 installation nor another user's runtime cache is required. For either a wheel or

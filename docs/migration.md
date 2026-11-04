@@ -1,5 +1,7 @@
 # Independent repository migration
 
+> Historical migration record: the revisions, ownership table and submodule instructions below describe the original repository split. For the current independent-wheel installation and trust model, use the [installation guide](../README.md#install) and [package provenance](package-provenance.md). Do not use the historical checkout commands as current setup instructions.
+
 ## Provenance
 
 - Source: https://example.invalid/private-reference

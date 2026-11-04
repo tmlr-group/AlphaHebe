@@ -38,51 +38,75 @@ Search improvement is not final promotion. A completed run may correctly return
 
 ## Install
 
-Use a Conda environment with Python **3.12**. AlphaHebe and its pinned AlphaDiana
-submodule are private: your GitHub account needs read access to both.
+Use an isolated Python **3.12** environment for the recipes below. The default
+installation uses independently built Alpha wheels from an approved combination;
+cloning Hebe or initializing a Diana source checkout is not required to import
+those packages. Private source/artifact access is still required to obtain the
+approved artifacts.
+
+In the approved AlphaCore checkout, `scripts/package_combination.py` and
+`combinations/626-package-boundary.json` define the controlled installation gate.
+Use the manifest shipped with that reviewed checkout and its matching wheelhouse.
+For ordinary Hebe evaluation, select Core, CLI, Diana and Hebe. The combination
+tool checks those artifacts and exports constraints that bind every Alpha name;
+unselected providers cannot fall back to a public-index package. Pip may fetch
+ordinary third-party dependencies when provisioning the selected extras.
 
 ```bash
-git clone https://example.invalid/private-reference
-cd alphahebe
-git submodule update --init --recursive alphadiana
-conda create -n alphahebe python=3.12 -y
-conda activate alphahebe
-python -m pip install /path/to/reviewed/alphacore-0.1.0-py3-none-any.whl
-python -m pip install /path/to/reviewed/alphacore_cli-0.1.0-py3-none-any.whl
-python -m pip install --config-settings editable_mode=compat -e './alphadiana[agents]'
-python -m pip install -e '.[dev,diana]'
+# Run from the approved AlphaCore checkout. Replace these absolute paths.
+python scripts/package_combination.py validate combinations/626-package-boundary.json \
+  --wheelhouse /path/to/approved/wheelhouse \
+  --packages alphacore,alphacore-cli,alphadiana,alphahebe \
+  --report /path/to/validation.json
+python scripts/package_combination.py export combinations/626-package-boundary.json \
+  --wheelhouse /path/to/approved/wheelhouse \
+  --packages alphacore,alphacore-cli,alphadiana,alphahebe \
+  --output /path/to/first-party.txt
+python -m venv /path/to/fresh/environment
+/path/to/fresh/environment/bin/python -m pip install \
+  -c /path/to/first-party.txt 'alphahebe[cli,diana]'
+/path/to/fresh/environment/bin/python -m pip check
+/path/to/fresh/environment/bin/python -I -c \
+  'from alphahebe.integrations.diana.provenance import verify_runtime; print(verify_runtime())'
 ```
 
-Install the reviewed AlphaCore artifact from the matching four-project build;
-the similarly named public index package is not this project's Core. The
-explicit Diana editable mode makes its nested package importable ahead of the
-repository-root directory. Execution verifies its exact Git revision, clean
-state and trusted file hashes. A Diana wheel built from the same pin is also
-accepted when every installed package file matches Hebe's reviewed anchor and
-its distribution RECORD. Do not replace either dependency with a floating
-PyPI/Git install. See [package provenance](docs/package-provenance.md).
-For an existing clone, update the pinned submodule before reinstalling it.
-See [dependency boundaries](docs/integration.md) for upgrades and old
-`third_party/alphadiana` checkouts.
+Retain the validation report and the actual dependency snapshot for the chosen
+Python/platform profile. Add a reviewed ordinary dependency lock with `-r` when
+reproducing an existing environment. Additional extras such as `evox-native` go in
+the same constrained pip command. This profile does not install Apollo or the GUI.
+An API-only profile selects just `alphacore,alphahebe` and requests `alphahebe`.
 
-The base Python API requires Core mechanisms but does not install a command
-application. User commands, including legacy `python -m alphahebe...` forwards,
-require the `cli` extra and the matching reviewed `alphacore-cli` artifact.
-The `dev` extra includes that dependency because command compatibility tests
-exercise the real application. For a complete approved wheelhouse containing
-the recorded Alpha artifacts and their third-party dependencies, install with:
+The separate release gate installs and verifies all six artifacts with the
+combination tool's `install` command, after their ordinary dependencies are
+provisioned. See AlphaCore's `docs/package-combinations.md` for that full gate.
+The canonical combination register is `docs/development/compatibility.md` in Core.
 
-```bash
-python -m pip install --no-index --find-links /path/to/reviewed/wheelhouse 'alphahebe[cli,diana]'
-```
+The base Hebe Python API requires Core, but does not require Diana, Apollo, Torch
+or a command application. The optional `diana` extra declares the AlphaDiana
+package and evaluation dependencies. User commands, including legacy
+`python -m alphahebe...` forwards, require `cli` and the approved `alphacore-cli`
+artifact; `dev` includes it for command compatibility tests. Select those extras
+in the dependency profile without allowing a resolver to fetch substitute Alpha
+packages from a public index. Version ranges express API compatibility; they do
+not establish provenance.
 
-Use the combination recorded in Apollo's compatibility document; version ranges
-express API compatibility and do not establish package provenance.
+Verified evaluation requires the Diana package to match Hebe's reviewed `pin.json`
+and trusted source/wheel file anchor. A wheel needs no Git checkout. An intentional
+Diana source installation must use a separate, clean checkout at that exact pin;
+source installation is an explicit development option, not the default. See
+[package provenance](docs/package-provenance.md) and
+[dependency boundaries](docs/integration.md) for upgrades and replay rules.
+
+The examples and configuration files below are source-checkout assets. Obtain the
+Hebe checkout corresponding to the approved artifact to run them; no Diana Gitlink
+is needed. The external `third_party/verl` pin remains separate and is needed only
+for the optional training paths that document it.
 
 Ordinary harness optimization does **not** require model-training engines or GPUs.
 The [Learning migration plan](docs/learning-migration.md) describes the owned verl
-and Megatron backends; AlphaApollo is not a runtime dependency.
-Install those only for the separately configured [model-learning path](docs/model_learning.md).
+and Megatron backends. Ordinary optimization does not require AlphaApollo; the
+separate Apollo-native training path uses its public runtime port. Install training
+providers only for the configured [model-learning path](docs/model_learning.md).
 
 ## Run an offline optimization
 
@@ -108,11 +132,10 @@ the process adapter rejects the unsupported host rather than claiming isolation.
 
 ### 1. Prepare your runtime and login
 
-Install the scientific dependencies in the same environment:
-
-```bash
-python -m pip install -e '.[diana,evox-native]'
-```
+Include the `diana` and `evox-native` extras in the approved dependency profile
+for the same environment, then verify the installed combination as described
+above. This adds scientific dependencies without replacing the approved Alpha
+wheels with editable checkouts.
 
 Install Node.js **>=22.19** and pnpm, then follow the
 [pinned Pi runtime setup](docs/pi-native-program-recipes.md#first-time-setup).
@@ -297,11 +320,16 @@ requirements are not requirements for this native quickstart.
 ## Develop
 
 The full regression suite also exercises the pinned optional GEPA/classification
-path. From a clean Git checkout with the Conda environment active, install its
-test dependencies first; these are not additional requirements for Meta-Harness RSI:
+path. Use a clean Hebe checkout and a separate development environment with the
+`dev`, `diana`, `evox-native` and `gepa` dependency profile. Install the reviewed
+Core, CLI and Diana artifacts before installing Hebe itself in editable mode;
+resolve ordinary dependencies without replacing those first-party artifacts.
+These test dependencies are not all required for Meta-Harness RSI:
 
 ```bash
-python -m pip install -e '.[dev,diana,evox-native,gepa]'
+# Ordinary profile dependencies and approved provider wheels are already installed.
+python -m pip install --no-deps -e .
+python -m pip check
 python -m pytest tests -q -rs
 ruff check alphahebe tests examples scripts
 ruff format --check alphahebe tests examples scripts
@@ -313,9 +341,10 @@ deleted modules. Check installed/source parity before interpreting worker identi
 mismatches. Follow the development skills referenced in [AGENTS.md](AGENTS.md).
 
 Acceptance depends on actual final-version self-tests, not CI completion.
-GitHub CI remains enabled; missing `ALPHADIANA_READ_TOKEN` only prevents the private
-dependency checkout in CI, not an authorized local installation. Never paste
-credentials into source, recipes, issues or chat.
+GitHub CI remains enabled. Its private source/artifact access is a separate
+prerequisite; a successful local installation does not prove hosted credentials
+are configured. Report CI failures separately and never paste credentials into
+source, recipes, issues or chat.
 
 ## Related projects
 
