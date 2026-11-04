@@ -7,6 +7,7 @@ from alphahebe.runs._storage.sqlite import (
     RunRepository,
     UnknownRecordError,
 )
+from alphahebe.runs.jobs import JOB_RECORD_SCHEMA, JobRecord, JobReservation
 from alphahebe.runs.records import (
     RUN_REPOSITORY_SCHEMA,
     ExecutionReservation,
@@ -15,6 +16,9 @@ from alphahebe.runs.records import (
 )
 
 __all__ = [
+    "JOB_RECORD_SCHEMA",
+    "JobRecord",
+    "JobReservation",
     "RUN_REPOSITORY_SCHEMA",
     "ExecutionReservation",
     "IdempotencyConflict",

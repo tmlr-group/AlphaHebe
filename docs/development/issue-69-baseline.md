@@ -107,7 +107,7 @@ unexecuted opt-in. No blanket exclusion of migrated training tests is permitted.
 | S1 baseline/inventory | Active | Fresh full profiles and remaining consumer/profile inventory |
 | S2 contracts/profiles | Active | Agreed contracts, executable failure fixtures and measured local prerequisites |
 | S3 shared mechanisms/identity | Active | Provider-neutral identity focused checks passed; needed Core contracts and installed consumers remain |
-| S4 methods/backends/real job adapter | Planned | Real fixed-job lifecycle and local execution; GPU evidence separately pending S10 |
+| S4 methods/backends/real job adapter | Active | Durable job records focused checks passed; actual fixed child adapter and local execution remain |
 | S5 fixed/adaptive workflows | Planned | Real runtime chooses from actual adapter evidence |
 | S6 optional integrations | Planned | Producer-first capture/native handoff and declared platform evidence |
 | S7 service/application callers | Planned | Thin facade over existing authoritative job records |
@@ -143,3 +143,33 @@ rewritten, and this change does not authorize continuation across a historical
 identity mismatch. Fresh full S1 runs use a separate frozen checkout at
 `1e2bb45a91bfbd07487a6e96f3420d4736b2589f`, so subsequent implementation cannot
 change their source midway through execution.
+
+## Durable job storage foundation
+
+`JobRecord` and `JobReservation` now belong to `runs`, alongside additive
+`alphahebe.job.v1` metadata in the existing `RunRepository` SQLite database.
+Reservation, dispatch-owner recording, cancellation intent, uncertainty and one
+terminal receipt share its transaction/event authority. Existing run/artifact
+rows are preserved. There is no import from `runs` into `improver`, no second
+status database and no whole job represented as a `TrialExecution`.
+
+Only the caller that receives a newly created reservation may attempt its initial
+dispatch. Reopening a pending or uncertain record never creates another permit.
+The API is cooperative local authority, not an authentication capability: the
+execution adapter must verify its owned child and validate controller receipts.
+A terminal record requires an explicit receipt and confirmed owned cleanup;
+neither a cancellation request nor an available lease supplies that confirmation.
+
+All run-repository tests passed on Python 3.13 (142 cases), and the same tests plus
+the existing campaign dispatch/recovery file passed on Python 3.10 (157 cases).
+The new fixtures exercise concurrent independent SQLite connections, old-table
+migration, request/owner/implementation conflicts, failed reservation/receipt
+transactions, immutable completion on restart and cold import boundaries.
+Ruff and format passed; a separate read-only review found no blocking issue.
+These fixtures do not execute the planned real subprocess adapter or model.
+
+Retained runner receipts are `hebe-69/20261104T105104745679Z-durable-job-records-py313`
+and `hebe-69/20261104T105148150833Z-durable-job-records-py310`, both with unchanged
+source fingerprint `0e95341b9d6e9a981c80cb668ff64067fd88d82331d404cf0a1baba2c2782571`.
+The worker dispatch, actual controller result projection, cancellation of nested
+processes and crash/reconciliation witnesses remain required before S4/S5 exit.
