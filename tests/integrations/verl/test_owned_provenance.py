@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana import provenance as implementation
 from alphahebe.integrations.verl import provenance
+from alphahebe.runs import provenance as implementation
 
 
 def test_yaml_training_resources_change_implementation_identity(tmp_path, monkeypatch):
     root = tmp_path / "alphahebe"
-    module = root / "integrations" / "diana" / "provenance.py"
+    module = root / "runs" / "provenance.py"
     module.parent.mkdir(parents=True)
     module.write_text("# fixture implementation\n")
     configuration = root / "integrations" / "verl" / "configs" / "grpo.yaml"
@@ -29,7 +29,7 @@ def test_yaml_training_resources_change_implementation_identity(tmp_path, monkey
 @pytest.mark.parametrize("resource", ["bridge.mjs", "extension.ts", "SKILL.md", "worker.c"])
 def test_executable_resources_change_implementation_identity(tmp_path, monkeypatch, resource):
     root = tmp_path / "alphahebe"
-    module = root / "integrations" / "diana" / "provenance.py"
+    module = root / "runs" / "provenance.py"
     module.parent.mkdir(parents=True)
     module.write_text("# fixture implementation\n")
     asset = root / resource
