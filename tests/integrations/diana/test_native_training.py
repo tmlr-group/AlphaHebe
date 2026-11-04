@@ -112,6 +112,22 @@ def test_public_boundary_and_dispatch_checked_before_services(plan, settings):
         )
 
 
+def test_incompatible_capture_api_refuses_before_agent_or_server(plan, settings, monkeypatch):
+    from alphadiana.harness import capture
+
+    monkeypatch.setattr(capture, "NATIVE_CAPTURE_API_VERSION", 2)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("incompatible capture provider reached a native side effect")
+
+    monkeypatch.setattr(native_training, "new_native_agent", forbidden)
+    monkeypatch.setattr(native_training, "PolicyServer", forbidden)
+    with pytest.raises(RuntimeError, match="API version 1"):
+        native_training.run_episode(
+            task(), plan, settings, None, native_name="pi", execution_id="f" * 32
+        )
+
+
 @pytest.mark.parametrize("native_name", ["pi", "deepseek_harness"])
 @pytest.mark.parametrize("publication", [None, "step-1-sync-1"])
 @pytest.mark.parametrize("finalize_at_budget", [False, True])
@@ -171,6 +187,17 @@ def test_episode_delegates_to_pi_and_checks_native_result(
                         "model_identity": Server.model_identity,
                         "policy_publication": expected_publication,
                         "policy_attestation": "verified",
+                        "attempt_id": "fixture-attempt",
+                        "termination_reason": "eos",
+                        "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+                        "turns": [
+                            {
+                                "prompt_token_ids": [1, 2],
+                                "response_token_ids": [3],
+                                "response_mask": [1],
+                                "behavior_log_probs": [-0.3],
+                            }
+                        ],
                     }
                 }
             )
@@ -347,6 +374,8 @@ def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
                     },
                 },
             )
+        projected = capture.capture().to_dict()
+        projected.pop("calls")
         records.append(
             {
                 "task_id": "task",
@@ -355,7 +384,7 @@ def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
                 "finish_reason": "stop",
                 "score": float(index),
                 "correct": bool(index),
-                "metadata": {"hebe_training": capture.capture().to_dict()},
+                "metadata": {"hebe_training": projected},
             }
         )
     batch = project_training_batch(

@@ -14,6 +14,7 @@ from pathlib import Path
 from alphahebe.artifacts import ArtifactPayload
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.capture import native_capture_type
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.search.model.sampling import (
     SamplingPlan,
@@ -47,6 +48,11 @@ def project_training_batch(plan: SamplingPlan, result: dict, *, algorithm: str) 
             raise ValueError("training does not accept partial trajectory capture")
         if canonical_bytes(capture.get("sampling_plan")) != canonical_bytes(asdict(plan)):
             raise ValueError("Harness sampling settings differ from the requested plan")
+        schema = capture.get("schema")
+        if isinstance(schema, str) and schema.startswith("alphadiana.native-training."):
+            native = native_capture_type().from_dict(capture)
+            if native.task_id != row["task_id"] or native.sample_index != row["sample_index"]:
+                raise ValueError("Native capture task/sample differs from its scored row")
         samples.append(
             TrainingSample(
                 round_id=capture["round_id"],
