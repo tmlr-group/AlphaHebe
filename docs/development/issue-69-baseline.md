@@ -106,7 +106,7 @@ unexecuted opt-in. No blanket exclusion of migrated training tests is permitted.
 | --- | --- | --- |
 | S1 baseline/inventory | Active | Fresh full profiles and remaining consumer/profile inventory |
 | S2 contracts/profiles | Active | Agreed contracts, executable failure fixtures and measured local prerequisites |
-| S3 shared mechanisms/identity | Planned | Provider-neutral identity and needed Core contracts, then exact consumers |
+| S3 shared mechanisms/identity | Active | Provider-neutral identity focused checks passed; needed Core contracts and installed consumers remain |
 | S4 methods/backends/real job adapter | Planned | Real fixed-job lifecycle and local execution; GPU evidence separately pending S10 |
 | S5 fixed/adaptive workflows | Planned | Real runtime chooses from actual adapter evidence |
 | S6 optional integrations | Planned | Producer-first capture/native handoff and declared platform evidence |
@@ -118,3 +118,28 @@ unexecuted opt-in. No blanket exclusion of migrated training tests is permitted.
 Issue closure requires every accepted exit. Mac completion, server handoff readiness
 and completed server acceptance are separate states. Hosted registry/access remains
 deferred under the offline delivery decision, without changing CI or inventing a pass.
+
+## First provider-neutral identity slice
+
+`runs.provenance` now owns the unchanged executable-resource hashing algorithm
+and the Hebe/Core/PyYAML implementation identity. Native training reads that
+identity directly; it no longer imports Diana's integration or queries evaluation
+dependency metadata. Diana's existing public helper adds its original five
+dependency versions to the generic measurement. Its trusted package verification,
+pin, anchor and worker checks are unchanged.
+
+Focused source checks passed 26 cases on Python 3.13 and 50 on Python 3.10
+(the latter includes native training admission fixtures). Ruff and format checks
+passed on all five changed Python files. A separate read-only review found no
+blocking issue. The cold subprocess regression rejects optional-provider imports
+and optional metadata queries; resource-mutation and direct-entry admission cases
+remain active. These are source contract checks, not installed-worker or GPU proof.
+
+Retained runner receipts are `hebe-69/20261104T104346162976Z-neutral-provenance-py313`
+and `hebe-69/20261104T104407018291Z-neutral-provenance-py310`; both bind unchanged
+source fingerprint `87d1a6e104ba3ed9a40d8f5cc4c84cf238754e77947d85348fa6aa9e99791b0c`.
+The new code produces a new implementation binding. Existing records are not
+rewritten, and this change does not authorize continuation across a historical
+identity mismatch. Fresh full S1 runs use a separate frozen checkout at
+`1e2bb45a91bfbd07487a6e96f3420d4736b2589f`, so subsequent implementation cannot
+change their source midway through execution.
