@@ -1,271 +1,240 @@
-"""Provider build provenance and candidate-only CI dependency overrides."""
+"""Hebe consumes verified artifact subsets and exempts only its own candidate."""
 
 import hashlib
-import importlib.util
 import json
+import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from urllib.parse import unquote, urlparse
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location(
-    "prepare_ci_dependencies", ROOT / "scripts/prepare_ci_dependencies.py"
-)
-preparation = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(preparation)
-BUILD = {
-    "python": "3.13.18",
-    "uv": "0.13.7",
-    "setuptools": "84.2.1",
-    "source_date_epoch": 1700000000,
-    "pythonhashseed": 0,
-}
+FETCH = ROOT / "scripts/fetch_artifacts.py"
+MANIFEST = ROOT / "artifacts/combination.json"
+REGISTRY = ROOT / "artifacts/registry.json"
+SELECTED = {"alphacore", "alphacore-cli"}
 
 
-def git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+def fetch(bundle, output, *, manifest=MANIFEST):
+    return subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            str(FETCH),
+            "--manifest",
+            str(manifest),
+            "--registry",
+            str(REGISTRY),
+            "--bundle",
+            str(bundle),
+            "--output",
+            str(output),
+            "--packages",
+            ",".join(sorted(SELECTED)),
+            "--candidate",
+            "alphahebe",
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": ""},  # Offline preparation must not invoke Docker or Git.
+        timeout=30,
+    )
+
+
+def assert_refused(result, output):
+    assert result.returncode != 0, result.stdout
+    assert not (output / "constraints.txt").exists()
+    assert not (output / "receipt.json").exists()
+
+
+def test_missing_offline_bundle_cannot_produce_installation_constraints(tmp_path):
+    output = tmp_path / "output"
+    result = fetch(tmp_path / "absent", output)
+    assert_refused(result, output)
+    assert "Offline bundle is not a directory" in result.stderr
+
+
+def test_invalid_manifest_cannot_produce_installation_constraints(tmp_path):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"packages": {}}\n')
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    output = tmp_path / "output"
+    result = fetch(bundle, output, manifest=manifest)
+    assert_refused(result, output)
+    assert "Committed manifest hash mismatch" in result.stderr
 
 
 @pytest.fixture
-def repository(tmp_path):
-    root = tmp_path / "core"
-    root.mkdir()
-    git(root, "init", "-q")
-    git(root, "config", "user.email", "fixture@example.invalid")
-    git(root, "config", "user.name", "CI fixture")
-    git(root, "remote", "add", "origin", "https://example.invalid/private-reference")
-    (root / "content.txt").write_text("approved bytes")
-    git(root, "add", ".")
-    git(root, "commit", "-qm", "fixture")
-    return root
+def artifact_bundle():
+    value = os.environ.get("ALPHAHEBE_TEST_ARTIFACT_BUNDLE")
+    if not value:
+        pytest.skip("Set ALPHAHEBE_TEST_ARTIFACT_BUNDLE to an approved real wheel bundle")
+    path = Path(value).resolve()
+    assert path.is_dir(), path
+    return path
 
 
-def test_source_inputs_are_explicit_committed_files(repository, tmp_path):
-    preparation.checked_repository(repository, "AlphaCore")
-    assert preparation.committed_file(repository, repository / "content.txt") == b"approved bytes"
-    (repository / "content.txt").write_text("dirty working tree")
-    with pytest.raises(ValueError, match="committed Core file"):
-        preparation.committed_file(repository, repository / "content.txt")
-    with pytest.raises(ValueError):
-        preparation.committed_file(repository, tmp_path / "outside")
-    git(repository, "remote", "set-url", "origin", "https://example.invalid/foreign")
-    with pytest.raises(ValueError, match="canonical AlphaCore"):
-        preparation.checked_repository(repository, "AlphaCore")
+@pytest.fixture
+def providers(artifact_bundle, tmp_path):
+    output = tmp_path / "providers"
+    result = fetch(artifact_bundle, output)
+    assert result.returncode == 0, result.stdout + result.stderr
+    receipt = json.loads((output / "receipt.json").read_text())
+    assert receipt["status"] == "prepared"
+    assert receipt["transport"] == "offline"
+    assert receipt["candidate_override"] == "alphahebe"
+    assert set(receipt["selected_packages"]) == SELECTED
+    assert receipt["installation_executed"] is False
+    return output
 
 
-@pytest.mark.parametrize("wrong_hash", [False, True])
-def test_build_uses_exact_git_archive_and_deterministic_inputs(
-    repository, tmp_path, monkeypatch, wrong_hash
-):
-    revision = git(repository, "rev-parse", "HEAD")
-    (repository / "content.txt").write_text("uncommitted bytes must not be built")
-    package = {
-        "source": {"revision": revision, "subdirectory": "."},
-        "wheel_filename": "alphacore-0.1.0-py3-none-any.whl",
-        "sha256": "0" * 64 if wrong_hash else hashlib.sha256(b"approved bytes").hexdigest(),
+def constraints(output):
+    lines = (output / "constraints.txt").read_text().splitlines()
+    return dict(line.split(" @ ", 1) for line in lines if line and not line.startswith("#"))
+
+
+def test_real_bundle_subset_is_reusable_and_candidate_is_the_only_exemption(providers, tmp_path):
+    manifest = json.loads(MANIFEST.read_text())
+    assert json.loads((providers / "manifest.json").read_text()) == manifest
+    exported = constraints(providers)
+    assert set(exported) == set(manifest["packages"]) - {"alphahebe"}
+    assert {p.name for p in (providers / "wheels").glob("*.whl")} == {
+        manifest["packages"][name]["wheel_filename"] for name in SELECTED
     }
-    calls = []
-    real_run = subprocess.run
+    for name, reference in exported.items():
+        url = urlparse(reference)
+        assert url.scheme == "file"
+        path = Path(unquote(url.path))
+        assert path.is_absolute()
+        assert url.fragment == "sha256=" + manifest["packages"][name]["sha256"]
+        if name in SELECTED:
+            assert (
+                hashlib.sha256(path.read_bytes()).hexdigest()
+                == manifest["packages"][name]["sha256"]
+            )
+        else:
+            assert not path.exists()
+    second = tmp_path / "second"
+    result = fetch(providers, second)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert set(constraints(second)) == set(exported)
+    assert constraints(second) != exported  # URLs must bind the new destination.
+    assert (second / "receipt.json").is_file()
 
-    def run(command, **kwargs):
-        if command[0] != "/explicit/uv":
-            return real_run(command, **kwargs)
-        calls.append((command, kwargs))
-        source = Path(command[-1])
-        output = Path(command[command.index("--out-dir") + 1])
-        (output / package["wheel_filename"]).write_bytes((source / "content.txt").read_bytes())
-        return subprocess.CompletedProcess(command, 0, b"constructed builder output", b"")
 
-    monkeypatch.setattr(preparation.subprocess, "run", run)
-    monkeypatch.setenv("PYTHONPATH", "/foreign/import/path")
-    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1")
-    args = (
-        repository,
-        package,
-        tmp_path / "build",
-        Path("/explicit/python"),
-        Path("/explicit/uv"),
-        tmp_path / "cache",
-        BUILD,
+def test_real_selected_wheels_install_and_unselected_provider_is_refused(providers, tmp_path):
+    environment = tmp_path / "python"
+    subprocess.run([sys.executable, "-m", "venv", str(environment)], check=True, timeout=60)
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    pip = [
+        str(python),
+        "-I",
+        "-m",
+        "pip",
+        "--isolated",
+        "--disable-pip-version-check",
+        "install",
+        "--no-index",
+        "--no-deps",
+        "-c",
+        str(providers / "constraints.txt"),
+    ]
+    installed = subprocess.run(
+        [*pip, *sorted(SELECTED)], capture_output=True, text=True, timeout=60
     )
-    if wrong_hash:
-        with pytest.raises(ValueError, match="differs from the approved manifest"):
-            preparation.build_wheel(*args)
-    else:
-        result = preparation.build_wheel(*args)
-        assert result["wheel"].read_bytes() == b"approved bytes"
-        assert result["source"]["revision"] == revision
-        assert len(result["archive_sha256"]) == 64
-    command, options = calls.pop()
-    assert not calls
-    assert {"--offline", "--no-build-isolation", "--no-sources", "--wheel"} <= set(command)
-    assert command[command.index("--python") + 1] == "/explicit/python"
-    assert options["env"]["SOURCE_DATE_EPOCH"] == "1700000000"
-    assert options["env"]["PYTHONHASHSEED"] == "0"
-    assert "PYTHONPATH" not in options["env"]
-
-
-@pytest.mark.parametrize("mutation", [None, "plugin", "python", "setuptools", "uv", "system"])
-def test_builder_rejects_wrong_versions_and_external_plugins(monkeypatch, mutation):
-    actual = {
-        "python": "3.13.18",
-        "implementation": "cpython",
-        "isolated": True,
-        "packages": {"pip": "25.3", "setuptools": "84.2.1"},
-    }
-    if mutation == "plugin":
-        actual["packages"]["setuptools-scm"] = "9.0.0"
-    elif mutation == "python":
-        actual["python"] = "3.13.17"
-    elif mutation == "setuptools":
-        actual["packages"]["setuptools"] = "82.0.0"
-    elif mutation == "system":
-        actual["isolated"] = False
-
-    def output(command, **kwargs):
-        if command[-1] == "--version":
-            return "uv 0.13.6\n" if mutation == "uv" else "uv 0.13.7\n"
-        return json.dumps(actual)
-
-    monkeypatch.setattr(preparation.subprocess, "check_output", output)
-    if mutation is None:
-        assert preparation.check_builder(Path("python"), Path("uv"), BUILD) == actual
-    else:
-        with pytest.raises(ValueError):
-            preparation.check_builder(Path("python"), Path("uv"), BUILD)
-
-
-def test_prepare_overrides_only_candidate_and_never_builds_unselected_providers(
-    repository, tmp_path, monkeypatch
-):
-    revision = git(repository, "rev-parse", "HEAD")
-    names = {
-        "alphacore",
-        "alphacore-cli",
-        "alphacore-gui",
-        "alphaapollo",
-        "alphadiana",
-        "alphahebe",
-    }
-    manifest = {
-        "build": BUILD,
-        "packages": {name: {"source": {"revision": revision}} for name in names},
-    }
-    path = repository / "combination.json"
-    path.write_text(json.dumps(manifest))
-    git(repository, "add", ".")
-    git(repository, "commit", "-qm", "manifest fixture")
-    built = []
-    checked = []
-
-    def build(checkout, package, destination, *args):
-        built.append(destination.name)
-        destination.mkdir()
-        wheel = destination / (destination.name.replace("-", "_") + "-0.1.0-py3-none-any.whl")
-        wheel.write_bytes(b"constructed wheel")
-        return {"wheel": wheel, "wheel_sha256": "a" * 64}
-
-    def validate(manifest_path, wheelhouse, *, selected):
-        checked.append(selected)
-        assert len(list(wheelhouse.glob("*.whl"))) == 2
-        return manifest, {"selected_packages": sorted(selected), "full_combination": False}
-
-    def requirements(manifest, wheelhouse, *, selected):
-        lines = []
-        for name in sorted(names):
-            target = wheelhouse / (name if name in selected else ".not-selected/" + name)
-            lines.append(f"{name} @ {target.as_uri()}#sha256={'a' * 64}\n")
-        return "".join(lines)
-
-    monkeypatch.setattr(
-        preparation,
-        "load_combination_tool",
-        lambda _: SimpleNamespace(
-            read_manifest=lambda _: (manifest, "b" * 64),
-            validate=validate,
-            requirements=requirements,
-        ),
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    probe = subprocess.check_output(
+        [
+            str(python),
+            "-I",
+            "-c",
+            "import importlib.metadata as m,json; print(json.dumps({"
+            "d.metadata['Name']:d.version for d in m.distributions()}))",
+        ],
+        text=True,
+        timeout=15,
     )
-    monkeypatch.setattr(preparation, "check_builder", lambda *args: {"checked": True})
-    monkeypatch.setattr(preparation, "build_wheel", build)
-    wheelhouse = tmp_path / "wheels"
-    report = preparation.prepare(
-        repository, path, None, wheelhouse, Path("python"), Path("uv"), tmp_path / "cache"
+    packages = json.loads(probe)
+    manifest = json.loads(MANIFEST.read_text())
+    for name in SELECTED:
+        assert packages[name] == manifest["packages"][name]["version"]
+    assert not {"alphahebe", "alphadiana", "alphaapollo", "alphacore-gui"} & set(packages)
+    refused = subprocess.run([*pip, "alphadiana"], capture_output=True, text=True, timeout=30)
+    assert refused.returncode != 0
+    assert ".not-selected" in refused.stdout + refused.stderr
+    after = subprocess.check_output(
+        [str(python), "-I", "-c", "import importlib.metadata as m; print(m.version('alphacore'))"],
+        text=True,
+        timeout=15,
     )
-    assert built == ["alphacore", "alphacore-cli"]
-    assert checked == [{"alphacore", "alphacore-cli"}]
-    constraints = (wheelhouse / "constraints.txt").read_text()
-    assert "alphahebe @ " not in constraints
-    for name in ("alphadiana", "alphaapollo", "alphacore-gui"):
-        assert f".not-selected/{name}#" in constraints
-    assert len(constraints.splitlines()) == 5
-    assert report["candidate_override"] == "alphahebe"
-    assert json.loads((wheelhouse / "prepared.json").read_text()) == report
-    with pytest.raises(FileExistsError):
-        preparation.prepare(
-            repository, path, None, wheelhouse, Path("python"), Path("uv"), tmp_path / "cache"
-        )
+    assert after.strip() == packages["alphacore"]
 
 
-@pytest.mark.parametrize("invalid", ["source_commit", "diana_pin"])
-def test_unavailable_or_wrong_source_fails_before_build_output(
-    repository, tmp_path, monkeypatch, invalid
-):
-    revision = git(repository, "rev-parse", "HEAD")
-    manifest = {
-        "build": BUILD,
-        "packages": {
-            "alphacore": {
-                "source": {"revision": "0" * 40 if invalid == "source_commit" else revision}
-            },
-            "alphacore-cli": {"source": {"revision": revision}},
-            "alphadiana": {"source": {"revision": "0" * 40}},
-        },
-    }
-    path = repository / "combination.json"
-    path.write_text(json.dumps(manifest))
-    git(repository, "add", ".")
-    git(repository, "commit", "-qm", "invalid source fixture")
-    monkeypatch.setattr(
-        preparation,
-        "load_combination_tool",
-        lambda _: SimpleNamespace(
-            read_manifest=lambda _: (manifest, "b" * 64),
-        ),
-    )
-    monkeypatch.setattr(
-        preparation, "check_builder", lambda *args: pytest.fail("Source preflight must run first")
-    )
-    diana = None
-    if invalid == "diana_pin":
-        diana = tmp_path / "diana"
-        diana.mkdir()
-        git(diana, "init", "-q")
-        git(diana, "remote", "add", "origin", "https://example.invalid/private-reference")
-    wheelhouse = tmp_path / "wheels"
-    with pytest.raises((ValueError, subprocess.CalledProcessError)):
-        preparation.prepare(
-            repository, path, diana, wheelhouse, Path("python"), Path("uv"), tmp_path / "cache"
-        )
-    assert not wheelhouse.exists()
+def test_changed_wheel_is_refused_before_constraints_are_exposed(artifact_bundle, tmp_path):
+    bundle = tmp_path / "tampered"
+    bundle.mkdir()
+    for name in ("manifest.json", "package_combination.py"):
+        shutil.copyfile(artifact_bundle / name, bundle / name)
+    (bundle / "wheels").mkdir()
+    manifest = json.loads(MANIFEST.read_text())
+    for name in SELECTED:
+        filename = manifest["packages"][name]["wheel_filename"]
+        shutil.copyfile(artifact_bundle / "wheels" / filename, bundle / "wheels" / filename)
+    wheel = bundle / "wheels" / manifest["packages"]["alphacore"]["wheel_filename"]
+    with wheel.open("ab") as stream:
+        stream.write(b"unapproved bytes")
+    output = tmp_path / "output"
+    result = fetch(bundle, output)
+    assert_refused(result, output)
+    assert "alphacore: wheel hash mismatch" in result.stderr
 
 
-def test_workflow_preserves_job_scope_and_has_no_first_party_submodule_setup():
+def test_workflow_preserves_test_scopes_and_uses_only_artifact_access():
     text = (ROOT / ".github/workflows/ci.yml").read_text()
     workflow = yaml.safe_load(text)
-    assert set(workflow["jobs"]) == {"core", "pi-runtime", "diana-integration", "optional-methods"}
+    assert workflow["permissions"] == {"contents": "read", "packages": "read"}
+    expected = {
+        "core": "tests/alphahebe tests/integrations/test_openai.py "
+        "tests/integrations/test_configuration_search.py",
+        "pi-runtime": "tests/integrations/pi tests/alphahebe/skills",
+        "diana-integration": "python -m pytest tests -q -rs",
+        "optional-methods": "tests/alphahebe/methods tests/alphahebe/optimizer "
+        "tests/alphahebe/control tests/integrations/adamast",
+    }
+    assert set(workflow["jobs"]) == set(expected)
     assert workflow["jobs"]["core"]["strategy"]["matrix"]["python"] == ["3.10", "3.12", "3.13"]
     assert "submodule update" not in text
-    for job, value in workflow["jobs"].items():
-        repositories = [step.get("with", {}).get("repository") for step in value["steps"]]
-        assert repositories.count("release-owner/AlphaCore") == 1
-        assert repositories.count("release-owner/AlphaDiana") == (job == "diana-integration")
-        assert not any(repository and "AlphaApollo" in repository for repository in repositories)
-        installers = [
-            step["run"] for step in value["steps"] if "run" in step and "-e '.[" in step["run"]
-        ]
+    assert "READ_TOKEN" not in text
+    assert "prepare_ci_dependencies" not in text
+    for name, job in workflow["jobs"].items():
+        steps = job["steps"]
+        repositories = [step.get("with", {}).get("repository") for step in steps]
+        assert not any(repo and "release-owner/Alpha" in repo for repo in repositories)
+        commands = "\n".join(step.get("run", "") for step in steps)
+        assert expected[name] in commands
+        fetches = [step for step in steps if "scripts/fetch_artifacts.py" in step.get("run", "")]
+        assert len(fetches) == 1
+        step = fetches[0]
+        assert step["env"]["GHCR_TOKEN"] == "${{ github.token }}"
+        assert "--candidate alphahebe" in step["run"]
+        selected = "alphacore,alphacore-cli" + (
+            ",alphadiana" if name == "diana-integration" else ""
+        )
+        assert f"--packages {selected} --candidate" in step["run"]
+        assert "trap 'rm -rf \"$DOCKER_CONFIG\"' EXIT" in step["run"]
+        assert "--password-stdin" in step["run"]
+        assert "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=" in step["run"]
+        installers = [step["run"] for step in steps if "-e '.[" in step.get("run", "")]
         assert len(installers) == 1
         assert '-c "$RUNNER_TEMP/alpha-providers/constraints.txt"' in installers[0]
+    diana = "\n".join(
+        step.get("run", "") for step in workflow["jobs"]["diana-integration"]["steps"]
+    )
+    assert "verify_runtime()['installation'] == 'wheel'" in diana
+    assert "assert importlib.util.find_spec('alphaapollo') is None" in diana
