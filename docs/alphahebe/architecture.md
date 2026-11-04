@@ -149,7 +149,7 @@ kept as compatibility aliases:
 | `PromptPatch.operator` | `PromptPatch.method_id` |
 | `AlphaHebeConfig.run_config` | `AlphaHebeConfig.search.run_config` |
 | `alphahebe.integration` | `alphahebe.integrations.contracts` |
-| `alphahebe.structured` | `alphahebe.integrations.structured` |
+| `alphahebe.structured` | `alphahebe.artifacts.structured` |
 | `alphahebe.source` | `alphahebe.integrations.source` |
 | `alphahebe.lifecycle` | `alphahebe.runs.records` |
 | `alphahebe.repository` | `alphahebe.runs.repository` |

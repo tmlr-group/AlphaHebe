@@ -1,0 +1,234 @@
+# Issue 69 baseline and execution ledger
+
+This is the implementation ledger for [Hebe #69](https://example.invalid/private-reference).
+The [shared coordination register](https://example.invalid/private-reference)
+owns cross-repository ordering and offline candidate qualification. The initial
+[contracts](../architecture/issue-69-contracts.md) distinguish existing behavior
+from the work still required. No stage is complete merely because this ledger exists.
+
+## Frozen source and package baseline
+
+The isolated implementation branch starts at
+`73004115955d4d0a4f2658f9645e46715564100f`. The original checkout is not an execution
+dependency; its preserved, untracked `alphadiana/` directory is neither removed nor
+imported. Only the external `third_party/verl` gitlink remains part of the project.
+The shared development bundle remains pinned to
+`5a7bf834463a7199ec4219a0bcae116c4c1101a6`. Hebe has not adopted Apollo's governance
+policy; local `AGENTS.md` supplies the validation rules.
+
+| Input | Frozen identity |
+| --- | --- |
+| Core main inspected | `b39f0292ee856bc3b6271a20bd077606386066cc` |
+| Apollo main inspected | `2ceca8e2ce64db943518c937cc22ac49afd6cc4f` |
+| Diana main inspected | `5f3ff1f55ece2e3dbe7d0118d8781bf63a129f8b` |
+| Hebe runtime Git tree | `cb853f09e4fcda7f05e76f09c3e059698e90133d` |
+| Hebe tests Git tree | `8f3537f232d38b4b61f9535957b6781fa610ac94` (225 tracked test-area files) |
+| Approved combination | `626-training-cleanup`, manifest SHA-256 `a67fcf52841dfbb8152ad0b5e12c8624c418275676133bce5c81de7fae812696` |
+| Diana runtime pin | `2c42d73e506dcd10337fcf8c4ce90658f27c4720` |
+| Diana trusted anchor SHA-256 | `e81bebc148f9e8e20e27959370591814d685450daa7ff0ef911041c30a627ed7` |
+| verl source pin | `1876b06d0a3e4e71e06230be10af14492ca8a75b` |
+| Pi SDK / lock | `@earendil-works/pi-coding-agent` 0.85.1; lock SHA-256 `de3c2e759f55252b98986f4dadb25378ee001fb8a3a6839160a3fe3446a21ec7` |
+
+The runtime and test trees equal the earlier full-suite candidate
+`5767a78731283504f1c182db94b3b17610f35600`; later publisher/tooling changes are not
+relabelled as having run in that suite. Historical results were 3.10: 3025 passed,
+162 skipped; 3.13: 2922 passed, 180 skipped. Separate optional-profile checks
+passed 84 and 86 respectively. These are historical profile results, not a new
+issue-69 full baseline or native acceptance. Preserve the previous exact wheels,
+compatible state snapshots and the original failure/skip records for rollback.
+
+## Observed local checks
+
+On 2026-11-04, the clean baseline above passed **193 tests, zero skips** in the
+existing read-only Python 3.13 dependency profile. The check asserted that Hebe
+loaded from the isolated source tree and disabled bytecode and pytest cache writes.
+It covered the following exact selection:
+
+```sh
+python -B -m pytest -q -ra -p no:cacheprovider \
+  tests/alphahebe/runs/test_repository.py \
+  tests/alphahebe/improver/test_contracts.py \
+  tests/alphahebe/improver/test_dispatch_recovery.py \
+  tests/alphahebe/search/model/test_sampling.py \
+  tests/integrations/verl/test_owned_provenance.py
+```
+
+The actual wrapper also asserted the import origin before calling `pytest.main`.
+Its source fingerprint was
+`e8e51cbdd26d1eee09fa1bb09910c982ce7a2ea6586d8fbf9b1a1555b2732dae` and remained unchanged.
+The retained task receipt is `hebe-69/20261104T102448732611Z-s1-pure-contract-baseline`
+(receipt SHA-256 `bbc67bfed8deff41fce227db009ffde6fbb8c87b30200d679d537c5d3ad92f4f`).
+This proves repository, campaign, sampling and constructed source-admission
+contracts only; it does not execute a trainer, real model, capture producer or service.
+
+## Reproducible validation matrix
+
+Fresh task environments must reproduce the ordinary dependency versions/sources
+of the approved 3.10 and 3.13 profiles, install exact provider wheels, and bind
+editable Hebe only to this worktree. Inspect distributions, import origins,
+RECORDs, provider bytes and Diana trust before and after a run. Preserve historical
+environments. Installed-wheel acceptance uses a separate fresh environment outside
+all source trees; editable source tests do not substitute for it.
+
+| Check | Command or scope | Scheduling / present status |
+| --- | --- | --- |
+| Full source baseline, each Python | `python -m pytest tests -q -ra -p no:cacheprovider --junitxml <new-output>/full.xml` | Frozen `1e2bb45` passed: 3.10 3025/162 skips; 3.13 2922/180 skips; later implementation is outside this baseline |
+| Static | `ruff check alphahebe tests examples scripts`; `ruff format --check alphahebe tests examples scripts` | Bounded; run on each frozen implementation slice |
+| Optional Pi/AFlow/resource delta | Existing `tests/integrations/pi`, skills and official-AFlow cases with exact SDK/Node/checkout inputs; two YAML comparison cases on 3.13 | Separate named profile, not silently folded into full results |
+| Base independence | Exact Core + Hebe wheels, selected ordinary dependencies, blocked Apollo/Diana imports in actual worker | Required before standalone claims |
+| Public training admission | Owned provenance, direct SFT/DPO entries, config-only imports and Core forwarding contracts | CPU contract proof; GPU backend still pending |
+| Numeric local | Profile in the contracts document; actual local Pi tool protocol and objective execution | Bounded tool-protocol preflight passed; fixed/adaptive optimization acceptance remains pending |
+| Linux/NVIDIA | Tiny standalone SFT, then affected algorithms/native/distributed matrix | S10 only; no server/GPU execution in the Mac stages |
+
+For offline artifact-consumer tests set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to the
+verified approved bundle. Optional Pi/AFlow variables must name the measured
+inputs explicitly; leave unrequested native/paid opt-ins disabled. Inspect every
+skip and distinguish unsupported platform, missing optional dependency and
+unexecuted opt-in. No blanket exclusion of migrated training tests is permitted.
+
+## Migration and consumer inventory
+
+| Current owner | Required destination / boundary | Acceptance before removing old use |
+| --- | --- | --- |
+| `improver/tools.py`, `fixtures.py` | Real durable job adapter over `runs/`; campaign accounting stays campaign-owned | Restart/concurrent/ambiguous dispatch with actual fixed execution; fixture outcomes are insufficient |
+| `integrations/diana/provenance.py` | Generic Hebe/Core identity in a provider-neutral owner; Diana verification stays optional | Preserve measured executable resources and historical Diana shape; backend admission without unrelated evaluation metadata |
+| `integrations/verl`, `integrations/megatron` | Training semantics in `model_opt_methods`, execution in selected `backends` | Existing losses/config/source admission/export contracts and actual affected platform checks |
+| `pipeline`, `improver` | Fixed/adaptive `workflows` sharing the same job owner | No duplicated execution or budget state; unsupported continuation still refused |
+| `integrations/diana` | Evaluation/capture consumer, explicit provider identity | Public capture producer before consumer switch; protected projection and training batch policy remain distinct |
+| `integrations/apollo/runtime.py` | Sole Apollo native API import boundary | Preserve v1, injected-resource ownership and native episode behavior |
+| Core CLI training/config/converter imports | Coordinated public client migration | Installed old/new entry/config checks before any used facade disappears |
+| Apollo learning forwarders | Coordinated canonical Hebe owners | Exact object/public export identity and algorithm consumer checks |
+| Examples/configs/tests/docs | Target issue-69 layout, moved with their callers/resources | Discovery, installed resources and representative entry points; no empty organizational packages |
+
+## Stage ledger
+
+| Stage | Status | Next exit evidence |
+| --- | --- | --- |
+| S1 baseline/inventory | Active | Fresh full profiles and remaining consumer/profile inventory |
+| S2 contracts/profiles | Active | Agreed contracts, executable failure fixtures and measured local prerequisites |
+| S3 shared mechanisms/identity | Active | Provider-neutral identity focused checks passed; needed Core contracts and installed consumers remain |
+| S4 methods/backends/real job adapter | Active | Durable job records focused checks passed; actual fixed child adapter and local execution remain |
+| S5 fixed/adaptive workflows | Planned | Real runtime chooses from actual adapter evidence |
+| S6 optional integrations | Planned | Producer-first capture/native handoff and declared platform evidence |
+| S7 service/application callers | Planned | Thin facade over existing authoritative job records |
+| S8 whole-repository packaging | Planned | Mapped tree, installed resources, navigation and consumer compatibility |
+| S9 Mac acceptance | Planned | Full applicable checks and actual selected local profile |
+| S10 Linux/NVIDIA/final combination | Planned | Changed weights, fresh reload and remaining required native/distributed evidence |
+
+Issue closure requires every accepted exit. Mac completion, server handoff readiness
+and completed server acceptance are separate states. Hosted registry/access remains
+deferred under the offline delivery decision, without changing CI or inventing a pass.
+
+## First provider-neutral identity slice
+
+`runs.provenance` now owns the unchanged executable-resource hashing algorithm
+and the Hebe/Core/PyYAML implementation identity. Native training reads that
+identity directly; it no longer imports Diana's integration or queries evaluation
+dependency metadata. Diana's existing public helper adds its original five
+dependency versions to the generic measurement. Its trusted package verification,
+pin, anchor and worker checks are unchanged.
+
+Focused source checks passed 26 cases on Python 3.13 and 50 on Python 3.10
+(the latter includes native training admission fixtures). Ruff and format checks
+passed on all five changed Python files. A separate read-only review found no
+blocking issue. The cold subprocess regression rejects optional-provider imports
+and optional metadata queries; resource-mutation and direct-entry admission cases
+remain active. These are source contract checks, not installed-worker or GPU proof.
+
+Retained runner receipts are `hebe-69/20261104T104346162976Z-neutral-provenance-py313`
+and `hebe-69/20261104T104407018291Z-neutral-provenance-py310`; both bind unchanged
+source fingerprint `87d1a6e104ba3ed9a40d8f5cc4c84cf238754e77947d85348fa6aa9e99791b0c`.
+The new code produces a new implementation binding. Existing records are not
+rewritten, and this change does not authorize continuation across a historical
+identity mismatch. Fresh full S1 runs use a separate frozen checkout at
+`1e2bb45a91bfbd07487a6e96f3420d4736b2589f`, so subsequent implementation cannot
+change their source midway through execution.
+
+## Durable job storage foundation
+
+`JobRecord` and `JobReservation` now belong to `runs`, alongside additive
+`alphahebe.job.v1` metadata in the existing `RunRepository` SQLite database.
+Reservation, dispatch-owner recording, cancellation intent, uncertainty and one
+terminal receipt share its transaction/event authority. Existing run/artifact
+rows are preserved. There is no import from `runs` into `improver`, no second
+status database and no whole job represented as a `TrialExecution`.
+
+Only the caller that receives a newly created reservation may attempt its initial
+dispatch. Reopening a pending or uncertain record never creates another permit.
+The API is cooperative local authority, not an authentication capability: the
+execution adapter must verify its owned child and validate controller receipts.
+A terminal record requires an explicit receipt and confirmed owned cleanup;
+neither a cancellation request nor an available lease supplies that confirmation.
+
+All run-repository tests passed on Python 3.13 (142 cases), and the same tests plus
+the existing campaign dispatch/recovery file passed on Python 3.10 (157 cases).
+The new fixtures exercise concurrent independent SQLite connections, old-table
+migration, request/owner/implementation conflicts, failed reservation/receipt
+transactions, immutable completion on restart and cold import boundaries.
+Ruff and format passed; a separate read-only review found no blocking issue.
+These fixtures do not execute the planned real subprocess adapter or model.
+
+Retained runner receipts are `hebe-69/20261104T105104745679Z-durable-job-records-py313`
+and `hebe-69/20261104T105148150833Z-durable-job-records-py310`, both with unchanged
+source fingerprint `0e95341b9d6e9a981c80cb668ff64067fd88d82331d404cf0a1baba2c2782571`.
+The worker dispatch, actual controller result projection, cancellation of nested
+processes and crash/reconciliation witnesses remain required before S4/S5 exit.
+
+## Provider-neutral configuration artifacts
+
+`artifacts.configuration` and `artifacts.structured` now own generic named
+configuration serialization, allowlisted mutation and repository lineage. The
+numeric example uses this owner directly. The Diana adapter specializes the
+generic implementation while retaining `alphadiana.agent-config.v1`, its typed
+`ExperimentConfig` projection, native model/runtime guard and original proposal
+instructions. New standalone payloads use `alphahebe.configuration.v1`; neither
+codec silently accepts or relabels the other's historical payloads. The documented
+`integrations.structured` import remains an exact-object export of the canonical
+owner, including lookup of a trusted pickle produced by the frozen baseline.
+Internal callers use the new owner; there is no second implementation.
+
+Focused checks passed **109 tests and seven explicitly unexecuted Podman/native
+opt-ins on each Python version**. The cold numeric subprocess blocks Diana,
+Apollo and trainer imports and executes the actual objective at the initial
+configuration. It is not an installed-package absence test or a model-driven
+optimization. The first run retained one stale test assertion expecting the
+Diana codec after its test consumer moved to the neutral owner; the corrected
+expectation and distinct-identity regression passed. Ruff and format passed on
+all 542 Python files. An initial static launcher could not find `ruff` on PATH;
+the recorded retry used the task interpreter's explicit module, without changing
+dependencies.
+
+Final source receipts are `hebe-69/20261104T112504834662Z-neutral-configuration-compat-py313`,
+`hebe-69/20261104T112652743216Z-neutral-configuration-compat-py310` and
+`hebe-69/20261104T112734804255Z-neutral-configuration-compat-static`, with unchanged
+fingerprint `922f66a1b3ddeb857d11d95775db96c2fa8ab948132a41124c1239d232de354f`.
+
+## Actual baseline and local-model prerequisite
+
+The separate frozen `1e2bb45` source completed both fresh full profiles:
+Python 3.10 **3025 passed / 162 skipped** and Python 3.13 **2922 passed / 180 skipped**.
+The differing optional inventories, complete JUnit records and provider/original
+environment equality are retained in `hebe-69/baseline/hebe-full-310/report.json`
+and `hebe-69/baseline/hebe-full-313/report.json`. These runs do not cover the later
+provenance, job-record or configuration implementation slices.
+
+The local tool-protocol prerequisite passed in 2.489 seconds at
+`hebe-69/numeric-tool-preflight-host-4/report.json`: the pinned model actually
+called `measure_numeric(x=2)` and consumed its returned objective. Its owned
+server exited. This uses the declared model/server hashes, Pi 0.85.1 and measured
+Node 24.22.1, temperature zero, top-p one, seed zero, at most three requests,
+128 output tokens per request, 30 seconds per request and 120 seconds per session.
+The server and Pi both declare an 8192-token context. It proves this small tool
+protocol only, not standalone installed execution, search quality or adaptive
+workflow completion.
+
+All earlier attempts remain evidence: host-1 refused an incorrectly transcribed
+model hash before launch; host-2 refused the SDK's `max_completion_tokens` payload
+at the task gate before generation; host-3 generated one token and stopped at
+length. The pinned SDK reserves 4096 context tokens, so the original 4096-context
+profile left one output token regardless of an explicit 128-token option. An
+actual model-runtime/SDK serializer witness intercepted four requests before
+transport: both 4096 cases serialized one token and both 8192 cases serialized
+128, with zero fetch calls. The new profile changed both context declarations;
+it did not override the SDK safety clamp or loosen any completion predicate.
+That diagnosis is `hebe-69/numeric-context-budget-offline/report.json`.

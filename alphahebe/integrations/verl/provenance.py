@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 
-from alphahebe.integrations.diana.provenance import implementation_identity
+from alphahebe.runs.provenance import implementation_identity
 
 
 def preflight_training(algorithm: str, *, lora: bool = False) -> None:
