@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import alphahebe
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.capture import native_capture_type
 from alphahebe.integrations.diana.sampling import project_training_batch
@@ -16,7 +17,7 @@ from alphahebe.search.model.sampling import SamplingPlan, TokenTurn
 
 
 def test_capture_import_is_cold_and_missing_provider_refuses(tmp_path):
-    root = str(Path(__file__).resolve().parents[3])
+    root = str(Path(alphahebe.__file__).resolve().parent.parent)
     code = f"""
 import importlib.abc
 import sys
