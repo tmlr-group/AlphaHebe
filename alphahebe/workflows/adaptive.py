@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from alphahebe.improver.contracts import (
+from alphahebe.control.improvement.contracts import (
     ImprovementJob,
     ImprovementPlan,
     JobUsage,

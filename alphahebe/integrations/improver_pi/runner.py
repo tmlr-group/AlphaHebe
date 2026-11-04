@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
-from alphahebe.improver.session import ToolClient, TurnResult
+from alphahebe.search.decision import ToolClient, TurnResult
 
 _TEMPLATE = Path(__file__).with_name("extension_template.ts")
 # The per-turn instructions in alphahebe.improver.session are the single

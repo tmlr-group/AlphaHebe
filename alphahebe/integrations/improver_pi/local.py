@@ -11,11 +11,11 @@ from pathlib import Path
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.improver.session import ToolClient, TurnResult
 from alphahebe.integrations.improver_pi.runner import SYSTEM_PROMPT
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.optimizer.contracts import OptimizerTool
 from alphahebe.runs.search_journal import SearchJournal
+from alphahebe.search.decision import ToolClient, TurnResult
 
 
 def _schema(properties=None, required=()):
