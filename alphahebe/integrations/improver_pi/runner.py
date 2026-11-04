@@ -15,6 +15,7 @@ import tempfile
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from alphahebe.search.decision import ToolClient, TurnResult
 
@@ -38,8 +39,9 @@ class PiPodmanRuntime:
 
     ``image`` must be the immutable sha256 ID of the Diana native-harness
     image (``ALPHADIANA_NATIVE_IMAGE``). ``api_base`` and ``tool_base_url``
-    must already be container-reachable host-loopback URLs (10.0.2.2 with
-    slirp4netns ``allow_host_loopback``).
+    must already be container-reachable URLs for the selected network. An
+    omitted network uses Diana's public server-version-aware isolated loopback
+    selection at execution. Explicit networks and endpoints are never changed.
     """
 
     def __init__(
@@ -53,13 +55,12 @@ class PiPodmanRuntime:
         timeout: float = 900.0,
         max_tokens: int = 4096,
         system_prompt: str = SYSTEM_PROMPT,
-        network: str = "slirp4netns:allow_host_loopback=true",
+        network: str | None = None,
         api_key: str = "keyless",
     ) -> None:
-        # "host" is the fallback for hosts whose firewall rejects slirp4netns
-        # host-loopback traffic; the extension still blocks every non-improver
-        # tool, but the container then shares the host network namespace —
-        # record it as an isolation deviation when used.
+        # "host" is only an explicit caller choice, never an automatic fallback.
+        # It shares the host namespace and must be recorded as an isolation
+        # deviation by the application selecting it.
         from alphahebe.integrations.diana.native import native_harness
 
         self._request_config = {
@@ -88,6 +89,7 @@ class PiPodmanRuntime:
         runtime = PodmanCLI()
         if not runtime.rootless():
             raise PiRuntimeError("the improver Pi session requires rootless Podman")
+        network = runtime.host_loopback_network() if self._network is None else self._network
         with tempfile.TemporaryDirectory(prefix="hebe-improver-pi-") as directory:
             root = Path(directory)
             root.chmod(0o755)
@@ -127,7 +129,7 @@ class PiPodmanRuntime:
                     command=["/opt/runtime/bin/python", "/opt/bridge.py"],
                     user="1000:1000",
                     workdir="/work",
-                    network=self._network,
+                    network=network,
                     volumes=[f"{candidate.resolve()}:/candidate:ro"],
                     env={"HOME": "/tmp/home", "PYTHONDONTWRITEBYTECODE": "1"},
                     extra_args=[
@@ -174,7 +176,28 @@ class PiPodmanRuntime:
         return TurnResult(final_text=answer)
 
 
-def container_loopback_url(host_url: str) -> str:
-    """Rewrite a host loopback URL to the slirp4netns host gateway address."""
+def container_loopback_url(
+    host_url: str, *, network: str = "slirp4netns:allow_host_loopback=true"
+) -> str:
+    """Map an explicit HTTP loopback endpoint for one declared network.
 
-    return re.sub(r"^http://127\.0\.0\.1:", "http://10.0.2.2:", host_url)
+    The historical no-keyword call retains its slirp gateway. Pasta uses
+    Podman's host alias. Explicit host/custom networks and non-loopback URLs
+    remain caller-owned and unchanged; this function selects no network.
+    """
+    gateway = {
+        "slirp4netns:allow_host_loopback=true": "10.0.2.2",
+        "pasta": "host.containers.internal",
+    }.get(network)
+    if gateway is None:
+        return host_url
+    url = urlsplit(host_url)
+    if (
+        url.scheme != "http"
+        or url.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or url.username is not None
+        or url.password is not None
+    ):
+        return host_url
+    authority = gateway + (f":{url.port}" if url.port is not None else "")
+    return urlunsplit(url._replace(netloc=authority))
