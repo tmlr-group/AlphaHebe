@@ -6,27 +6,20 @@ import hashlib
 import importlib
 import importlib.util
 import json
-import platform
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 
-from alphacore.identity import component_identity, measure_package
+from alphacore.identity import measure_package
+
+from alphahebe.runs.provenance import core_identity as _core_identity
+from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
 
 
 def _digest(value: dict) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-
-
-def _core_identity() -> dict:
-    measured = component_identity()
-    return {
-        "package": measured["component"],
-        "version": measured["version"],
-        "code_digest": measured["package_sha256"],
-    }
 
 
 def plugin_identity(imports: tuple[str, ...]) -> dict[str, str]:
@@ -55,26 +48,9 @@ def plugin_identity(imports: tuple[str, ...]) -> dict[str, str]:
 
 
 def implementation_identity() -> dict:
-    """Fingerprint installed result-affecting code, including editable changes."""
-    root = Path(__file__).resolve().parents[2]
-    digest = hashlib.sha256()
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root)
-        if "node_modules" in relative.parts:
-            continue
-        executable_resource = (
-            path.suffix in {".py", ".json", ".yaml", ".yml", ".mjs", ".ts", ".c", ".Dockerfile"}
-            or path.name == "SKILL.md"
-        )
-        if executable_resource and path.is_file():
-            digest.update(str(path.relative_to(root)).encode() + b"\0")
-            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    """Preserve the evaluation identity, including its selected dependencies."""
     return {
-        "package": "alphahebe",
-        "version": version("alphahebe"),
-        "code_digest": digest.hexdigest(),
-        "core": _core_identity(),
-        "python": platform.python_version(),
+        **hebe_implementation_identity(),
         "dependencies": {
             name: version(name) for name in ("openai", "httpx", "datasets", "scipy", "pyyaml")
         },
