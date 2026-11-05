@@ -912,3 +912,35 @@ actually imported package, preserving installed-harness isolation. Its 15 tests
 passed on both interpreters; independent review accepted the exact two-line delta
 in `s6-capture-import-origin-independent-review.json` (SHA-256
 `29f9a7ec76af381850b649839f9c9a336a4843abe3f4cdb513c9b5761145fa4d`).
+
+### Offline-only CI transport correction
+
+The server-delivery audit found that the existing consumer workflow still logged
+into GHCR automatically and that the artifact workflow published on main pushes.
+Consumer jobs now require an explicitly staged absolute offline bundle path and
+use the existing hash-bound `--bundle` verifier without registry authentication
+or fallback. All four jobs, Python matrix entries, package selections, candidate
+exemption, install constraints and test commands remain present. Missing inputs
+fail preparation. Registry publication is an optional manual opt-in, defaulting
+to false, consistent with the other provider repositories.
+
+The hosted `ubuntu-latest` jobs still need an approved per-job staging mechanism;
+an operator-local path or repository variable does not supply their files. No
+hosted CI success is claimed. The historical artifact manifest and Diana trust
+anchor are unchanged, and no current candidate is relabeled as Linux-qualified.
+
+Focused local verification passed **11 tests, zero skips on each Python 3.10 and
+3.13**. Actual workflow shell steps refused empty, relative and absent bundles
+before commands ran; the valid step fetched the real historical approved wheels
+with only Python on PATH. Existing tests also exercised fresh constrained wheel
+installation, unselected-provider refusal and wheel tampering. These transport
+results do not qualify the new runtime combination or live Linux/model flows.
+Full Ruff lint passed. The changed test file passes formatting; full formatting
+reports one pre-existing unchanged assertion layout in
+`tests/alphahebe/improver/test_local_pi.py`. The product suite was not rerun for
+this workflow/documentation-only correction. XML/log evidence is retained as
+`server-s10/20261105-a100-02/hebe-offline-ci-{310,313}`.
+
+The subsequent formatting-only follow-up normalizes that existing assertion with
+the pinned Ruff 0.15.6 formatter, without changing behavior. Full Ruff lint and
+format checks now pass; no known formatting failure remains in this delivery.
