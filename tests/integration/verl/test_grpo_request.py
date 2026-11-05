@@ -5,7 +5,7 @@ from dataclasses import asdict
 import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.verl.grpo import run_request
+from alphahebe.backends.verl.grpo import run_request
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -215,7 +215,7 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     pytest.importorskip("verl")
     from alphahebe.integrations.diana.execution import EvaluationEnvelope
     from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-    from alphahebe.integrations.verl.diana_collector import DianaCollector
+    from alphahebe.integrations.diana.training.collector import DianaCollector
 
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "exact_match"})
     harness = ModelHarnessConfig("hebe_opencode", imports=("declared_plugin",))
@@ -238,9 +238,9 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
     from types import SimpleNamespace
     from unittest.mock import Mock
 
+    from alphahebe.backends.verl import diana_collector as module
     from alphahebe.integrations.diana.artifacts import canonical_bytes
     from alphahebe.integrations.diana.execution import EvaluationEnvelope
-    from alphahebe.integrations.verl import diana_collector as module
 
     configuration = {
         "benchmark_name": "evox_problems",

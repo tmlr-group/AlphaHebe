@@ -28,7 +28,7 @@ class DianaAgentConfigCodec(ConfigurationCodec):
 
     def load(self, source: object) -> dict:
         if not isinstance(source, (ArtifactPayload, str, Path, Mapping)):
-            from alphadiana.engine.config.experiment_config import ExperimentConfig
+            from alphadiana.workflows.config.experiment_config import ExperimentConfig
 
             if not isinstance(source, ExperimentConfig):
                 raise TypeError("Expected agent mapping, YAML/JSON path or ExperimentConfig")

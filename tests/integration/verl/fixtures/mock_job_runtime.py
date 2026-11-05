@@ -27,9 +27,9 @@ def main():
     sys.path.insert(0, str(source))
 
     from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
+    from alphahebe.backends.verl import grpo, job_worker, off_policy, sft
     from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
     from alphahebe.integrations.huggingface import capture_checkpoint
-    from alphahebe.integrations.verl import grpo, job_worker, off_policy, sft
     from alphahebe.model_opt_methods.sft.selection import SFTDataset
     from alphahebe.search.model.sampling import (
         SamplingPlan,

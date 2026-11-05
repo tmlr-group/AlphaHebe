@@ -5,7 +5,7 @@ and [provider integration](../docs/guides/integration.md). Ordinary optimization
 Diana evaluation require no AlphaApollo package. Diana is an optional installed
 provider; the separately configured Apollo-native training integration is optional.
 
-See the [canonical ownership and compatibility map](../docs/architecture/ownership.md),
+See the [canonical ownership map](../docs/architecture/ownership.md),
 [installation profiles](../INSTALL.md) and [test map](../tests/README.md) for the
 current source, installed-resource and acceptance boundaries.
 
@@ -42,9 +42,6 @@ current source, installed-resource and acceptance boundaries.
 - `workflows/improvement.py`, `campaign.py`: decision orchestration and actual
   numeric adaptive composition. `workflows/jobs.py` and `adaptive.py` use the
   existing run repository for durable owned jobs and measured outcomes.
-- `improver/`: explicit historical leaf aliases only; constructed fixtures live in
-  `examples/workflows/fixtures.py`, outside the product package;
-  canonical runtime ownership is control/workflows/search.
 - `integrations/codex_loopback.py`: OpenAI-compatible loopback serving
   GPT-5.6 (default reasoning effort xhigh) over the locally authenticated
   Codex account.
@@ -58,23 +55,22 @@ current source, installed-resource and acceptance boundaries.
 - `model_opt_methods/grpo/`: per-episode advantages and strict training-boundary evidence.
 - `backends/verl/`: optional SFT/DPO/GRPO execution, native trainer/data adapters,
   process jobs, HF rollout, checkpoint publication and pinned-source admission.
-  Historical `integrations/verl/` leaves remain exact aliases; the supported
-  `integrations.verl.configs` resource package is retained.
+  Runtime recipes live in `backends/verl/configs`, beside their owner.
 - `integrations/diana/training/`: the explicitly selected Diana collector and
   native/OpenCode sampling bridges. Their execution and scoring remain Diana-owned.
 - `backends/megatron/`: independent pretraining registries, model builders
-  and checkpoint converters. Historical `integrations.megatron` exports retain
-  exact class/registry identities and CLI forwarding. It has no verl or Apollo dependency.
+  and checkpoint converters. Old `integrations.megatron` exports are removed.
+  It has no verl or Apollo dependency.
 - `artifacts/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
 - `integrations/source.py`: revision-pinned, isolated source-tree mutation and export.
 - `text_opt_methods/`: concrete TextGrad, GEPA/ComBEE, SkillOpt, MetaHarness, and AFlow
-  algorithms. Supported `methods/` imports forward to these same objects.
+  algorithms. Old `methods/` imports are removed in 0.2.
 - `workflows/optimize_anything.py`: cross-artifact OptimizeAnything composition over
   a selected engine and the caller's trial authority.
 - `workflows/fixed/`: declarative fixed-pipeline configuration, composition and
-  execution. Historical `pipeline` leaves preserve exact module identity and CLI
-  forwarding; factory references keep their declared names and measured source bytes.
+  execution. Canonical factory references retain measured source bytes; removed
+  `pipeline` references fail rather than silently rebinding.
 - `_internal/bindings.py`: private callable resolution and source identity shared
   by fixed workflows and integration replay.
 - `integrations/pi/target_identity.py`: Pi target-model identity without importing
@@ -130,5 +126,5 @@ disposition, interface ownership and the validation boundary for model learning.
 
 Improvement plans, observations, serialization and budget admission live in
 `control.improvement`; `workflows.improvement` composes decision turns. Pi
-transports use the neutral `search.decision` protocol. Historical `improver`
-leaves preserve exact object identity while callers migrate to these owners.
+transports use the neutral `search.decision` protocol. Old `improver` modules are
+removed; current callers use these canonical owners.

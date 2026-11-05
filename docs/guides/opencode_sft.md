@@ -147,7 +147,7 @@ native captured calls for this smoke's token/turn counts, not those defaults.
 - `integrations/diana/vllm_server.py`: owned offline inference process and cleanup.
 - `integrations/diana/token_capture.py`: native token validation, tool-result
   linkage, bounded local HTTP transport and CLI SSE projection.
-- Existing `integrations/verl/sft_dataset.py`: response-only training rows.
+- Existing `backends/verl/sft_dataset.py`: response-only training rows.
 
 No upstream submodule changes or trainer-core dependencies are needed in the
 provider-neutral optimizer.

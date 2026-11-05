@@ -19,8 +19,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from alphadiana.benchmarks.evox.catalog import validate_native_task
-from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
 from alphadiana.harness.base import Agent, AgentResponse
+from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe._internal.deadline import Deadline

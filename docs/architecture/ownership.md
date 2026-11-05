@@ -5,30 +5,30 @@ search, control, evidence and run records, with external execution behind select
 integration/backend ports. Core provides mechanisms; Diana owns evaluation truth
 and native capture; Apollo owns its separately versioned native runtime.
 
-| Runtime owner | Responsibility | Supported compatibility surface |
+| Runtime owner | Responsibility | Boundary and migration |
 | --- | --- | --- |
-| `artifacts/` | Immutable material, bounded mutation and lineage | `integrations.structured` keeps exact exported objects |
+| `artifacts/` | Immutable material, bounded mutation and lineage | Structured materializers live in `artifacts.structured` |
 | `runs/` | Transactional histories, durable job reservations, receipts and read/reconciliation | Existing records remain readable; changed executable identities refuse continuation |
-| `control.improvement` | Plans, observation/capability schemas, admission and accounting | Exact `improver.contracts`, `serialization`, `tools` module aliases |
+| `control.improvement` | Plans, observation/capability schemas, admission and accounting | Canonical contract modules; old `improver` paths removed |
 | `search.decision` | Neutral runtime/tool/result protocols | Existing public objects remain identical |
-| `workflows.fixed` | Declarative recipe compilation and fixed execution | Exact `pipeline` leaf aliases and legacy command forwarding |
-| `workflows.improvement`, `campaign` | Adaptive decision orchestration and numeric composition | Exact `improver.session` alias |
+| `workflows.fixed` | Declarative recipe compilation and fixed execution | Canonical command `python -m alphahebe.workflows.fixed` |
+| `workflows.improvement`, `campaign` | Adaptive decision orchestration and numeric composition | Old `improver.session` removed |
 | `workflows.jobs`, `adaptive` | Real owned numeric job adapter and measured capability projection | No fabricated training continuation or second job database |
-| `text_opt_methods/` | Concrete TextGrad, GEPA/ComBEE, SkillOpt, Meta-Harness and AFlow algorithms | Existing `methods` paths resolve to the same implementations |
-| `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | Supported model-search/training leaves retain exact identity |
-| `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Historical integration leaves and `-m` forwards remain supported |
+| `text_opt_methods/` | Concrete TextGrad, GEPA/ComBEE, SkillOpt, Meta-Harness and AFlow algorithms | Old `methods` imports removed |
+| `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
+| `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Old framework integration trees and commands removed |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
 | `integrations.apollo` | Optional Apollo native API v1 consumer | Separate from Diana capture and evaluation |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `improvement_service.api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 
-The fixed callable helper in `_internal.bindings` recognizes only the eight
-explicitly relocated built-in source owners. It preserves declared references,
-source byte checks and arbitrary external factory lookup. A package move is not
+The callable helper in `_internal.bindings` resolves only declared module/file
+references, preserving source byte checks and arbitrary external factory lookup.
+It does not rewrite removed module references. A package move is not
 permission to resume a run bound to another implementation.
 
 Use explicit resource packages rather than deriving paths from an implementation
-module's `__file__`: verl recipes remain in `alphahebe.integrations.verl.configs`,
+module's `__file__`: verl recipes remain in `alphahebe.backends.verl.configs`,
 Apollo-native recipes in `alphahebe.integrations.apollo.on_policy.configs`, and
 Megatron converter resources in the declared canonical package. Pi bridge/lock,
 skills, Diana pin/anchor, native recipes and license files remain wheel data.
@@ -58,6 +58,7 @@ roles; shared development skills remain exact Core forwards. Existing external
 Tests are classified under `unit`, `contracts` and `integration`, with shared
 fixtures outside the product. Examples follow the same workflow/method/provider
 responsibilities. The [complete path inventory](../migrations/repository-layout.json)
-records every move and the intentionally retained historical public facades.
+records the preceding moves. The [0.2 migration](../migrations/canonical-only-0.2.md)
+removes the old public facades explicitly.
 Development stand-ins now live in `examples/workflows/fixtures.py`; no business
-implementation remains in the compatibility packages.
+compatibility packages remain in the product tree.

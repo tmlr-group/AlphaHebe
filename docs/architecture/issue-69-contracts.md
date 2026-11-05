@@ -198,6 +198,6 @@ Supported historical leaf imports resolve to the exact canonical module objects,
 including existing pickles and monkeypatch boundaries. Historical `-m` commands
 retain the same argv, signal handler and entry function. Internal subprocess
 selectors use the new backend owner. Hydra callers must use the explicit
-`alphahebe.integrations.verl.configs` resource package; deriving recipes from an
+`alphahebe.backends.verl.configs` resource package; deriving recipes from an
 implementation module's `__file__` is unsupported. All four YAML recipes and the
 reviewed Diana/verl pins remain unchanged by this slice.

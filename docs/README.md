@@ -19,3 +19,5 @@
 are the current navigation entries. A historical receipt is evidence only for
 its recorded source, dependencies and environment. Relocating it does not qualify
 the current combination or change its unresolved/deferred acceptance scope.
+
+The [0.2 canonical-only migration](migrations/canonical-only-0.2.md) documents removed Python/CLI paths and historical-record handling.

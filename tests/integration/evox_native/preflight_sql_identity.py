@@ -17,7 +17,7 @@ from alphadiana.benchmarks.evox.catalog import (
     _evaluate_original,
     validate_native_task,
 )
-from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
+from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
 

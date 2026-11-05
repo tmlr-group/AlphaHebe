@@ -56,7 +56,7 @@ even after checks pass. Weighted composite ranking is not a hard no-regression
 guarantee. This refactor retains these distinct semantics and record names.
 
 Shared infrastructure keeps its existing owners: task adapters and YAML
-composition in `pipeline/` and `integrations/`, immutable artifacts in
+composition in `workflows/fixed/` and `integrations/`, immutable artifacts in
 `artifacts/`, execution and protected promotion in `control/`, durable receipts,
 journals and locks in `runs/`, session recovery in `optimizer/recovery.py`, and
 provider-specific sessions in `integrations/pi/`. These services do not acquire

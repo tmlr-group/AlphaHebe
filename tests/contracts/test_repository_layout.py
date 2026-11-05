@@ -1,6 +1,5 @@
 """The complete source-distribution migration retains discoverable inputs and contracts."""
 
-import ast
 import json
 from pathlib import Path
 
@@ -22,17 +21,25 @@ def test_relocation_map_resolves_every_source_and_removes_abandoned_paths():
     assert (ROOT / "examples/workflows/fixtures.py").is_file()
 
 
-def test_legacy_owners_contain_only_the_explicit_public_compatibility_surface():
-    manifest = json.loads((ROOT / "docs/migrations/repository-layout.json").read_text())
-    retained = {entry["path"] for entry in manifest["retained_compatibility"]}
-    for owner in ("methods", "pipeline", "improver"):
-        for path in (ROOT / "alphahebe" / owner).rglob("*.py"):
-            assert path.relative_to(ROOT).as_posix() in retained
-            tree = ast.parse(path.read_text())
-            definitions = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
-            assert not definitions, path
-            functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
-            assert not functions or (path.name == "__main__.py" and len(functions) == 1)
+def test_removed_owners_are_not_present_or_aliased():
+    import importlib
+    import sys
+
+    retired = (
+        "methods",
+        "pipeline",
+        "improver",
+        "integrations.verl",
+        "integrations.megatron",
+        "search.model.selection",
+        "integrations.structured",
+    )
+    for owner in retired:
+        path = ROOT / "alphahebe" / owner.replace(".", "/")
+        assert not path.exists() and not path.with_suffix(".py").exists()
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module("alphahebe." + owner)
+        assert "alphahebe." + owner not in sys.modules
 
 
 @pytest.mark.parametrize("name,platform", [("mac", "darwin"), ("linux", "linux")])

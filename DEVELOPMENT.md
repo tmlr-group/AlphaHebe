@@ -7,7 +7,7 @@ receipts unchanged. The original untracked Diana checkout is preserved data,
 not a provider installation or source-search path.
 
 [The ownership map](docs/architecture/ownership.md) identifies runtime owners and
-supported compatibility/resource paths. [The test map](tests/README.md) groups
+canonical runtime/resource paths and the 0.2 removal decisions. [The test map](tests/README.md) groups
 checks under `unit/`, `contracts/` and `integration/`. Historical selectors are
 mapped in `docs/migrations/repository-layout.json`; test names, parameters and
 opt-in requirements remain intact. Prior receipts retain their original paths.
@@ -45,8 +45,9 @@ source pass or an import test does not replace it. See the [artifact guide](docs
 Read/reconcile/export and optimizer continuation are different operations.
 Keep old histories intact; a changed implementation binding refuses execution.
 No missing acknowledgement, disappeared worker or lease release proves that an
-external effect did not occur. Source aliases preserve documented identity; they
-do not reinterpret old code hashes or grant extra provider access.
+external effect did not occur. Old module aliases are removed in 0.2. Historical pickles require their original
+approved environment. Canonical JSON histories remain readable; no path migration
+reinterprets old code hashes or grants extra provider access.
 
 Report hosted CI separately under Hebe's own policy. Acceptance requires actual
 local/final-artifact evidence, and Linux/NVIDIA qualification remains distinct

@@ -15,7 +15,7 @@ def test_hf_configuration_preserves_consumed_defaults_and_overrides(monkeypatch)
     monkeypatch.setenv("AA_MODEL_PATH", "/fixture/model")
     monkeypatch.setenv("AA_TRAIN_FILES", "/fixture/train.parquet")
     monkeypatch.setenv("AA_VAL_FILES", "/fixture/val.parquet")
-    with initialize_config_module("alphahebe.integrations.verl.configs", version_base=None):
+    with initialize_config_module("alphahebe.backends.verl.configs", version_base=None):
         config = compose(
             "hf_grpo", overrides=["actor_rollout_ref.rollout.engine_kwargs.max_wait_ms=2"]
         )
@@ -38,9 +38,9 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
     import ray
     from omegaconf import OmegaConf
 
-    from alphahebe.integrations.verl import provenance
-    from alphahebe.integrations.verl.hf_task_runner import HFTaskRunner
-    from alphahebe.integrations.verl.hf_training import run_hf_training
+    from alphahebe.backends.verl import provenance
+    from alphahebe.backends.verl.hf_task_runner import HFTaskRunner
+    from alphahebe.backends.verl.hf_training import run_hf_training
 
     parent = importlib.import_module("verl.trainer.main_ppo")
     reward = importlib.import_module("verl.experimental.reward_loop")
@@ -70,8 +70,8 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
 def test_hf_training_rejects_unverified_runtime_before_ray_allocation(monkeypatch):
     import ray
 
-    from alphahebe.integrations.verl import provenance
-    from alphahebe.integrations.verl.hf_training import run_hf_training
+    from alphahebe.backends.verl import provenance
+    from alphahebe.backends.verl.hf_training import run_hf_training
 
     def reject():
         raise RuntimeError("verl import does not match the training pin")

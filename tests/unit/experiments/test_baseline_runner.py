@@ -302,10 +302,10 @@ def test_meta_harness_rejects_non_repositories_and_enclosing_repositories(tmp_pa
 
 def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch) -> None:
     """GRPO uses the native single-turn sampler; SFT keeps the checkpoint harness."""
+    import alphahebe.backends.verl.jobs as jobs
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
     import alphahebe.integrations.diana.model_evaluation as model_evaluation
-    import alphahebe.integrations.verl.jobs as jobs
     from alphahebe.artifacts.model import ModelCheckpoint
     from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 
@@ -481,10 +481,10 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
     tmp_path, monkeypatch
 ) -> None:
     """Retained/rejected gates must not leave a rejected model as the deliverable."""
+    import alphahebe.backends.verl.jobs as jobs
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
     import alphahebe.integrations.diana.model_evaluation as model_evaluation
-    import alphahebe.integrations.verl.jobs as jobs
     from alphahebe.artifacts.model import ModelCheckpoint
 
     checkpoint_directory = tmp_path / "checkpoint"
@@ -598,8 +598,8 @@ def test_evaluation_arm_counts_tasks_separately_from_samples(tmp_path, monkeypat
 
 def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, monkeypatch) -> None:
     """A max_tasks cap below the frozen split inventory is rejected loudly."""
+    import alphahebe.backends.verl.jobs as jobs
     import alphahebe.integrations.diana.model_evaluation as model_evaluation
-    import alphahebe.integrations.verl.jobs as jobs
 
     constructions = {"trainer": 0}
 

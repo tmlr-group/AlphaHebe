@@ -13,12 +13,12 @@ pytest.importorskip(
 
 from verl.workers.rollout.vllm_rollout import vllm_async_server
 
-from alphahebe.integrations.verl.grpo_runner import (
+from alphahebe.backends.verl.grpo_runner import (
     DianaGRPOTrainer,
     HebeVLLMHttpServer,
     HebeVLLMReplica,
 )
-from alphahebe.integrations.verl.trainer import StepwisePPOTrainer
+from alphahebe.backends.verl.trainer import StepwisePPOTrainer
 
 
 def test_server_shutdown_closes_engine_once():
@@ -41,7 +41,7 @@ def test_trainer_shutdown_waits_for_all_servers(monkeypatch):
     ]
     trainer.llm_server_manager = SimpleNamespace(server_handles=servers)
     get = Mock()
-    monkeypatch.setattr("alphahebe.integrations.verl.grpo_runner.ray.get", get)
+    monkeypatch.setattr("alphahebe.backends.verl.grpo_runner.ray.get", get)
 
     trainer.shutdown_rollout_engine()
 
