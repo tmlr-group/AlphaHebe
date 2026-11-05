@@ -254,7 +254,7 @@ def test_repository_and_job_reader_import_without_campaign_runtime():
 import importlib.abc, sys
 class Forbid(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.startswith('alphahebe.improver') or fullname.split('.')[0] in {
+        if fullname.startswith('alphahebe.workflows') or fullname.split('.')[0] in {
             'alphadiana', 'alphaapollo', 'torch', 'transformers'
         }:
             raise AssertionError('optional or reverse import: ' + fullname)

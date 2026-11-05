@@ -493,7 +493,7 @@ class DianaExecutor:
                     # Core settles the group before reaping. Detached source
                     # processes and native containers retain their distinct owners.
                     if self.envelope.configuration["scorer_name"] == "evox_native":
-                        from alphadiana.engine.native_runtime import (
+                        from alphadiana.harness.native_program import (
                             cleanup_native_processes,
                         )
 

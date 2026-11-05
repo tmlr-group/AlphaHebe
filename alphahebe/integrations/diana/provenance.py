@@ -101,7 +101,7 @@ def verify_runtime(*, mode: str = "verified") -> dict:
     return {
         **pin,
         "package": "alphadiana",
-        "runtime": "alphadiana.engine.runner.Runner",
+        "runtime": "alphadiana.workflows.runner.Runner",
         "mode": mode,
         "code_digest": measured["package_sha256"],
         "anchor_digest": _digest(anchor),

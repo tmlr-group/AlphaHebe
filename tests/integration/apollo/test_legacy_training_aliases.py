@@ -14,8 +14,8 @@ if find_spec("verl") is None:
         allow_module_level=True,
     )
 
+from alphahebe.backends.verl import hf_rollout_worker, hf_task_runner
 from alphahebe.integrations.apollo.on_policy import task_runner, trainer
-from alphahebe.integrations.verl import hf_rollout_worker, hf_task_runner
 
 
 def test_legacy_training_class_and_helper_names_are_exact_owner_aliases():

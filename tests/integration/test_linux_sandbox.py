@@ -24,7 +24,7 @@ def sandbox():
 
 @pytest.fixture
 def runner():
-    from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
+    from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
     return NativePythonRunner(NativeProgramConfig(sys.executable, timeout_seconds=20))
 
@@ -130,7 +130,7 @@ def test_missing_linux_prerequisite_fails_closed(monkeypatch):
 
 
 def test_ignored_constructor_never_imports_candidate(runner, monkeypatch):
-    from alphadiana.engine.native_runtime import NativeRuntimeError
+    from alphadiana.harness.native_program import NativeRuntimeError
 
     command = runner._linux.command
 
@@ -147,7 +147,7 @@ def test_ignored_constructor_never_imports_candidate(runner, monkeypatch):
 
 
 def test_explicit_conda_runtime_preserves_science_and_site_aliases():
-    from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
+    from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
     python = os.environ.get("ALPHAHEBE_TEST_CONDA_PYTHON")
     if not python:

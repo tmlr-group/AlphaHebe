@@ -15,7 +15,7 @@ from alphahebe.runs import RunRepository
 
 
 def test_native_typed_and_serialized_material_have_identical_digest(tmp_path):
-    from alphadiana.engine.config.experiment_config import ExperimentConfig
+    from alphadiana.workflows.config.experiment_config import ExperimentConfig
 
     codec = DianaAgentConfigCodec()
     native = ExperimentConfig(

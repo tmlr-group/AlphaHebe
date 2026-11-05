@@ -12,43 +12,43 @@ import alphahebe
 
 
 @pytest.mark.parametrize(
-    ("historical", "canonical"),
+    "owner",
     [
-        ("contracts", "control.improvement.contracts"),
-        ("serialization", "control.improvement.serialization"),
-        ("tools", "control.improvement.tools"),
-        ("session", "workflows.improvement"),
+        "control.improvement.contracts",
+        "control.improvement.serialization",
+        "control.improvement.tools",
+        "workflows.improvement",
     ],
 )
-def test_historical_leaf_is_the_same_module(historical, canonical, monkeypatch):
-    old = importlib.import_module("alphahebe.improver." + historical)
-    new = importlib.import_module("alphahebe." + canonical)
-    assert old is new
-    marker = object()
-    monkeypatch.setattr(old, "_ownership_probe", marker, raising=False)
-    assert new._ownership_probe is marker
+def test_canonical_owners_are_real_modules(owner):
+    module = importlib.import_module("alphahebe." + owner)
+    assert module.__name__ == "alphahebe." + owner
+    assert Path(module.__file__).as_posix().endswith(owner.replace(".", "/") + ".py")
 
 
 @pytest.mark.parametrize("name", ["ToolClient", "ImproverRuntime", "TurnResult"])
-def test_historical_runtime_contract_pickle_resolves_to_neutral_owner(name):
+def test_runtime_contract_pickle_resolves_to_neutral_owner(name):
     from alphahebe.search import decision
     from alphahebe.workflows import improvement
 
     value = getattr(decision, name)
     assert getattr(improvement, name) is value
-    assert pickle.loads(f"calphahebe.improver.session\n{name}\n.".encode()) is value
+    assert pickle.loads(f"calphahebe.workflows.improvement\n{name}\n.".encode()) is value
     if name == "TurnResult":
         result = value('{"action":"stop"}')
         assert pickle.loads(pickle.dumps(result)) == result
 
 
-def test_historical_plan_class_and_wire_schema_remain_exact():
+def test_plan_class_and_wire_schema_remain_exact():
     from alphahebe.control.improvement.contracts import (
         IMPROVER_CONTRACT_SCHEMA,
         ImprovementPlan,
     )
 
-    assert pickle.loads(b"calphahebe.improver.contracts\nImprovementPlan\n.") is ImprovementPlan
+    assert (
+        pickle.loads(b"calphahebe.control.improvement.contracts\nImprovementPlan\n.")
+        is ImprovementPlan
+    )
     assert IMPROVER_CONTRACT_SCHEMA == "alphahebe.improver-contract.v1"
 
 

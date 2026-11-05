@@ -14,11 +14,11 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.backends.verl import jobs
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.verl import jobs
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
-from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import ModelTrainingRequest
 
 
@@ -263,7 +263,7 @@ def test_sft_missing_harness_fails_without_creating_job(tmp_path):
 
 
 def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monkeypatch):
-    from alphahebe.integrations.verl import job_worker
+    from alphahebe.backends.verl import job_worker
 
     request, backend = request_and_backend(tmp_path)
     request = replace(request, data_selection=SFTSelection("score_threshold", score_threshold=2))
@@ -313,7 +313,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
 @pytest.mark.parametrize("legacy_receipt", [False, True])
 def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorithm, legacy_receipt):
     """Constructed trainers exercise worker → receipt → backend, not GPU numerics."""
-    from alphahebe.integrations.verl import job_worker
+    from alphahebe.backends.verl import job_worker
 
     request, backend = request_and_backend(tmp_path)
     request = replace(
@@ -385,7 +385,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     # Patch the supported historical export's actual function. The old and
     # canonical modules share this object; replacing only a sys.modules key
     # would not substitute the backend's explicitly owned import.
-    from alphahebe.integrations.verl import grpo
+    from alphahebe.backends.verl import grpo
 
     monkeypatch.setattr(grpo, "run_request", lambda body: native_result())
 
@@ -421,7 +421,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
 
 
 def test_dependency_preflight_failure_does_not_start_sampling(tmp_path, monkeypatch):
-    from alphahebe.integrations.verl import job_worker, provenance
+    from alphahebe.backends.verl import job_worker, provenance
 
     request, backend = request_and_backend(tmp_path)
     output = tmp_path / "preflight-job"

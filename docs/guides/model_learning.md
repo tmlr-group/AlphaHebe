@@ -335,8 +335,8 @@ provider `verl`, so old Apollo-bound search histories cannot silently resume.
 Offline DPO dispatch lives under `alphahebe.backends.verl.off_policy`. Its
 method objective and reference-data contract live in `model_opt_methods.dpo`;
 verl dataset/collation and trainer allocation live in `backends.verl`. The
-historical `integrations.verl` leaves remain exact module aliases. The packaged
-`dpo` recipe remains in `alphahebe.integrations.verl.configs`, so existing Core CLI
+old `integrations.verl` leaves are removed in 0.2. The packaged
+`dpo` recipe moves to `alphahebe.backends.verl.configs`, so existing Core CLI
 configuration lookup stays supported. Reference-cache production still uses the
 existing explicit preprocessing command. Reference metadata v3 binds local full-safetensors checkpoint
 content through the existing Hebe checkpoint manifest; same-path weight changes
@@ -346,7 +346,7 @@ Validated v2 caches need rebuilding. Model/data paths are explicit caller inputs
 and truncation defaults to `error`.
 
 Megatron pretraining and converters live under
-`alphahebe.backends.megatron`; historical module exports remain supported.
+`alphahebe.backends.megatron`; old integration-module exports are removed in 0.2.
 See its package README for native installation
 and explicit corpus/model/converter arguments. It has no verl dependency and is
 not a `SamplingPlan` SFT/GRPO job. Checkpoint conversion remains an explicit

@@ -24,8 +24,8 @@ from unittest.mock import patch as mock_patch
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.backends.verl import grpo
 from alphahebe.integrations.huggingface import capture_checkpoint
-from alphahebe.integrations.verl import grpo
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
 
 torch = pytest.importorskip("torch")
@@ -55,7 +55,7 @@ def _checkpoint(directory):
 def mock_grpo_runtime(tmp_path, monkeypatch):
     """Temporary mocks have native signatures and never start a Ray/GPU service."""
     import ray
-    from alphadiana.engine.components import AgentRegistry, register_builtin_components
+    from alphadiana.workflows.setup.components import AgentRegistry, register_builtin_components
     from safetensors.torch import save_file
 
     importlib.import_module("verl.trainer.main_ppo")

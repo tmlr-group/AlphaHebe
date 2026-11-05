@@ -4,8 +4,8 @@ from importlib.util import find_spec
 
 import pytest
 
+from alphahebe.backends.verl import provenance
 from alphahebe.integrations.apollo import runtime, training
-from alphahebe.integrations.verl import provenance
 
 
 def test_native_training_api_version_is_explicit():

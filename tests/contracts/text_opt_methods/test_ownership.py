@@ -31,21 +31,22 @@ _LEAVES = (
 
 
 @pytest.mark.parametrize("name", _LEAVES)
-def test_supported_leaf_modules_share_canonical_identity(name: str) -> None:
-    legacy = importlib.import_module("alphahebe.methods." + name)
-    canonical = importlib.import_module("alphahebe.text_opt_methods." + name)
-    assert legacy is canonical
-    assert legacy.__name__ == "alphahebe.text_opt_methods." + name
+def test_method_leaf_is_owned_by_its_canonical_module(name: str) -> None:
+    module = importlib.import_module("alphahebe.text_opt_methods." + name)
+    assert module.__name__ == "alphahebe.text_opt_methods." + name
+    assert module.__spec__.origin.replace("\\", "/").endswith(
+        "text_opt_methods/" + name.replace(".", "/") + ".py"
+    )
 
 
-def test_textgrad_optional_leaf_shares_identity_when_installed() -> None:
+def test_textgrad_optional_leaf_has_the_canonical_owner_when_installed() -> None:
     pytest.importorskip("textgrad")
-    legacy = importlib.import_module("alphahebe.methods.textgrad.optimizer")
-    canonical = importlib.import_module("alphahebe.text_opt_methods.textgrad.optimizer")
-    assert legacy is canonical
+    owner = importlib.import_module("alphahebe.text_opt_methods.textgrad.optimizer")
+    assert owner.__name__ == "alphahebe.text_opt_methods.textgrad.optimizer"
+    assert owner.__spec__.origin.endswith("text_opt_methods/textgrad/optimizer.py")
 
 
-def test_supported_method_and_frontend_classes_unpickle_from_historical_paths() -> None:
+def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> None:
     from alphahebe.text_opt_methods.capabilities import OptimizerCapabilities
     from alphahebe.text_opt_methods.registry import OptimizerSpec
     from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
@@ -61,43 +62,34 @@ def test_supported_method_and_frontend_classes_unpickle_from_historical_paths() 
     )
     for original in objects:
         payload = pickle.dumps(original, protocol=0)
-        historical = payload.replace(b"alphahebe.text_opt_methods", b"alphahebe.methods")
-        historical = historical.replace(
+        restored = pickle.loads(payload)
+        assert type(restored) is type(original) and restored == original
+        retired = payload.replace(b"alphahebe.text_opt_methods", b"alphahebe.methods").replace(
             b"alphahebe.workflows.optimize_anything",
             b"alphahebe.methods.frontends.optimize_anything",
         )
-        assert historical != payload
-        restored = pickle.loads(historical)
-        assert type(restored) is type(original)
-        assert restored == original
+        assert retired != payload
+        with pytest.raises(ModuleNotFoundError):
+            pickle.loads(retired)
 
 
-def test_legacy_monkeypatch_changes_the_actual_method_global(
+def test_method_global_is_used_by_the_actual_optimizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    legacy = importlib.import_module("alphahebe.methods.meta_harness.optimizer")
     canonical = importlib.import_module("alphahebe.text_opt_methods.meta_harness.optimizer")
     sentinel = object()
-    monkeypatch.setattr(legacy, "ProposalRequest", sentinel)
+    monkeypatch.setattr(canonical, "ProposalRequest", sentinel)
     assert canonical.ProposalRequest is sentinel
     assert canonical.MetaHarnessOptimizer.optimize.__globals__["ProposalRequest"] is sentinel
 
 
-@pytest.mark.parametrize("legacy_first", [True, False])
-def test_cold_import_order_never_creates_duplicate_implementations(legacy_first: bool) -> None:
-    code = f"""
-import importlib
-names = ['alphahebe.methods.aflow.optimizer', 'alphahebe.text_opt_methods.aflow.optimizer']
-if not {legacy_first!r}:
-    names.reverse()
-first, second = (importlib.import_module(name) for name in names)
-assert first is second
-from alphahebe.methods.aflow import AFlowWorkflowOptimizer as legacy
-from alphahebe.text_opt_methods.aflow import AFlowWorkflowOptimizer as canonical
-assert legacy is canonical is first.AFlowWorkflowOptimizer
-old = importlib.import_module('alphahebe.methods.frontends.optimize_anything')
-new = importlib.import_module('alphahebe.workflows.optimize_anything')
-assert old is new
+def test_cold_package_exports_resolve_to_the_canonical_implementation() -> None:
+    code = """
+from alphahebe.text_opt_methods.aflow import AFlowWorkflowOptimizer
+from alphahebe.text_opt_methods.aflow import optimizer
+assert AFlowWorkflowOptimizer is optimizer.AFlowWorkflowOptimizer
+from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
+assert OptimizeAnythingRequest.__module__ == 'alphahebe.workflows.optimize_anything'
 """
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, timeout=20
@@ -118,8 +110,7 @@ from alphahebe.text_opt_methods import builtin_optimizer_specs
 assert all(s.loader.startswith('alphahebe.text_opt_methods.') for s in builtin_optimizer_specs())
 assert 'alphahebe.workflows.optimize_anything' not in sys.modules
 from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
-from alphahebe.methods import OptimizeAnythingRequest as legacy
-assert legacy is OptimizeAnythingRequest
+assert OptimizeAnythingRequest.__module__ == "alphahebe.workflows.optimize_anything"
 """
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, timeout=20

@@ -61,7 +61,8 @@ exact tested revisions and owner deferrals. A new structural candidate requires
 its own installed qualification and does not inherit a complete Linux pass.
 
 The [migration record](docs/migrations/repository-layout.md) maps old source/test/
-example paths and explains the narrowly retained public compatibility facades.
+example paths. The [0.2 breaking migration](docs/migrations/canonical-only-0.2.md)
+removes old module/command paths completely and lists their canonical replacements.
 The [previous overview](docs/archive/readme-before-final-layout.md) is archived
 unchanged from main `8295d614669fdc4d0b05d55666f4deb98fcaea66`; use current navigation
 for current commands and paths.

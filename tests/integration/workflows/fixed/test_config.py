@@ -261,7 +261,7 @@ def test_cli_validate_refuses_opaque_secret_without_echoing_it(tmp_path):
     source = tmp_path / "secret.yaml"
     source.write_text(yaml.safe_dump(data))
     result = subprocess.run(
-        [sys.executable, "-m", "alphahebe.pipeline", str(source), "--validate"],
+        [sys.executable, "-m", "alphahebe.workflows.fixed", str(source), "--validate"],
         capture_output=True,
         text=True,
         timeout=15,

@@ -53,7 +53,7 @@ def main() -> None:
             "(see docs/guides/native-harness.md)"
         )
 
-    from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
+    from alphacore.execution.container_runtime.podman_cli import PodmanCLI
 
     network = args.network if args.network is not None else PodmanCLI().host_loopback_network()
 

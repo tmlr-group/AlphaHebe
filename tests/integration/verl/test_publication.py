@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.verl.publication import (
+from alphahebe.backends.verl.publication import (
     RolloutPublication,
     synchronize_rollout_weights,
     tokenizer_fingerprints,

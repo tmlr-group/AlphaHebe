@@ -15,22 +15,20 @@ from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPol
 from alphahebe.runs import RunRepository
 
 
-def test_documented_structured_import_and_historical_pickle_keep_exact_objects():
+def test_canonical_structured_pickle_and_explicit_historical_refusal():
     from alphahebe.artifacts import structured as owner
-    from alphahebe.integrations import structured as historical
 
-    assert historical.__all__ == owner.__all__
-    for name in historical.__all__:
-        assert getattr(historical, name) is getattr(owner, name)
+    original = ConfigSelector(("config", "x"))
+    restored = pickle.loads(pickle.dumps(original))
+    assert type(restored) is owner.ConfigSelector and restored == original
     # Actual protocol-4 ConfigSelector pickle produced by the frozen 1e2bb45
     # source. This trusted fixture is not permission to unpickle user input.
     saved = base64.b64decode(
         "gASVTgAAAAAAAACMIWFscGhhaGViZS5pbnRlZ3JhdGlvbnMuc3RydWN0dXJlZJSMDkNvbmZp"
         "Z1NlbGVjdG9ylJOUKYGUXZSMBmNvbmZpZ5SMAXiUhpRhYi4="
     )
-    restored = pickle.loads(saved)
-    assert type(restored) is owner.ConfigSelector
-    assert restored == ConfigSelector(("config", "x"))
+    with pytest.raises(ModuleNotFoundError, match="alphahebe.integrations.structured"):
+        pickle.loads(saved)
 
 
 def test_neutral_payload_and_historical_diana_payload_keep_distinct_identities():

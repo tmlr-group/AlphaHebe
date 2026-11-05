@@ -499,7 +499,7 @@ The immediate Core CLI contract is unchanged except for the new canonical
 import: `alphahebe.backends.verl.off_policy`,
 `OFF_POLICY_TRAINING_API_VERSION == 1`, `main_entry(config)`. Both old and new
 module commands forward to Core's CLI. Hydra still uses
-`pkg://alphahebe.integrations.verl.configs`; no consumer should infer resources
+`pkg://alphahebe.backends.verl.configs`; no consumer should infer resources
 from `off_policy.__file__`. Other HF/SFT/GRPO and Megatron callers remain supported
 at their existing paths until their separately reviewed ownership slices and the
 versioned improvement-service client migration. This slice does not claim that
@@ -610,7 +610,7 @@ checkpoint requirement, cleanup rule or continuation capability was changed.
 The independent parity record compares all 25 complete module ASTs after only
 qualified owner substitution and import ordering. All four Hydra YAML resources
 and both reviewed Diana/verl pins remain byte-identical. The explicit supported
-Hydra package remains `alphahebe.integrations.verl.configs`; callers must not
+Hydra package remains `alphahebe.backends.verl.configs`; callers must not
 infer recipe directories from implementation-module file locations.
 
 The first focused Python 3.13 gate passed 125 tests with seven explicit optional

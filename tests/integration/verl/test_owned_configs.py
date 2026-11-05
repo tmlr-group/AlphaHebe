@@ -11,12 +11,12 @@ def test_native_recipe_uses_caller_model_identity_and_pinned_engine_defaults(rec
     pytest.importorskip("verl")
 
     with hydra.initialize_config_module(
-        config_module="alphahebe.integrations.verl.configs", version_base=None
+        config_module="alphahebe.backends.verl.configs", version_base=None
     ):
         config = hydra.compose(config_name=recipe)
     model = config.model if recipe == "sft" else config.actor_rollout_ref.model
     assert model.path is None
-    resource = files("alphahebe.integrations.verl.configs").joinpath(f"{recipe}.yaml")
+    resource = files("alphahebe.backends.verl.configs").joinpath(f"{recipe}.yaml")
     source = resource.read_text()
     assert "pkg://verl.trainer.config" in source
     assert "alphaapollo" not in source

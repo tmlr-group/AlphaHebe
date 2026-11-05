@@ -31,9 +31,12 @@ alphahebe/
   evidence/        immutable search feedback and execution evidence crossing control boundaries
   integrations/
     contracts.py   target-owned materializer and executor composition contracts
-    structured.py  bounded selectors shared by serialized and typed native configs
     source.py      pinned source-tree loading, isolated mutation, and export
-  methods/         concrete search methods, capabilities, registry, and upstream bridges
+  text_opt_methods/ concrete text/source search methods and upstream bridges
+  model_opt_methods/ model-weight objective/data/update policies
+  backends/         optional training-framework execution
+  workflows/        fixed recipes and adaptive improvement composition
+  improvement_service/ application operations over the authoritative run owners
   runs/
     records.py     proposal, execution, decision, run, checkpoint, and reproduction records
     repository.py  public transactional repository API
@@ -122,14 +125,14 @@ claim an unsupported lifecycle and is intentionally absent.
   OptimizeAnything is selected through its explicit frontend request rather than the
   incompatible `optimize_text(...)` method registry contract.
 
-Supported `alphahebe.methods` imports retain exact canonical objects for existing
+Supported `alphahebe.text_opt_methods` imports retain exact canonical objects for existing
 callers and historical class deserialization. Internal callers use the canonical
 owners; forwarding modules do not contain algorithm implementations.
 
 ## Historical migration map
 
 The following table records the earlier #626 migration. Issue #69 subsequently
-moved concrete methods from `alphahebe.methods` to `alphahebe.text_opt_methods`
+moved concrete methods from `alphahebe.text_opt_methods` to `alphahebe.text_opt_methods`
 and the OptimizeAnything frontend to `alphahebe.workflows.optimize_anything`, as
 described above. Those supported intermediate paths remain exact-object exports.
 The earlier ambiguous paths in this table were removed during #626:
@@ -138,8 +141,8 @@ The earlier ambiguous paths in this table were removed during #626:
 | --- | --- |
 | `alphahebe.evaluation` | `alphahebe.evidence` |
 | `alphahebe.optimization` | `alphahebe.control` |
-| `alphahebe.optimizers` | `alphahebe.methods` |
-| `alphahebe.text_opt` | `alphahebe.search.prompt` for prompt runtime; `alphahebe.methods` for algorithms |
+| `alphahebe.optimizers` | `alphahebe.text_opt_methods` |
+| `alphahebe.text_opt` | `alphahebe.search.prompt` for prompt runtime; `alphahebe.text_opt_methods` for algorithms |
 | `alphahebe.prompt_search.*` | `alphahebe.search.prompt.*` |
 | `alphahebe.orchestration.budget` | `alphahebe.search.compute` |
 | `alphahebe.prompt_search.compute` | `alphahebe.search.compute`; prompt metering wrappers move to `alphahebe.search.prompt.metering` |

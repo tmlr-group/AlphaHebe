@@ -1,8 +1,8 @@
 # Pi-generated programs with native execution through a YAML recipe
 
 ```sh
-python -m alphahebe.pipeline experiment.yaml --validate
-python -m alphahebe.pipeline experiment.yaml
+python -m alphahebe.workflows.fixed experiment.yaml --validate
+python -m alphahebe.workflows.fixed experiment.yaml
 ```
 
 Start from `examples/workflows/fixed/pi-native-program.yaml`.

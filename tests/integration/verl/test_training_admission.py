@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.verl import off_policy, provenance
+from alphahebe.backends.verl import off_policy, provenance
 
 
 @pytest.fixture
@@ -68,7 +68,7 @@ def _entry(name):
     if name.startswith("main_"):
         return off_policy.main_entry
     pytest.importorskip("torch")
-    from alphahebe.integrations.verl import dpo
+    from alphahebe.backends.verl import dpo
 
     return getattr(dpo, name)
 

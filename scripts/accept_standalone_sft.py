@@ -109,7 +109,7 @@ def compose_config(profile):
     from alphahebe.improvement_service.api import training_config_resource
 
     resource = training_config_resource("off_policy")
-    if resource != "pkg://alphahebe.integrations.verl.configs":
+    if resource != "pkg://alphahebe.backends.verl.configs":
         raise RuntimeError("Unexpected public SFT configuration resource")
     with initialize_config_module(config_module=resource.removeprefix("pkg://"), version_base=None):
         config = compose(config_name="sft", overrides=profile["overrides"])

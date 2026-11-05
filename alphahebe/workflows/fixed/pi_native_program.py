@@ -21,7 +21,7 @@ from alphadiana.benchmarks.evox.catalog import (
     CANDIDATE_INPUT_CONTRACT,
     validate_native_task,
 )
-from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
+from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback

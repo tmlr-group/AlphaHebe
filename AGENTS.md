@@ -24,8 +24,9 @@ file anchor bind the provider; no first-party source submodule is required.
   reviewed matching artifacts. Keep provider imports on Diana's public ports.
 - Preserve protected evaluation boundaries, source-workspace isolation, artifact
   digests, lineage and replay identity.
-- Model-training engines belong to optional, isolated integrations (`verl`,
-  `megatron`, and `apollo`). Only `integrations/apollo/runtime.py` may import
+- Training algorithm and data semantics belong to `model_opt_methods`; optional
+  framework engines belong to `backends/verl` and `backends/megatron`. Apollo
+  provider adaptation remains in `integrations/apollo`. Only `integrations/apollo/runtime.py` may import
   `alphaapollo.native_runtime`, the versioned public execution port. Core
   optimization and ordinary Diana evaluation must not require these providers
   or trainer dependencies. AlphaHebe owns training algorithms and sampling
@@ -34,7 +35,10 @@ file anchor bind the provider; no first-party source submodule is required.
   one with the other during migration.
   Do not combine project names in module filenames.
 - Put shared private primitives in `_internal/`; business logic belongs to its
-  owning domain. Avoid compatibility shims for this unreleased internal migration.
+  owning domain. Version 0.2 removes the old module trees and commands completely;
+  do not restore forwarding files, import hooks or `sys.modules` aliases. Preserve
+  stable wire formats and read historical Python pickles only in their original
+  approved environment; never rewrite historical implementation identities.
 - Run focused tests, then the full suite and `ruff check alphahebe tests
   examples scripts` plus `ruff format --check alphahebe tests examples
   scripts`. Report missing checks honestly.
