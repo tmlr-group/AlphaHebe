@@ -11,7 +11,7 @@ AlphaCore checkout, `scripts/package_combination.py` validates
 the recorded six-artifact combination into a fresh environment. It verifies wheel
 hashes, package ownership and installed contents without resolving Alpha packages
 from a public index. Ordinary dependencies are provisioned separately for the
-selected profile; see the [installation guide](../../README.md#install). The previous
+selected profile; see the [installation guide](../../INSTALL.md). The previous
 `626-package-boundary` manifest remains a historical combination, not the current
 installation default. The [pre-server correction record](../validation/issue-626-pre-server-admission.md)
 distinguishes its evidence from the corrected training runtime.

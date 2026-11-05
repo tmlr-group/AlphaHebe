@@ -38,7 +38,7 @@ tested x86_64 setup and limitations; Windows is unsupported.
 
 ## First-time setup
 
-Use the [approved independent-wheel installation](../../README.md#install) with
+Use the [approved independent-wheel installation](../../INSTALL.md) with
 `cli`, `diana` and `evox-native` in the Python 3.12 execution profile. Provision
 its ordinary scientific dependencies separately and verify the approved Alpha
 artifacts in that same environment. Diana is installed as a package and must

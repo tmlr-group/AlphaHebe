@@ -12,7 +12,7 @@ integration's scope.
 ### Host process execution
 
 Install the approved independent Hebe and Diana wheels as described in the
-[root README](../../README.md#install). Select the `cli`, `diana`, `ale-bench`,
+[root README](../../INSTALL.md). Select the `cli`, `diana`, `ale-bench`,
 `evox-problems` and `gepa` dependencies required by the intended recipe in its
 reviewed execution profile; do not substitute a floating provider version.
 The source examples require the corresponding Hebe checkout, but no Diana
