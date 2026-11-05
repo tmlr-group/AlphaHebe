@@ -1,5 +1,7 @@
 # Issue 69 baseline and execution ledger
 
+Current execution results: [Linux acceptance checkpoint, 2026-11-05](../refactor/server-acceptance-20261105.md).
+
 This is the implementation ledger for [Hebe #69](https://example.invalid/private-reference).
 The [shared coordination register](https://example.invalid/private-reference)
 owns cross-repository ordering and offline candidate qualification. The initial
