@@ -152,7 +152,7 @@ execution authority, together with the approved package combination. A version
 number or a provider's own commit claim cannot replace that verification.
 
 Use the approved AlphaCore package-combination tool and staged wheels described
-in the [installation guide](../../README.md#install). For an intentional source
+in the [installation guide](../../INSTALL.md). For an intentional source
 installation, supply a separate clean Diana checkout at the exact approved pin.
 A dirty development snapshot requires explicit `source_snapshot` mode and cannot
 satisfy protected promotion. Development skills come from the pinned Core bundle

@@ -1,6 +1,6 @@
 # Optional diagnosis-guided optimization
 
-Use the [approved independent-wheel installation](../../README.md#install) with
+Use the [approved independent-wheel installation](../../INSTALL.md) with
 `cli`, `diana`, `gepa` and `adamast` in the selected dependency profile. Provision
 the ordinary optional dependencies separately, then verify the recorded Alpha
 wheels; no Diana source checkout is needed. Core Hebe imports require neither

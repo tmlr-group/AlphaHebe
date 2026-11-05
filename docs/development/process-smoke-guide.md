@@ -1,6 +1,6 @@
 # AlphaHebe 跨机器 smoke test 清单与指引（process 模式）
 
-> Historical profile: this checklist records the PR #15 / PR #21 process-validation setup and its original pins. Its branch, submodule and installation instructions are not the current package setup. Use the [installation guide](../../README.md#install) and [native harness guide](../guides/native-harness.md) for current provisioning; retain the original validation scope and results below.
+> Historical profile: this checklist records the PR #15 / PR #21 process-validation setup and its original pins. Its branch, submodule and installation instructions are not the current package setup. Use the [installation guide](../../INSTALL.md) and [native harness guide](../guides/native-harness.md) for current provisioning; retain the original validation scope and results below.
 
 适用目标：Qwen3.6-35B-A3B × Pi / DeepSeek-Harness × ALE-Bench / EvoX / HLE-Verified。
 基准代码：AlphaHebe PR #15，commit `9befb120059322efe1c93b50ecd2c829d6d7fada`。
