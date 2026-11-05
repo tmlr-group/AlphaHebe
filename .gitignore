@@ -13,4 +13,5 @@ logs/
 outputs/
 runs/
 !alphahebe/runs/
-!tests/alphahebe/runs/
+!tests/unit/runs/
+!tests/contracts/runs/

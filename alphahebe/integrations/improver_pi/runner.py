@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 from alphahebe.search.decision import ToolClient, TurnResult
 
 _TEMPLATE = Path(__file__).with_name("extension_template.ts")
-# The per-turn instructions in alphahebe.improver.session are the single
+# The per-turn instructions in alphahebe.workflows.improvement are the single
 # authority for the improver role and its decision schema; the Pi system
 # prompt only anchors the role across the session boundary.
 SYSTEM_PROMPT = (

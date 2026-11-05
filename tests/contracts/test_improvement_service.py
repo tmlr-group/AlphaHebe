@@ -60,7 +60,7 @@ for name in ('run_off_policy', 'run_hf_training', 'run_native_training', 'run_pr
         ("run_native_training", "alphahebe.integrations.apollo.training", "run_native_training"),
         ("run_pretraining", "alphahebe.backends.megatron.main_pretrain", "main_entry"),
         ("NumericJobs", "alphahebe.workflows.jobs", "NumericJobs"),
-        ("run_pipeline", "alphahebe.pipeline.runtime", "run_pipeline"),
+        ("run_pipeline", "alphahebe.workflows.fixed.runtime", "run_pipeline"),
         ("RunRepository", "alphahebe.runs", "RunRepository"),
         ("RunHistory", "alphahebe.runs.history", "RunHistory"),
     ],

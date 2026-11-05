@@ -1,32 +1,29 @@
 # Test ownership and profiles
 
-Pytest discovers the existing `tests/` tree. Path names retained from earlier
-public surfaces are deliberate compatibility selectors, not runtime ownership.
-The canonical map is [architecture/ownership](../docs/architecture/ownership.md).
+Pytest discovers three responsibility groups. The complete old-to-new file map
+is [repository-layout.json](../docs/migrations/repository-layout.json). A move
+preserves the original test; it is not additional acceptance evidence.
 
-| Test area | Authority exercised |
+| Directory | Authority exercised |
 | --- | --- |
-| `contracts/` | Exact old/new imports, pickle/module identity, cold optional boundaries, resource paths and service API |
-| `alphahebe/artifacts`, `control`, `evidence`, `runs` | Neutral mutation permissions, measured decisions, provenance, atomic records and history |
-| `alphahebe/workflows` | Actual owned numeric processes, publication/loading, duplicate refusal and adaptive composition |
-| `alphahebe/pipeline` | Existing fixed recipe, recovery and native/source compatibility cases; canonical owner is `workflows.fixed` |
-| `alphahebe/improver` | Existing admission/accounting, sessions and Pi transport; canonical owners are control/workflows/search |
-| `alphahebe/methods`, `search`, `optimizer` | Algorithm/search contracts and exact optional method compatibility |
-| `integrations/verl`, `integrations/megatron` | Canonical backend behavior through both supported import surfaces |
-| `integrations/diana`, `evox_native` | Optional evaluation/native capture, protected boundaries and selected real harness opt-ins |
-| `integrations/apollo` | Separately versioned native execution/training integration |
-| `integrations/pi` | Pinned Node/SDK protocol, identity, permissions and lifecycle |
+| `unit/` | Provider-independent algorithms, mutation, search, durable records and constructed workflow decisions |
+| `contracts/` | Public exports, historical readers/imports, schemas, package resources, provenance, CI admission and dependency boundaries |
+| `integration/` | Composed fixed/adaptive workflows, optional adapters, installed providers, local transports and explicitly opted-in native runtimes |
+| `fixtures/` | Shared deterministic test inputs; these are not installed product resources |
 
-Run focused selections from the current source, then the full applicable
-interpreter/dependency profile. Freeze source bytes while a gate runs. For final
-installation, archive tests from the exact candidate and import only verified
-wheel providers; isolated child interpreters must use that same installation.
-Do not call a source test with a stale installed child provider a candidate pass.
+`integration/workflows` contains both deterministic composition and real-provider
+opt-ins. `integration/verl`, `megatron`, `apollo` and `diana` preserve distinct
+training and capture routes. A provider directory is not permission to start a
+model, container or training job. Each case retains its existing prerequisite
+and skip condition; named profiles are in [configs/acceptance](../configs/acceptance).
 
-A test's actual skip condition determines its category. Optional numerical
-packages, Node/SDK opt-ins, native process/container setup, real model execution
-and GPU training are separate requirements. Fixtures establish contracts; they
-do not establish real optimization, isolation or changed weights. Retain original
-failures and disclose profile differences instead of turning them into exclusions.
-See [development](../DEVELOPMENT.md) and the
-[issue ledger](../docs/development/issue-69-baseline.md) for measured scope.
+Run affected tests, then the full applicable profile. For installed acceptance,
+copy the exact candidate tests and examples outside the checkout and use only
+hash-verified wheel providers. Isolated child interpreters must resolve the same
+candidate; `PYTHONPATH` or a stale installed child package does not qualify it.
+
+Keep historical receipts and their old selectors intact. The migration map
+translates an old selector's file portion while preserving its test name and
+parameters. Report interpreter, dependency inventory, provider identities, exact
+commands, counts and every skip reason. Constructed fixtures do not establish
+real optimization, native isolation or changed model weights.

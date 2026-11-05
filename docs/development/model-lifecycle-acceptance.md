@@ -42,7 +42,7 @@ and after execution. Validate/export candidate combinations with the canonical
 combination tool; do not pass an unapproved candidate to the approved-only fetcher.
 
 Copy exactly `verify_lifecycle.py`, `verify_sampling.py` and `verify_grpo.py` from
-the same frozen `examples/model_learning/` revision into a test-only directory
+the same frozen `examples/model_opt_methods/` revision into a test-only directory
 without first-party package source. Preserve their hashes. Run from a neutral
 working directory with `PYTHONPATH` and `PYTHONHOME` unset. A bare `python -I
 script.py` hides the required sibling imports and is not this recipe.

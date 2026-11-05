@@ -1,8 +1,8 @@
-"""Forward the legacy pipeline command to the Core application."""
+"""Expose the fixed workflow command to the Core application."""
 
 
 def main():
-    """Forward the legacy command to the Core application."""
+    """Delegate the command to the Core application."""
     from alphacore_cli.improvement.pipeline import main
 
     return main()
