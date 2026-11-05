@@ -30,11 +30,12 @@ adapter has distinct source/runtime identities and cannot relabel old Mac proof.
 ## Live model receipt
 
 Consume the shared `alpha.original-fp8-runtime.v1` JSON: `status: passed`,
+`service_live: true`, `non_thinking: true`,
 `api_base`, `model: alpha-qwen-original-fp8`, revision
 `017b9c7af6b5689d5dd426a76e0bc077eb5ca20a`, context 8192, original FP8 weights,
 BF16 activations, observed `execution_path: marlin-w8a16`, TP=2, both approved A100
 UUIDs, `snapshot_inventory_sha256`, `inference_lock_sha256`, actual
-`runtime_versions`, and protocol `probes`.
+`runtime_versions.distributions` (including vLLM `0.19.1`), and protocol `probes`.
 
 A live receipt additionally binds positive integer `server_pid` and
 `server_start_ticks` (field 22 of `/proc/PID/stat`). A receipt for a stopped

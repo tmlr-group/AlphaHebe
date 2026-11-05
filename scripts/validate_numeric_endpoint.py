@@ -47,6 +47,8 @@ def validate_admission(receipt):
     required = {
         "schema": "alpha.original-fp8-runtime.v1",
         "status": "passed",
+        "service_live": True,
+        "non_thinking": True,
         "api_base": "http://127.0.0.1:19642/v1",
         "model": "alpha-qwen-original-fp8",
         "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
@@ -68,7 +70,7 @@ def validate_admission(receipt):
             raise ValueError(f"Missing admitted hash: {key}")
     if not receipt.get("runtime_versions") or not receipt.get("probes"):
         raise ValueError("Actual runtime versions and protocol probes are required")
-    if receipt["runtime_versions"].get("vllm") != "0.19.1":
+    if receipt["runtime_versions"].get("distributions", {}).get("vllm") != "0.19.1":
         raise ValueError("The admitted inference stack must retain vLLM 0.19.1")
     return receipt
 

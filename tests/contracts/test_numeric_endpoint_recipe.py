@@ -186,6 +186,8 @@ def admission():
     return {
         "schema": "alpha.original-fp8-runtime.v1",
         "status": "passed",
+        "service_live": True,
+        "non_thinking": True,
         "api_base": "http://127.0.0.1:19642/v1",
         "model": "alpha-qwen-original-fp8",
         "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
@@ -200,7 +202,7 @@ def admission():
         ],
         "snapshot_inventory_sha256": "a" * 64,
         "inference_lock_sha256": "b" * 64,
-        "runtime_versions": {"vllm": "0.19.1"},
+        "runtime_versions": {"distributions": {"vllm": "0.19.1"}},
         "probes": {"fixture_only": True},
     }
 
@@ -214,6 +216,9 @@ def admission():
         ("revision", "other"),
         ("execution_path", "unknown"),
         ("context_window", 32768),
+        ("service_live", False),
+        ("non_thinking", False),
+        ("runtime_versions", {"vllm": "0.19.1"}),
     ],
 )
 def test_runtime_admission_refuses_changed_profile(key, value):
