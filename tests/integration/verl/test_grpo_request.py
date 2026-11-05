@@ -238,9 +238,9 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from alphahebe.backends.verl import diana_collector as module
     from alphahebe.integrations.diana.artifacts import canonical_bytes
     from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.training import collector as module
 
     configuration = {
         "benchmark_name": "evox_problems",
