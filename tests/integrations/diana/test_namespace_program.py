@@ -1,6 +1,8 @@
 """Opt-in real namespace checks using public, constructed candidate programs."""
 
+import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -8,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from alphahebe.integrations.diana import namespace_program
 from alphahebe.integrations.diana.container_source import DockerSourceRunner
 from alphahebe.integrations.diana.namespace_program import (
     NamespaceProgramConfig,
@@ -81,6 +84,126 @@ def test_source_service_composition_executes_real_changed_workflow(runner):
 def test_invalid_configuration_fails_early(field, value):
     with pytest.raises(ValueError):
         NamespaceProgramConfig(**{"runtime": "/authorized/runtime", field: value})
+
+
+@pytest.mark.parametrize("root", ["/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"])
+def test_default_library_discovery_handles_loader_only_lib64(monkeypatch, root):
+    # The captured Ubuntu layout has only ld-linux in /usr/lib64.
+    existing = {"/usr/lib64/ld-linux-x86-64.so.2", root + "/libseccomp.so.2"}
+    monkeypatch.setattr(namespace_program.sysconfig, "get_config_var", lambda _: "x86_64-linux-gnu")
+    monkeypatch.setattr(Path, "is_file", lambda path: str(path) in existing)
+    runner = NamespacePythonRunner(NamespaceProgramConfig("/authorized/runtime"))
+    assert runner.config.system_lib == root
+
+
+def test_default_library_discovery_preserves_complete_lib64(monkeypatch):
+    monkeypatch.setattr(namespace_program.sysconfig, "get_config_var", lambda _: "x86_64-linux-gnu")
+    monkeypatch.setattr(Path, "is_file", lambda path: path.name == "libseccomp.so.2")
+    assert NamespacePythonRunner(
+        NamespaceProgramConfig("/authorized/runtime")
+    ).config.system_lib == ("/usr/lib64")
+
+
+@pytest.mark.parametrize("multiarch", ["x86_64-linux-gnu", "../../private", None])
+def test_default_library_discovery_fails_closed_without_seccomp(monkeypatch, multiarch):
+    checked = []
+    monkeypatch.setattr(namespace_program.sysconfig, "get_config_var", lambda _: multiarch)
+
+    def loader_only(path):
+        checked.append(str(path))
+        return path.name == "ld-linux-x86-64.so.2"
+
+    monkeypatch.setattr(Path, "is_file", loader_only)
+    with pytest.raises(RuntimeError, match="configure system_lib"):
+        NamespacePythonRunner(NamespaceProgramConfig("/authorized/runtime"))
+    assert all(".." not in Path(path).parts for path in checked)
+    assert not any("private" in path for path in checked)
+
+
+def test_explicit_library_root_is_never_replaced(monkeypatch):
+    def forbidden():
+        pytest.fail("Explicit runtime configuration must not perform discovery")
+
+    monkeypatch.setattr(namespace_program, "_default_system_lib", forbidden)
+    config = NamespaceProgramConfig("/authorized/runtime", "/authorized/library")
+    assert NamespacePythonRunner(config).config is config
+
+
+def test_resolved_library_root_is_bound_into_identity(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    (runtime / "lib").mkdir()
+    (runtime / "bin/python").write_bytes(b"constructed interpreter")
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "libseccomp.so.2").write_bytes(b"constructed library")
+    monkeypatch.setattr(namespace_program, "_default_system_lib", lambda: str(library))
+    runner = NamespacePythonRunner(NamespaceProgramConfig(str(runtime)))
+    assert runner.identity["config"]["system_lib"] == str(library)
+    (library / "libseccomp.so.2").write_bytes(b"changed library")
+    with pytest.raises(RuntimeError, match="software changed"):
+        _ = runner.identity
+
+
+def test_mount_script_exposes_same_readonly_library_at_loader_aliases(tmp_path):
+    """Execute shell layout with captured mount commands; not a kernel acceptance."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    log = tmp_path / "commands.jsonl"
+    for name in ("mount", "chroot"):
+        executable = tools / name
+        executable.write_text(
+            "#!/bin/sh\nexec "
+            + shlex.quote(sys.executable)
+            + " -I -c "
+            + shlex.quote(
+                "import json,sys\n"
+                f"with open({str(log)!r}, 'a') as stream: "
+                "stream.write(json.dumps(sys.argv[1:])+'\\n')"
+            )
+            + " "
+            + shlex.quote(name)
+            + ' "$@"\n'
+        )
+        executable.chmod(0o700)
+    root = tmp_path / "root"
+    root.mkdir()
+    runtime = tmp_path / "authorized runtime"
+    library = tmp_path / "authorized library"
+    subprocess.run(
+        [
+            "/bin/bash",
+            "-c",
+            namespace_program._MOUNT,
+            "layout-regression",
+            str(root),
+            str(runtime),
+            str(library),
+            "32",
+            "constructed bootstrap",
+        ],
+        env={"PATH": str(tools) + os.pathsep + os.defpath},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert (root / "lib").resolve() == (root / "lib64").resolve() == root / "usr/lib64"
+    commands = [json.loads(line) for line in log.read_text().splitlines()]
+    library_mount = ["mount", "--bind", str(library), str(root / "usr/lib64")]
+    readonly_mount = ["mount", "-o", "remount,bind,ro,nosuid,nodev", str(root / "usr/lib64")]
+    assert library_mount in commands and readonly_mount in commands
+    assert commands.index(library_mount) < commands.index(readonly_mount) < len(commands) - 1
+    assert commands[-1] == [
+        "chroot",
+        str(root),
+        "/runtime/bin/python",
+        "-I",
+        "-S",
+        "-c",
+        "constructed bootstrap",
+    ]
+    assert ["mount", "-o", "remount,bind,ro,nosuid,nodev", str(root)] in commands
 
 
 @pytest.mark.parametrize("unchanged_metadata", [False, True])
