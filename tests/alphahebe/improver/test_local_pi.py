@@ -292,9 +292,7 @@ def test_session_identity_retains_the_actual_tool_contracts(tmp_path):
     runner.run_turn("Decide", Client(), {})
     saved = json.loads((tmp_path / "turn.json").read_text())["state"]
     assert saved["identity"]["tools"] == session.offered
-    assert [tool["name"] for tool in session.offered if tool.get("strict_arguments")] == [
-        "submit"
-    ]
+    assert [tool["name"] for tool in session.offered if tool.get("strict_arguments")] == ["submit"]
 
 
 def test_lease_refuses_concurrent_session_before_model(tmp_path):
