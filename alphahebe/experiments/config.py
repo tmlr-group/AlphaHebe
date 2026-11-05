@@ -796,9 +796,9 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             raise SpecificationError("meta_harness optimizer iterations must be a positive integer")
     import inspect
 
-    from alphahebe.artifacts.structured_chat import StructuredChatCodeProposer
     from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
     proposal_options = spec.algorithm.optimizer.get("proposer", {})
     provider = (

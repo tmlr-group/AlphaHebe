@@ -1,4 +1,4 @@
-"""Bridge from common.generation.GenerationResponse to verl rollout rows.
+"""Bridge from alphacore.generation.GenerationResponse to verl rollout rows.
 
 Pins that the NEW Generation contract feeds the DataProto builder (single-turn),
 and that a multi-turn trajectory (assistant/tool/assistant) assembles the verl
@@ -14,7 +14,7 @@ import pytest
 
 if find_spec("alphaapollo") is None:
     pytest.skip("Optional integration requires alphaapollo", allow_module_level=True)
-from alphaapollo.common.generation import GenerationResponse, Provenance
+from alphacore.generation import GenerationResponse, Provenance
 
 from alphahebe.integrations.apollo.adapters import (
     RolloutTensorError,

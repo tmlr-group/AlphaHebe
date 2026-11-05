@@ -22,8 +22,8 @@ if find_spec("transformers") is None:
 
 pytest.importorskip("torch")
 
-from alphaapollo.common.environment import EnvironmentInitResult, EnvironmentTransition
-from alphaapollo.common.generation import (
+from alphacore.environments.lifecycle import EnvironmentInitResult, EnvironmentTransition
+from alphacore.generation import (
     BackendCapabilities,
     GenerationBackend,
     Provenance,

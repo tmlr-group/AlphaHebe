@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.backends.verl import opencode_rollout
+from alphahebe.integrations.diana.training import rollout as opencode_rollout
 from alphahebe.search.model.sampling import SamplingPlan
 
 
