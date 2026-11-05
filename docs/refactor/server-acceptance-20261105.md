@@ -27,6 +27,22 @@ historical identity, not relabeled.
   failure tests plus 23 distinct installed CLI/provider/service-owner cases,
   zero failures/errors/skips. The earlier 71-pass/one-missing-CLI result remains
   recorded, and the standalone Diana environment is unchanged.
+- Installed GUI application/client checks passed four cases with zero skips in
+  a fresh 61-distribution Core/Diana/GUI environment. The three frozen HTTP
+  contracts and exact packaged frontend resources passed via TestClient;
+  all seven frontend resource hashes matched the approved GUI wheel. This is
+  application/resource integration, not browser rendering or JavaScript execution.
+- Diana actual original-FP8 service cancellation/drain passed with exactly two
+  model requests. Cancelling the service job while its active HTTP reader was held
+  stopped subsequent dispatch within that job; a short close timed out and retained
+  the result lease until
+  the active worker drained. A replacement service then completed an independently
+  scored recovery request. Both the active and recovery results scored correctly.
+  Attempted-dispatch and successful-request ledgers matched exactly. This profile
+  demonstrates public service drain semantics, not immediate model-engine abort:
+  both provider requests completed naturally, and server abort count was zero.
+  Owned process/listener cleanup passed, both GPUs returned idle, providers stayed
+  unchanged, and all 81 original model files passed the final hash check.
 - A separate Core/Diana/new-Hebe environment passed two original Hebe-owned
   science/private-authority and ignored-constructor tests using the actual Diana
   NativePythonRunner. These do not qualify the Hebe namespace adapter.
@@ -69,6 +85,9 @@ historical identity, not relabeled.
 | Follow-up evidence | SHA-256 |
 | --- | --- |
 | `diana-cpu-failure-02/receipt.json` | `ea9ea5b16b2237b256e5dc424045315d1d40a7069ca263240dfedb75100087a1` |
+| `gui-client-cpu-01/receipt.json` | `37bfce7f5c8607bde8c10241dbef922e919b10f352e3ed33172e55aa2640e6aa` |
+| `diana-original-fp8-service-cancel-01/runtime.json` | `a05a53d861c4f310027c8783f3d4bf96df09ad28be4b5c89c246eb6b54bb053d` |
+| `diana-original-fp8-service-cancel-01/evaluation/receipt.json` | `038ebf89657014bc01670ed675bafd17620ce21306059af12a672097e61ae930` |
 | `hebe-diana-science-01/receipt.json` | `3eba7e3264e2660bb7793ee3216b5f46a0df702a3dc6090b15a3372977e27c95` |
 | `hebe-namespace-linux-01/receipt.json` | `42a4694b614052a36f142b964442fdea67b05f9217e44dff1af26e4d7026ca35` |
 | `hebe-namespace-linux-02/receipt.json` (failed assembly) | `6272ac1b1f953733fbd6334db2b1b78ed3f9811af978f4d92a68b69b654b6821` |
@@ -79,8 +98,8 @@ historical identity, not relabeled.
 | `apollo-original-fp8-bio-robotics-02/bio/report.json` (passed subset) | `3ec524bf1d81b7470d37d6d545682086144abc4f0da7e98fcd9311b80b34ec5f` |
 | `apollo-original-fp8-bio-robotics-02/robotics/report.json` (failed subset) | `2a8c92b1c2f73a1df3d856d412c7d3fd72452af0182f9a8d2b2ece2d2f811ced` |
 
-GUI HTTP preparation, remaining native/provider rows,
-Pi/container/Conda prerequisites and hosted CI remain separate open work. No
+Remaining native/provider rows, Pi/container/Conda prerequisites and hosted CI
+remain separate open work. No
 training, final merge, issue closure or full Linux acceptance is claimed.
 
 ## Earlier frozen execution baseline
@@ -184,8 +203,15 @@ remaining Pi/Codex/Conda or model-flow gates.
 
 Apollo/Hebe automatic GHCR CI fallbacks were removed while retaining existing
 jobs and tests. Hosted runners still need the approved offline bundle staged.
-The last inspected Core/Hebe failed runs had no assigned runner and zero steps;
-the underlying cause is unconfirmed. Missing or failed CI runs are not passes.
+The progress-06-head audit found 23 Core/Hebe jobs with no returned execution
+steps and unavailable representative logs; the connector does not expose enough
+runner or annotation data to determine the cause. Apollo had no returned PR run
+for its head or synthetic merge despite a declared PR trigger. Diana's exact
+head declares only a manual/main-push artifact-verification workflow, with no PR
+test workflow. Offline bundle staging on hosted runners is also unestablished.
+These are separate gaps, not proof of a source-test failure or billing cause.
+The audit is retained as `ci-progress07-audit.json`; later documentation commits
+need their own current-head CI observation. Missing or failed runs are not passes.
 These results do not close any issue or establish a merged-main acceptance.
 
 ## Hebe portability repair
