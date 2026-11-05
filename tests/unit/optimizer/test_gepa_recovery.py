@@ -307,6 +307,8 @@ def test_merge_receipt_resumes_across_python_hash_seeds(tmp_path):
     script = """
 import os, runpy, sys, types
 from pathlib import Path
+# Select the same own-repository provider as the parent, even from a temporary cwd.
+sys.path.insert(0, str(Path(sys.argv[3]).resolve().parents[1]))
 import alphahebe
 from alphahebe.runs.search_journal import SearchJournal
 assert Path(alphahebe.__file__).resolve() == Path(sys.argv[3]).resolve()
@@ -366,6 +368,8 @@ def test_merge_component_choices_are_stable_across_python_hash_seeds(tmp_path):
     script = """
 import json, runpy, sys, types
 from pathlib import Path
+# Select the same own-repository provider as the parent, even from a temporary cwd.
+sys.path.insert(0, str(Path(sys.argv[2]).resolve().parents[1]))
 import alphahebe
 from alphahebe._internal.json_file import digest
 from alphahebe.optimizer.gepa import GEPASearchConfig, GEPAToolState
