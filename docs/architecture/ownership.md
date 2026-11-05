@@ -52,3 +52,12 @@ separately; moving code does not imply those assets are installed applications.
 No empty setup framework is introduced. Existing scripts keep their names and
 roles; shared development skills remain exact Core forwards. Existing external
 `third_party/verl` is preserved, while no first-party source gitlink is needed.
+
+## Final source organization
+
+Tests are classified under `unit`, `contracts` and `integration`, with shared
+fixtures outside the product. Examples follow the same workflow/method/provider
+responsibilities. The [complete path inventory](../migrations/repository-layout.json)
+records every move and the intentionally retained historical public facades.
+Development stand-ins now live in `examples/workflows/fixtures.py`; no business
+implementation remains in the compatibility packages.

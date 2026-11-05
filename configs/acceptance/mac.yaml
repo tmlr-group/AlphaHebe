@@ -1,0 +1,17 @@
+schema: alphahebe.acceptance-profile.v1
+name: mac-installed-wheel
+platform: darwin
+python_versions: ['3.10', '3.13']
+prerequisites:
+  - Exact candidate wheel combination and canonical installed provenance before and after
+  - Frozen ordinary dependency inventory in a fresh environment
+  - Candidate tests and examples copied outside product checkouts
+checks:
+  - [python, -m, pytest, tests/unit, tests/contracts, tests/integration, -q, -ra]
+  - [ruff, check, alphahebe, tests, examples, scripts]
+  - [ruff, format, --check, alphahebe, tests, examples, scripts]
+real_runtime_requires_separate_authorization:
+  - GPU inference and training
+  - Codex, ordinary Pi model calls and numeric optimization
+  - Containers and Linux kernel isolation
+policy: Preserve existing test opt-ins and report every skip; this file never enables a live profile.

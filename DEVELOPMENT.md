@@ -8,9 +8,9 @@ not a provider installation or source-search path.
 
 [The ownership map](docs/architecture/ownership.md) identifies runtime owners and
 supported compatibility/resource paths. [The test map](tests/README.md) groups
-checks by authority without hiding existing discovery paths. Tests still discover
-from `tests/`; historical path names are retained where they exercise the exact
-old public entry or preserve evidence selectors.
+checks under `unit/`, `contracts/` and `integration/`. Historical selectors are
+mapped in `docs/migrations/repository-layout.json`; test names, parameters and
+opt-in requirements remain intact. Prior receipts retain their original paths.
 
 Provision ordinary dependencies from the selected profile and install approved
 provider wheels first. Install only the active Hebe checkout editable for source
@@ -38,7 +38,7 @@ Build wheels from a clean exact Git archive with the approved deterministic
 builder. Verify required resources, licenses, wheel/source member parity and
 installed RECORDs. Execute selected examples and provider contracts outside the
 source tree. The six-artifact combination is a separate release gate; an editable
-source pass or an import test does not replace it. See the [artifact guide](docs/artifact-distribution.md),
+source pass or an import test does not replace it. See the [artifact guide](docs/development/artifact-distribution.md),
 [issue-69 contract](docs/architecture/issue-69-contracts.md) and
 [validation ledger](docs/development/issue-69-baseline.md).
 

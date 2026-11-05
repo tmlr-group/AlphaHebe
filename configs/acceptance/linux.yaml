@@ -1,0 +1,14 @@
+schema: alphahebe.acceptance-profile.v1
+name: linux-nvidia-handoff
+platform: linux
+python_versions: ['3.10']
+prerequisites:
+  - Passed exact Mac candidate combination before Linux execution
+  - Approved immutable offline wheels, ordinary locks and model revision
+  - Fresh host, ports, GPU identity/availability and owned process checks
+checks:
+  - [python, -m, pytest, tests/integration/test_linux_sandbox.py, -q, -ra]
+real_runtime_requires_separate_authorization:
+  - Each model service, inference, numeric and training profile with explicit resource budgets
+  - Pi SDK, Codex, containers and native training prerequisites
+policy: A handoff specification is not an executed acceptance result; preserve owner deferrals.

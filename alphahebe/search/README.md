@@ -38,7 +38,7 @@ Ordered full selection, frontier ranking, and admission honor the same direction
 `batch_sampling: seeded-shuffle` need no optional backend; coverage parent
 selection, epoch sampling or lineage merges bind the fixed optional helpers.
 The legacy Python constructor is expanded at the entry boundary; search never
-dispatches on a method name. See [feature contracts](../../docs/alphahebe/strategy-features.md).
+dispatches on a method name. See [feature contracts](../../docs/guides/strategy-features.md).
 
 Each additional score component is an explicit capability:
 

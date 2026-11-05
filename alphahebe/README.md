@@ -1,7 +1,7 @@
 # AlphaHebe module map
 
 The independent runtime integration is described in [the root README](../README.md)
-and [provider integration](../docs/integration.md). Ordinary optimization and
+and [provider integration](../docs/guides/integration.md). Ordinary optimization and
 Diana evaluation require no AlphaApollo package. Diana is an optional installed
 provider; the separately configured Apollo-native training integration is optional.
 
@@ -24,7 +24,7 @@ current source, installed-resource and acceptance boundaries.
 - `evidence/diagnosis.py`: evidence-linked observations and testable search hypotheses.
 - `optimizer/`: provider-neutral Agent sessions, bounded tools, and candidate search state.
 - `optimizer/diagnosis.py`, `mutation.py`, `acceptance.py`, `search.py`: the four
-  optimization responsibilities; see [interfaces and shared infrastructure](../docs/alphahebe/optimization-modules.md).
+  optimization responsibilities; see [interfaces and shared infrastructure](../docs/architecture/optimization-modules.md).
 - `optimizer/recovery.py`: tool/measurement receipt replay and runtime-context continuation;
   see [recovery contracts](optimizer/README.md).
 - `skills/`: packaged feature-driven optimization, diagnosis and model-training instructions.
@@ -42,7 +42,8 @@ current source, installed-resource and acceptance boundaries.
 - `workflows/improvement.py`, `campaign.py`: decision orchestration and actual
   numeric adaptive composition. `workflows/jobs.py` and `adaptive.py` use the
   existing run repository for durable owned jobs and measured outcomes.
-- `improver/`: exact historical leaf aliases plus explicitly constructed fixtures;
+- `improver/`: explicit historical leaf aliases only; constructed fixtures live in
+  `examples/workflows/fixtures.py`, outside the product package;
   canonical runtime ownership is control/workflows/search.
 - `integrations/codex_loopback.py`: OpenAI-compatible loopback serving
   GPT-5.6 (default reasoning effort xhigh) over the locally authenticated
@@ -110,7 +111,7 @@ Diana-specific files under `integrations/diana/`:
   source and scoped execution ownership; evaluator truth never belongs to it.
 - `measurement_observation.py`: projects Diana measurement evidence into Hebe
   development Observations. Judgment contracts, execution and scoring belong to
-  `alphadiana.measurement`; see the [measurement-agent guide](../docs/measurement-agent.md).
+  `alphadiana.measurement`; see the [measurement-agent guide](../docs/guides/measurement-agent.md).
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
 - `native.py`: Hebe's lazy adapter to Diana's public native execution port.
 - `capture.py`: lazy API-1 native capture reader; Diana owns the wire records,
@@ -124,7 +125,7 @@ Diana-specific files under `integrations/diana/`:
 `integrations/openai.py` supplies bounded optimizer-model reflection/proposal calls;
 it is not a second agent runtime or evaluator.
 
-The [Learning migration plan](../docs/learning-migration.md) records source
+The [Learning migration plan](../docs/migrations/learning-migration.md) records source
 disposition, interface ownership and the validation boundary for model learning.
 
 Improvement plans, observations, serialization and budget admission live in
