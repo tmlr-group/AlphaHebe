@@ -198,7 +198,8 @@ def test_changed_wheel_is_refused_before_constraints_are_exposed(artifact_bundle
 def test_workflow_preserves_test_scopes_and_uses_only_artifact_access():
     text = (ROOT / ".github/workflows/ci.yml").read_text()
     workflow = yaml.safe_load(text)
-    assert workflow["permissions"] == {"contents": "read", "packages": "read"}
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "docker login" not in text and "GHCR_TOKEN" not in text
     expected = {
         "core": "tests/alphahebe tests/integrations/test_openai.py "
         "tests/integrations/test_configuration_search.py",
@@ -221,14 +222,15 @@ def test_workflow_preserves_test_scopes_and_uses_only_artifact_access():
         fetches = [step for step in steps if "scripts/fetch_artifacts.py" in step.get("run", "")]
         assert len(fetches) == 1
         step = fetches[0]
-        assert step["env"]["GHCR_TOKEN"] == "${{ github.token }}"
+        assert step["env"]["ALPHAHEBE_ARTIFACT_BUNDLE"] == (
+            "${{ inputs.artifact_bundle || vars.ALPHAHEBE_ARTIFACT_BUNDLE }}"
+        )
         assert "--candidate alphahebe" in step["run"]
         selected = "alphacore,alphacore-cli" + (
             ",alphadiana" if name == "diana-integration" else ""
         )
         assert f"--packages {selected} --candidate" in step["run"]
-        assert "trap 'rm -rf \"$DOCKER_CONFIG\"' EXIT" in step["run"]
-        assert "--password-stdin" in step["run"]
+        assert '--bundle "$ALPHAHEBE_ARTIFACT_BUNDLE"' in step["run"]
         assert "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=" in step["run"]
         installers = [step["run"] for step in steps if "-e '.[" in step.get("run", "")]
         assert len(installers) == 1
@@ -238,3 +240,88 @@ def test_workflow_preserves_test_scopes_and_uses_only_artifact_access():
     )
     assert "verify_runtime()['installation'] == 'wheel'" in diana
     assert "assert importlib.util.find_spec('alphaapollo') is None" in diana
+
+
+def provider_steps():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    return [
+        step
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "scripts/fetch_artifacts.py" in step.get("run", "")
+    ]
+
+
+@pytest.mark.parametrize("bundle", ["", "relative/path", "/missing-approved-alpha-bundle"])
+def test_actual_ci_provider_steps_refuse_missing_bundle_before_commands(tmp_path, bundle):
+    for index, step in enumerate(provider_steps()):
+        environment_file = tmp_path / f"env-{index}"
+        result = subprocess.run(
+            ["/bin/bash", "--noprofile", "--norc", "-c", step["run"]],
+            cwd=ROOT,
+            env={
+                "PATH": "",  # No Python, Docker or Git can mask the preflight refusal.
+                "ALPHAHEBE_ARTIFACT_BUNDLE": bundle,
+                "RUNNER_TEMP": str(tmp_path),
+                "GITHUB_ENV": str(environment_file),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "offline artifact bundle" in result.stderr
+        assert "command not found" not in result.stderr
+        assert not environment_file.exists()
+        assert not (tmp_path / "alpha-providers").exists()
+
+
+def test_ci_fetch_step_uses_real_offline_verification_without_registry(artifact_bundle, tmp_path):
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    (binaries / "python").symlink_to(sys.executable)
+    environment_file = tmp_path / "environment"
+    result = subprocess.run(
+        ["/bin/bash", "--noprofile", "--norc", "-c", provider_steps()[0]["run"]],
+        cwd=ROOT,
+        env={
+            "PATH": str(binaries),  # Only the existing Python; no Docker or Git available.
+            "ALPHAHEBE_ARTIFACT_BUNDLE": str(artifact_bundle),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_ENV": str(environment_file),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    output = tmp_path / "alpha-providers"
+    receipt = json.loads((output / "receipt.json").read_text())
+    assert receipt["transport"] == "offline"
+    assert set(receipt["selected_packages"]) == SELECTED
+    assert receipt["candidate_override"] == "alphahebe"
+    assert environment_file.read_text().strip() == f"ALPHAHEBE_TEST_ARTIFACT_BUNDLE={output}"
+
+
+def test_registry_publication_requires_explicit_manual_opt_in():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/publish-artifacts.yml").read_text())
+    # PyYAML's YAML 1.1 loader parses the GitHub Actions key "on" as True.
+    triggers = workflow[True]
+    toggle = triggers["workflow_dispatch"]["inputs"]["publish_registry"]
+    assert toggle["type"] == "boolean" and toggle["default"] is False
+    job = workflow["jobs"]["publish"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    steps = job["steps"]
+    registry_steps = [
+        step
+        for step in steps
+        if any(
+            command in step.get("run", "")
+            for command in ("docker build", "docker login", "docker push")
+        )
+    ]
+    assert len(registry_steps) == 3
+    for step in registry_steps:
+        assert step["if"] == "github.event_name == 'workflow_dispatch' && inputs.publish_registry"
+    build = next(step for step in steps if "scripts/publish_artifacts.py" in step.get("run", ""))
+    assert "if" not in build

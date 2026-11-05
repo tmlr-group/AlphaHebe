@@ -1,7 +1,13 @@
-name: Publish approved wheel artifacts
+name: Verify approved wheel artifacts
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_registry:
+        description: Publish the verified artifacts to GHCR
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths:
@@ -45,16 +51,19 @@ jobs:
             --build-python "$RUNNER_TEMP/alpha-artifact-builder/bin/python" \
             --output "$RUNNER_TEMP/alpha-artifact-publication"
       - name: Build artifact-only image without networking
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_registry
         id: image
         run: |
           image=$(python -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/alpha-artifact-publication/receipt.json"))["image"])')
           docker build --platform linux/amd64 --network none --tag "$image" "$RUNNER_TEMP/alpha-artifact-publication/context"
           echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Authenticate to this repository's package registry
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish and record the registry digest
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_registry
         shell: bash
         env:
           IMAGE: ${{ steps.image.outputs.image }}
