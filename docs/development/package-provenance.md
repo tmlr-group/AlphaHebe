@@ -5,22 +5,25 @@ prompt runner requires an optimizer resolver; consumers must use the standalone
 registry and preserve timeout propagation rather than copying a provider tree.
 Hebe records the actual Core content digest from the first use of shared code.
 
-The default installation uses independent first-party wheels. In an approved
-AlphaCore checkout, `scripts/package_combination.py` validates
-`combinations/626-pre-server.json` against a staged wheelhouse and can install
-the recorded six-artifact combination into a fresh environment. It verifies wheel
-hashes, package ownership and installed contents without resolving Alpha packages
-from a public index. Ordinary dependencies are provisioned separately for the
-selected profile; see the [installation guide](../../INSTALL.md). The previous
-`626-package-boundary` manifest remains a historical combination, not the current
-installation default. The [pre-server correction record](../validation/issue-626-pre-server-admission.md)
-distinguishes its evidence from the corrected training runtime.
+The default installation uses independent first-party wheels. The structural
+refactor targets the approved offline combination `652-139-69-structure-mac`.
+Follow the [artifact distribution guide](artifact-distribution.md) with its
+explicit bundle input; the bundle manifest must match the reviewed promotion in
+`artifacts/combination.json`. The canonical `package_combination.py` validator
+checks wheel hashes, package ownership and installed contents without resolving
+Alpha packages from a public index. Ordinary dependencies are provisioned
+separately for the selected profile; see the [installation guide](../../INSTALL.md).
+Older combinations remain evidence for their original runs and must not be
+substituted for the structural-refactor artifacts. Mac qualification and
+Linux/NVIDIA acceptance remain separate.
 
 The base Hebe API does not require Diana. Selecting `diana` declares the provider
 dependency, while the reviewed manifest and Hebe's anchor establish its identity.
 Source revisions in that manifest must be published and the matching artifacts
-accessible. Private CI access remains a separate prerequisite; local validation
-does not imply hosted credentials have been configured or exercised.
+accessible in the approved offline bundle. Hosted CI still requires approved
+bundle staging on its fresh runner; local validation does not establish that
+staging or any registry publication. Current offline consumption needs no
+additional first-party repository or package token.
 
 ## Verified evaluation
 

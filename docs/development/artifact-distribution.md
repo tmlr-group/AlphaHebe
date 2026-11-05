@@ -2,10 +2,20 @@
 
 Hebe CI consumes approved provider wheels rather than checking out private Core
 or Diana source. `artifacts/combination.json` binds package versions, exact source
-revisions and wheel SHA-256 values. `artifacts/registry.json` identifies the
-provider-owned GHCR images and the reviewed common validation tool.
-`scripts/fetch_artifacts.py` retrieves the selected wheels and validates them
-before exposing installation constraints. It does not install packages.
+revisions and wheel SHA-256 values. `artifacts/registry.json` binds the reviewed
+common validation tool and reserves provider-owned GHCR image references. Those
+references are unpublished transport placeholders for this offline delivery;
+they are not evidence of available registry artifacts. With the required
+`--bundle` input, `scripts/fetch_artifacts.py` copies and validates the selected
+local wheels before exposing installation constraints. It does not install packages.
+
+The structural-refactor release combination is `652-139-69-structure-mac`, staged
+by the operator at a location such as `/approved/652-139-69-structure-mac`.
+Use it only after its reviewed manifest is promoted to `artifacts/combination.json`
+and its matching validation identity is recorded in `artifacts/registry.json`.
+A directory name does not authorize different wheel bytes. This combination's
+Mac qualification does not establish Linux/NVIDIA, container, live model,
+native training or deferred acceptance results.
 
 The core, Pi and optional-method jobs select `alphacore,alphacore-cli`. The Diana
 integration job additionally selects `alphadiana`. Each job installs and tests
@@ -32,18 +42,18 @@ approved staging mechanism supplies that exact bundle to each job. This change
 does not add a downloader, token or self-hosted runner. Keep local acceptance
 and CI status separate, and do not claim these jobs passed without their runs.
 
-The provider owners publish their own approved artifacts. Hebe's workflow does
-not publish or rebuild those providers. Source-build reproducibility evidence
+Each provider owner produces its own approved offline artifacts. Hebe's workflow
+does not publish or rebuild those providers. Source-build reproducibility evidence
 belongs to the separately approved artifact production and combination records.
 Ordinary Python and npm dependencies still use their existing installation paths;
 artifact distribution does not make those dependencies fully offline.
 
-Hebe's artifact verification workflow builds only its own historical approved
-wheel on automatic main pushes. Registry image creation, authentication and push
-require an explicit manual `publish_registry=true` dispatch on main; the default
+Hebe's artifact verification workflow builds only its own manifest-selected
+approved wheel when its configured main-branch paths change. Registry image creation,
+authentication and push require an explicit manual `publish_registry=true` dispatch on main; the default
 is false. These optional future publication steps are not invoked by current
-offline delivery. This transport correction does not promote the checked-in
-historical combination or qualify the current Linux candidate.
+offline delivery. A reviewed manifest promotion changes the approved artifact
+combination; it does not publish a GHCR image or grant Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
@@ -56,7 +66,7 @@ to the Hebe repository:
 python scripts/fetch_artifacts.py \
   --manifest artifacts/combination.json \
   --registry artifacts/registry.json \
-  --bundle /approved/training-cleanup-handoff \
+  --bundle /approved/652-139-69-structure-mac \
   --output /new/alpha-providers \
   --packages alphacore,alphacore-cli --candidate alphahebe
 python -m pip install -c /new/alpha-providers/constraints.txt -e '.[dev]'
@@ -78,9 +88,9 @@ integrity checks do not establish GPU, native training, simulator or model
 acceptance.
 
 The checked-in workflow uses this explicit `--bundle` route. Its selected bundle
-must match the checked-in historical manifest until a separate reviewed
-combination is promoted; the current Linux candidate is not interchangeable with
-that historical bundle. Staging only loose wheels is insufficient.
+must match the checked-in approved manifest exactly. During promotion, an older
+manifest and the structural-refactor bundle are not interchangeable. Staging only
+loose wheels is insufficient; retain the manifest, validator and fetch receipt.
 
 ## Local consumer validation
 
@@ -88,7 +98,7 @@ Set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to an approved bundle to run the offline
 consumer tests with actual selected wheels:
 
 ```sh
-ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/training-cleanup-handoff \
+ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/652-139-69-structure-mac \
   python -m pytest tests/contracts/test_ci_dependencies.py -q -rs
 ```
 
