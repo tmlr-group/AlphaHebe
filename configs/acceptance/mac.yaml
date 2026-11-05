@@ -1,0 +1,19 @@
+schema: alphahebe.acceptance-profile.v1
+name: mac-source-and-installed-contracts
+platform: darwin
+python_versions: ['3.10', '3.13']
+prerequisites:
+  - Exact candidate wheel combination and canonical installed provenance before and after
+  - Frozen ordinary dependency inventory in a fresh environment
+  - Full source suite uses only this candidate checkout and independently installed providers
+  - Separate installed contract suite uses exact copied tests and examples outside product checkouts
+checks:
+  - [python, -m, pytest, tests/unit, tests/contracts, tests/integration, -q, -ra]
+  - [ruff, check, alphahebe, tests, examples, scripts]
+  - [ruff, format, --check, alphahebe, tests, examples, scripts]
+real_runtime_requires_separate_authorization:
+  - GPU inference and training
+  - Codex, ordinary Pi model calls and numeric optimization
+  - Containers and Linux kernel isolation
+installed_scope: Run the selected public, provenance, resource and provider contracts against independently installed wheels; source-origin tests remain source checks.
+policy: The checks list is the full source matrix, not a full installed-suite claim. Preserve opt-ins and report every skip; this file never enables a live profile.

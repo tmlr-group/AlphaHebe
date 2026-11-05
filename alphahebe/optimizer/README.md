@@ -20,7 +20,7 @@ tools. Recovery preserves sampling, admission, merge, scoring and repair rules.
 - `model.py`: grants diagnosed SFT/GRPO tools to a bounded optimizer session.
 - `control/model_search.py`: owns model-search budgets, training observations and
   repair acceptance; `control/model.py` owns training effects and final promotion.
-  See [model pipeline](../../docs/alphahebe/diagnosed-model-optimization.md) for its
+  See [model pipeline](../../docs/guides/diagnosed-model-optimization.md) for its
   explicit interruption limits; workflow recovery below does not apply to model search.
 - `control/_model_search/`: diagnosis, mutation and acceptance collaborators for
   the checkpoint branch's distinct training contracts.
@@ -34,7 +34,7 @@ tools. Recovery preserves sampling, admission, merge, scoring and repair rules.
 - `control/resuming.py`: verifies canonical execution receipts against durable
   execution identity and authority before reuse.
 
-See [interfaces and responsibilities](../../docs/alphahebe/optimization-modules.md)
+See [interfaces and responsibilities](../../docs/architecture/optimization-modules.md)
 for the four modules and shared infrastructure. Python entry points, YAML keys,
 tool schemas and durable record formats remain unchanged by this split.
 

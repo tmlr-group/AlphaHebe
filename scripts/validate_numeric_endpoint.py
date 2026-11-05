@@ -276,7 +276,11 @@ def build_gate(
 
 
 def run_fixed(repository, adapter, parent, jobs, store, optimizer, output, report, save):
-    from alphahebe.improver.contracts import ImprovementBudget, ImprovementPlan, ValidationPlan
+    from alphahebe.control.improvement.contracts import (
+        ImprovementBudget,
+        ImprovementPlan,
+        ValidationPlan,
+    )
     from alphahebe.workflows.numeric import fixed_recipe
 
     run_id = "fixed"
@@ -356,8 +360,8 @@ def run_fixed(repository, adapter, parent, jobs, store, optimizer, output, repor
 
 
 def run_adaptive(repository, adapter, parent, optimizer, decision, output, report):
+    from alphahebe.control.improvement.contracts import ImprovementBudget
     from alphahebe.control.improvement.tools import campaign_journal_path, parse_journal
-    from alphahebe.improver.contracts import ImprovementBudget
     from alphahebe.workflows.adaptive import NumericImprovementJobs
     from alphahebe.workflows.campaign import read_numeric_campaign, run_numeric_campaign
     from alphahebe.workflows.jobs import NumericJobs

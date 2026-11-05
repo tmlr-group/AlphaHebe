@@ -24,8 +24,8 @@ events are untrusted; source provenance, actual broker receipts and final answer
 bytes are recorded externally. Budgets count model calls and provider-returned
 tool-call blocks, not arbitrary local JavaScript function invocations.
 
-See [the source recipe guide](../../../docs/pi-source-program-recipes.md) and
-`examples/pi_harness/` for application-level workflow/context/tool source.
+See [the source recipe guide](../../../docs/guides/pi-source-program-recipes.md) and
+`examples/integrations/pi_harness/` for application-level workflow/context/tool source.
 This is not permission to edit Pi's installed SDK, bootstrap, dependencies,
 authentication bridge or evaluator. Source targets use macOS Seatbelt or Linux
 bubblewrap with the shared `integrations/_linux_sandbox.py` boundary. Linux also
@@ -287,8 +287,8 @@ comparison, run fresh target sessions for both compared harnesses; if search
 retains the baseline, re-execute that baseline for its final check. Replaying only
 the previously generated programs is a different, weaker check.
 
-See [agent-driven optimization](../../../docs/alphahebe/agent-driven-optimization.md)
-for `examples/pi_circle_packing.py --target program|pi-harness`, the target-harness
+See [agent-driven optimization](../../../docs/guides/agent-driven-optimization.md)
+for `examples/integrations/pi_circle_packing.py --target program|pi-harness`, the target-harness
 acceptance matrix and scope limits. The harness mode exposes `agent.json` as a
 proposal view, but stores a real configuration artifact with a fixed schema and
 only three mutable harness fields. The program mode has a different mutation

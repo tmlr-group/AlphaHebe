@@ -1,33 +1,21 @@
-# Documentation index
+# Documentation
 
-## Current ownership and use
+- [Architecture](architecture/ownership.md): runtime owners, dependency direction,
+  public compatibility and [issue-69 contracts](architecture/issue-69-contracts.md).
+- [Guides](guides): methods, fixed/adaptive workflows, integration and user recipes.
+  Start with [the application service](guides/improvement-service.md),
+  [baselines](guides/baselines.md) or [model learning](guides/model_learning.md).
+- [Development](../DEVELOPMENT.md): source checks, independent wheel qualification,
+  [offline distribution](development/artifact-distribution.md) and
+  [provenance](development/package-provenance.md).
+- [Migrations](migrations): [whole-repository path map](migrations/repository-layout.json),
+  [compatibility decisions](migrations/repository-layout.md) and prior migrations.
+- [Validation](validation): revision-bound receipts and platform limitations,
+  including [server acceptance](validation/refactor/server-acceptance-20261105.md).
+- [Archive](archive): superseded design and handoff material retained for context.
 
-- [Install](../INSTALL.md), [develop](../DEVELOPMENT.md), [module map](../alphahebe/README.md),
-  [ownership](architecture/ownership.md), [tests](../tests/README.md) and
-  [examples](../examples/README.md).
-- [Fixed recipes](../alphahebe/pipeline/README.md), [application service](improvement-service.md),
-  [method guide](method-migration.md), [model learning](model_learning.md), and
-  [baseline entrypoint](baselines.md).
-- [Standalone SFT acceptance](development/standalone-sft-acceptance.md) provides the
-  concrete Mac fixture preparation and separate Linux single-GPU handoff.
-- [Integration boundaries](integration.md), [package provenance](package-provenance.md),
-  [offline artifacts](artifact-distribution.md), [Diana contract](diana-integration-contract.md),
-  [native harnesses](native-harness.md) and [measurement](measurement-agent.md).
-- [Version history](alphahebe/version-history.md) and
-  [search recovery](../alphahebe/optimizer/README.md). Read/reconcile and optimizer
-  continuation have different admission rules.
-
-## Refactor and migration evidence
-
-[Issue-69 contracts](architecture/issue-69-contracts.md) freeze selected behavior
-and acceptance targets; [its execution ledger](development/issue-69-baseline.md)
-records completed slices and unresolved final-combination/Mac/GPU gates.
-[Learning migration](learning-migration.md), [capability migration](migration.md)
-and [prior migration records](migrations) retain their historical scope.
-
-[Validation records](validation), `*-validation.md` and `refactor-626-validation.md`
-are receipts for their stated revisions, environments and profiles. A later
-package move or new provider pin does not relabel those historical results as
-acceptance of the current combination. Follow current install/profile guidance;
-retain the old inputs for reproduction and rollback. Mac readiness, server
-provisioning readiness and completed Linux/NVIDIA acceptance are separate claims.
+[Installation](../INSTALL.md), [tests](../tests/README.md),
+[examples](../examples/README.md) and [acceptance profiles](../configs/acceptance)
+are the current navigation entries. A historical receipt is evidence only for
+its recorded source, dependencies and environment. Relocating it does not qualify
+the current combination or change its unresolved/deferred acceptance scope.

@@ -6,7 +6,7 @@ from Core's compatibility register and retain its manifest, local wheels and
 validation receipt. Version ranges do not replace exact artifact or runtime
 provenance checks.
 
-Use the [offline artifact consumer](docs/artifact-distribution.md) with its
+Use the [offline artifact consumer](docs/development/artifact-distribution.md) with its
 explicit `--bundle` option to prepare a new provider directory. Choose the
 smallest profile that contains the operation's providers:
 
@@ -33,8 +33,8 @@ No CPU/MPS training engine was added by this refactor; the selected tiny CUDA
 update/reload profile remains a separate Linux/NVIDIA acceptance requirement.
 
 Existing package guides and the previous combination remain available for exact
-reproduction. Use [package provenance](docs/package-provenance.md) for trust and
-read/replay refusal, [the root installation recipe](README.md#install) for the
+reproduction. Use [package provenance](docs/development/package-provenance.md) for trust and
+read/replay refusal, [the archived installation recipe](docs/archive/readme-before-final-layout.md#install) for the
 historical approved profile, and [development instructions](DEVELOPMENT.md) for a
 new isolated source checkout. Do not initialize a Diana submodule or add a
 preserved old nested checkout to `PYTHONPATH`.
