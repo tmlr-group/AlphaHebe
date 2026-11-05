@@ -1,6 +1,6 @@
 # Issue 69 baseline and execution ledger
 
-Current execution results: [Linux acceptance checkpoint, 2026-11-05](../refactor/server-acceptance-20261105.md).
+Current execution results: [Linux acceptance checkpoint, 2026-11-05](../validation/refactor/server-acceptance-20261105.md).
 
 This is the implementation ledger for [Hebe #69](https://example.invalid/private-reference).
 The [shared coordination register](https://example.invalid/private-reference)
@@ -48,11 +48,11 @@ It covered the following exact selection:
 
 ```sh
 python -B -m pytest -q -ra -p no:cacheprovider \
-  tests/alphahebe/runs/test_repository.py \
-  tests/alphahebe/improver/test_contracts.py \
-  tests/alphahebe/improver/test_dispatch_recovery.py \
-  tests/alphahebe/search/model/test_sampling.py \
-  tests/integrations/verl/test_owned_provenance.py
+  tests/unit/runs/test_repository.py \
+  tests/contracts/workflows/improvement/test_contracts.py \
+  tests/unit/workflows/improvement/test_dispatch_recovery.py \
+  tests/unit/search/model/test_sampling.py \
+  tests/integration/verl/test_owned_provenance.py
 ```
 
 The actual wrapper also asserted the import origin before calling `pytest.main`.
@@ -76,7 +76,7 @@ all source trees; editable source tests do not substitute for it.
 | --- | --- | --- |
 | Full source baseline, each Python | `python -m pytest tests -q -ra -p no:cacheprovider --junitxml <new-output>/full.xml` | Frozen `1e2bb45` passed: 3.10 3025/162 skips; 3.13 2922/180 skips; later implementation is outside this baseline |
 | Static | `ruff check alphahebe tests examples scripts`; `ruff format --check alphahebe tests examples scripts` | Bounded; run on each frozen implementation slice |
-| Optional Pi/AFlow/resource delta | Existing `tests/integrations/pi`, skills and official-AFlow cases with exact SDK/Node/checkout inputs; two YAML comparison cases on 3.13 | Separate named profile, not silently folded into full results |
+| Optional Pi/AFlow/resource delta | Existing `tests/integration/pi`, skills and official-AFlow cases with exact SDK/Node/checkout inputs; two YAML comparison cases on 3.13 | Separate named profile, not silently folded into full results |
 | Base independence | Exact Core + Hebe wheels, selected ordinary dependencies, blocked Apollo/Diana imports in actual worker | Required before standalone claims |
 | Public training admission | Owned provenance, direct SFT/DPO entries, config-only imports and Core forwarding contracts | CPU contract proof; GPU backend still pending |
 | Numeric local | Profile in the contracts document; actual local Pi tool protocol and objective execution | Bounded tool-protocol preflight passed; fixed/adaptive optimization acceptance remains pending |
@@ -650,7 +650,7 @@ for existing fixed/numeric workflows, authoritative job/history operations,
 optional training entries and checkpoint operations. Explicit training-resource
 queries preserve the existing Hydra package URIs and do not load native engines.
 The facade introduces no job store, dispatcher, argument conversion or training
-continuation. The [service contract](../improvement-service.md) lists the frozen
+continuation. The [service contract](../guides/improvement-service.md) lists the frozen
 operation names for the coordinated Core application migration.
 
 The source gate passed **52 tests without skips on Python 3.13** and **36 tests
@@ -939,7 +939,7 @@ installation, unselected-provider refusal and wheel tampering. These transport
 results do not qualify the new runtime combination or live Linux/model flows.
 Full Ruff lint passed. The changed test file passes formatting; full formatting
 reports one pre-existing unchanged assertion layout in
-`tests/alphahebe/improver/test_local_pi.py`. The product suite was not rerun for
+`tests/unit/workflows/improvement/test_local_pi.py`. The product suite was not rerun for
 this workflow/documentation-only correction. XML/log evidence is retained as
 `server-s10/20261105-a100-02/hebe-offline-ci-{310,313}`.
 
