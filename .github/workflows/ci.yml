@@ -4,10 +4,15 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      artifact_bundle:
+        description: Absolute approved offline bundle path already staged on the runner
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
   core:
@@ -26,16 +31,22 @@ jobs:
           python-version: '${{ matrix.python }}'
       - name: Fetch and verify the approved provider artifacts
         env:
-          GHCR_TOKEN: ${{ github.token }}
-          GHCR_ACTOR: ${{ github.actor }}
+          ALPHAHEBE_ARTIFACT_BUNDLE: ${{ inputs.artifact_bundle || vars.ALPHAHEBE_ARTIFACT_BUNDLE }}
         shell: bash
         run: |
-          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          set -euo pipefail
+          case "${ALPHAHEBE_ARTIFACT_BUNDLE:-}" in
+            /*) ;;
+            *) echo "An absolute preprovisioned offline artifact bundle path is required." >&2; exit 2 ;;
+          esac
+          if [ ! -d "$ALPHAHEBE_ARTIFACT_BUNDLE" ]; then
+            echo "The approved offline artifact bundle is not staged on this runner." >&2
+            exit 2
+          fi
           python scripts/fetch_artifacts.py \
             --manifest artifacts/combination.json \
             --registry artifacts/registry.json \
+            --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli --candidate alphahebe
           echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
@@ -62,16 +73,22 @@ jobs:
           python-version: '3.12'
       - name: Fetch and verify the approved provider artifacts
         env:
-          GHCR_TOKEN: ${{ github.token }}
-          GHCR_ACTOR: ${{ github.actor }}
+          ALPHAHEBE_ARTIFACT_BUNDLE: ${{ inputs.artifact_bundle || vars.ALPHAHEBE_ARTIFACT_BUNDLE }}
         shell: bash
         run: |
-          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          set -euo pipefail
+          case "${ALPHAHEBE_ARTIFACT_BUNDLE:-}" in
+            /*) ;;
+            *) echo "An absolute preprovisioned offline artifact bundle path is required." >&2; exit 2 ;;
+          esac
+          if [ ! -d "$ALPHAHEBE_ARTIFACT_BUNDLE" ]; then
+            echo "The approved offline artifact bundle is not staged on this runner." >&2
+            exit 2
+          fi
           python scripts/fetch_artifacts.py \
             --manifest artifacts/combination.json \
             --registry artifacts/registry.json \
+            --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli --candidate alphahebe
           echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
@@ -103,16 +120,22 @@ jobs:
           python-version: '3.12'
       - name: Fetch and verify the approved provider artifacts
         env:
-          GHCR_TOKEN: ${{ github.token }}
-          GHCR_ACTOR: ${{ github.actor }}
+          ALPHAHEBE_ARTIFACT_BUNDLE: ${{ inputs.artifact_bundle || vars.ALPHAHEBE_ARTIFACT_BUNDLE }}
         shell: bash
         run: |
-          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          set -euo pipefail
+          case "${ALPHAHEBE_ARTIFACT_BUNDLE:-}" in
+            /*) ;;
+            *) echo "An absolute preprovisioned offline artifact bundle path is required." >&2; exit 2 ;;
+          esac
+          if [ ! -d "$ALPHAHEBE_ARTIFACT_BUNDLE" ]; then
+            echo "The approved offline artifact bundle is not staged on this runner." >&2
+            exit 2
+          fi
           python scripts/fetch_artifacts.py \
             --manifest artifacts/combination.json \
             --registry artifacts/registry.json \
+            --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli,alphadiana --candidate alphahebe
           echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"
@@ -162,16 +185,22 @@ jobs:
           python-version: '3.12'
       - name: Fetch and verify the approved provider artifacts
         env:
-          GHCR_TOKEN: ${{ github.token }}
-          GHCR_ACTOR: ${{ github.actor }}
+          ALPHAHEBE_ARTIFACT_BUNDLE: ${{ inputs.artifact_bundle || vars.ALPHAHEBE_ARTIFACT_BUNDLE }}
         shell: bash
         run: |
-          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/alpha-ghcr.XXXXXX")"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          set -euo pipefail
+          case "${ALPHAHEBE_ARTIFACT_BUNDLE:-}" in
+            /*) ;;
+            *) echo "An absolute preprovisioned offline artifact bundle path is required." >&2; exit 2 ;;
+          esac
+          if [ ! -d "$ALPHAHEBE_ARTIFACT_BUNDLE" ]; then
+            echo "The approved offline artifact bundle is not staged on this runner." >&2
+            exit 2
+          fi
           python scripts/fetch_artifacts.py \
             --manifest artifacts/combination.json \
             --registry artifacts/registry.json \
+            --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli --candidate alphahebe
           echo "ALPHAHEBE_TEST_ARTIFACT_BUNDLE=$RUNNER_TEMP/alpha-providers" >> "$GITHUB_ENV"

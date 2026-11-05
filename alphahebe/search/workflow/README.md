@@ -1,7 +1,7 @@
 # Workflow search runtime
 
 This directory reserves the owner for behavior shared specifically by multiple Workflow
-search methods. AFlow remains in `alphahebe.methods.aflow` because it is a search method,
+search methods. AFlow remains in `alphahebe.text_opt_methods.aflow` because it is a search method,
 not the Workflow runtime. It currently needs only the artifact-neutral
 `alphahebe.search.trials` contract and provider-owned Workflow materialization.
 

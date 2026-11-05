@@ -7,14 +7,14 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
-from alphahebe.methods.meta_harness.contracts import ProposalRequest
+from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
 @pytest.fixture(autouse=True)
 def syntax_runtime():
     pytest.importorskip("openai")
-    if not all(shutil.which(name) for name in ("node", "bwrap")):
-        pytest.skip("Structured proposal integration requires Node and Bubblewrap")
+    if not shutil.which("node"):
+        pytest.skip("Structured proposal parse checks require Node")
 
 
 def request():

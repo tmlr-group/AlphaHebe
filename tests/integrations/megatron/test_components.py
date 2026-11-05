@@ -168,7 +168,7 @@ def test_tokenizer_components_validate_the_native_tokenizer_inputs():
 
 
 def test_conversion_templates_and_hf_model_are_packaged_resources():
-    resources = files("alphahebe.integrations.megatron")
+    resources = files("alphahebe.backends.megatron")
     mapping = json.loads(resources.joinpath("converters/examples/qwen2_mapping.json").read_text())
     config = json.loads(resources.joinpath("converters/examples/qwen2_config.json").read_text())
     assert mapping["rules"] and config["model_type"] == "qwen2"

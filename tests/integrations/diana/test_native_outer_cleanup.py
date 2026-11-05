@@ -19,22 +19,11 @@ def test_outer_native_timeout_reaps_private_registry_even_after_killing_worker(
 ):
     events = []
 
-    class Process:
-        pid = 99999999  # Synthetic only; killpg below is replaced, never reaches the OS.
-
-        def __init__(self, *args, **kwargs):
-            self.calls = 0
-            self.returncode = None
-
-        def wait(self, timeout=None):
-            self.calls += 1
-            if self.calls == 1:
-                raise subprocess.TimeoutExpired("synthetic-worker", timeout)
-            self.returncode = -9
-            return self.returncode
-
-        def poll(self):
-            return self.returncode
+    def owned_timeout(args, **kwargs):
+        assert kwargs["terminate_grace"] == 0
+        kwargs["on_spawn"](99999999)
+        events.append("worker-group-settled")
+        raise subprocess.TimeoutExpired("synthetic-worker", kwargs["timeout"])
 
     monkeypatch.setattr(
         native_program,
@@ -50,14 +39,13 @@ def test_outer_native_timeout_reaps_private_registry_even_after_killing_worker(
             timeout_seconds=10,
         ),
     )
-    monkeypatch.setattr(execution.subprocess, "Popen", Process)
-    monkeypatch.setattr(execution.os, "killpg", lambda *args: events.append("worker-group"))
+    monkeypatch.setattr(execution, "run_process_group", owned_timeout)
     evidence = executor.execute(
         DianaAgentConfigCodec().dump({"name": "synthetic", "version": "1", "config": {}}),
         candidate_id="synthetic",
     )
     assert evidence.status == "failed"
-    assert events[:2] == ["worker-group", "worker-group"]
+    assert events[0] == "worker-group-settled"
     assert events[-1].name == "source-processes"
     registry = events[-2]
     assert registry.name == "native-processes"

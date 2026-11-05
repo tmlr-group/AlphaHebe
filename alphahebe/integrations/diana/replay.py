@@ -25,8 +25,8 @@ class _PipelineSourceReplay:
     """Retain a pipeline leaf envelope after checking its concrete source executor."""
 
     def __init__(self, executor, recorded, requested):
-        from alphahebe.pipeline.pi_native_program import pi_source_model_identity
-        from alphahebe.pipeline.task import factory_identity
+        from alphahebe._internal.bindings import factory_identity
+        from alphahebe.integrations.pi.target_identity import pi_source_model_identity
 
         if canonical_bytes(recorded["executor"]) != canonical_bytes(
             executor.identity

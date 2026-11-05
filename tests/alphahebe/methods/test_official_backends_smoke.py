@@ -106,7 +106,7 @@ def _budget() -> ComputeBudget:
 
 def test_official_gepa_one_step_improves_candidate() -> None:
     pytest.importorskip("gepa.optimize_anything")
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     best, extras = optimize_text(
         seed_text="seed prompt",
@@ -127,7 +127,7 @@ def test_official_gepa_one_step_improves_candidate() -> None:
 
 def test_official_gepa_reflection_budget_stops_run() -> None:
     pytest.importorskip("gepa.optimize_anything")
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     best, extras = optimize_text(
         seed_text="seed prompt",
@@ -153,7 +153,7 @@ def test_official_gepa_reflection_budget_stops_run() -> None:
 
 def test_official_gepa_resumes_bound_state(tmp_path) -> None:
     pytest.importorskip("gepa.optimize_anything")
-    from alphahebe.methods.gepa.engine import optimize_text
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     run_dir = tmp_path / "gepa-resume"
     common = {
@@ -197,7 +197,7 @@ def test_official_gepa_resumes_bound_state(tmp_path) -> None:
 
 def test_official_skillopt_one_step_reaches_accept_new_best(tmp_path) -> None:
     pytest.importorskip("skillopt.datasets.base")
-    from alphahebe.methods.skillopt.optimizer import optimize_text
+    from alphahebe.text_opt_methods.skillopt.optimizer import optimize_text
 
     best, extras = optimize_text(
         seed_text="seed prompt",
@@ -221,7 +221,7 @@ def test_official_skillopt_one_step_reaches_accept_new_best(tmp_path) -> None:
 
 def test_official_skillopt_resumes_from_runtime_state(tmp_path) -> None:
     pytest.importorskip("skillopt.datasets.base")
-    from alphahebe.methods.skillopt.optimizer import optimize_text
+    from alphahebe.text_opt_methods.skillopt.optimizer import optimize_text
 
     run_dir = tmp_path / "skillopt-resume"
     common = {
@@ -253,7 +253,7 @@ def test_official_skillopt_resumes_from_runtime_state(tmp_path) -> None:
 
 def test_official_skillopt_reflects_on_success_and_failure(tmp_path) -> None:
     pytest.importorskip("skillopt.datasets.base")
-    from alphahebe.methods.skillopt.optimizer import optimize_text
+    from alphahebe.text_opt_methods.skillopt.optimizer import optimize_text
 
     reflection = MixedSkillOptReflectionLLM()
     best, extras = optimize_text(
@@ -291,7 +291,7 @@ def test_official_skillopt_reflects_on_success_and_failure(tmp_path) -> None:
 
 def test_official_skillopt_reflection_budget_stops_run(tmp_path) -> None:
     pytest.importorskip("skillopt.datasets.base")
-    from alphahebe.methods.skillopt.optimizer import optimize_text
+    from alphahebe.text_opt_methods.skillopt.optimizer import optimize_text
 
     best, extras = optimize_text(
         seed_text="seed prompt",
@@ -321,7 +321,7 @@ def test_official_optimize_anything_frontend_delegates_bounded_trials(tmp_path, 
     pytest.importorskip("gepa.optimize_anything")
     from gepa.utils.stop_condition import MaxCandidateProposalsStopper
 
-    from alphahebe.methods import OptimizeAnythingRequest, optimize_anything
+    from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest, optimize_anything
 
     monkeypatch.chdir(tmp_path)
     evaluated = []

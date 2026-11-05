@@ -19,6 +19,12 @@ class OptimizerTool:
     description: str
     parameters: dict[str, Any]
     handler: Callable[[dict[str, Any]], dict[str, Any]] = field(repr=False)
+    # Pi can check the original JSON before its SDK's optional coercion.
+    strict_arguments: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.strict_arguments) is not bool:
+            raise ValueError("strict_arguments must be a boolean")
 
 
 @dataclass(frozen=True)

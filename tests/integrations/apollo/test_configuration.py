@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from importlib.resources import files
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -38,7 +39,7 @@ def test_native_configuration_preserves_legacy_defaults_and_overrides(monkeypatc
         source = root / "third_party" / "verl"
         if not (source / "verl/trainer/config").is_dir():
             pytest.skip("Initialize the exact pinned third_party/verl config resources")
-        pin = json.loads((root / "alphahebe/integrations/verl/pin.json").read_text())["verl"]
+        pin = json.loads(files("alphahebe.backends.verl").joinpath("pin.json").read_text())["verl"]
         assert (
             subprocess.check_output(
                 ["git", "-C", str(source), "rev-parse", "HEAD"], text=True

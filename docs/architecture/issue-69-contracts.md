@@ -4,10 +4,13 @@ This S2 contract draft is grounded in the frozen
 [baseline ledger](../development/issue-69-baseline.md). It specifies the next
 bounded changes; types and operations described as proposed do not exist yet.
 Broad module moves follow these contract tests and producer/consumer agreement.
+This is the frozen S2 design record. The linked baseline ledger records completed
+increments, including generic provenance and the later DPO/backend separation;
+historical problem statements below describe the original baseline.
 
 ## Three independent identities
 
-The current `integrations.verl.provenance.verify_runtime()` correctly verifies
+The baseline `integrations.verl.provenance.verify_runtime()` correctly verifies
 the actual clean pinned verl checkout, but calls Diana's
 `implementation_identity()` for Hebe identity. That helper requires metadata for
 `openai`, `httpx`, `datasets`, `scipy` and `pyyaml`. Merely importing no Diana package
@@ -175,3 +178,26 @@ server execution. Require changed parameters and an attributable full export
 loaded in a fresh consumer with Apollo/Diana absent. This proves update/reload
 mechanics only; additional affected algorithms and native/distributed rows remain
 required. Do not add a CPU/MPS trainer to substitute for S10 evidence.
+
+
+## SFT/GRPO ownership and compatibility
+
+Whole-trajectory SFT selection is owned by `model_opt_methods.sft.selection`.
+GRPO episode advantage projection and strict update evidence are owned by
+`model_opt_methods.grpo`. These modules import no trainer or business provider
+until an operation actually needs its optional numerical dependencies. Native
+verl execution, process jobs, export and rollout integration live in
+`backends.verl`. This is an ownership separation, not a new CPU/MPS trainer or
+a changed loss, grouping rule, checkpoint policy or optimizer continuation API.
+
+Diana collection and native/OpenCode sampling remain explicitly selected adapters
+under `integrations.diana.training`; the backend does not claim independent
+Diana-backed training. The optional Apollo `native_runtime` API is separate.
+
+Supported historical leaf imports resolve to the exact canonical module objects,
+including existing pickles and monkeypatch boundaries. Historical `-m` commands
+retain the same argv, signal handler and entry function. Internal subprocess
+selectors use the new backend owner. Hydra callers must use the explicit
+`alphahebe.integrations.verl.configs` resource package; deriving recipes from an
+implementation module's `__file__` is unsupported. All four YAML recipes and the
+reviewed Diana/verl pins remain unchanged by this slice.

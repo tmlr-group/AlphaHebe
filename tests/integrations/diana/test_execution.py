@@ -1,6 +1,7 @@
 """Real AlphaDiana Runner/scorer with a deterministic local model endpoint."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -386,10 +387,10 @@ def test_private_capture_and_narrow_evaluation_share_bounded_worker(
     tmp_path, model_endpoint, monkeypatch, requested_timeout
 ):
     """Training capture retains private records without widening ordinary evidence."""
-    import subprocess
     from dataclasses import asdict
 
     from alphahebe.evidence import ExecutionEvidence
+    from alphahebe.integrations.diana import execution as execution_module
 
     endpoint, requests = model_endpoint
     config = material(endpoint, "Perform addition")
@@ -397,14 +398,14 @@ def test_private_capture_and_narrow_evaluation_share_bounded_worker(
     executor = DianaExecutor(tmp_path / "capture", envelope())
     identity = json.loads(json.dumps(executor.identity))
     timeouts = []
-    original_wait = subprocess.Popen.wait
+    original_run = execution_module.run_process_group
 
-    def observe_wait(process, timeout=None):
-        if timeout is not None and "alphahebe.integrations.diana.worker" in process.args:
-            timeouts.append(timeout)
-        return original_wait(process, timeout=timeout)
+    def observe_run(args, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        assert kwargs["terminate_grace"] == 0
+        return original_run(args, **kwargs)
 
-    monkeypatch.setattr(subprocess.Popen, "wait", observe_wait)
+    monkeypatch.setattr(execution_module, "run_process_group", observe_run)
     captured, private_result = executor._run_material(
         payload, config, candidate_id="training", timeout_s=requested_timeout
     )
@@ -439,19 +440,20 @@ def test_optional_deadline_reaches_actual_worker(
 ):
     from dataclasses import replace
 
+    from alphahebe.integrations.diana import execution as execution_module
+
     endpoint, calls = model_endpoint
     executor = DianaExecutor(
         tmp_path / "optional-timeout", replace(envelope(), timeout_seconds=envelope_timeout)
     )
     observed = []
-    original_wait = subprocess.Popen.wait
+    original_run = execution_module.run_process_group
 
-    def wait(process, timeout=None):
-        if "alphahebe.integrations.diana.worker" in process.args:
-            observed.append(timeout)
-        return original_wait(process, timeout=timeout)
+    def run(args, **kwargs):
+        observed.append(kwargs["timeout"])
+        return original_run(args, **kwargs)
 
-    monkeypatch.setattr(subprocess.Popen, "wait", wait)
+    monkeypatch.setattr(execution_module, "run_process_group", run)
     evidence = executor.execute(
         DianaAgentConfigCodec().dump(material(endpoint, "Perform addition")),
         candidate_id="optional-timeout",
@@ -488,6 +490,7 @@ def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_withou
     import alphahebe._internal.deadline as deadlines
     from alphahebe.control.controller import _MeteredSearchTrials
     from alphahebe.control.resuming import JournalEvidenceCollector
+    from alphahebe.integrations.diana import execution as execution_module
     from alphahebe.runs.search_journal import SearchJournal
     from alphahebe.search import TrialBudget
 
@@ -533,18 +536,23 @@ def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_withou
         envelope=identity,
     )
     journal_path = tmp_path / "journal.json"
-    original_wait = subprocess.Popen.wait
+    original_run = execution_module.run_process_group
     workers = []
 
-    def expire_after_model_call(process, timeout=None):
-        if timeout is not None and "alphahebe.integrations.diana.worker" in process.args:
-            workers.append(process)
-            assert 0 < timeout <= min(trial_timeout - 7.0, envelope_timeout)
-            assert arrived.wait(45), "Real worker never reached the model endpoint"
-            raise subprocess.TimeoutExpired(process.args, timeout)
-        return original_wait(process, timeout=timeout)
+    def expire_after_model_call(args, **kwargs):
+        timeout = kwargs["timeout"]
+        assert 0 < timeout <= min(trial_timeout - 7.0, envelope_timeout)
+        original_record = kwargs["on_spawn"]
 
-    monkeypatch.setattr(subprocess.Popen, "wait", expire_after_model_call)
+        def expire(pid):
+            workers.append(pid)
+            original_record(pid)
+            assert arrived.wait(45), "Real worker never reached the model endpoint"
+            raise subprocess.TimeoutExpired(args, timeout)
+
+        return original_run(args, **{**kwargs, "on_spawn": expire})
+
+    monkeypatch.setattr(execution_module, "run_process_group", expire_after_model_call)
 
     def runner(resume=False):
         collector = JournalEvidenceCollector(
@@ -566,7 +574,9 @@ def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_withou
     try:
         with pytest.raises(ValueError, match="TimeoutExpired") as failed:
             runner().run(config, candidate_id="bounded", timeout_s=trial_timeout)
-        assert len(workers) == 1 and workers[0].poll() is not None
+        assert len(workers) == 1
+        with pytest.raises(ProcessLookupError):
+            os.kill(workers[0], 0)
         execution = repository.list_executions("deadline")[0]
         assert execution.status == "failed"
         assert execution.envelope["timeout_seconds"] == envelope_timeout

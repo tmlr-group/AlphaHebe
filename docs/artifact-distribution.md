@@ -12,30 +12,38 @@ integration job additionally selects `alphadiana`. Each job installs and tests
 its own Hebe checkout or newly built Hebe wheel. Apollo and GUI remain blocked in
 these profiles; the Diana integration retains its installed-provider provenance
 check outside the source checkout. Diana's packaged pin and trusted file anchor
-are unchanged.
+are governed independently of the transport configuration.
 
-## GitHub Actions access
+## Offline GitHub Actions inputs
 
-The workflow uses the job's built-in `github.token` with `packages: read` to log
-in to GHCR. Docker credentials live in a new temporary `DOCKER_CONFIG` directory
-that is removed when the fetch step exits. No `ALPHACORE_READ_TOKEN`,
-`ALPHADIANA_READ_TOKEN`, private source checkout or first-party submodule is
-needed by this workflow.
+Consumer CI requires a preprovisioned approved offline bundle. Set the manual
+`artifact_bundle` workflow input or the repository variable
+`ALPHAHEBE_ARTIFACT_BUNDLE` to its absolute path **on the selected runner**.
+The input is passed through an environment variable, and every provider step
+requires the directory before invoking the shared fetcher with `--bundle`.
+Missing inputs fail preparation; there is no registry fallback or successful skip.
+Consumer jobs use only `contents: read`; no package token, registry login,
+private provider source checkout or first-party submodule is involved.
 
-Before online CI can pass, each selected private GHCR package must be published
-and configured to permit this repository's Actions workflow to read it. Grant
-package read access to the Hebe repository through the package's Actions access
-settings. A workflow permission declaration does not grant access to an unrelated
-private package by itself. Missing publication or access is an external setup
-failure, not a successful dependency or test check. Fork workflows can have
-additional token restrictions; do not expose credentials to untrusted code to
-work around them.
+The workflow still selects GitHub-hosted `ubuntu-latest`. Those fresh runners do
+not preserve a path on the operator's Mac or Linux server. Merely setting the
+input or variable does not stage a bundle. Hosted CI remains blocked until an
+approved staging mechanism supplies that exact bundle to each job. This change
+does not add a downloader, token or self-hosted runner. Keep local acceptance
+and CI status separate, and do not claim these jobs passed without their runs.
 
 The provider owners publish their own approved artifacts. Hebe's workflow does
 not publish or rebuild those providers. Source-build reproducibility evidence
 belongs to the separately approved artifact production and combination records.
 Ordinary Python and npm dependencies still use their existing installation paths;
 artifact distribution does not make those dependencies fully offline.
+
+Hebe's artifact verification workflow builds only its own historical approved
+wheel on automatic main pushes. Registry image creation, authentication and push
+require an explicit manual `publish_registry=true` dispatch on main; the default
+is false. These optional future publication steps are not invoked by current
+offline delivery. This transport correction does not promote the checked-in
+historical combination or qualify the current Linux candidate.
 
 ## Offline or pre-provisioned runner
 
@@ -69,10 +77,10 @@ resolution. Verify the fetch receipt before installation. Wheel download and
 integrity checks do not establish GPU, native training, simulator or model
 acceptance.
 
-The checked-in workflow currently uses GHCR. A self-hosted runner that has an
-approved bundle can use the explicit `--bundle` command instead of its registry
-login/fetch step; merely copying wheels onto that runner does not automatically
-change workflow behavior.
+The checked-in workflow uses this explicit `--bundle` route. Its selected bundle
+must match the checked-in historical manifest until a separate reviewed
+combination is promoted; the current Linux candidate is not interchangeable with
+that historical bundle. Staging only loose wheels is insufficient.
 
 ## Local consumer validation
 
@@ -89,4 +97,4 @@ emitted constraints, refusal of unselected providers, and wheel tampering. Tests
 that require real artifacts report an explicit skip when no bundle is supplied;
 invalid-input and workflow-contract checks remain available without it. CI sets
 the variable to its verified fetch output. A local offline pass does not claim
-that private GHCR publication or repository access has been configured.
+that hosted CI has a staged bundle or that private GHCR publication is configured.

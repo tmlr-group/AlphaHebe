@@ -40,9 +40,9 @@ def main() -> None:
     parser.add_argument("--effort", default="xhigh")
     parser.add_argument(
         "--network",
-        default=os.environ.get("ALPHAHEBE_PI_NETWORK", "slirp4netns:allow_host_loopback=true"),
-        help="container network mode; use 'host' where the host firewall "
-        "rejects slirp host-loopback traffic (recorded as an isolation deviation)",
+        default=os.environ.get("ALPHAHEBE_PI_NETWORK") or None,
+        help="explicit container network; omitted selects the connected Podman server's "
+        "isolated loopback mode. 'host' remains an explicit isolation deviation",
     )
     args = parser.parse_args()
 
@@ -52,6 +52,10 @@ def main() -> None:
             "set ALPHAHEBE_PI_IMAGE to the built native-harness image sha256 "
             "(see docs/native-harness.md)"
         )
+
+    from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
+
+    network = args.network if args.network is not None else PodmanCLI().host_loopback_network()
 
     journal = args.output / "journal"
     backend = ImproverToolBackend(
@@ -71,23 +75,26 @@ def main() -> None:
     print(f"[live] tool server: {tools.url()} | loopback: {loopback.url()}")
     print("[live] model:", args.model, "| effort:", args.effort)
     try:
-        rewrite = container_loopback_url if args.network.startswith("slirp") else (lambda u: u)
         runtime = PiPodmanRuntime(
             image=image,
-            api_base=rewrite(loopback.url()),
-            tool_base_url=rewrite(tools.url()),
+            api_base=container_loopback_url(loopback.url(), network=network),
+            tool_base_url=container_loopback_url(tools.url(), network=network),
             session_token=tools.session_token,
             model=args.model,
             reasoning=args.effort,
-            network=args.network,
+            network=network,
             api_key=loopback.api_token,
         )
-        if args.network == "host":
+        if network == "host":
             print("[live] isolation deviation: container shares the host network namespace")
             backend.journal(
                 "isolation_deviation",
-                {"network": "host", "reason": "host firewall rejects slirp host-loopback"},
+                {"network": "host", "reason": "explicit caller-selected host networking"},
             )
+        backend.journal(
+            "runtime_network",
+            {"network": network, "selection": "explicit" if args.network else "server_default"},
+        )
         campaign = ImproverCampaign(backend=backend, runtime=runtime, max_turns=3)
         state = campaign.run()
         print(f"[live] terminal: {state.terminal} | turns: {state.turns}")
