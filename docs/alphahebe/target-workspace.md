@@ -102,6 +102,18 @@ or credentials. The runner exposes only its interpreter and library directories,
 read-only, with runtime site-packages masked. It fingerprints that visible software
 and rejects subsequent inventory changes. It does not install candidate dependencies.
 
+When `system_lib` is omitted, runner construction selects `/usr/lib64` or the
+host Python's standard multiarch library directory only when it contains
+`libseccomp.so.2`; missing libraries cause an explicit error. An explicit
+`system_lib` remains authoritative. The resolved directory is recorded in the
+runtime identity and appears at the private chroot's `/usr/lib64`, `/lib64` and
+`/lib` aliases with the same read-only mount. These aliases support the standard
+dynamic loader paths without exposing more host directories. The supplied Python
+prefix must contain its interpreter and standard library under `bin/python` and
+`lib/python*`; a venv that relies on an external base standard library is not a
+self-contained runtime. Actual loader and namespace checks remain required for
+each supplied runtime.
+
 Every execution has an empty host mountpoint and a private tmpfs root. Only `/tmp`
 is writable. Host home, project, procfs and credential files are absent. The target
 is PID 1 in its namespace, receives a cleared environment and no inherited file
