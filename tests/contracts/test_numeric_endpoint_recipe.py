@@ -239,6 +239,20 @@ def test_hash_bound_receipt_refuses_drift(tmp_path):
         recipe.read_bound(path, old)
 
 
+@pytest.mark.parametrize(
+    "state,ticks,accepted", [("S", 123, True), ("S", 124, False), ("Z", 123, False)]
+)
+def test_live_service_identity_rejects_reused_pid_and_zombie(monkeypatch, state, ticks, accepted):
+    fields = [state] + ["0"] * 18 + [str(ticks)]
+    monkeypatch.setattr(Path, "read_text", lambda self: "42 (service (worker)) " + " ".join(fields))
+    receipt = {"server_pid": 42, "server_start_ticks": 123}
+    if accepted:
+        recipe.check_live_runtime(receipt)
+    else:
+        with pytest.raises(ValueError, match="same live process"):
+            recipe.check_live_runtime(receipt)
+
+
 @pytest.mark.parametrize("x", [0, 1, 2, 3, 4, 0.5])
 def test_independent_numeric_oracle_accepts_retention_without_inventing_optimum(x):
     report = {

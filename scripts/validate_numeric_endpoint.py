@@ -856,6 +856,7 @@ def main():
             if before is not None:
                 report["installed_after"] = installed_probe(manifest, args.wheelhouse)
                 assert report["installed_after"] == before
+                assert digest(args.manifest) == args.manifest_sha256
             if runtime_inputs is not None:
                 validate_pi_runtime(runtime_inputs)
                 assert digest(args.runtime_inputs) == args.runtime_inputs_sha256
