@@ -329,7 +329,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             reflection = OpenAIMessageLLM(**options["reflection"])
         proposer_identity = reflection.run_identity
         if config["method"] == "gepa":
-            from alphahebe.methods.gepa.provenance import backend_identity
+            from alphahebe.text_opt_methods.gepa.provenance import backend_identity
 
             proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
     else:
@@ -449,7 +449,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             trace_provider=feedback.diagnostic_traces,
         )
     if config["method"] == "gepa":
-        from alphahebe.methods.gepa.workflow import GEPAWorkflowOptimizer
+        from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 
         def replace_prompt(parent, prompt):
             child = copy.deepcopy(parent)
@@ -470,7 +470,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             feedback=feedback,
         )
     elif config["method"] == "aflow":
-        from alphahebe.methods.aflow.optimizer import AFlowWorkflowOptimizer
+        from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
 
         method = AFlowWorkflowOptimizer(
             artifact_adapter=adapter,
@@ -485,7 +485,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         )
     else:
         from alphahebe.integrations.source_search import SourceFileAdapter
-        from alphahebe.methods.meta_harness import MetaHarnessOptimizer
+        from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
             artifact_adapter=SourceFileAdapter(adapter.materializer),

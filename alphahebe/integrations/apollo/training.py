@@ -12,8 +12,8 @@ def run_native_training(config):
     Args:
         config: Hydra config loaded from the Learning-owned on-policy config package.
     """
+    from alphahebe.backends.verl.provenance import verify_runtime
     from alphahebe.integrations.apollo.runtime import require_runtime
-    from alphahebe.integrations.verl.provenance import verify_runtime
 
     verify_runtime()
     require_runtime()

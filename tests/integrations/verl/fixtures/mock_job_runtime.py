@@ -22,7 +22,7 @@ from types import SimpleNamespace
 def main():
     source = Path(sys.argv[1]).resolve()
     scenario = sys.argv[2]
-    assert sys.argv[3:5] == ["-m", "alphahebe.integrations.verl.job_worker"]
+    assert sys.argv[3:5] == ["-m", "alphahebe.backends.verl.job_worker"]
     job_path = Path(sys.argv[5])
     sys.path.insert(0, str(source))
 
@@ -30,13 +30,13 @@ def main():
     from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
     from alphahebe.integrations.huggingface import capture_checkpoint
     from alphahebe.integrations.verl import grpo, job_worker, off_policy, sft
+    from alphahebe.model_opt_methods.sft.selection import SFTDataset
     from alphahebe.search.model.sampling import (
         SamplingPlan,
         TokenTurn,
         TrainingBatch,
         TrainingSample,
     )
-    from alphahebe.search.model.selection import SFTDataset
 
     assert Path(job_worker.__file__).resolve().is_relative_to(source)
     signal.signal(signal.SIGTERM, job_worker._cancel)
@@ -96,7 +96,26 @@ def main():
             assert bound.policy == plan.policy and value["config"]["device"] == "cuda"
             return sample(plan, algorithm)
 
-    runtime = job_worker.verify_runtime()
+    if scenario == "unverified-source":
+        # Exercise the real private-worker guard with an actual unowned package
+        # before any sampling/native mocks can run, independent of host installs.
+        from alphahebe.backends.verl import provenance
+
+        unowned = output / "unowned" / "verl" / "__init__.py"
+        unowned.parent.mkdir(parents=True)
+        unowned.write_text("")
+        provenance.importlib.util.find_spec = lambda name: SimpleNamespace(origin=str(unowned))
+        job_worker.run_job(body)
+        raise AssertionError("unowned source reached the mock worker")
+
+    runtime = {
+        "commits": {},
+        "test_validation": {"mode": "mock", "source_admission": False},
+    }
+    # This child verifies real transport/receipts and synthetic CPU updates.
+    # Installed wheel bytes cannot satisfy the production clean-Git guard.
+    job_worker.verify_runtime = lambda: runtime
+    sft.verify_runtime = lambda: runtime
     updates = []
 
     import torch
@@ -164,7 +183,7 @@ def main():
         selected = SFTDataset.from_dict(json.loads(payload))
         assert config.model.path == request["checkpoint"]["directory"]
         assert config.trainer.total_training_steps == request["total_steps"]
-        assert config.data.custom_cls.path == "pkg://alphahebe.integrations.verl.sft_dataset"
+        assert config.data.custom_cls.path == "pkg://alphahebe.backends.verl.sft_dataset"
         assert config.data.truncation == "error"
         assert config.data.train_batch_size == 2 and config.data.micro_batch_size_per_gpu == 1
         if scenario == "timeout":
@@ -173,7 +192,7 @@ def main():
             raise RuntimeError("mock native updater failed before any update")
         from transformers import AutoTokenizer
 
-        from alphahebe.integrations.verl.sft_dataset import NativeTokenDataset
+        from alphahebe.backends.verl.sft_dataset import NativeTokenDataset
 
         checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
         tokenizer = AutoTokenizer.from_pretrained(
@@ -221,7 +240,7 @@ def main():
         assert check is True
         assert argv[1:4] == ["-m", "torch.distributed.run", "--standalone"]
         count = len(os.environ["CUDA_VISIBLE_DEVICES"].split(","))
-        assert argv[4:7] == [f"--nproc-per-node={count}", "-m", "alphahebe.integrations.verl.sft"]
+        assert argv[4:7] == [f"--nproc-per-node={count}", "-m", "alphahebe.backends.verl.sft"]
         request = json.loads(Path(argv[7]).read_text())
         rank_environment = {
             "RANK": "0",
@@ -276,8 +295,8 @@ def main():
     job_worker.preflight_training = lambda algorithm, **kwargs: None
     sft.preflight_training = lambda algorithm, **kwargs: None
     job_worker.DianaTrainingSampler = Sampler
-    # Keep real subprocess module/ABI provenance functions intact. Only the
-    # worker's native torchrun dispatch is replaced inside this test child.
+    # Keep the real subprocess module intact. Only the worker's native torchrun
+    # dispatch is replaced inside this explicitly admitted mock child.
     job_worker.subprocess = SimpleNamespace(run=mock_torchrun)
     off_policy.main_entry = mock_native_sft
     grpo.run_request = mock_grpo

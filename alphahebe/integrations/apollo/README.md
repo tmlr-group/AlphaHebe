@@ -11,7 +11,7 @@ This is an optional integration alongside Diana-backed sampling and training.
 It does not replace those paths or introduce a second agent loop. Importing
 `alphahebe` or this package does not load Apollo, torch, Ray or verl. Explicit
 native training requires the controlled Apollo provider and the clean verl
-revision declared by `alphahebe.integrations.verl.pin.json`.
+revision declared by `alphahebe.backends.verl.pin.json`.
 
 `training.run_native_training(config)` validates the training pin and Apollo
 runtime API before allocation. Core owns its Hydra launcher, with config path

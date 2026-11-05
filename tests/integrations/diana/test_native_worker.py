@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from alphacore.execution.owned_process import ProcessGroupCleanupError
 
 pytest.importorskip("alphadiana")
 
@@ -161,41 +162,36 @@ def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, 
     executor = DianaExecutor(tmp_path / "private", envelope)
     observed = {}
     cleanups = []
+    events = []
 
     def cleanup(directory):
         lease = json.loads((directory / "native-execution.json").read_text())
         assert lease["execution_id"] == observed["execution_id"]
         cleanups.append(directory)
+        events.append("native-cleanup")
 
     monkeypatch.setattr(native_training, "cleanup_execution", cleanup)
 
-    def kill(*args):
-        if mode == "group-cleanup-fails":
-            raise PermissionError("process cleanup denied")
-
-    monkeypatch.setattr(execution.os, "killpg", kill)
-
-    class Process:
-        pid = 123
-
-        def poll(self):
-            return None if mode in {"timeout", "cancel"} else 0
-
-        def wait(self, timeout=None):
-            if timeout is not None:
-                if mode == "timeout":
-                    raise subprocess.TimeoutExpired("fixture-worker", timeout)
-                if mode == "cancel":
-                    raise KeyboardInterrupt("cancelled")
-            return 1 if mode == "failure" else 0
-
-    def spawn(command, **kwargs):
+    def run_owned(command, **kwargs):
         body = json.loads(Path(command[-2]).read_text())
         observed.update(body)
         directory = Path(body["output_dir"]).parent
         lease = json.loads((directory / "native-execution.json").read_text())
         assert lease == {"execution_id": body["execution_id"]}
         assert re.fullmatch(r"[0-9a-f]{32}", body["execution_id"])
+        assert kwargs["cwd"] == directory
+        assert kwargs["terminate_grace"] == 0
+        events.append("lease-before-dispatch")
+        kwargs["on_spawn"](123)
+        record = json.loads((directory / "execution.json").read_text())
+        assert record["worker_timeout_seconds"] == kwargs["timeout"]
+        events.append("worker-recorded")
+        if mode == "timeout":
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        if mode == "cancel":
+            raise KeyboardInterrupt("cancelled")
+        if mode == "group-cleanup-fails":
+            raise ProcessGroupCleanupError("process cleanup denied")
         Path(command[-1]).write_text(
             json.dumps(
                 {
@@ -213,9 +209,9 @@ def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, 
                 }
             )
         )
-        return Process()
+        return subprocess.CompletedProcess(command, 1 if mode == "failure" else 0)
 
-    monkeypatch.setattr(execution.subprocess, "Popen", spawn)
+    monkeypatch.setattr(execution, "run_process_group", run_owned)
     payload = DianaAgentConfigCodec().dump({"name": "hebe_pi", "version": "1", "config": {}})
     if mode == "cancel":
         with pytest.raises(KeyboardInterrupt, match="cancelled"):
@@ -223,5 +219,13 @@ def test_pi_executor_persists_lease_before_dispatch_and_always_cleans(tmp_path, 
     else:
         evidence = executor.execute(payload, candidate_id="candidate")
         assert evidence.status == ("complete" if mode == "complete" else "failed")
+        if mode != "complete":
+            expected_error = {
+                "failure": "RuntimeError",
+                "timeout": "TimeoutExpired",
+                "group-cleanup-fails": "ProcessGroupCleanupError",
+            }[mode]
+            assert f"({expected_error})" in evidence.error
+    assert events == ["lease-before-dispatch", "worker-recorded", "native-cleanup"]
     assert cleanups == [executor.root / observed["execution_id"]]
     assert not list(executor.root.rglob("request.json"))

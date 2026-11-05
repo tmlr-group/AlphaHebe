@@ -19,7 +19,7 @@ from native_harness import fixture_server, git, module_source
 
 from alphahebe._internal.json_file import write_json
 from alphahebe.integrations.diana.optimize import run
-from alphahebe.methods.meta_harness.contracts import CodeProposal
+from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 
 GUIDANCE = "Write CANDIDATE_GOOD to marker.txt before solving the task using the shell."
 

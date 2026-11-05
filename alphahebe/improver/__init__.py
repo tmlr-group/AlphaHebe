@@ -1,6 +1,6 @@
 """Improver domain: agent-facing contracts for diagnosis-driven improvement."""
 
-from alphahebe.improver.contracts import (
+from alphahebe.control.improvement.contracts import (
     CAPABILITY_TARGET_KINDS,
     EXECUTION_KINDS,
     HARNESS_TARGET_KINDS,

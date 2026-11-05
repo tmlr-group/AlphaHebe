@@ -5,6 +5,10 @@ and [provider integration](../docs/integration.md). Ordinary optimization and
 Diana evaluation require no AlphaApollo package. Diana is an optional installed
 provider; the separately configured Apollo-native training integration is optional.
 
+See the [canonical ownership and compatibility map](../docs/architecture/ownership.md),
+[installation profiles](../INSTALL.md) and [test map](../tests/README.md) for the
+current source, installed-resource and acceptance boundaries.
+
 ## Module map
 
 - `_internal/immutable.py`: private immutable containers shared across AlphaHebe domains.
@@ -31,11 +35,15 @@ provider; the separately configured Apollo-native training integration is option
   evidence and CAS-bound training feedback through Diana.
 - `integrations/configuration_search.py`: JSON proposal view over existing bounded
   configuration artifacts, without inventing a source-tree revision.
-- `improver/`: provider-neutral agent-facing observation, capability, plan, and
-  job contracts for the improver loop (`contracts.py`), the machine-readable
-  record codec (`serialization.py`), the contract-enforcing tool backend with
-  journal recovery (`tools.py`), the multi-turn campaign session
-  (`session.py`) and the controlled execution fixtures (`fixtures.py`).
+- `improvement_service/api.py`: versioned lazy application operations over the
+  existing job, history, workflow and optional training owners; no second state store.
+- `control/improvement/`: provider-neutral observations, capabilities, plans,
+  serialization, bounded tool admission and durable campaign accounting.
+- `workflows/improvement.py`, `campaign.py`: decision orchestration and actual
+  numeric adaptive composition. `workflows/jobs.py` and `adaptive.py` use the
+  existing run repository for durable owned jobs and measured outcomes.
+- `improver/`: exact historical leaf aliases plus explicitly constructed fixtures;
+  canonical runtime ownership is control/workflows/search.
 - `integrations/codex_loopback.py`: OpenAI-compatible loopback serving
   GPT-5.6 (default reasoning effort xhigh) over the locally authenticated
   Codex account.
@@ -43,15 +51,33 @@ provider; the separately configured Apollo-native training integration is option
   extension template and the disposable Podman session runner reusing the
   pinned Diana native-harness image.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
-- `integrations/verl/`: isolated SFT/GRPO jobs, the native stepwise trainer,
-  offline DPO and verified preference/reference data. Diana owns sampling.
-- `integrations/megatron/`: independent pretraining registries, model builders
-  and checkpoint converters. It has no verl or Apollo dependency.
+- `model_opt_methods/dpo/`: sigmoid objective, causal pair/mask semantics and
+  preference/reference identity. These method semantics allocate no verl trainer.
+- `model_opt_methods/sft/`: complete-trajectory selection and immutable selection manifests.
+- `model_opt_methods/grpo/`: per-episode advantages and strict training-boundary evidence.
+- `backends/verl/`: optional SFT/DPO/GRPO execution, native trainer/data adapters,
+  process jobs, HF rollout, checkpoint publication and pinned-source admission.
+  Historical `integrations/verl/` leaves remain exact aliases; the supported
+  `integrations.verl.configs` resource package is retained.
+- `integrations/diana/training/`: the explicitly selected Diana collector and
+  native/OpenCode sampling bridges. Their execution and scoring remain Diana-owned.
+- `backends/megatron/`: independent pretraining registries, model builders
+  and checkpoint converters. Historical `integrations.megatron` exports retain
+  exact class/registry identities and CLI forwarding. It has no verl or Apollo dependency.
 - `artifacts/structured.py`: bounded mutation shared by serialized and typed
   target-owned codecs.
 - `integrations/source.py`: revision-pinned, isolated source-tree mutation and export.
-- `methods/`: concrete TextGrad, GEPA/ComBEE, SkillOpt, and AFlow methods plus the
-  cross-artifact OptimizeAnything frontend under `methods/frontends/`.
+- `text_opt_methods/`: concrete TextGrad, GEPA/ComBEE, SkillOpt, MetaHarness, and AFlow
+  algorithms. Supported `methods/` imports forward to these same objects.
+- `workflows/optimize_anything.py`: cross-artifact OptimizeAnything composition over
+  a selected engine and the caller's trial authority.
+- `workflows/fixed/`: declarative fixed-pipeline configuration, composition and
+  execution. Historical `pipeline` leaves preserve exact module identity and CLI
+  forwarding; factory references keep their declared names and measured source bytes.
+- `_internal/bindings.py`: private callable resolution and source identity shared
+  by fixed workflows and integration replay.
+- `integrations/pi/target_identity.py`: Pi target-model identity without importing
+  fixed workflows or Diana.
 - `runs/records.py`: proposal, execution, promotion, run, checkpoint, and
   reproducibility records.
 - `runs/repository.py`: the public transactional repository API.
@@ -62,10 +88,11 @@ provider; the separately configured Apollo-native training integration is option
 - `search/`: artifact-neutral model transport, compute budgets, and bounded trial
   contracts.
 - `search/model/`: existing provider-neutral training requests, results,
-  sampling groups and SFT selection; backend implementations remain optional.
+  sampling groups; SFT selection lives in `model_opt_methods/sft/` and backend
+  implementations remain optional.
 - `search/prompt/`: prompt-specific metering, sampling, scoring, identity, and recipe runtime.
 - `search/workflow/`: documented owner for future shared Workflow-search runtime; AFlow
-  remains a method under `methods/aflow`.
+  remains a method under `text_opt_methods/aflow`.
 - `search/tool/`: documented owner for future shared tool-search runtime.
 
 Diana-specific files under `integrations/diana/`:
@@ -86,6 +113,8 @@ Diana-specific files under `integrations/diana/`:
   `alphadiana.measurement`; see the [measurement-agent guide](../docs/measurement-agent.md).
 - `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
 - `native.py`: Hebe's lazy adapter to Diana's public native execution port.
+- `capture.py`: lazy API-1 native capture reader; Diana owns the wire records,
+  while `sampling.py` projects validated native tokens into Hebe training batches.
 - `provenance.py`, `pin.json` and `provenance-anchor.json`: imported runtime
   verification against a reviewed source revision and trusted file maps. Installed
   wheels are verified without a nested source checkout; the worker must match the
@@ -97,3 +126,8 @@ it is not a second agent runtime or evaluator.
 
 The [Learning migration plan](../docs/learning-migration.md) records source
 disposition, interface ownership and the validation boundary for model learning.
+
+Improvement plans, observations, serialization and budget admission live in
+`control.improvement`; `workflows.improvement` composes decision turns. Pi
+transports use the neutral `search.decision` protocol. Historical `improver`
+leaves preserve exact object identity while callers migrate to these owners.

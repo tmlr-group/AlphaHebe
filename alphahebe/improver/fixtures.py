@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from alphahebe.improver.contracts import (
+from alphahebe.control.improvement.contracts import (
     ImprovementJob,
     ImprovementPlan,
     JobUsage,
@@ -23,8 +23,8 @@ from alphahebe.improver.contracts import (
     MethodPrerequisite,
     Observation,
 )
-from alphahebe.improver.session import ToolClient, TurnResult
-from alphahebe.improver.tools import ToolError
+from alphahebe.control.improvement.tools import ToolError
+from alphahebe.search.decision import ToolClient, TurnResult
 
 
 @dataclass

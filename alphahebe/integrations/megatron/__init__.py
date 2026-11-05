@@ -1,12 +1,14 @@
-"""Optional Megatron-LM pretraining and HuggingFace checkpoint conversion.
+"""Historical package exports from :mod:`alphahebe.backends.megatron`.
 
-The native training entry is ``alphahebe.integrations.megatron.main_pretrain``.
-This is a verl-free leaf: corpus/model/forward components run through Megatron's
-own argument parser, and the exported HuggingFace directory is the interface to
-other trainers. Converters resolve through ``converters.get_converter``.
-
-Importing this package loads no training dependencies. See the adjacent README
-for component ownership, native runtime requirements and portable entry points.
+Keep this package path distinct so legacy child imports cannot load a second
+copy of a canonical registry or implementation.
 """
 
-__all__: list[str] = []
+from importlib import import_module as _import_module
+
+_implementation = _import_module("alphahebe.backends.megatron")
+__all__ = list(getattr(_implementation, "__all__", ()))
+
+
+def __getattr__(name):
+    return getattr(_implementation, name)

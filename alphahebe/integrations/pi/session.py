@@ -43,6 +43,17 @@ _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _RESERVED_TOOLS = {"read", "bash", "edit", "write", "grep", "find", "ls", "powershell"}
 
 
+def _tool_contract(tool: OptimizerTool) -> dict[str, Any]:
+    contract = {
+        "name": tool.name,
+        "description": tool.description,
+        "parameters": tool.parameters,
+    }
+    if tool.strict_arguments:
+        contract["strict_arguments"] = True
+    return contract
+
+
 class PiSessionError(RuntimeError):
     """A failed session is not a successful optimization result."""
 
@@ -331,10 +342,7 @@ class PiOptimizerSession:
                 "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
                 "system_prompt_sha256": hashlib.sha256(system_prompt.encode()).hexdigest(),
                 "skills": [{"name": s.name, "sha256": s.sha256} for s in skills],
-                "tools": [
-                    {"name": t.name, "description": t.description, "parameters": t.parameters}
-                    for t in tools
-                ],
+                "tools": [_tool_contract(t) for t in tools],
             }
             state = session_checkpoint(checkpoint, binding)
             if state["phase"] == "completed":
@@ -403,10 +411,7 @@ class PiOptimizerSession:
                 "prompt": prompt,
                 "system_prompt": system_prompt,
                 "skills": [vars(skill) for skill in skills],
-                "tools": [
-                    {"name": t.name, "description": t.description, "parameters": t.parameters}
-                    for t in tools
-                ],
+                "tools": [_tool_contract(t) for t in tools],
                 "provider": self.config.provider,
                 "codex_access_token": self.config.codex_auth_file is not None,
                 "model": self.config.model,

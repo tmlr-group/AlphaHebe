@@ -19,6 +19,7 @@ from alphadiana.harness.base import Agent
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 from alphahebe.integrations.diana.artifacts import canonical_bytes
+from alphahebe.integrations.diana.capture import native_capture_type
 from alphahebe.integrations.diana.policy_server import PolicyServer
 from alphahebe.integrations.diana.vllm_server import CheckpointServer
 from alphahebe.integrations.huggingface import validate_checkpoint
@@ -95,6 +96,7 @@ def run_episode(
     validate_task(task, plan)
     if not isinstance(execution_id, str) or not _EXECUTION_ID.fullmatch(execution_id):
         raise ValueError("Native execution identity must contain exactly 32 lowercase hex digits")
+    capture_type = native_capture_type()
     agent = new_native_agent(native_name)
     algorithm = "grpo" if publication is not None else "sft"
     publication = publication or "checkpoint-" + plan.policy.weights_digest
@@ -160,6 +162,7 @@ def run_episode(
             for key, value in expected.items()
         ):
             raise ValueError("Native capture differs from the bound policy or sampling plan")
+        capture_type.from_dict(capture)
         return response
 
 

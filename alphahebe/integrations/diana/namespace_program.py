@@ -12,13 +12,15 @@ import hashlib
 import json
 import math
 import os
+import re
 import signal
 import stat
 import subprocess
+import sysconfig
 import tempfile
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from alphacore.containers import (
@@ -48,6 +50,7 @@ mount --make-rprivate /
 mount -t tmpfs -o size=4m,nosuid,nodev tmpfs "$root"
 mkdir -p "$root/runtime/bin" "$root/runtime/lib" "$root/usr/lib64" "$root/tmp"
 ln -s usr/lib64 "$root/lib64"
+ln -s usr/lib64 "$root/lib"
 touch "$root/runtime/bin/python"
 mount --bind "$runtime/bin/python" "$root/runtime/bin/python"
 mount -o remount,bind,ro,nosuid,nodev "$root/runtime/bin/python"
@@ -117,10 +120,21 @@ os.chdir('/tmp')
 """
 
 
+def _default_system_lib() -> str:
+    candidates = [Path("/usr/lib64")]
+    multiarch = sysconfig.get_config_var("MULTIARCH")
+    if isinstance(multiarch, str) and re.fullmatch(r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+", multiarch):
+        candidates.extend((Path("/usr/lib") / multiarch, Path("/lib") / multiarch))
+    for directory in candidates:
+        if (directory / "libseccomp.so.2").is_file():
+            return str(directory)
+    raise RuntimeError("Cannot locate libseccomp in standard library roots; configure system_lib")
+
+
 @dataclass(frozen=True)
 class NamespaceProgramConfig:
     runtime: str
-    system_lib: str = "/usr/lib64"
+    system_lib: str | None = None
     memory_mb: int = 256
     tmpfs_mb: int = 32
     file_mb: int = 8
@@ -131,6 +145,8 @@ class NamespaceProgramConfig:
     def __post_init__(self):
         for name in ("runtime", "system_lib"):
             value = getattr(self, name)
+            if name == "system_lib" and value is None:
+                continue
             if (
                 not isinstance(value, str)
                 or not Path(value).is_absolute()
@@ -153,7 +169,11 @@ class NamespaceProgramConfig:
 
 class NamespacePythonRunner:
     def __init__(self, config: NamespaceProgramConfig):
-        self.config = config
+        self.config = (
+            replace(config, system_lib=_default_system_lib())
+            if config.system_lib is None
+            else config
+        )
         self._software_digest = None
         self._software_signature = None
 

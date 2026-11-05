@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -143,12 +146,37 @@ def changed(task):
 
 
 @pytest.fixture(autouse=True)
-def reset():
+def reset(tmp_path, monkeypatch):
     global RUNTIME_VERSION
     RUNTIME_VERSION = 1
     CALLS.clear()
     DATA_READS.clear()
     VALIDATION_READS.clear()
+    # The example measures a real target revision, independent of whether these
+    # tests came from a Git checkout or an immutable installed-wheel archive.
+    root = tmp_path / "target-source"
+    examples = root / "examples" / "pipelines"
+    examples.mkdir(parents=True)
+    for name in ("classification_demo.py", "classification.yaml", "classification_data.jsonl"):
+        shutil.copyfile(EXAMPLES / name, examples / name)
+    command = ["git", "-C", str(root)]
+    subprocess.run([*command, "init", "-q"], check=True, capture_output=True)
+    subprocess.run([*command, "add", "examples"], check=True, capture_output=True)
+    subprocess.run(
+        [
+            *command,
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "Freeze classification target fixture",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(sys.modules[__name__], "EXAMPLES", examples)
 
 
 def test_public_yaml_measures_real_subprocess_changes_and_keeps_guidance_private(tmp_path):

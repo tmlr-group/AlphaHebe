@@ -1,6 +1,6 @@
 """Artifact-to-text frontends that delegate search to a selected engine."""
 
-from alphahebe.methods.frontends.optimize_anything import (
+from alphahebe.workflows.optimize_anything import (
     OptimizeAnythingRequest,
     OptimizeAnythingResult,
     TextCandidate,

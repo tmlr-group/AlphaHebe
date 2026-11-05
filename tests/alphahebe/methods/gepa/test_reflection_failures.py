@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from alphahebe.methods.gepa import engine
 from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.text_opt_methods.gepa import engine
 
 
 class Solver:

@@ -22,7 +22,7 @@ def test_legacy_dpo_dispatch_never_falls_back_to_sft(monkeypatch):
     parent = types.ModuleType("verl.trainer.sft_trainer")
     parent.auto_set_device = lambda config: events.append("device")
     parent.run_sft = lambda config: pytest.fail("legacy DPO selected SFT")
-    dpo = types.ModuleType("alphahebe.integrations.verl.dpo")
+    dpo = types.ModuleType("alphahebe.backends.verl.dpo")
     dpo.run_dpo = lambda config: events.append(config.alphahebe.dpo.beta)
     monkeypatch.setitem(sys.modules, parent.__name__, parent)
     monkeypatch.setitem(sys.modules, dpo.__name__, dpo)
