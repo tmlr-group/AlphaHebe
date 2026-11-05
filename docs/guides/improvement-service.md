@@ -39,14 +39,14 @@ Application callers can use these stable names:
 | `DianaEvaluationEnvelope`, `DianaModelEvaluator` | Existing Diana evaluation types for current application callers |
 
 `training_config_resource("off_policy")` and `training_config_resource("hf")`
-return `pkg://alphahebe.integrations.verl.configs`.
+return `pkg://alphahebe.backends.verl.configs`.
 `training_config_resource("native")` returns
 `pkg://alphahebe.integrations.apollo.on_policy.configs`.
 The application retains its default recipe, argument parsing and documented
 legacy recipe aliases. The resource query does not authorize a job or verify
 native dependencies. Unsupported profiles raise an error; they never select a
-fallback trainer. Historical API-1 backend modules remain available while
-application callers migrate and installed combinations are checked.
+fallback trainer. API-1 backend operations remain under their canonical owners;
+0.2 removes old Python modules and requires coordinated application artifacts.
 
 `NumericJobs.status` only reads its existing record. `reconcile` can mark lost
 ownership as uncertain and never dispatches another worker. `cancel` records

@@ -13,11 +13,11 @@ import pytest
 
 pytest.importorskip("torch")
 
-from alphahebe.integrations.megatron.archs import ARCHS
-from alphahebe.integrations.megatron.converters import CONVERTERS
-from alphahebe.integrations.megatron.datasets import DATASETS
-from alphahebe.integrations.megatron.forward import FORWARD
-from alphahebe.integrations.megatron.tokenizers import TOKENIZERS
+from alphahebe.backends.megatron.archs import ARCHS
+from alphahebe.backends.megatron.converters import CONVERTERS
+from alphahebe.backends.megatron.datasets import DATASETS
+from alphahebe.backends.megatron.forward import FORWARD
+from alphahebe.backends.megatron.tokenizers import TOKENIZERS
 
 
 def test_arch_registry_is_the_packaged_set():

@@ -16,25 +16,23 @@ from alphahebe._internal.bindings import factory_identity
 @pytest.mark.parametrize(
     "leaf", ["classification", "config", "model", "runtime", "task", "workflow"]
 )
-def test_fixed_legacy_module_is_the_canonical_owner(leaf):
-    assert importlib.import_module("alphahebe.pipeline." + leaf) is importlib.import_module(
-        "alphahebe.workflows.fixed." + leaf
-    )
+def test_fixed_modules_have_their_canonical_source_owner(leaf):
+    module = importlib.import_module("alphahebe.workflows.fixed." + leaf)
+    assert Path(module.__file__).as_posix().endswith("workflows/fixed/" + leaf + ".py")
 
 
 @pytest.mark.parametrize("leaf", ["diana", "pi_native_program"])
-def test_optional_legacy_fixed_module_is_the_canonical_owner(leaf):
+def test_optional_fixed_modules_have_their_canonical_source_owner(leaf):
     pytest.importorskip("alphadiana")
-    assert importlib.import_module("alphahebe.pipeline." + leaf) is importlib.import_module(
-        "alphahebe.workflows.fixed." + leaf
-    )
+    module = importlib.import_module("alphahebe.workflows.fixed." + leaf)
+    assert Path(module.__file__).as_posix().endswith("workflows/fixed/" + leaf + ".py")
 
 
 @pytest.mark.parametrize(
     ("leaf", "name"),
     [("config", "load_pipeline_config"), ("runtime", "run_pipeline"), ("task", "factory_identity")],
 )
-def test_legacy_factory_identity_is_independent_of_import_state(leaf, name):
+def test_factory_identity_is_independent_of_import_state(leaf, name):
     root = str(Path(alphahebe.__file__).resolve().parent.parent)
     subprocess.run(
         [
@@ -48,10 +46,10 @@ import hashlib, importlib
 from pathlib import Path
 from alphahebe._internal.bindings import factory_identity
 leaf, name = sys.argv[2:]
-reference = 'alphahebe.pipeline.' + leaf + ':' + name
-assert 'alphahebe.pipeline.' + leaf not in sys.modules
+reference = 'alphahebe.workflows.fixed.' + leaf + ':' + name
+assert 'alphahebe.workflows.fixed.' + leaf not in sys.modules
 before = factory_identity(reference)
-module = importlib.import_module('alphahebe.pipeline.' + leaf)
+module = importlib.import_module('alphahebe.workflows.fixed.' + leaf)
 after = factory_identity(reference)
 assert before == after, (before, after)
 assert before['reference'] == reference
@@ -70,13 +68,14 @@ assert canonical['sha256'] == before['sha256']
     )
 
 
-def test_fixed_classes_preserve_historical_pickle_identity():
+def test_fixed_classes_have_canonical_pickle_identity():
     from alphahebe.workflows.fixed.config import PipelineConfigError
     from alphahebe.workflows.fixed.task import WorkflowTask
 
-    assert pickle.loads(b"calphahebe.pipeline.task\nWorkflowTask\n.") is WorkflowTask
+    assert pickle.loads(b"calphahebe.workflows.fixed.task\nWorkflowTask\n.") is WorkflowTask
     assert (
-        pickle.loads(b"calphahebe.pipeline.config\nPipelineConfigError\n.") is PipelineConfigError
+        pickle.loads(b"calphahebe.workflows.fixed.config\nPipelineConfigError\n.")
+        is PipelineConfigError
     )
 
 
@@ -100,7 +99,7 @@ def test_external_binding_source_change_remains_visible(tmp_path, monkeypatch):
 
 def test_unlisted_pipeline_module_does_not_gain_an_alias():
     with pytest.raises(ValueError, match="inspectable Python source"):
-        factory_identity("alphahebe.pipeline.not_a_relocated_module:create")
+        factory_identity("alphahebe.pipeline.config:load_pipeline_config")
 
 
 def test_implementation_digest_keeps_the_whole_framework_scope():
@@ -131,7 +130,7 @@ import importlib.abc
 class Forbid(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in {'alphadiana', 'alphaapollo', 'torch'} or fullname.startswith(
-            ('alphahebe.pipeline', 'alphahebe.workflows')
+            ('alphahebe.workflows.fixed', 'alphahebe.workflows')
         ):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())

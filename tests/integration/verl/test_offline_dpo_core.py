@@ -10,7 +10,7 @@ pytest.importorskip("torch", reason="optional native-training CPU contracts")
 import torch
 import torch.nn.functional as F
 
-from alphahebe.integrations.verl.dpo import (
+from alphahebe.backends.verl.dpo import (
     make_dpo_loss_fn,
     sequence_logps,
     sigmoid_dpo_losses,
@@ -138,7 +138,7 @@ def test_sequence_logps_matches_independent_padded_forward_under_verl_convention
     tensors. The two are mathematically identical — and the alignment, not the kernel, is
     what this test pins.
     """
-    from alphahebe.integrations.verl.prepare_dpo_reference import completion_logps_from_logits
+    from alphahebe.backends.verl.prepare_dpo_reference import completion_logps_from_logits
 
     torch.manual_seed(0)
     vocab_size = 16
@@ -283,7 +283,7 @@ def test_dpo_loss_hook_rejects_reordered_pairs():
 def test_invalid_objective_refused_before_loading_distributed_runtime(
     options, namespace, entrypoint, monkeypatch
 ):
-    from alphahebe.integrations.verl import dpo
+    from alphahebe.backends.verl import dpo
 
     original_import = builtins.__import__
 
@@ -305,7 +305,7 @@ def test_invalid_objective_refused_before_loading_distributed_runtime(
 def test_public_dpo_entries_reject_conflicting_namespaces_before_native_runtime(
     entrypoint, key, old, new, monkeypatch
 ):
-    from alphahebe.integrations.verl import dpo
+    from alphahebe.backends.verl import dpo
 
     original_import = builtins.__import__
 

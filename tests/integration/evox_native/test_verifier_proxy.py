@@ -53,7 +53,7 @@ def test_worker_binds_private_registry_without_mutating_public_identity(tmp_path
 def test_worker_rejects_same_key_registered_by_another_provider(tmp_path, monkeypatch, family):
     import importlib
 
-    from alphadiana.engine.components import BenchmarkRegistry, ScorerRegistry
+    from alphadiana.workflows.setup.components import BenchmarkRegistry, ScorerRegistry
 
     importlib.import_module("alphadiana.benchmarks.evox.benchmark")
     importlib.import_module("alphadiana.benchmarks.evox.scorer")

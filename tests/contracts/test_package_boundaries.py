@@ -30,8 +30,8 @@ from alphahebe.integrations.diana.container_source import DockerSourceRunner
 from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
 from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.verl.jobs import VerlTrainingBackend
-from alphahebe.integrations.verl.hf_training import run_hf_training
+from alphahebe.backends.verl.jobs import VerlTrainingBackend
+from alphahebe.backends.verl.hf_training import run_hf_training
 from alphahebe.integrations.apollo.training import run_native_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
@@ -81,8 +81,8 @@ def test_search_does_not_import_concrete_methods() -> None:
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in search_root.rglob("*.py")
         if any(
-            module in {"alphahebe.methods", "alphahebe.text_opt_methods"}
-            or module.startswith(("alphahebe.methods.", "alphahebe.text_opt_methods."))
+            module in {"alphahebe.text_opt_methods"}
+            or module.startswith(("alphahebe.text_opt_methods.", "alphahebe.workflows."))
             for module in _imported_modules(path)
         )
     ]
@@ -165,8 +165,7 @@ def test_experiments_keeps_training_imports_lazy() -> None:
             elif isinstance(node, ast.ImportFrom):
                 imported.append(node.module or "")
             if any(
-                module == "alphahebe.integrations.verl"
-                or module.startswith("alphahebe.integrations.verl.")
+                module == "alphahebe.backends.verl" or module.startswith("alphahebe.backends.verl.")
                 for module in imported
             ):
                 violations.append(str(path.relative_to(_ALPHAHEBE_ROOT)))

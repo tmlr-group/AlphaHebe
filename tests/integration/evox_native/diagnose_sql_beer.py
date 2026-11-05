@@ -14,7 +14,7 @@ import pandas as pd
 from alphadiana.benchmarks.evox import _codec as _evox_native_codec
 from alphadiana.benchmarks.evox._codec import Codec
 from alphadiana.benchmarks.evox.catalog import validate_native_task
-from alphadiana.engine.native_runtime import NativeProgramConfig, NativePythonRunner
+from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
 

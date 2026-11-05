@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.verl import diana_sampling
+from alphahebe.integrations.diana.training import sampling as diana_sampling
 from alphahebe.search.model.sampling import SamplingPlan
 
 

@@ -17,8 +17,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from alphahebe.integrations.megatron import main_pretrain
-from alphahebe.integrations.megatron.base import (
+from alphahebe.backends.megatron import main_pretrain
+from alphahebe.backends.megatron.base import (
     BaseDatasetProvider,
     BaseForwardStep,
     BaseModelBuilder,

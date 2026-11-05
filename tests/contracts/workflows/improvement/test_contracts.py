@@ -976,7 +976,7 @@ def test_frozen_mappings_reject_mutation():
 
 def test_vocabulary_constants_are_exported():
     import alphahebe.control.improvement.contracts as contracts
-    import alphahebe.improver as package
+    import alphahebe.control.improvement.contracts as package
 
     for name in (
         "TARGET_KINDS",

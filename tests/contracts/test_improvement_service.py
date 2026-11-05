@@ -33,8 +33,8 @@ class Forbid(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Forbid())
 from alphahebe.improvement_service import api
 assert api.IMPROVEMENT_SERVICE_API_VERSION == 1
-assert api.training_config_resource('off_policy') == 'pkg://alphahebe.integrations.verl.configs'
-assert api.training_config_resource('hf') == 'pkg://alphahebe.integrations.verl.configs'
+assert api.training_config_resource('off_policy') == 'pkg://alphahebe.backends.verl.configs'
+assert api.training_config_resource('hf') == 'pkg://alphahebe.backends.verl.configs'
 assert api.training_config_resource('native') == 'pkg://alphahebe.integrations.apollo.on_policy.configs'
 assert not any(
     name.startswith(('alphahebe.backends.', 'alphahebe.integrations.apollo.'))

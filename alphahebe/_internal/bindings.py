@@ -11,23 +11,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-# Only these supported built-in aliases moved with the fixed workflow owner.
-# Hash the same implementation before and after a legacy alias is imported;
-# keep the caller's declared reference in the record and all external rules.
-_FIXED_SOURCE_ALIASES = {
-    "alphahebe.pipeline." + leaf: "alphahebe.workflows.fixed." + leaf
-    for leaf in (
-        "classification",
-        "config",
-        "diana",
-        "model",
-        "pi_native_program",
-        "runtime",
-        "task",
-        "workflow",
-    )
-}
-
 
 def resolve_callable(reference: str, *, base_dir: Path | None = None) -> Callable:
     if not isinstance(reference, str) or ":" not in reference:
@@ -71,7 +54,6 @@ def factory_identity(spec: Mapping | str, *, base_dir: Path | None = None) -> di
     module_name, name = reference.rsplit(":", 1)
     if not name.isidentifier():
         raise ValueError("Binding callable must be an identifier")
-    module_name = _FIXED_SOURCE_ALIASES.get(module_name, module_name)
     if module_name.endswith(".py"):
         source = Path(module_name)
         if not source.is_absolute():

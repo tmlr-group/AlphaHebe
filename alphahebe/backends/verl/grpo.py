@@ -125,7 +125,7 @@ def run_request(request):
         if native_settings["max_model_len"] < request["max_prompt_tokens"] + plan.max_new_tokens:
             raise ValueError("Native context limit is smaller than the training sequence bound")
     with initialize_config_module(
-        config_module="alphahebe.integrations.verl.configs", version_base=None
+        config_module="alphahebe.backends.verl.configs", version_base=None
     ):
         config = compose(config_name="grpo")
     overrides = {

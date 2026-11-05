@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from alphahebe.integrations.verl.rollout_tensors import (
+from alphahebe.backends.verl.rollout_tensors import (
     ROLLOUT_TENSOR_FIELDS,
     RolloutTensorError,
     build_rollout_row,
@@ -206,7 +206,7 @@ def test_assemble_trajectory_row_validates_segment_logprobs_before_cast() -> Non
     # Multi-turn path: segment logprobs are validated before the float() cast, so a
     # bool or numeric string can't be laundered into a valid logprob (which would
     # bypass build_rollout_row's downstream finiteness check).
-    from alphahebe.integrations.verl.rollout_tensors import (
+    from alphahebe.backends.verl.rollout_tensors import (
         TurnSegment,
         assemble_trajectory_row,
     )
@@ -238,7 +238,7 @@ def test_build_rollout_row_rejects_reward_on_empty_response() -> None:
 
 
 def test_turn_segment_enforces_bool_trainable_and_no_stray_logprobs() -> None:
-    from alphahebe.integrations.verl.rollout_tensors import TurnSegment
+    from alphahebe.backends.verl.rollout_tensors import TurnSegment
 
     with pytest.raises(RolloutTensorError, match="must be a bool"):
         TurnSegment(token_ids=[1], trainable="false", logprobs=[-0.1])  # type: ignore[arg-type]
@@ -251,7 +251,7 @@ def test_stack_to_dataproto_preserves_provenance_non_tensor() -> None:
     # Learning can verify policy/tokenizer/chat-template match before an update. This
     # adapter only retains it; it does not enforce the match.
     pytest.importorskip("torch")
-    from alphahebe.integrations.verl.publication import RolloutPublication
+    from alphahebe.backends.verl.publication import RolloutPublication
 
     captured: dict[str, object] = {}
 
@@ -275,7 +275,7 @@ def test_stack_to_dataproto_preserves_provenance_non_tensor() -> None:
 
 def test_stack_to_dataproto_rejects_provenance_length_mismatch() -> None:
     pytest.importorskip("torch")
-    from alphahebe.integrations.verl.publication import RolloutPublication
+    from alphahebe.backends.verl.publication import RolloutPublication
 
     rows = _two_rows()
     with pytest.raises(RolloutTensorError, match="must align with rows"):

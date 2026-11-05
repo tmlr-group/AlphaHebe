@@ -308,7 +308,7 @@ def test_native_configuration_cannot_allowlist_runtime_changes(field, value):
 def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monkeypatch):
     import threading
 
-    from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
+    from alphacore.execution.container_runtime.podman_cli import PodmanCLI
 
     from alphahebe.integrations.diana import execution as execution_module
     from alphahebe.integrations.source import SourceTree

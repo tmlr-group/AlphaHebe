@@ -120,7 +120,7 @@ def main_entry(config):
 
 
 def main():
-    """Forward the legacy module command to the Core application."""
+    """Expose the backend command through the Core application."""
     from alphacore_cli.off_policy import main as cli_main
 
     return cli_main()

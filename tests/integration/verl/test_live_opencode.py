@@ -11,7 +11,7 @@ pytest.importorskip("vllm")
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.token_capture import NativeCapture
-from alphahebe.integrations.verl.opencode_rollout import LiveChatBackend
+from alphahebe.integrations.diana.training.rollout import LiveChatBackend
 from alphahebe.search.model.sampling import SamplingPlan
 
 

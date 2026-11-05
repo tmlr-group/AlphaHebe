@@ -10,11 +10,11 @@ import pytest
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.control.model import ModelOptimizationController
 from alphahebe.evidence import ExecutionEvidence
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.models import export_model, load_exported_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,

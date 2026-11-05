@@ -388,7 +388,7 @@ class PiTargetDianaExecutor(DianaExecutor):
             candidate_timeout = self.container.timeout_seconds
         else:
             from alphadiana.benchmarks.evox.catalog import validate_native_task
-            from alphadiana.engine.native_runtime import (
+            from alphadiana.harness.native_program import (
                 NativeProgramConfig,
                 NativePythonRunner,
             )

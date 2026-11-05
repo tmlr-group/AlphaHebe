@@ -67,7 +67,7 @@ def test_real_qwen_tool_loop_token_and_template_parity(qwen, tmp_path):
     from openai import OpenAI
     from transformers import AutoTokenizer
 
-    from alphahebe.integrations.verl.opencode_rollout import _prompt_token_ids
+    from alphahebe.integrations.diana.training.rollout import _prompt_token_ids
 
     base_url, model, checkpoint = qwen
     tokenizer = AutoTokenizer.from_pretrained(

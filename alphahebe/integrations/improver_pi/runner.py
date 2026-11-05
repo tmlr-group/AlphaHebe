@@ -81,7 +81,7 @@ class PiPodmanRuntime:
     def run_turn(
         self, instructions: str, tools: ToolClient, context: Mapping[str, object]
     ) -> TurnResult:
-        from alphadiana.engine.container_runtime.podman_cli import PodmanCLI
+        from alphacore.execution.container_runtime.podman_cli import PodmanCLI
 
         from alphahebe.integrations.diana.native import native_harness
 
