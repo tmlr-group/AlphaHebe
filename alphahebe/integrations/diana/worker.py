@@ -22,7 +22,7 @@ from alphahebe.integrations.diana.provenance import (
 def _bind_evox_evaluator(native, output_dir):
     from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
     from alphadiana.benchmarks.evox.scorer import EvoXNativeScorer
-    from alphadiana.engine.components import BenchmarkRegistry, ScorerRegistry
+    from alphadiana.workflows.setup.components import BenchmarkRegistry, ScorerRegistry
 
     if native.get("benchmark_name") != "evox_native" or native.get("scorer_name") != "evox_native":
         raise ValueError("Native EvoX execution requires its canonical benchmark and scorer")
@@ -39,7 +39,7 @@ def _bind_evox_evaluator(native, output_dir):
 
 def _canonical_benchmark_bindings(native):
     """Reserve migrated evaluator names for their verified Diana providers."""
-    from alphadiana.engine.components import BenchmarkRegistry, ScorerRegistry
+    from alphadiana.workflows.setup.components import BenchmarkRegistry, ScorerRegistry
 
     providers = {
         "hle_verified": ("HLEVerifiedBenchmark", "HLEVerifiedScorer"),
@@ -76,10 +76,10 @@ def run_request(request: dict) -> dict:
         raise RuntimeError("Execution implementation changed after its identity was recorded")
     if request.get("runtime") != runtime:
         raise RuntimeError("Execution runtime changed after its identity was recorded")
-    from alphadiana.engine.config.experiment_config import ExperimentConfig
-    from alphadiana.engine.runner import Runner
     from alphadiana.harness.base import Agent
     from alphadiana.harness.registry import AgentRegistry
+    from alphadiana.workflows.config.experiment_config import ExperimentConfig
+    from alphadiana.workflows.runner import Runner
 
     is_evox = "evox_native" in (
         request["evaluation"].get("benchmark_name"),

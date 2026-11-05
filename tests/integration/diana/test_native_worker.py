@@ -57,8 +57,8 @@ def worker_request(tmp_path, monkeypatch, bound_harness):
 def test_pi_worker_binds_execution_and_preserves_public_projection(
     worker_request, monkeypatch, bound_harness
 ):
-    import alphadiana.engine.config.experiment_config as config_module
-    import alphadiana.engine.runner as runner_module
+    import alphadiana.workflows.config.experiment_config as config_module
+    import alphadiana.workflows.runner as runner_module
 
     request = worker_request
     calls = []
@@ -123,7 +123,7 @@ def test_pi_worker_binds_execution_and_preserves_public_projection(
 def test_pi_worker_rejects_foreign_authority_before_runner_setup(
     worker_request, monkeypatch, fault, bound_harness
 ):
-    import alphadiana.engine.runner as runner_module
+    import alphadiana.workflows.runner as runner_module
 
     request = worker_request
 

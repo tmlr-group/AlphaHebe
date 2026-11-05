@@ -26,7 +26,7 @@ pytest.importorskip("psutil")
 pytest.importorskip("alphadiana.benchmarks.base")
 
 from alphadiana.benchmarks.evox.catalog import _tree_digest
-from alphadiana.engine.native_runtime import NativeProgramConfig
+from alphadiana.harness.native_program import NativeProgramConfig
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import ExecutionEvidence
@@ -649,7 +649,7 @@ def test_external_initial_harness_rejects_duplicate_yaml_keys(
 def test_shipped_native_recipe_cli_validate_uses_medium_for_both_model_roles(tmp_path):
     path = Path(__file__).resolve().parents[4] / "examples/workflows/fixed/pi-native-program.yaml"
     completed = subprocess.run(
-        [sys.executable, "-m", "alphahebe.pipeline", str(path), "--validate"],
+        [sys.executable, "-m", "alphahebe.workflows.fixed", str(path), "--validate"],
         capture_output=True,
         text=True,
         check=True,

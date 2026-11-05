@@ -40,7 +40,7 @@ def test_seed_is_only_mutable_harness_material(example):
 
 def test_public_execution_contract_excludes_runtime_paths(example):
     # asdict accepts only dataclasses, as the real runner configuration requires.
-    from alphadiana.engine.native_runtime import NativeProgramConfig
+    from alphadiana.harness.native_program import NativeProgramConfig
 
     native = NativeProgramConfig(python=__import__("sys").executable)
     task = {
@@ -83,7 +83,7 @@ def test_export_resume_rejects_foreign_or_corrupted_selected_bytes(example, tmp_
 
 def test_native_binding_validates_runtime_before_target_dispatch(tmp_path, monkeypatch):
     from alphadiana.benchmarks.evox import catalog as evox_native
-    from alphadiana.engine import native_runtime as native_program
+    from alphadiana.harness import native_program
 
     validated = []
     monkeypatch.setattr(

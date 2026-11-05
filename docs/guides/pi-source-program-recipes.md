@@ -43,8 +43,8 @@ Git must have your author name/email configured for the explicit seed commit.
 Do not edit Pi's installed SDK or create the baseline inside the AlphaHebe checkout.
 
 ```sh
-python -m alphahebe.pipeline examples/workflows/fixed/pi-source-program.yaml --validate
-python -m alphahebe.pipeline examples/workflows/fixed/pi-source-program.yaml
+python -m alphahebe.workflows.fixed examples/workflows/fixed/pi-source-program.yaml --validate
+python -m alphahebe.workflows.fixed examples/workflows/fixed/pi-source-program.yaml
 ```
 
 The second command runs in the foreground. Keep that terminal open, or use the
@@ -91,7 +91,7 @@ label = f"org.alphahebe.pi-source.{uuid4().hex}"
 plist = directory / "owner.plist"
 plist.write_bytes(plistlib.dumps({
     "Label": label,
-    "ProgramArguments": [str(interpreter), "-m", "alphahebe.pipeline", str(recipe)],
+    "ProgramArguments": [str(interpreter), "-m", "alphahebe.workflows.fixed", str(recipe)],
     "WorkingDirectory": str(cwd),
     "EnvironmentVariables": {
         "HOME": str(Path.home()),

@@ -12,11 +12,11 @@ import pytest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.control.model import ModelOptimizationController
 from alphahebe.evidence import ExecutionEvidence
+from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.model import AgentModelOptimizer
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.selection import SFTSelection
 from alphahebe.search.model.training import (
     ModelSearchBudget,
     ModelTrainingRequest,

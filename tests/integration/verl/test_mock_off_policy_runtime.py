@@ -29,9 +29,9 @@ from verl.utils import tensordict_utils as tu
 from verl.workers import engine_workers
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.verl.off_policy import main_entry
+from alphahebe.backends.verl.off_policy import main_entry
+from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
-from alphahebe.search.model.selection import SFTDataset, SFTSelection
 
 
 class ComputeFailure(RuntimeError):
@@ -54,7 +54,7 @@ class TokenizerDouble:
 
 def _recipe(name, data_path):
     with initialize_config_module(
-        config_module="alphahebe.integrations.verl.configs", version_base=None
+        config_module="alphahebe.backends.verl.configs", version_base=None
     ):
         return compose(
             config_name=name,
@@ -197,7 +197,7 @@ def test_mock_sft_runs_native_recipe_dataset_loss_fit_and_metrics(
     path = tmp_path / "selected.json"
     _sft_data(path)
     config = _recipe("sft", path)
-    config.data.custom_cls.path = "pkg://alphahebe.integrations.verl.sft_dataset"
+    config.data.custom_cls.path = "pkg://alphahebe.backends.verl.sft_dataset"
     config.data.custom_cls.name = "NativeTokenDataset"
 
     call = (
@@ -291,7 +291,7 @@ def test_public_dpo_entries_preserve_requested_objective_and_reference_policy(
     tmp_path, mock_native_allocation, namespace, entrypoint
 ):
     """Exercise the native fit loop and actual loss; only allocation/compute is doubled."""
-    from alphahebe.integrations.verl import dpo
+    from alphahebe.backends.verl import dpo
 
     path = tmp_path / "preferences.parquet"
     pd.DataFrame(
@@ -346,7 +346,7 @@ def test_mock_sft_compute_failure_propagates_to_its_owned_launcher(
     path = tmp_path / "selected.json"
     _sft_data(path)
     config = _recipe("sft", path)
-    config.data.custom_cls.path = "pkg://alphahebe.integrations.verl.sft_dataset"
+    config.data.custom_cls.path = "pkg://alphahebe.backends.verl.sft_dataset"
     config.data.custom_cls.name = "NativeTokenDataset"
     mock_native_allocation.fail_compute = True
     with pytest.raises(ComputeFailure, match="native compute"):

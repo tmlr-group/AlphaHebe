@@ -12,7 +12,7 @@ import yaml
 
 pytest.importorskip("hydra", reason="optional native-training configuration contract")
 
-from alphahebe.integrations.verl import off_policy, provenance
+from alphahebe.backends.verl import off_policy, provenance
 
 
 def _native_module(monkeypatch):
@@ -54,7 +54,7 @@ def test_unsupported_algorithm_fails_before_optional_engine_imports():
     script = """
 import importlib.abc
 import sys
-from alphahebe.integrations.verl.off_policy import main_entry
+from alphahebe.backends.verl.off_policy import main_entry
 class NoEngine(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in {'torch', 'verl', 'ray', 'alphaapollo'}:
@@ -72,7 +72,7 @@ else:
 
 def test_dpo_recipe_has_caller_owned_paths_and_atomic_pair_contract():
     recipe = yaml.safe_load(
-        files("alphahebe.integrations.verl").joinpath("configs/dpo.yaml").read_text()
+        files("alphahebe.backends.verl").joinpath("configs/dpo.yaml").read_text()
     )
     assert recipe["alphahebe"]["off_policy_algo"] == "dpo"
     assert recipe["alphahebe"]["dpo"]["loss_type"] == "sigmoid"
@@ -95,7 +95,7 @@ def test_composed_dpo_recipe_does_not_retain_upstream_model_or_dataset_defaults(
     from hydra import compose, initialize_config_module
 
     with initialize_config_module(
-        config_module="alphahebe.integrations.verl.configs", version_base=None
+        config_module="alphahebe.backends.verl.configs", version_base=None
     ):
         config = compose(config_name="dpo")
         assert config.model.path is None

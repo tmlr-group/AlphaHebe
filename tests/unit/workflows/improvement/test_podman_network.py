@@ -41,7 +41,7 @@ def transport(monkeypatch):
     runtime = Runtime()
     monkeypatch.setitem(
         sys.modules,
-        "alphadiana.engine.container_runtime.podman_cli",
+        "alphacore.execution.container_runtime.podman_cli",
         SimpleNamespace(PodmanCLI=lambda: runtime),
     )
     monkeypatch.setattr(

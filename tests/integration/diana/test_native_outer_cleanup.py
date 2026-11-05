@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("psutil")
 
-from alphadiana.engine import native_runtime as native_program
+from alphadiana.harness import native_program
 
 from alphahebe.integrations.diana import execution
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec

@@ -307,7 +307,8 @@ def test_cleanup_uses_only_durable_execution_label(tmp_path, monkeypatch):
 
 def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
     """Use upstream capture validation, not a second Hebe capture implementation."""
-    native = pytest.importorskip("alphadiana.harness._internal.training")
+    records_api = pytest.importorskip("alphadiana.harness.capture.records")
+    producer_api = pytest.importorskip("alphadiana.harness.capture.producer")
     from alphahebe.integrations.diana.sampling import project_training_batch
 
     identity = {
@@ -316,7 +317,7 @@ def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
         "tokenizer_digest": plan.policy.tokenizer_digest,
         "chat_template_digest": plan.policy.chat_template_digest,
     }
-    native_plan = native.SamplingPlan.from_dict(
+    native_plan = records_api.SamplingPlan.from_dict(
         {
             **asdict(plan),
             "algorithm": "grpo",
@@ -328,7 +329,7 @@ def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
     tool = {"id": "tool-1", "type": "function", "function": {"name": "read", "arguments": "{}"}}
     messages = [{"role": "user", "content": "public"}]
     for index in range(plan.group_size):
-        capture = native.NativeCapture(
+        capture = producer_api.NativeCapture(
             native_plan,
             "task",
             index,
@@ -528,7 +529,7 @@ def test_process_checkpoint_binding_requires_one_executable(tmp_path, executable
 
 
 def test_process_cleanup_uses_the_persisted_execution_and_owned_root(tmp_path, monkeypatch):
-    from alphadiana.harness._internal import native_process
+    from alphadiana.harness._native import process as native_process
 
     calls = []
     monkeypatch.setattr(

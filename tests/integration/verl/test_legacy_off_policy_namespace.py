@@ -11,11 +11,11 @@ if find_spec("omegaconf") is None:
     pytest.skip("Optional configuration integration requires omegaconf", allow_module_level=True)
 from omegaconf import OmegaConf
 
-from alphahebe.integrations.verl.off_policy import main_entry, normalize_training_namespace
+from alphahebe.backends.verl.off_policy import main_entry, normalize_training_namespace
 
 
 def test_legacy_dpo_dispatch_never_falls_back_to_sft(monkeypatch):
-    from alphahebe.integrations.verl import provenance
+    from alphahebe.backends.verl import provenance
 
     events = []
     monkeypatch.setattr(provenance, "verify_runtime", lambda: events.append("verified"))

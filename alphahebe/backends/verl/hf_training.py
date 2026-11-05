@@ -1,7 +1,7 @@
 """Run native verl HF-rollout training with Hebe-owned worker selection.
 
 No command-line parser or training libraries are imported until this API runs.
-The Core application composes ``alphahebe.integrations.verl.configs/hf_grpo``.
+The Core application composes ``alphahebe.backends.verl.configs/hf_grpo``.
 """
 
 from __future__ import annotations

@@ -15,19 +15,19 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.megatron.adapters import (
+from alphahebe.backends.megatron.adapters import (
     make_dataset_provider,
     make_forward_step,
     make_model_provider,
 )
-from alphahebe.integrations.megatron.base import (
+from alphahebe.backends.megatron.base import (
     BaseDatasetProvider,
     BaseForwardStep,
     BaseModelBuilder,
     Registry,
 )
-from alphahebe.integrations.megatron.main_pretrain import _extra_args
-from alphahebe.integrations.megatron.tokenizers import get_tokenizer
+from alphahebe.backends.megatron.main_pretrain import _extra_args
+from alphahebe.backends.megatron.tokenizers import get_tokenizer
 
 
 def test_component_contracts_import_without_optional_training_packages():
@@ -41,7 +41,7 @@ class DenyOptional(importlib.abc.MetaPathFinder):
         }:
             raise AssertionError('unexpected optional import: ' + fullname)
 sys.meta_path.insert(0, DenyOptional())
-from alphahebe.integrations.megatron import adapters, archs, base, main_pretrain, tokenizers
+from alphahebe.backends.megatron import adapters, archs, base, main_pretrain, tokenizers
 assert callable(main_pretrain.main_entry)
 assert base.Registry('fixture').names() == []
 assert tokenizers.get_tokenizer('null').name == 'null'
@@ -145,7 +145,7 @@ def test_native_selectors_reject_unsupported_flags(unsupported):
 
 
 def test_unsupported_hf_warm_start_fails_before_native_model_imports():
-    from alphahebe.integrations.megatron.archs import get_model_builder
+    from alphahebe.backends.megatron.archs import get_model_builder
 
     builder = get_model_builder("gpt")
     with pytest.raises(NotImplementedError, match="HF-to-Megatron"):
@@ -178,7 +178,7 @@ def test_conversion_templates_and_hf_model_are_packaged_resources():
 
 def test_zero_is_a_valid_explicit_diffusion_mask_token():
     pytest.importorskip("torch")
-    from alphahebe.integrations.megatron.forward.masked_diffusion import MaskedDiffusionForward
+    from alphahebe.backends.megatron.forward.masked_diffusion import MaskedDiffusionForward
 
     args = SimpleNamespace(diff_mask_id=0, diff_t_min=0.1, diff_t_max=0.9)
     assert MaskedDiffusionForward()._diffusion_args(args) == (0, 0.1, 0.9)

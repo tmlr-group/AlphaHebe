@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-pytest.importorskip("alphahebe.improver")
+pytest.importorskip("alphahebe.control.improvement.contracts")
 
 from alphadiana.measurement.contracts import (
     JudgeIdentity,

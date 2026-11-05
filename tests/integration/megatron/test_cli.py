@@ -13,10 +13,10 @@ pytest.importorskip("torch")
 @pytest.mark.parametrize(
     "invocation",
     [
-        ["-m", "alphahebe.integrations.megatron.converters.mapping_cli"],
+        ["-m", "alphahebe.backends.megatron.converters.mapping_cli"],
         [
             "-c",
-            "from alphahebe.integrations.megatron.converters.mapping import _main; _main()",
+            "from alphahebe.backends.megatron.converters.mapping import _main; _main()",
         ],
     ],
 )
@@ -42,7 +42,7 @@ def test_parity_cli_requires_the_actual_decoder_checkpoint_and_dimensions():
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.megatron.converters.parity_check",
+            "alphahebe.backends.megatron.converters.parity_check",
             "--skip-causal-mlp",
         ],
         capture_output=True,

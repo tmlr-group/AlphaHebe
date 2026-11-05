@@ -45,8 +45,8 @@ _OPERATIONS = {
     "DianaModelEvaluator": ("alphahebe.integrations.diana.model_evaluation", "DianaModelEvaluator"),
 }
 _CONFIG_RESOURCES = {
-    "off_policy": "pkg://alphahebe.integrations.verl.configs",
-    "hf": "pkg://alphahebe.integrations.verl.configs",
+    "off_policy": "pkg://alphahebe.backends.verl.configs",
+    "hf": "pkg://alphahebe.backends.verl.configs",
     "native": "pkg://alphahebe.integrations.apollo.on_policy.configs",
 }
 

@@ -123,7 +123,7 @@ def run_request(request: dict) -> dict:
     from alphahebe.backends.verl.off_policy import main_entry
 
     with initialize_config_module(
-        config_module="alphahebe.integrations.verl.configs", version_base=None
+        config_module="alphahebe.backends.verl.configs", version_base=None
     ):
         config = compose(config_name="sft")
     # Every torchrun rank trains (verl's DDP path). Shared outputs are

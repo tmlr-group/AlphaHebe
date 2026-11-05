@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
+from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
-from alphahebe.search.model.selection import SFTDataset, SFTSelection
 
 
 def source():

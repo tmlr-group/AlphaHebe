@@ -14,9 +14,9 @@ pytest.importorskip("safetensors")
 from safetensors.torch import load_file
 from torch.distributed.checkpoint import save as save_checkpoint
 
-from alphahebe.integrations.megatron.converters import get_converter
-from alphahebe.integrations.megatron.converters import mapping as implementation
-from alphahebe.integrations.megatron.converters.qwen2 import _load_mcore_state_dict
+from alphahebe.backends.megatron.converters import get_converter
+from alphahebe.backends.megatron.converters import mapping as implementation
+from alphahebe.backends.megatron.converters.qwen2 import _load_mcore_state_dict
 
 
 def _source(monkeypatch):
