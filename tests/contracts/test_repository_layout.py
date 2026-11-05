@@ -53,3 +53,12 @@ def test_acceptance_manifests_name_existing_checks_without_enabling_live_profile
         for argument in command:
             if argument.startswith("tests/"):
                 assert (ROOT / argument).exists(), argument
+
+
+def test_every_retired_module_has_a_resolvable_documented_canonical_owner():
+    migration = json.loads((ROOT / "docs/migrations/canonical-only-0.2.json").read_text())
+    for old, new in migration["modules"].items():
+        retired = ROOT / old.replace(".", "/")
+        canonical = ROOT / new.replace(".", "/")
+        assert not retired.with_suffix(".py").exists() and not retired.exists(), old
+        assert canonical.with_suffix(".py").is_file() or (canonical / "__init__.py").is_file(), new
