@@ -940,3 +940,7 @@ reports one pre-existing unchanged assertion layout in
 `tests/alphahebe/improver/test_local_pi.py`. The product suite was not rerun for
 this workflow/documentation-only correction. XML/log evidence is retained as
 `server-s10/20261105-a100-02/hebe-offline-ci-{310,313}`.
+
+The subsequent formatting-only follow-up normalizes that existing assertion with
+the pinned Ruff 0.15.6 formatter, without changing behavior. Full Ruff lint and
+format checks now pass; no known formatting failure remains in this delivery.
