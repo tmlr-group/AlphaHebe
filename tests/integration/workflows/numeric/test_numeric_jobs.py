@@ -54,7 +54,7 @@ def scenario(tmp_path):
     fixture = tmp_path / "fixture"
     fixture.mkdir()
     source = fixture / "session.py"
-    source.write_bytes((Path(__file__).parent / "fixtures/numeric_session.py").read_bytes())
+    source.write_bytes((Path(__file__).parents[3] / "fixtures/numeric_session.py").read_bytes())
     (fixture / "options.json").write_text('{"mode":"complete"}')
     repository = RunRepository(tmp_path / "history")
     repository.create_run("campaign", {"purpose": "numeric job lifecycle fixture"})

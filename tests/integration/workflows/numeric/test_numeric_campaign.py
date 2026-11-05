@@ -200,7 +200,7 @@ def test_real_owned_job_is_measured_before_the_next_session_action(setup, tmp_pa
     fixture = tmp_path / "fixture"
     fixture.mkdir()
     source = fixture / "session.py"
-    source.write_bytes((Path(__file__).parent / "fixtures/numeric_session.py").read_bytes())
+    source.write_bytes((Path(__file__).parents[3] / "fixtures/numeric_session.py").read_bytes())
     (fixture / "options.json").write_text('{"mode":"complete"}')
     observed = []
 
