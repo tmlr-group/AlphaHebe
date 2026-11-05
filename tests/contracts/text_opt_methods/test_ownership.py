@@ -39,11 +39,11 @@ def test_method_leaf_is_owned_by_its_canonical_module(name: str) -> None:
     )
 
 
-def test_textgrad_optional_leaf_shares_identity_when_installed() -> None:
+def test_textgrad_optional_leaf_has_the_canonical_owner_when_installed() -> None:
     pytest.importorskip("textgrad")
-    legacy = importlib.import_module("alphahebe.text_opt_methods.textgrad.optimizer")
-    canonical = importlib.import_module("alphahebe.text_opt_methods.textgrad.optimizer")
-    assert legacy is canonical
+    owner = importlib.import_module("alphahebe.text_opt_methods.textgrad.optimizer")
+    assert owner.__name__ == "alphahebe.text_opt_methods.textgrad.optimizer"
+    assert owner.__spec__.origin.endswith("text_opt_methods/textgrad/optimizer.py")
 
 
 def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> None:
@@ -76,10 +76,9 @@ def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> Non
 def test_method_global_is_used_by_the_actual_optimizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    legacy = importlib.import_module("alphahebe.text_opt_methods.meta_harness.optimizer")
     canonical = importlib.import_module("alphahebe.text_opt_methods.meta_harness.optimizer")
     sentinel = object()
-    monkeypatch.setattr(legacy, "ProposalRequest", sentinel)
+    monkeypatch.setattr(canonical, "ProposalRequest", sentinel)
     assert canonical.ProposalRequest is sentinel
     assert canonical.MetaHarnessOptimizer.optimize.__globals__["ProposalRequest"] is sentinel
 
