@@ -361,8 +361,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 )
             )
         if proposer is None:
-            from alphahebe.artifacts.structured_chat import StructuredChatCodeProposer
             from alphahebe.integrations.codex import CodexProposer
+            from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
             settings = dict(options["proposer"])
             provider = settings.pop("kind", "codex")

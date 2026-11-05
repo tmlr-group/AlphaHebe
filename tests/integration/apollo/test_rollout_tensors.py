@@ -256,7 +256,7 @@ def test_stack_to_dataproto_preserves_provenance_non_tensor() -> None:
     # Learning can verify policy/tokenizer/chat-template match before an update. This
     # adapter only retains it; it does not enforce the match.
     pytest.importorskip("torch")
-    from alphaapollo.common.generation import Provenance
+    from alphacore.generation import Provenance
 
     captured: dict[str, object] = {}
 
@@ -280,7 +280,7 @@ def test_stack_to_dataproto_preserves_provenance_non_tensor() -> None:
 
 def test_stack_to_dataproto_rejects_provenance_length_mismatch() -> None:
     pytest.importorskip("torch")
-    from alphaapollo.common.generation import Provenance
+    from alphacore.generation import Provenance
 
     rows = _two_rows()
     with pytest.raises(RolloutTensorError, match="must align with rows"):

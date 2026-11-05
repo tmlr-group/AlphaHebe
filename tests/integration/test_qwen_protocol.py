@@ -13,7 +13,7 @@ import os
 import pytest
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.artifacts.structured_chat import StructuredChatCodeProposer
+from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
