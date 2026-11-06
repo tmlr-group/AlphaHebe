@@ -35,6 +35,11 @@ skills, Diana pin/anchor, native recipes and license files remain wheel data.
 Source-only examples, baseline presets and validation scripts are indexed
 separately; moving code does not imply those assets are installed applications.
 
+For the qualified dense Qwen GDN profile, `backends.verl.qwen_gdn` owns the
+cache-free actor's differentiable normalization and optional engine registration.
+`integrations.diana.gdn_precision` owns the selected vLLM packed-decode worker.
+Both use explicit framework extension points; neither edits installed vendor files.
+
 ## Repository navigation
 
 - [Installation](../../INSTALL.md) selects independent wheel profiles; distribution

@@ -1,0 +1,76 @@
+"""Captured GDN normalization accuracy and differentiable actor behavior."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("verl")
+
+
+@pytest.fixture
+def gdn():
+    from alphahebe.backends.verl import qwen_gdn
+
+    return qwen_gdn
+
+
+def test_captured_bf16_query_matches_high_precision_normalization(gdn):
+    fixture = Path(__file__).parents[2] / "fixtures" / "qwen_gdn_query.json"
+    values = torch.tensor(json.loads(fixture.read_text())["values"], dtype=torch.bfloat16)
+    reference = values.double()
+    reference = reference / (reference.square().sum() + 1e-6).sqrt()
+    assert torch.equal(gdn.l2norm(values), reference.to(values.dtype))
+
+
+def test_double_precision_normalization_preserves_gradients(gdn):
+    values = torch.tensor([[0.3, -0.7, 0.2], [0.5, 0.4, -0.6]], dtype=torch.float64)
+    values.requires_grad_()
+    assert torch.autograd.gradcheck(gdn.l2norm, (values,))
+
+
+def test_bf16_normalization_has_finite_nonzero_gradients(gdn):
+    values = torch.tensor([[0.3, -0.7, 0.2]], dtype=torch.bfloat16, requires_grad=True)
+    result = gdn.l2norm(values)
+    result[0, 0].float().backward()
+    assert result.dtype == values.dtype
+    assert torch.isfinite(values.grad).all()
+    assert torch.count_nonzero(values.grad)
+
+
+def test_prepared_gdn_layer_preserves_weights_and_backpropagates(gdn):
+    from transformers import Qwen3_5TextConfig
+    from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5GatedDeltaNet
+
+    config = Qwen3_5TextConfig(
+        hidden_size=32,
+        num_hidden_layers=1,
+        layer_types=["linear_attention"],
+        linear_conv_kernel_dim=2,
+        linear_key_head_dim=8,
+        linear_value_head_dim=8,
+        linear_num_key_heads=1,
+        linear_num_value_heads=2,
+    )
+    torch.random.default_generator.manual_seed(23)
+    layer = Qwen3_5GatedDeltaNet(config, layer_idx=0).to(torch.bfloat16)
+    before = {key: value.detach().clone() for key, value in layer.state_dict().items()}
+    assert gdn.prepare_model(layer) == 1
+    assert gdn.prepare_model(layer) == 1
+    assert layer.chunk_gated_delta_rule is gdn.normalized_chunk
+    assert all(torch.equal(value, before[key]) for key, value in layer.state_dict().items())
+    inputs = torch.randn(2, 17, 32, dtype=torch.bfloat16, requires_grad=True)
+    output = layer(inputs, attention_mask=torch.ones(2, 17))
+    output.float().square().mean().backward()
+    assert torch.isfinite(output).all()
+    assert torch.isfinite(inputs.grad).all()
+    assert torch.count_nonzero(inputs.grad)
+    assert torch.isfinite(layer.in_proj_qkv.weight.grad).all()
+    assert torch.count_nonzero(layer.in_proj_qkv.weight.grad)
+
+
+def test_unqualified_model_is_rejected_without_registration_changes(gdn):
+    with pytest.raises(ValueError, match="no supported dense"):
+        gdn.prepare_model(torch.nn.Linear(3, 3))
