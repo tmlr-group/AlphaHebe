@@ -67,7 +67,7 @@ def test_real_qwen_tool_loop_token_and_template_parity(qwen, tmp_path):
     from openai import OpenAI
     from transformers import AutoTokenizer
 
-    from alphahebe.integrations.diana.training.rollout import _prompt_token_ids
+    from alphahebe.integrations.diana._internal.native_tokens import prompt_token_ids
 
     base_url, model, checkpoint = qwen
     tokenizer = AutoTokenizer.from_pretrained(
@@ -124,7 +124,7 @@ def test_real_qwen_tool_loop_token_and_template_parity(qwen, tmp_path):
             for message in rendered:
                 for call in message.get("tool_calls") or []:
                     call["function"]["arguments"] = json.loads(call["function"]["arguments"])
-            ids = _prompt_token_ids(
+            ids = prompt_token_ids(
                 tokenizer.apply_chat_template(
                     rendered,
                     tools=tools,

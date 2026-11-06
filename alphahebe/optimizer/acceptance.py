@@ -31,8 +31,9 @@ class WorkflowAcceptance:
             candidate_id=name,
             artifact_digest=row["artifact_digest"],
             diagnosis_id=row["diagnosis_id"],
-            next_action="Re-diagnose unmet checks and regressions; create a new candidate "
-            "within the existing method, scope and budget. Do not silently retry."
+            next_action="Declared repair expectations are unresolved in this measurement; "
+            "this is not a successful repair. Follow hebe_acceptance.next_action for the "
+            "configured revision policy."
             if result["requires_repair"]
             else "Declared repair expectations met in this measurement; not proof of stability.",
         )

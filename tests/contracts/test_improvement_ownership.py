@@ -72,8 +72,12 @@ class Forbid(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Forbid())
 from alphahebe.search.decision import ToolClient, TurnResult
 from alphahebe.integrations.improver_pi import local, runner
-assert local.ToolClient is runner.ToolClient is ToolClient
-assert local.TurnResult is runner.TurnResult is TurnResult
+from alphahebe.integrations import local_improver
+from alphahebe.integrations.bounded_chat import ChatOptimizerSession
+assert local_improver.ToolClient is runner.ToolClient is ToolClient
+assert local_improver.TurnResult is runner.TurnResult is TurnResult
+assert issubclass(local.PiSdkRuntime, local_improver.LocalImproverRuntime)
+assert callable(ChatOptimizerSession)
 from alphahebe.control.improvement import contracts, serialization
 assert contracts.IMPROVER_CONTRACT_SCHEMA == 'alphahebe.improver-contract.v1'
 """,

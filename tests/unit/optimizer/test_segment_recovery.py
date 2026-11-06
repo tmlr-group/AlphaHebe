@@ -371,3 +371,191 @@ def test_read_only_pending_segment_still_cannot_bypass_controller_termination(tm
         owner.optimize({"a": "seed", "b": "seed"}, budget=TrialBudget(4), run_trial=trials)
     assert runtime.model_calls == 3
     assert len(trials.executions) == 2
+
+
+@pytest.mark.parametrize("status", ["proposed", "repair_required", "deferred"])
+def test_continuation_view_carries_pending_candidate_without_population_or_effects(status):
+    import copy
+    import json
+    from types import SimpleNamespace
+
+    from alphahebe.optimizer.workflow import _continuation_prompt
+
+    snapshot = {
+        "pending": {"iteration": 2, "candidate_id": "active"},
+        "budget": {"trials_used": 3, "tool_calls_remaining": 9},
+        "iteration": 2,
+        "active_strategy": {"id": "owned"},
+        "candidates": {
+            "active": {"score": 10, "status": status, "repair_of": "previous"},
+            "unrelated": {"large": "x" * 20000},
+        },
+        "diagnoses": {"unrelated": "not needed for control context"},
+    }
+    original = copy.deepcopy(snapshot)
+    state = SimpleNamespace(_state=lambda args: snapshot, calls=7)
+    prompt = _continuation_prompt("Keep the original objective", state)
+    view = json.loads(prompt.split("<continuation-state>\n")[1].split("\n</continuation-state>")[0])
+    assert prompt.startswith("Keep the original objective")
+    assert view == {
+        **{k: snapshot[k] for k in ["pending", "budget", "iteration", "active_strategy"]},
+        "candidates": {"active": snapshot["candidates"]["active"]},
+    }
+    assert "unrelated" not in prompt and len(prompt) < 2500
+    if status == "proposed":
+        assert "evaluate_candidate with pending.candidate_id" in prompt
+        assert "including when it is a revision" in prompt
+        assert "requires a revision" not in prompt
+    elif status == "repair_required":
+        assert "Use revise_candidate with pending.candidate_id" in prompt
+        assert "then evaluate the returned new candidate_id" in prompt
+        assert "proposed and unmeasured" not in prompt
+    else:
+        assert "proposed and unmeasured" not in prompt
+        assert "requires a revision" not in prompt
+    assert state.calls == 7 and snapshot == original
+
+
+def test_continuation_supplies_only_pending_artifact_files_without_read_tool_effects():
+    import copy
+    import json
+    from types import SimpleNamespace
+
+    from alphahebe.optimizer.workflow import _continuation_prompt
+
+    rows = {
+        "active": {"files": {"agent.json": '{"config":{"x":1}}'}},
+        "other": {"files": {"unrelated": "x" * 20000}},
+    }
+    before = copy.deepcopy(rows)
+    state = SimpleNamespace(
+        _state=lambda _: {
+            "pending": {"candidate_id": "active"},
+            "candidates": {"active": {"status": "repair_required"}},
+        },
+        rows=rows,
+        calls=7,
+    )
+    prompt = _continuation_prompt("Original objective", state)
+    view = json.loads(prompt.split("<continuation-state>\n")[1].split("\n</continuation-state>")[0])
+    assert view["candidate_files"] == rows["active"]["files"]
+    assert "unrelated" not in prompt and rows == before and state.calls == 7
+
+
+def test_completed_iteration_continuation_exposes_parent_frontier_without_population():
+    import copy
+    import json
+    from types import SimpleNamespace
+
+    from alphahebe.optimizer.workflow import _continuation_prompt
+
+    snapshot = {
+        "pending": None,
+        "iteration": 0,
+        "budget": {"trials_used": 6},
+        "active_strategy": {"search": {"parent_selection": "agent"}},
+        "frontier": {"members": ["earlier-best"], "sampled_parent_id": None},
+        "candidates": {"large-unneeded-population": {"rationale": "x" * 20000}},
+    }
+    before = copy.deepcopy(snapshot)
+    prompt = _continuation_prompt(
+        "Original objective", SimpleNamespace(_state=lambda args: snapshot)
+    )
+    view = json.loads(prompt.split("<continuation-state>\n")[1].split("\n</continuation-state>")[0])
+    assert view == {key: value for key, value in snapshot.items() if key != "candidates"}
+    assert "begin_parent_iteration" in prompt and "budget_exhausted" in prompt
+    assert "return normally" in prompt
+    assert "large-unneeded-population" not in prompt
+    assert snapshot == before
+
+
+@pytest.mark.parametrize("proposing", [True, False])
+def test_continuation_preserves_last_matching_mutation_rejection_without_effects(proposing):
+    import copy
+    import json
+    from types import SimpleNamespace
+
+    from alphahebe.optimizer.workflow import _continuation_prompt
+
+    name = "propose_candidate" if proposing else "revise_candidate"
+    key = "parent_id" if proposing else "candidate_id"
+    pending = {"parent": "anchor"} if proposing else {"candidate_id": "active"}
+    source_id = "anchor" if proposing else "active"
+
+    def rejected(source, content):
+        return [
+            {
+                "kind": "tool_request",
+                "name": name,
+                "arguments": {key: source, "files": {"a": content}, "rationale": "Original"},
+            },
+            {
+                "kind": "tool_result",
+                "name": name,
+                "result": {"status": "rejected", "error": content},
+            },
+        ]
+
+    events = (
+        rejected(source_id, "old") + rejected(source_id, "latest") + rejected("other", "foreign")
+    )
+    before = copy.deepcopy(events)
+    snapshot = {"pending": pending, "candidates": {}}
+    prompt = _continuation_prompt(
+        "Original objective", SimpleNamespace(_state=lambda _: snapshot, events=events)
+    )
+    view = json.loads(prompt.split("<continuation-state>\n")[1].split("\n</continuation-state>")[0])
+    assert view["last_mutation_rejection"] == {
+        "name": name,
+        "arguments": events[2]["arguments"],
+        "result": events[3]["result"],
+    }
+    assert "foreign" not in prompt and events == before
+    assert snapshot == {"pending": pending, "candidates": {}}
+
+
+def test_continuation_prompt_is_frozen_across_tool_effect_and_completed_runtime_crash(
+    tmp_path, monkeypatch
+):
+    class BindingRuntime(SegmentRuntime):
+        def run_durable(self, prompt, *, checkpoint, on_checkpoint, **kwargs):
+            if checkpoint is not None:
+                assert checkpoint["prompt"] == prompt, (
+                    "Recovered prompt must retain the pre-effect view"
+                )
+                if checkpoint["phase"] == "completed":
+                    self.cached_returns += 1
+                    return OptimizerSessionResult(**checkpoint["result"])
+            on_checkpoint({"phase": "running", "prompt": prompt})
+            result = self.run(prompt, **kwargs)
+            on_checkpoint({"phase": "completed", "prompt": prompt, "result": asdict(result)})
+            return result
+
+    def make(path):
+        owner, previous, trials = diagnostic_fixture(path)
+        runtime = BindingRuntime(previous.script)
+        owner.session = runtime
+        return owner, runtime, trials
+
+    baseline, budget = {"a": "seed", "b": "seed"}, TrialBudget(4)
+    reference, normal, normal_trials = make(tmp_path / "normal.json")
+    expected = reference.optimize(baseline, budget=budget, run_trial=normal_trials)
+    path = tmp_path / "interrupted.json"
+    owner, first, first_trials = make(path)
+    original_save = OptimizerRecovery._save_context
+
+    def interrupt_after_diagnosis(recovery, context):
+        original_save(recovery, context)
+        if first.model_calls == 2 and context["phase"] == "completed":
+            raise RuntimeError("Constructed crash after continuation tool effect")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(OptimizerRecovery, "_save_context", interrupt_after_diagnosis)
+        with pytest.raises(RuntimeError, match="continuation tool effect"):
+            owner.optimize(baseline, budget=budget, run_trial=first_trials)
+    restored, resumed, resumed_trials = make(path)
+    actual = restored.optimize(baseline, budget=budget, run_trial=resumed_trials)
+    assert digest(actual.search_record) == digest(expected.search_record)
+    assert resumed.cached_returns == 1
+    assert first.model_calls + resumed.model_calls == normal.model_calls
+    assert first_trials.executions + resumed_trials.executions == normal_trials.executions

@@ -38,6 +38,25 @@ See [interfaces and responsibilities](../../docs/architecture/optimization-modul
 for the four modules and shared infrastructure. Python entry points, YAML keys,
 tool schemas and durable record formats remain unchanged by this split.
 
+## Select state within a bounded context
+
+`read_state({})` returns the complete existing state. To read specific values,
+pass explicit JSON paths, for example
+`read_state({"paths": [["pending"], ["budget"], ["candidates", "candidate-0001", "status"]]})`.
+The response is `{"values": [{"path": [...], "value": ...}, ...]}` in request order.
+String path components select dictionary keys; nonnegative integer components
+select array entries. Invalid paths are rejected, including booleans, negative
+indices and attributes outside the authorized state. These reads still consume
+the same tool-call budget and never execute measurements.
+
+Projection is explicit: it preserves each selected value and leaves every other
+state value accessible through subsequent queries. A selected subtree can still
+be large; choose narrower paths when necessary. Candidate files and authorized
+training evidence remain behind their existing dedicated tools. Resumed ordered
+search segments first request pending work, budget, iteration and active strategy,
+then read additional state or evidence as needed. Full method skills, revision
+requirements, independent measurements and controller termination stay in effect.
+
 ## What survives interruption
 
 With a `SearchJournal`, each controlled tool intent is recorded before dispatch
@@ -145,3 +164,29 @@ Optimizer checkpoint schema version 2 includes these segment decisions; version
 The regression suite includes constructed process exits and real pinned Pi SDK
 calls against a local fake model endpoint. It tests recovery mechanics, not
 model quality or a live provider's entitlement/availability.
+
+Controller continuation includes a lossless authorized view of the pending step,
+remaining budget, iteration, active strategy, and pending candidate's metadata.
+It carries the values needed to resume decisions without rereading the full
+population. Other state paths and all tools remain available. Creating this view
+spends no model tool calls or measurements and does not establish new evidence.
+The exact prompt is stored with segment metadata before dispatch, so recovery
+retains its pre-effect view even after a tool changes state. Completed segments
+still use the existing progress and termination checks.
+
+
+A required revision creates a genuinely new allowlisted artifact. Repeating any
+existing candidate is rejected and does not count as a revision or a measurement.
+Sequential repair can still require changed alternatives after checks pass;
+original comparison tasks and declarations remain frozen, and the controller
+retains all measured versions for final ranking. A later worse version does not
+replace the best result merely because it is newer.
+
+
+Revision feedback names the next legal operation and preserves the comparison
+parent separately from the outstanding candidate. After a draft, call
+`revise_candidate` on the outstanding candidate and evaluate its returned ID;
+revisions inherit the original diagnosis and frozen checks. A sequential chain
+can measure worse alternatives or unresolved checks while retaining earlier
+measured versions for final ranking. Formatting or numerically equal JSON values
+are unchanged configurations and do not advance the chain.

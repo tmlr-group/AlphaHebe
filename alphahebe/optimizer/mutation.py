@@ -75,8 +75,16 @@ class WorkflowMutation:
             source, state.owner.adapter.files(candidate), args, row["diagnosis_id"]
         )
         fingerprint = state.owner.adapter.candidate_digest(candidate)
-        if fingerprint in {r["artifact_digest"] for r in state.rows.values()}:
-            raise ValueError("Revision must be a genuinely new artifact")
+        for existing_id, existing in state.rows.items():
+            if fingerprint == existing["artifact_digest"]:
+                raise ValueError(
+                    "Revision must be a genuinely new artifact: proposed content matches "
+                    f"existing candidate {existing_id!r}. A revision cannot restore an "
+                    "existing artifact; its content must differ from every existing "
+                    "artifact, not only from its source. Use read_candidate with that "
+                    "candidate_id if its files are needed; a full population read is "
+                    "not needed to identify this duplicate."
+                )
         alignment = state.diagnosis.alignment(
             row["diagnosis_id"],
             row["parent"],

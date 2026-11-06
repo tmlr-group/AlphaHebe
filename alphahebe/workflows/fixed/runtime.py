@@ -9,6 +9,7 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe.integrations.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
 from alphahebe.integrations.pi import PiOptimizerSession
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
@@ -354,7 +355,17 @@ def run_pipeline(config: PipelineConfig | str | Path, *, session=None):
         if not resume or (initializing and not task_identity.exists()):
             write_json(task_identity, task.identity)
         if session is None:
-            session = PiOptimizerSession(config.optimizer_config)
+            optimizer_config = config.optimizer_config
+            session = (
+                ChatOptimizerSession(
+                    optimizer_config,
+                    state_path=private / "chat-budget.json",
+                    scope=digest(config.identity),
+                    resume=resume,
+                )
+                if isinstance(optimizer_config, ChatOptimizerConfig)
+                else PiOptimizerSession(optimizer_config)
+            )
             search_path = private / "search.json"
             completed_search = resume and search_path.exists() and _completed_search(search_path)
             if not completed_search:

@@ -97,6 +97,9 @@ class RevisionSearchConfig:
             "Always complete every revision even when declared checks pass. repair_required "
             "means continue this search, not necessarily a remaining error. Inherit the latest "
             "measured version and keep the original comparison tasks and declarations. "
+            "Each revision must create genuinely new allowed content; repeating an existing "
+            "artifact cannot advance the chain. Explore changed alternatives even after a "
+            "promising result; later worse versions do not erase the best measured version. "
             "Configured scoring overrides method minibatch admission for this chain. "
             "The controller selects the best measured version only after the entire chain."
             + scoring.guidance
@@ -111,7 +114,14 @@ class RevisionSearchConfig:
                 "attempt": attempt,
                 "max_attempts": self.max_revisions,
                 "unresolved": unresolved,
-                "next_action": "Continue the measured revision chain even if checks passed."
+                "next_action": (
+                    "Call revise_candidate on the outstanding candidate with genuinely changed "
+                    "allowed values, then evaluate_candidate on the returned candidate_id. "
+                    "The revision inherits the original diagnosis and frozen checks; no new "
+                    "diagnosis or checks are needed. Checks may remain unresolved and quality "
+                    "may regress in this sequential search: earlier measured versions remain "
+                    "eligible for ranking after the complete chain."
+                )
                 if attempt < self.max_revisions
                 else "Rank every measured version by the configured composite score.",
             }
