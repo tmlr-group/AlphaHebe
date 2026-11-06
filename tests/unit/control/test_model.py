@@ -4,6 +4,7 @@ import hashlib
 import json
 import shutil
 from dataclasses import asdict, replace
+from pathlib import Path
 
 import pytest
 
@@ -268,6 +269,31 @@ def test_training_request_roundtrip_and_digest(training_request):
     assert replace(training_request, total_steps=3).digest != training_request.digest
 
 
+def test_inspection_does_not_read_published_weights(training_request, tmp_path, monkeypatch):
+    repository = RunRepository(tmp_path / "history")
+    ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), ConstructedEvaluator()
+    ).run("run", training_request)
+    weights = {
+        Path(ModelCheckpoint.from_payload(repository.load_payload(version.version_id)).directory)
+        / "weights"
+        for version in repository.list_versions("run")
+        if version.artifact_kind == "model"
+    }
+    open_file = Path.open
+
+    def refuse_weight_read(path, mode="r", *args, **kwargs):
+        if path in weights and ("r" in mode or "+" in mode):
+            pytest.fail("ordinary run inspection must not read published model weights")
+        return open_file(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refuse_weight_read)
+    for _ in range(2):
+        availability = inspect_run(repository, "run")["model_checkpoint_availability"]
+        assert len(availability) == len(weights)
+        assert all(item["state"] == "available" for item in availability.values())
+
+
 def test_inspection_detects_missing_external_weights(training_request, tmp_path):
     repository = RunRepository(tmp_path / "history")
     result = ModelOptimizationController(
@@ -276,8 +302,6 @@ def test_inspection_detects_missing_external_weights(training_request, tmp_path)
     checkpoint = ModelCheckpoint.from_payload(
         repository.load_payload(result.selected_version.version_id)
     )
-    from pathlib import Path
-
     (Path(checkpoint.directory) / "weights").unlink()
     availability = inspect_run(repository, "run")["model_checkpoint_availability"]
     assert availability[result.selected_version.version_id]["state"] == "blocked"
