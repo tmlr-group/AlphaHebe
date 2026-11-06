@@ -299,6 +299,19 @@ def run_request(request):
                 ),
             }
         )
+    qwen_gdn_precision = (
+        native_settings is not None
+        and native_settings.get("vllm_version") == "0.24.0"
+        and native_settings.get("inference_dtype", "bfloat16") == "bfloat16"
+        and json.loads((model_path / "config.json").read_text()).get("model_type") == "qwen3_5"
+    )
+    if qwen_gdn_precision:
+        if runtime["dependencies"]["transformers"] != "5.9.0":
+            raise ValueError("The qualified Qwen GDN profile requires Transformers 5.9.0")
+        overrides["actor_rollout_ref.model.external_lib"] = "alphahebe.backends.verl.qwen_gdn"
+        overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls"] = (
+            "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
+        )
     for key, value in overrides.items():
         OmegaConf.update(
             config,
@@ -327,6 +340,8 @@ def run_request(request):
     if replay_routes:
         env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_r3"
         env["env_vars"]["HEBE_ROUTE_AUDIT_DIR"] = str(output / "route-replay-audit")
+    if qwen_gdn_precision:
+        env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_qwen_gdn"
     if (harness is not None and harness.name == "hebe_opencode") or (
         native_settings is not None and native_settings.get("inference_dtype") == "float32"
     ):
