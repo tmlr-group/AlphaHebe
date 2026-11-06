@@ -311,6 +311,9 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
 
     def stop(**kwargs):
         assert kwargs["runtime_env"]["env_vars"]["VERL_ENGINE_VENDOR"] == "hebe_qwen_gdn"
+        assert kwargs["runtime_env"]["worker_process_setup_hook"] == (
+            "alphahebe.backends.verl.grpo.prepare_qwen_worker"
+        )
         raise BeforeLaunch
 
     monkeypatch.setattr(ray, "init", stop)

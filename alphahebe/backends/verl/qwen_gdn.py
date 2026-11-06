@@ -51,4 +51,5 @@ def prepare_model(model):
 class QwenGDNEngine(FSDPEngineWithLMHead):
     def initialize(self):
         super().initialize()
-        prepare_model(self.module)
+        layers = prepare_model(self.module)
+        print(f"QwenGDNEngine: FP32 Q/K normalization enabled in {layers} GDN layers", flush=True)

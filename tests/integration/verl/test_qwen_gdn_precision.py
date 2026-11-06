@@ -1,6 +1,9 @@
 """Captured GDN normalization accuracy and differentiable actor behavior."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -74,3 +77,27 @@ def test_prepared_gdn_layer_preserves_weights_and_backpropagates(gdn):
 def test_unqualified_model_is_rejected_without_registration_changes(gdn):
     with pytest.raises(ValueError, match="no supported dense"):
         gdn.prepare_model(torch.nn.Linear(3, 3))
+
+
+def test_ray_setup_hook_registers_engine_in_fresh_worker(tmp_path):
+    pytest.importorskip("ray")
+    program = """
+from ray._private.runtime_env.setup_hook import load_and_execute_setup_hook_module
+from verl.workers.engine import EngineRegistry
+before = EngineRegistry.get_engine_cls('language_model', 'fsdp2')
+assert before.__module__ == 'verl.workers.engine.fsdp.transformer_impl'
+error = load_and_execute_setup_hook_module('alphahebe.backends.verl.grpo.prepare_qwen_worker')
+assert error is None, error
+after = EngineRegistry.get_engine_cls('language_model', 'fsdp2')
+assert after.__module__ == 'alphahebe.backends.verl.qwen_gdn'
+assert after.__name__ == 'QwenGDNEngine'
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", program],
+        cwd=tmp_path,
+        env=dict(os.environ, VERL_ENGINE_VENDOR="hebe_qwen_gdn", VERL_ENGINE_DEVICE="cuda"),
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

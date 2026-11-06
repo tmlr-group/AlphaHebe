@@ -188,6 +188,7 @@ def test_explicit_allocator_strategy_reaches_training_child(tmp_path, monkeypatc
     def spawn(args, **kwargs):
         observed.update(kwargs["env"])
         assert kwargs["terminate_grace"] == 10
+        assert kwargs["cleanup_timeout"] == 30
         kwargs["on_spawn"](123)
         return subprocess.CompletedProcess(args, 1)
 
