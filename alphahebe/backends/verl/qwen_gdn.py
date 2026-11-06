@@ -5,6 +5,7 @@ normalizes in FP32 and casts the result once. The captured 27B trace needs
 that same accumulation policy for its rollout/actor likelihood contract.
 """
 
+from collections import Counter
 from importlib.metadata import version
 
 import torch
@@ -53,3 +54,32 @@ class QwenGDNEngine(FSDPEngineWithLMHead):
         super().initialize()
         layers = prepare_model(self.module)
         print(f"QwenGDNEngine: FP32 Q/K normalization enabled in {layers} GDN layers", flush=True)
+
+
+def fp32_inventory(model):
+    parameters = [value for value in model.parameters() if value.is_floating_point()]
+    buffers = [value for value in model.buffers() if value.is_floating_point()]
+    if any(value.dtype != torch.float32 for value in parameters + buffers):
+        raise ValueError("FP32 Qwen actor has a non-FP32 floating parameter or buffer")
+    return {
+        "parameters": dict(Counter(str(value.dtype) for value in parameters)),
+        "buffers": dict(Counter(str(value.dtype) for value in buffers)),
+        "meta_parameters": sum(value.is_meta for value in parameters),
+    }
+
+
+@EngineRegistry.register(
+    "language_model", ["fsdp", "fsdp2"], device="cuda", vendor="hebe_qwen_fp32"
+)
+class QwenFP32Engine(FSDPEngineWithLMHead):
+    def _build_module(self):
+        module = super()._build_module().float()
+        print(f"QwenFP32Engine before FSDP offload: {fp32_inventory(module)}", flush=True)
+        return module
+
+    def initialize(self):
+        super().initialize()
+        inventory = fp32_inventory(self.module)
+        if inventory["meta_parameters"]:
+            raise ValueError("FP32 Qwen actor still has unmaterialized model parameters")
+        print(f"QwenFP32Engine initialized: {inventory}", flush=True)

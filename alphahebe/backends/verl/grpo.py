@@ -117,7 +117,15 @@ def run_request(request):
         from alphahebe.integrations.diana.training.rollout import capture_runtime_types
 
         native_settings = checkpoint_settings(harness.config)
-        if lora is not None and native_settings.get("inference_dtype") == "float32":
+        fp32_lora = (
+            native_settings.get("vllm_version") == "0.24.0"
+            and native_settings.get("gdn_prefill_backend") == "torch"
+        )
+        if (
+            lora is not None
+            and native_settings.get("inference_dtype") == "float32"
+            and not fp32_lora
+        ):
             raise ValueError(
                 "FP32 native GRPO requires full-parameter training; "
                 "the supported vLLM LoRA kernels require FP16/BF16"
@@ -218,6 +226,8 @@ def run_request(request):
             "buffer_dtype": "fp32",
         }
     if native_settings is not None:
+        from alphahebe.integrations.diana._internal.native_config import vllm_resource_options
+
         # Native harnesses use an explicitly selected inference profile. Old-policy
         # likelihood validation remains mandatory, including after weight sync.
         overrides["actor_rollout_ref.rollout.tensor_model_parallel_size"] = native_settings.get(
@@ -282,6 +292,11 @@ def run_request(request):
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config"] = {
                 "gdn_prefill_backend": native_settings["gdn_prefill_backend"]
             }
+        for key, value in vllm_resource_options(native_settings).items():
+            prefix = "actor_rollout_ref.rollout."
+            if key not in {"max_num_batched_tokens", "enable_chunked_prefill"}:
+                prefix += "engine_kwargs.vllm."
+            overrides[prefix + key] = value
     if replay_routes:
         if (
             native_settings is None
@@ -306,16 +321,22 @@ def run_request(request):
                 ),
             }
         )
-    qwen_gdn_precision = (
+    qwen_gdn_profile = (
         native_settings is not None
         and native_settings.get("vllm_version") == "0.24.0"
-        and native_settings.get("inference_dtype", "bfloat16") == "bfloat16"
         and json.loads((model_path / "config.json").read_text()).get("model_type") == "qwen3_5"
     )
-    if qwen_gdn_precision:
+    qwen_gdn_precision = (
+        qwen_gdn_profile and native_settings.get("inference_dtype", "bfloat16") == "bfloat16"
+    )
+    qwen_fp32_precision = qwen_gdn_profile and not qwen_gdn_precision
+    if qwen_gdn_profile:
         if runtime["dependencies"]["transformers"] != "5.9.0":
             raise ValueError("The qualified Qwen GDN profile requires Transformers 5.9.0")
         overrides["actor_rollout_ref.model.external_lib"] = "alphahebe.backends.verl.qwen_gdn"
+    if qwen_fp32_precision and native_settings.get("gdn_prefill_backend") != "torch":
+        raise ValueError("The FP32 Qwen profile requires the explicit Torch GDN backend")
+    if qwen_gdn_precision:
         overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls"] = (
             "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
         )
@@ -336,6 +357,10 @@ def run_request(request):
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.limit_mm_per_prompt",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.enable_return_routed_experts",
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.scheduler_cls",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.offload_backend",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.offload_group_size",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.offload_num_in_group",
+                "actor_rollout_ref.rollout.engine_kwargs.vllm.offload_prefetch_step",
             },
         )
     OmegaConf.resolve(config)
@@ -347,8 +372,10 @@ def run_request(request):
     if replay_routes:
         env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_r3"
         env["env_vars"]["HEBE_ROUTE_AUDIT_DIR"] = str(output / "route-replay-audit")
-    if qwen_gdn_precision:
-        env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_qwen_gdn"
+    if qwen_gdn_profile:
+        env["env_vars"]["VERL_ENGINE_VENDOR"] = (
+            "hebe_qwen_gdn" if qwen_gdn_precision else "hebe_qwen_fp32"
+        )
         # HFModelConfig imports external_lib only in __post_init__. Ray unpickles
         # that config without running __post_init__, so each worker must register
         # the engine explicitly or verl silently selects its default vendor.

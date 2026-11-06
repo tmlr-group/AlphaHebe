@@ -127,6 +127,7 @@ class VerlTrainingBackend:
         env.update(
             {"CUDA_VISIBLE_DEVICES": self.gpu, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
         )
+        env["PATH"] = os.pathsep.join((str(self.python.parent), env.get("PATH", os.defpath)))
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
         if self.allocator_strategy == "expandable_segments":
