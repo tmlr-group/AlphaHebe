@@ -60,10 +60,9 @@ class CheckpointFile:
             raise ValueError("checkpoint file sha256 must be a SHA256 digest")
 
 
-def _inventory(directory: Path) -> tuple[CheckpointFile, ...]:
+def _bundle_paths(directory: Path):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("checkpoint root must be a real directory")
-    records = []
     for path in sorted(directory.rglob("*")):
         if path.is_symlink():
             raise ValueError("checkpoint bundles must not contain symlinks")
@@ -71,6 +70,12 @@ def _inventory(directory: Path) -> tuple[CheckpointFile, ...]:
             continue
         if not path.is_file():
             raise ValueError("checkpoint bundles may contain only regular files")
+        yield path
+
+
+def _inventory(directory: Path) -> tuple[CheckpointFile, ...]:
+    records = []
+    for path in _bundle_paths(directory):
         digest = hashlib.sha256()
         with path.open("rb") as source:
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
@@ -162,6 +167,22 @@ class ModelCheckpoint:
         root = Path(self.directory if directory is None else directory).absolute()
         if _inventory(root) != self.files:
             raise ValueError("checkpoint contents differ from the durable manifest")
+        return root
+
+    def resolve_directory(self) -> Path:
+        """Resolve a publisher-owned bundle without rereading weight contents.
+
+        The publisher supplies the manifest and retains the immutable directory
+        lease. This checks paths, file types and sizes, not content integrity.
+        Serving binds the loaded instance to that publication for its lifetime;
+        explicit artifact-integrity checks remain available through verify().
+        """
+        root = Path(self.directory).absolute()
+        observed = tuple(
+            (path.relative_to(root).as_posix(), path.stat().st_size) for path in _bundle_paths(root)
+        )
+        if observed != tuple((item.path, item.size) for item in self.files):
+            raise ValueError("checkpoint file layout differs from the publication")
         return root
 
     def to_payload(self) -> ArtifactPayload:

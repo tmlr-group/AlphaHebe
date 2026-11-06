@@ -17,6 +17,10 @@ _VLLM_API_MODULES = {
         "vllm.entrypoints.openai.chat_completion.protocol",
         "vllm.tool_parsers",
     ),
+    "0.21.0": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
 }
 
 
@@ -24,7 +28,7 @@ def vllm_api_modules(vllm_version, tool_call_parser):
     """Resolve only explicitly supported capture APIs; never guess from a version."""
     if not isinstance(vllm_version, str) or vllm_version not in _VLLM_API_MODULES:
         raise ValueError(
-            "vllm_version must select a supported API profile: 0.12.0, 0.19.0, or 0.19.1"
+            "vllm_version must select a supported API profile: " + ", ".join(_VLLM_API_MODULES)
         )
     if not isinstance(tool_call_parser, str) or not re.fullmatch(
         r"[A-Za-z][A-Za-z0-9_-]*", tool_call_parser
@@ -48,6 +52,9 @@ def validate_settings(settings):
             raise ValueError("context_window must be a positive integer")
         if context_window > settings["max_model_len"]:
             raise ValueError("context_window must not exceed max_model_len")
+    logprob_format = settings.get("logprob_format", "native")
+    if not isinstance(logprob_format, str) or logprob_format not in {"native", "token-id-content"}:
+        raise ValueError("unsupported native capture logprob_format")
     fraction = settings["gpu_memory_utilization"]
     if type(fraction) not in (float, int) or not 0 < fraction < 1:
         raise ValueError("gpu_memory_utilization must be between zero and one")
@@ -115,6 +122,7 @@ def checkpoint_settings(config):
         "vllm_version",
         "gdn_prefill_backend",
         "inference_dtype",
+        "logprob_format",
     }
     if not required <= set(config) or set(config) - (required | set(defaults) | optional):
         raise ValueError("unsupported or missing checkpoint-bound native settings")
