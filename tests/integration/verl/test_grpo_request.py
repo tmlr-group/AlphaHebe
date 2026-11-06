@@ -232,7 +232,8 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     assert "declared_plugin" in collector.envelope.imports
 
 
-def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dtype", ["bfloat16", "float32"])
+def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, monkeypatch, dtype):
     import json
     import sys
 
@@ -301,6 +302,13 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
             "max_model_len": 128,
         },
     }
+    if dtype == "float32":
+        value["harness"]["config"].update(
+            inference_dtype=dtype,
+            gdn_prefill_backend="torch",
+            inference_offload={"group_size": 2, "num_in_group": 1, "prefetch_step": 1},
+            prefill_token_budget=64,
+        )
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
     monkeypatch.setattr(ray, "is_initialized", lambda: False)
@@ -310,7 +318,8 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
         pass
 
     def stop(**kwargs):
-        assert kwargs["runtime_env"]["env_vars"]["VERL_ENGINE_VENDOR"] == "hebe_qwen_gdn"
+        expected = "hebe_qwen_fp32" if dtype == "float32" else "hebe_qwen_gdn"
+        assert kwargs["runtime_env"]["env_vars"]["VERL_ENGINE_VENDOR"] == expected
         assert kwargs["runtime_env"]["worker_process_setup_hook"] == (
             "alphahebe.backends.verl.grpo.prepare_qwen_worker"
         )
@@ -321,9 +330,15 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
         run_request(value)
     resolved = OmegaConf.load(tmp_path / "native/resolved-config.yaml")
     assert resolved.actor_rollout_ref.model.external_lib == "alphahebe.backends.verl.qwen_gdn"
-    assert resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls == (
-        "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
-    )
+    worker = resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls
+    if dtype == "float32":
+        assert worker == "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker"
+        assert resolved.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
+        assert resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.offload_backend == "prefetch"
+        assert resolved.actor_rollout_ref.rollout.max_num_batched_tokens == 64
+        assert resolved.actor_rollout_ref.rollout.enable_chunked_prefill
+    else:
+        assert worker == "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
     assert resolved.actor_rollout_ref.actor.fsdp_config.offload_policy is True
     assert resolved.alphahebe.get("max_rollout_logprob_error", 0.05) == 0.05
 

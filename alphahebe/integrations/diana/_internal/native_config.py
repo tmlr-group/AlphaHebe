@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 _VLLM_API_MODULES = {
@@ -77,14 +78,33 @@ def validate_settings(settings):
         settings.get("vllm_version", "0.12.0"), settings.get("tool_call_parser", "hermes")
     )
     if "gdn_prefill_backend" in settings and (
-        settings.get("vllm_version") not in {"0.19.0", "0.19.1"}
+        settings.get("vllm_version") not in {"0.19.0", "0.19.1", "0.24.0"}
         or settings["gdn_prefill_backend"] not in {"triton", "flashinfer", "torch"}
     ):
-        raise ValueError("gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer")
+        raise ValueError("gdn_prefill_backend requires a supported vLLM GDN profile")
     if settings.get("gdn_prefill_backend") == "torch" and (
-        settings.get("inference_dtype") != "float32" or settings.get("vllm_version") != "0.19.1"
+        settings.get("inference_dtype") != "float32"
+        or settings.get("vllm_version") not in {"0.19.1", "0.24.0"}
     ):
-        raise ValueError("Torch GDN requires explicit FP32 and vLLM 0.19.1")
+        raise ValueError("Torch GDN requires explicit FP32 and vLLM 0.19.1/0.24.0")
+    if "inference_offload" in settings:
+        offload = settings["inference_offload"]
+        if settings.get("vllm_version") != "0.24.0":
+            raise ValueError("inference_offload requires vLLM 0.24.0")
+        if not isinstance(offload, Mapping) or set(offload) != {
+            "group_size",
+            "num_in_group",
+            "prefetch_step",
+        }:
+            raise ValueError("inference_offload requires explicit prefetch group settings")
+        if any(type(value) is not int or value < 1 for value in offload.values()):
+            raise ValueError("inference_offload values must be positive integers")
+        if offload["num_in_group"] > offload["group_size"]:
+            raise ValueError("offloaded layers must not exceed the prefetch group size")
+    if "prefill_token_budget" in settings:
+        budget = settings["prefill_token_budget"]
+        if type(budget) is not int or not 0 < budget <= settings["max_model_len"]:
+            raise ValueError("prefill_token_budget must be positive and within max_model_len")
     if "inference_library_path" in settings and (
         not isinstance(settings["inference_library_path"], str)
         or not settings["inference_library_path"]
@@ -127,6 +147,8 @@ def checkpoint_settings(config):
         "gdn_prefill_backend",
         "inference_dtype",
         "logprob_format",
+        "inference_offload",
+        "prefill_token_budget",
     }
     if not required <= set(config) or set(config) - (required | set(defaults) | optional):
         raise ValueError("unsupported or missing checkpoint-bound native settings")
@@ -146,3 +168,22 @@ def checkpoint_settings(config):
     if "system_prompt" in settings and not isinstance(settings["system_prompt"], str):
         raise ValueError("Native system_prompt must be text")
     return settings
+
+
+def vllm_resource_options(settings):
+    """Translate admitted resource controls for both training and owned serving."""
+    options = {}
+    if "inference_offload" in settings:
+        offload = settings["inference_offload"]
+        options.update(
+            offload_backend="prefetch",
+            offload_group_size=offload["group_size"],
+            offload_num_in_group=offload["num_in_group"],
+            offload_prefetch_step=offload["prefetch_step"],
+        )
+    if "prefill_token_budget" in settings:
+        options.update(
+            max_num_batched_tokens=settings["prefill_token_budget"],
+            enable_chunked_prefill=True,
+        )
+    return options

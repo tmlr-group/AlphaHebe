@@ -79,9 +79,27 @@ def test_unqualified_model_is_rejected_without_registration_changes(gdn):
         gdn.prepare_model(torch.nn.Linear(3, 3))
 
 
-def test_ray_setup_hook_registers_engine_in_fresh_worker(tmp_path):
+def test_fp32_engine_converts_and_checks_parameters_and_buffers_before_offload(gdn, monkeypatch):
+    model = torch.nn.Linear(3, 3).to(torch.bfloat16)
+    model.register_buffer("probe_buffer", torch.ones(3, dtype=torch.bfloat16))
+    with pytest.raises(ValueError, match="non-FP32"):
+        gdn.fp32_inventory(model)
+    monkeypatch.setattr(gdn.FSDPEngineWithLMHead, "_build_module", lambda self: model)
+    engine = object.__new__(gdn.QwenFP32Engine)
+    result = engine._build_module()
+    assert result is model
+    assert all(value.dtype == torch.float32 for value in model.parameters())
+    assert all(value.dtype == torch.float32 for value in model.buffers())
+    assert gdn.fp32_inventory(model)["meta_parameters"] == 0
+
+
+@pytest.mark.parametrize(
+    "vendor,engine_name", [("hebe_qwen_gdn", "QwenGDNEngine"), ("hebe_qwen_fp32", "QwenFP32Engine")]
+)
+def test_ray_setup_hook_registers_engine_in_fresh_worker(tmp_path, vendor, engine_name):
     pytest.importorskip("ray")
     program = """
+import sys
 from ray._private.runtime_env.setup_hook import load_and_execute_setup_hook_module
 from verl.workers.engine import EngineRegistry
 before = EngineRegistry.get_engine_cls('language_model', 'fsdp2')
@@ -90,12 +108,12 @@ error = load_and_execute_setup_hook_module('alphahebe.backends.verl.grpo.prepare
 assert error is None, error
 after = EngineRegistry.get_engine_cls('language_model', 'fsdp2')
 assert after.__module__ == 'alphahebe.backends.verl.qwen_gdn'
-assert after.__name__ == 'QwenGDNEngine'
+assert after.__name__ == sys.argv[1]
 """
     result = subprocess.run(
-        [sys.executable, "-I", "-c", program],
+        [sys.executable, "-I", "-c", program, engine_name],
         cwd=tmp_path,
-        env=dict(os.environ, VERL_ENGINE_VENDOR="hebe_qwen_gdn", VERL_ENGINE_DEVICE="cuda"),
+        env=dict(os.environ, VERL_ENGINE_VENDOR=vendor, VERL_ENGINE_DEVICE="cuda"),
         capture_output=True,
         text=True,
         timeout=90,
