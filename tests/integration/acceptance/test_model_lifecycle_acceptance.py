@@ -56,21 +56,21 @@ def test_grpo_requires_both_policy_transitions(recipes):
             grpo.verify_policy_rounds(invalid, baseline, candidate)
 
 
-def test_parameter_digest_binds_actual_dtype_shape_and_values(recipes):
+def test_parameter_layout_binds_actual_names_dtype_and_shape(recipes):
     import torch
 
     lifecycle, _ = recipes
     tensor = torch.tensor([1.0, 2.0])
 
-    def digest(value):
-        return lifecycle.parameter_digest(SimpleNamespace(state_dict=lambda: {"weight": value}))
+    def layout(value):
+        return lifecycle.parameter_layout(SimpleNamespace(state_dict=lambda: {"weight": value}))
 
-    original = digest(tensor)
-    assert digest(tensor.clone()) == original
-    assert digest(tensor + 0.01) != original
-    assert digest(tensor.reshape(1, 2)) != original
-    assert digest(tensor.to(torch.bfloat16)) != original
-    assert digest(torch.tensor(1.0))
+    original = layout(tensor)
+    assert layout(tensor.clone()) == original
+    assert layout(tensor + 0.01) == original
+    assert layout(tensor.reshape(1, 2)) != original
+    assert layout(tensor.to(torch.bfloat16)) != original
+    assert layout(torch.tensor(1.0))
 
 
 @pytest.mark.parametrize("selected", ["candidate", "baseline"])
@@ -78,6 +78,7 @@ def test_reload_loads_actual_selected_then_preserved_baseline(
     recipes, tmp_path, monkeypatch, selected
 ):
     import torch
+    from safetensors.torch import save_file
 
     lifecycle, _ = recipes
     specification = {}
@@ -91,16 +92,21 @@ def test_reload_loads_actual_selected_then_preserved_baseline(
         directory = tmp_path / role
         directory.mkdir()
         (directory / "model-location.json").write_text(json.dumps({"version_id": identity}))
-        checkpoint = SimpleNamespace(directory=directory, policy=Policy(identity))
+        checkpoint = SimpleNamespace(
+            directory=directory,
+            policy=Policy(identity),
+            files=[SimpleNamespace(path="model.safetensors")],
+        )
         checkpoints[directory] = checkpoint
         tensor = torch.tensor([2.0 if identity == "candidate" else 1.0])
+        save_file({"weight": tensor}, directory / "model.safetensors")
         model = SimpleNamespace(state_dict=lambda tensor=tensor: {"weight": tensor})
         checkpoint.model = model
         specification[role] = {
             "directory": str(directory),
             "version_id": identity,
             "policy": asdict(checkpoint.policy),
-            "parameter_sha256": lifecycle.parameter_digest(model),
+            "parameter_layout": lifecycle.parameter_layout(model),
         }
 
     def load(checkpoint, *, device):
@@ -108,7 +114,9 @@ def test_reload_loads_actual_selected_then_preserved_baseline(
         loaded.append(checkpoint.policy.weights_digest)
         return checkpoint.model, object()
 
-    monkeypatch.setattr(lifecycle, "load_exported_model", lambda directory: checkpoints[directory])
+    monkeypatch.setattr(
+        lifecycle, "resolve_exported_model", lambda directory: checkpoints[directory]
+    )
     monkeypatch.setattr(lifecycle, "load_checkpoint", load)
     report = lifecycle.reload_exports(specification)
     assert loaded == ["candidate", selected, "baseline"]

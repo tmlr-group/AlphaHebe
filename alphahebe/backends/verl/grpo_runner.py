@@ -18,12 +18,12 @@ from verl.workers.rollout.vllm_rollout import vllm_async_server
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.backends.verl.export_precision import preserve_export_precision
-from alphahebe.backends.verl.lora_export import export_lora_checkpoint
+from alphahebe.backends.verl.lora_export import publish_lora_checkpoint
 from alphahebe.backends.verl.trainer import StepwisePPOTrainer
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.diana.training.collector import DianaCollector
-from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
+from alphahebe.integrations.huggingface import capture_checkpoint, resolve_checkpoint
 from alphahebe.model_opt_methods.grpo.advantages import episode_advantages
 from alphahebe.model_opt_methods.grpo.evidence import record_training_boundary
 from alphahebe.search.model.sampling import SamplingPlan
@@ -148,27 +148,27 @@ class DianaGRPOTrainer(StepwisePPOTrainer):
             output / "checkpoints" / f"global_step_{self.global_steps}" / "actor" / "huggingface"
         )
         baseline = self.traj_collector.checkpoint
-        baseline.verify()
+        baseline.resolve_directory()
         destination = output / "models" / f"step-{self.global_steps}"
         destination.parent.mkdir(parents=True, exist_ok=True)
         # Export actual native weights with the exact tokenizer used by the live
         # collector. save_pretrained may otherwise rewrite tokenizer metadata.
         lora = self.config.alphahebe.get("lora")
         if lora is not None:
-            export_lora_checkpoint(
+            exported = publish_lora_checkpoint(
                 baseline, native_export, destination, task_root=output, lora=tuple(lora)
             )
         else:
             original = capture_checkpoint(native_export)
-            shutil.copytree(original.verify(), destination)
+            shutil.copytree(original.resolve_directory(), destination)
             preserve_export_precision(destination)
             for name in set(original.tokenizer_files) | set(original.template_files):
                 (destination / name).unlink()
-        for name in set(baseline.tokenizer_files) | set(baseline.template_files):
-            target = destination / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(baseline.directory) / name, target)
-        exported = capture_checkpoint(destination)
+            for name in set(baseline.tokenizer_files) | set(baseline.template_files):
+                target = destination / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(Path(baseline.directory) / name, target)
+            exported = capture_checkpoint(destination)
         if (exported.policy.tokenizer_digest, exported.policy.chat_template_digest) != (
             baseline.policy.tokenizer_digest,
             baseline.policy.chat_template_digest,
@@ -183,7 +183,7 @@ class DianaTaskRunner(BaseTaskRunner):
     def run(self, config):
         request = OmegaConf.to_container(config.alphahebe, resolve=True)
         checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
-        root = validate_checkpoint(checkpoint)
+        root = resolve_checkpoint(checkpoint)
         plan = dict(request["sampling_plan"])
         plan["policy"] = PolicyIdentity(**plan["policy"])
         plan = SamplingPlan(**plan)

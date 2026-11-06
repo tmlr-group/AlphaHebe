@@ -17,7 +17,7 @@ from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.diana._internal.native_config import validate_settings
 from alphahebe.integrations.diana.token_capture import NativeCapture, TokenCaptureEndpoint
 from alphahebe.integrations.diana.vllm_server import CheckpointServer
-from alphahebe.integrations.huggingface import validate_checkpoint
+from alphahebe.integrations.huggingface import resolve_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -39,7 +39,7 @@ class OpenCodeHarness(Agent):
         if config["hebe_checkpoint_contract"] != "v1":
             raise ValueError("unsupported checkpoint capture contract")
         self.checkpoint = ModelCheckpoint.from_dict(config["checkpoint"])
-        validate_checkpoint(self.checkpoint)
+        resolve_checkpoint(self.checkpoint)
         values = dict(config["hebe_sampling"])
         values["policy"] = PolicyIdentity(**values["policy"])
         self.plan = SamplingPlan(**values)
@@ -54,9 +54,9 @@ class OpenCodeHarness(Agent):
     def solve(self, task, sandbox=None):
         validate_task(task, getattr(self, "plan", None), sandbox)
         with self.lock:
-            self.checkpoint.verify()
+            self.checkpoint.resolve_directory()
             response = run_episode(task, self.plan, self.settings, self.backend)
-            self.checkpoint.verify()
+            self.checkpoint.resolve_directory()
             return response
 
     def teardown(self):

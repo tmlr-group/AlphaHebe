@@ -181,9 +181,14 @@ def tiny_lora(tmp_path):
 
 
 @pytest.mark.parametrize("sharded", [False, True])
-def test_real_export_reloads_native_weights_with_trained_updates(tiny_lora, sharded):
+@pytest.mark.parametrize("publication", [False, True])
+def test_real_export_reloads_native_weights_with_trained_updates(
+    tiny_lora, sharded, publication, monkeypatch
+):
     import torch
     from transformers import GPT2LMHeadModel
+
+    from alphahebe.backends.verl import lora_export
 
     checkpoint, trained, source, task = tiny_lora
     state = {key: value.detach().clone() for key, value in trained.state_dict().items()}
@@ -192,9 +197,20 @@ def test_real_export_reloads_native_weights_with_trained_updates(tiny_lora, shar
     ids = torch.tensor([[1, 8, 4]])
     with torch.no_grad():
         expected = trained(ids).logits
-    result = export_lora_checkpoint(
-        checkpoint, source, task / "merged", task_root=task, lora=(2, 4)
-    )
+    captured = []
+
+    def publish(directory):
+        checkpoint = capture_checkpoint(directory)
+        captured.append(checkpoint)
+        return checkpoint
+
+    monkeypatch.setattr(lora_export, "capture_checkpoint", publish)
+    export = lora_export.publish_lora_checkpoint if publication else export_lora_checkpoint
+    result = export(checkpoint, source, task / "merged", task_root=task, lora=(2, 4))
+    assert len(captured) == 1
+    if publication:
+        assert result is captured[0]
+        result = result.resolve_directory()
     reloaded = GPT2LMHeadModel.from_pretrained(result, torch_dtype=torch.bfloat16).eval()
     baseline = GPT2LMHeadModel.from_pretrained(
         checkpoint.directory, torch_dtype=torch.bfloat16

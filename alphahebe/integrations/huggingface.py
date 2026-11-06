@@ -39,7 +39,7 @@ def capture_checkpoint(directory: str | Path) -> ModelCheckpoint:
         tokenizer_files=tokenizer_files,
         template_files=template_files,
     )
-    validate_checkpoint(checkpoint)
+    resolve_checkpoint(checkpoint)
     return checkpoint
 
 
@@ -89,8 +89,8 @@ def _validate_layout(checkpoint: ModelCheckpoint, root: Path) -> Path:
 
 
 def load_checkpoint(checkpoint: ModelCheckpoint, *, device: str = "cpu"):
-    """Load exactly the captured files; caller must exclusively own the bundle."""
-    root = validate_checkpoint(checkpoint)
+    """Load a published bundle while its publisher retains the directory lease."""
+    root = resolve_checkpoint(checkpoint)
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(root, local_files_only=True, trust_remote_code=False)
@@ -102,5 +102,5 @@ def load_checkpoint(checkpoint: ModelCheckpoint, *, device: str = "cpu"):
         attn_implementation="eager",
     ).to(device)
     model.eval()
-    checkpoint.verify()
+    resolve_checkpoint(checkpoint)
     return model, tokenizer

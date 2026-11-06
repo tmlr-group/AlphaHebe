@@ -21,6 +21,10 @@ _VLLM_API_MODULES = {
         "vllm.entrypoints.openai.chat_completion.protocol",
         "vllm.tool_parsers",
     ),
+    "0.24.0": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
 }
 
 

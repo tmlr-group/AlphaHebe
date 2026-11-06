@@ -13,18 +13,25 @@ from alphahebe.search.model.sampling import SamplingPlan
 
 
 @pytest.mark.parametrize("tokens", [[], [3], [3, 9], [3] * 8])
-def test_single_turn_requires_eos_or_explicit_terminal_budget(tokens, monkeypatch):
+@pytest.mark.parametrize("mapping_default", [False, True])
+def test_single_turn_requires_eos_or_explicit_terminal_budget(tokens, mapping_default, monkeypatch):
     plan = SamplingPlan("r", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("t",), 2, 8, 1.0, 0)
 
     class Client:
         async def generate(self, **kwargs):
+            assert kwargs["prompt_ids"] == [1, 2]
             return SimpleNamespace(
                 token_ids=tokens, log_probs=[-0.5] * len(tokens), stop_reason="completed"
             )
 
+    def template(*args, **kwargs):
+        if mapping_default and kwargs.get("return_dict", True):
+            return {"input_ids": [1, 2], "attention_mask": [1, 1]}
+        return [1, 2]
+
     tokenizer = SimpleNamespace(
         eos_token_id=9,
-        apply_chat_template=lambda *a, **k: [1, 2],
+        apply_chat_template=template,
         decode=lambda *a, **k: "answer",
     )
     registered = {}

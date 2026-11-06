@@ -15,7 +15,7 @@ from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.huggingface import validate_checkpoint
+from alphahebe.integrations.huggingface import resolve_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -71,7 +71,7 @@ def run_request(request):
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
     if checkpoint.policy != plan.policy:
         raise ValueError("initial GRPO plan does not match the base policy")
-    model_path = validate_checkpoint(checkpoint)
+    model_path = resolve_checkpoint(checkpoint)
     output = Path(request["output_dir"])
     if (
         not output.is_absolute()
@@ -358,11 +358,11 @@ def run_request(request):
         run_ppo(config, task_runner_class=ray.remote(num_cpus=1)(DianaTaskRunner))
     finally:
         ray.shutdown()
-    checkpoint.verify()
+    checkpoint.resolve_directory()
     candidate = ModelCheckpoint.from_dict(
         json.loads((output / "models" / f"step-{request['total_steps']}.json").read_text())
     )
-    candidate.verify()
+    candidate.resolve_directory()
     rounds = json.loads((output / "rounds.json").read_text())
     metrics = [
         json.loads(line) for line in (output / "native-metrics.jsonl").read_text().splitlines()
