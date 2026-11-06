@@ -16,6 +16,9 @@ no optimizer step and makes no CUDA acceptance claim. The preparation output is
 portable: training paths are relative to that output, which is the child's
 working directory. Transfer it without editing `prepared.json`, the profile,
 model, data or composed config, along with the exact script revision.
+Preparation publishes the initial model manifest. Runtime admission resolves
+that publisher-owned directory and checks its layout without hashing weights.
+Data, configuration, script and installed-provider integrity checks remain active.
 Preparation also constructs the pinned native `MultiTurnSFTDataset` and verifies
 four bounded, nonempty supervision masks without importing the trainer.
 
@@ -80,7 +83,8 @@ and run exactly once with an explicit physical GPU index:
 ```
 
 The script refuses source/editable Core/Hebe origins, installed Diana/Apollo,
-non-Linux execution, an implicit/multiple GPU selection, changed fixture bytes,
+non-Linux execution, an implicit/multiple GPU selection, changed data/configuration
+bytes or model layout,
 existing checkpoint output and repeat attempts. It launches one owned
 `torch.distributed.run --standalone --nproc-per-node=1 --run-path --start-method=spawn`
 child. The callable worker must retain its coordinator's process group; the

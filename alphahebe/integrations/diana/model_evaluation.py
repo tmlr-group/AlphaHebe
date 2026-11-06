@@ -114,7 +114,7 @@ class DianaModelEvaluator:
         if hashlib.sha256(payload.content).hexdigest() != version.artifact_digest:
             raise ValueError("committed model artifact digest mismatch")
         checkpoint = ModelCheckpoint.from_payload(payload)
-        checkpoint.verify()
+        checkpoint.resolve_directory()
         plan = SamplingPlan(
             "model-evaluation",
             checkpoint.policy,
@@ -131,7 +131,7 @@ class DianaModelEvaluator:
         evidence, result = self.executor._run_material(
             agent_payload, material, candidate_id=candidate_id
         )
-        checkpoint.verify()
+        checkpoint.resolve_directory()
         if evidence.status == "complete" and (
             result is None or set(result["manifest"]["expected_task_ids"]) != set(self.task_ids)
         ):

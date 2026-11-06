@@ -102,6 +102,16 @@ def test_binding_distinguishes_model_and_harness_artifact(evaluator_fixture):
     assert "protected answer" not in str(evaluator.public_identity)
 
 
+def test_evaluation_does_not_rehash_published_weights(evaluator_fixture, monkeypatch):
+    _, version, evaluator = evaluator_fixture
+
+    def forbid_verification(*args, **kwargs):
+        pytest.fail("model evaluation must not rehash published weights")
+
+    monkeypatch.setattr(ModelCheckpoint, "verify", forbid_verification)
+    assert evaluator.collect(version, "candidate").status == "complete"
+
+
 def test_foreign_loaded_policy_is_rejected(evaluator_fixture):
     _, version, evaluator = evaluator_fixture
     evaluator.executor.wrong_policy = True

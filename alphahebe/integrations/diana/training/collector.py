@@ -84,7 +84,7 @@ class DianaCollector:
                 json.loads((self.output / "models" / f"step-{step - 1}.json").read_text())
             )
         )
-        checkpoint.verify()
+        checkpoint.resolve_directory()
         task_ids = tuple(str(task_id) for task_id in gen_batch.non_tensor_batch["task_id"])
         if set(task_ids) != set(self.plan.task_ids) or len(task_ids) != len(self.plan.task_ids):
             raise ValueError("GRPO driver did not dispatch the complete authorized task set")

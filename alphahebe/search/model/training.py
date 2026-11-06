@@ -180,6 +180,16 @@ class ModelTrainingResult:
             raise TypeError("retained training files must use checksummed file records")
 
     def verify(self, request: ModelTrainingRequest) -> None:
+        self._verify_receipt(request)
+        for item in self.checkpoints:
+            item.checkpoint.verify()
+
+    def resolve(self, request: ModelTrainingRequest) -> None:
+        self._verify_receipt(request)
+        for item in self.checkpoints:
+            item.checkpoint.resolve_directory()
+
+    def _verify_receipt(self, request: ModelTrainingRequest) -> None:
         from pathlib import Path
 
         if (
@@ -205,8 +215,6 @@ class ModelTrainingResult:
                 or hashlib.sha256(path.read_bytes()).hexdigest() != item.sha256
             ):
                 raise ValueError("retained training file differs from its receipt")
-        for item in self.checkpoints:
-            item.checkpoint.verify()
 
 
 class ModelTrainer(Protocol):

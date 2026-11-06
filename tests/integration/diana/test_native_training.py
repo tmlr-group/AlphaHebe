@@ -81,6 +81,18 @@ def test_invalid_finalization_rejected_before_execution(value):
         )
 
 
+@pytest.mark.parametrize("value", [None, True, "text", []])
+def test_invalid_logprob_format_rejected_before_execution(value):
+    with pytest.raises(ValueError, match="logprob_format"):
+        checkpoint_settings(
+            {
+                "image": "sha256:" + "d" * 64,
+                "inference_python": sys.executable,
+                "logprob_format": value,
+            }
+        )
+
+
 @pytest.mark.parametrize("value", [0, True, 16_385])
 def test_context_window_must_fit_native_server(value):
     with pytest.raises(ValueError, match="context_window"):
@@ -138,7 +150,11 @@ def test_incompatible_capture_api_refuses_before_agent_or_server(plan, settings,
 def test_episode_delegates_to_pi_and_checks_native_result(
     plan, settings, publication, corrupt_field, monkeypatch, native_name, finalize_at_budget
 ):
-    settings = {**settings, "finalize_at_budget": finalize_at_budget}
+    settings = {
+        **settings,
+        "finalize_at_budget": finalize_at_budget,
+        "logprob_format": "token-id-content",
+    }
     calls = []
     captured = {}
     expected_publication = publication or "checkpoint-" + plan.policy.weights_digest
@@ -238,6 +254,7 @@ def test_episode_delegates_to_pi_and_checks_native_result(
     assert captured["training"]["require_logprobs"] is (publication is not None)
     assert captured["training"]["require_policy_attestation"] is True
     assert captured["training"]["require_model_attestation"] is True
+    assert captured["training"]["logprob_format"] == "token-id-content"
     assert captured["context_window"] == settings["context_window"]
     assert captured["training"]["finalize_at_budget"] is finalize_at_budget
     assert captured["_execution_id"] == "f" * 32

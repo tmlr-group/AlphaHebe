@@ -87,7 +87,7 @@ class ModelSearch:
         harnesses = [identity.get("harness_digest") for identity in identities]
         if any(harness is not None for harness in harnesses) and len(set(harnesses)) != 1:
             raise ValueError("training, search and promotion must bind the same harness")
-        checkpoint.verify()
+        checkpoint.resolve_directory()
         self.repository.create_run(
             run_id,
             {
@@ -272,7 +272,7 @@ class ModelSearch:
             raise ValueError("Measure each candidate exactly once")
         if self.evaluations >= self.budget.max_evaluations:
             raise ValueError("Search evaluation budget exhausted")
-        self.checkpoints[candidate_id].verify()
+        self.checkpoints[candidate_id].resolve_directory()
         self.evaluations += 1
         evidence = self.acceptance.collect(self.versions[candidate_id], candidate_id)
         self._bindings()

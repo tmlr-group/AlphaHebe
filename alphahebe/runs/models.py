@@ -46,6 +46,19 @@ def export_model(repository: RunRepository, version_id: str, destination: str | 
 
 
 def load_exported_model(directory: str | Path) -> ModelCheckpoint:
+    checkpoint = _read_exported_model(directory)
+    checkpoint.verify()
+    return checkpoint
+
+
+def resolve_exported_model(directory: str | Path) -> ModelCheckpoint:
+    """Resolve an owned export publication without hashing model weights."""
+    checkpoint = _read_exported_model(directory)
+    checkpoint.resolve_directory()
+    return checkpoint
+
+
+def _read_exported_model(directory: str | Path) -> ModelCheckpoint:
     root = Path(directory)
     manifest = json.loads((root / "manifest.json").read_text())
     location = json.loads((root / "model-location.json").read_text())
@@ -62,5 +75,4 @@ def load_exported_model(directory: str | Path) -> ModelCheckpoint:
     if hashlib.sha256(content).hexdigest() != manifest["version"]["artifact_digest"]:
         raise ValueError("exported model payload differs from its committed version")
     checkpoint = ModelCheckpoint.from_payload(ArtifactPayload(content=content, **fields))
-    relocated = checkpoint.verify(root / "checkpoint")
-    return replace(checkpoint, directory=str(relocated))
+    return replace(checkpoint, directory=str((root / "checkpoint").absolute()))

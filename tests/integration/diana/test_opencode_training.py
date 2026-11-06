@@ -1,6 +1,7 @@
 """Adapter guard/lifecycle checks; not claims of a GPU or real CLI execution."""
 
 from dataclasses import asdict
+from threading import Lock
 from types import SimpleNamespace
 
 import pytest
@@ -88,3 +89,26 @@ def test_sample_outside_plan_rejected_without_loading_model():
     with pytest.raises(ValueError, match="authorized plan"):
         harness.solve(task)
     assert asdict(harness.plan)["group_size"] == 1
+
+
+def test_episode_does_not_rehash_published_weights(monkeypatch):
+    from alphahebe.integrations.diana import opencode_training
+
+    harness = OpenCodeHarness()
+    harness.plan = SamplingPlan(
+        "r", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("task",), 1, 4, 1.0, 1
+    )
+
+    def forbid_verification():
+        pytest.fail("sampling must not rehash published model weights")
+
+    harness.checkpoint = SimpleNamespace(verify=forbid_verification, resolve_directory=lambda: None)
+    harness.lock = Lock()
+    harness.settings = {}
+    harness.backend = object()
+    response = object()
+    monkeypatch.setattr(opencode_training, "run_episode", lambda *args: response)
+    task = SimpleNamespace(
+        ground_truth=None, attachments={}, task_id="task", metadata={"sample_index": 0}
+    )
+    assert harness.solve(task) is response

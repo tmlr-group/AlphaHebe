@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+from dataclasses import asdict
 from importlib.metadata import FileHash, PackagePath
 from pathlib import Path
 from types import SimpleNamespace
@@ -57,6 +58,38 @@ def test_changed_prepared_data_refuses_before_dispatch(acceptance, tmp_path):
     )
     data.write_bytes(b"changed")
     with pytest.raises(RuntimeError, match="Prepared input changed"):
+        acceptance.verify_prepared(tmp_path)
+
+
+def test_prepared_model_admission_never_rehashes_weights(acceptance, monkeypatch, tmp_path):
+    from alphahebe.integrations.huggingface import capture_checkpoint
+
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "config.json").write_text("{}")
+    weights = model / "model.safetensors"
+    weights.write_bytes(b"constructed-publication-fixture")
+    (model / "tokenizer.json").write_text("{}")
+    (model / "tokenizer_config.json").write_text(json.dumps({"chat_template": "{{ messages }}"}))
+    checkpoint = capture_checkpoint(model)
+    report = {
+        "status": "prepared",
+        "script_sha256": acceptance.digest(acceptance.__file__),
+        "files": acceptance.files(tmp_path),
+        "model_checkpoint": asdict(checkpoint),
+    }
+    (tmp_path / "prepared.json").write_text(json.dumps(report))
+    original = Path.read_bytes
+
+    def forbid_weight_reads(path):
+        if path.suffix == ".safetensors":
+            pytest.fail("prepared-model admission must not hash weight contents")
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", forbid_weight_reads)
+    assert acceptance.verify_prepared(tmp_path) == json.loads(json.dumps(report))
+    weights.write_bytes(b"resized")
+    with pytest.raises(ValueError, match="layout"):
         acceptance.verify_prepared(tmp_path)
 
 

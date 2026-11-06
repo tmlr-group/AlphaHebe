@@ -1,6 +1,7 @@
 """Owned-server API profiles and process arguments without starting a GPU process."""
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -26,7 +27,7 @@ def settings():
         ("tensor_parallel_size", True),
         ("tensor_parallel_size", 0),
         ("tensor_parallel_size", "2"),
-        ("vllm_version", "0.24.0"),
+        ("vllm_version", "0.25.0"),
         ("vllm_version", None),
         ("vllm_version", ["0.19.0"]),
         ("tool_call_parser", ""),
@@ -44,12 +45,29 @@ def test_invalid_runtime_options_fail_before_process(settings, field, value):
         vllm_server.CheckpointServer(None, {**settings, field: value})
 
 
+def test_server_validates_checkpoint_format_before_runtime_probe(settings, tmp_path, monkeypatch):
+    from alphahebe.artifacts.model import ModelCheckpoint
+
+    for name in ("weights", "tokenizer", "template"):
+        (tmp_path / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        tmp_path, format="unsupported", tokenizer_files=("tokenizer",), template_files=("template",)
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Invalid checkpoint reached the inference runtime")
+
+    monkeypatch.setattr(vllm_server.subprocess, "check_output", forbidden)
+    with pytest.raises(ValueError, match="full Hugging Face"):
+        vllm_server.CheckpointServer(checkpoint, settings).start()
+
+
 def _runtime(monkeypatch, runtime_version):
     calls = SimpleNamespace(commands=[], probes=[], checks=[], stops=[])
     checkpoint = SimpleNamespace(
         directory="/owned/model",
         policy=SimpleNamespace(weights_digest="a" * 64),
-        verify=lambda: calls.checks.append("verify"),
+        resolve_directory=lambda: calls.checks.append("resolve"),
     )
 
     class Socket:
@@ -107,15 +125,17 @@ def _runtime(monkeypatch, runtime_version):
     monkeypatch.setattr(vllm_server.subprocess, "check_output", probe)
     monkeypatch.setattr(vllm_server.subprocess, "Popen", Process)
     monkeypatch.setattr(vllm_server.httpx, "Client", Client)
+    monkeypatch.setattr(vllm_server, "resolve_checkpoint", lambda value: value.resolve_directory())
     return checkpoint, calls
 
 
-@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1"])
+@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1", "0.21.0", "0.24.0"])
 def test_server_launch_reads_selected_profile_parser_gpus_and_library_path(
     settings, monkeypatch, profile
 ):
     modern = profile != "0.12.0"
     checkpoint, calls = _runtime(monkeypatch, profile)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
     if modern:
         settings.update(
             vllm_version=profile, tool_call_parser="qwen3_coder", tensor_parallel_size=2
@@ -130,6 +150,7 @@ def test_server_launch_reads_selected_profile_parser_gpus_and_library_path(
         assert ("--disable-log-requests" in args) is (not modern)
         assert "--enable-log-requests" not in args
         assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == "3,7"
+        assert kwargs["env"]["PATH"] == str(Path(sys.executable).parent) + ":/usr/bin:/bin"
         assert kwargs["env"]["LD_LIBRARY_PATH"] == settings["inference_library_path"]
         assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
         assert calls.probes[0][0][0] == sys.executable
@@ -197,9 +218,10 @@ def test_launch_failure_closes_owned_log(settings, monkeypatch):
     assert not calls.commands
 
 
-def test_torch_gdn_selects_verified_fp32_worker(settings, monkeypatch):
-    checkpoint, calls = _runtime(monkeypatch, "0.19.1")
-    settings.update(vllm_version="0.19.1", inference_dtype="float32", gdn_prefill_backend="torch")
+@pytest.mark.parametrize("release", ["0.19.1", "0.24.0"])
+def test_torch_gdn_selects_verified_fp32_worker(settings, monkeypatch, release):
+    checkpoint, calls = _runtime(monkeypatch, release)
+    settings.update(vllm_version=release, inference_dtype="float32", gdn_prefill_backend="torch")
     server = vllm_server.CheckpointServer(checkpoint, settings)
     server.start()
     try:
@@ -210,6 +232,50 @@ def test_torch_gdn_selects_verified_fp32_worker(settings, monkeypatch):
         assert kwargs["env"]["TRITON_F32_DEFAULT"] == "ieee"
     finally:
         server.close()
+
+
+def test_prefetch_and_prefill_controls_reach_owned_server(settings, monkeypatch):
+    checkpoint, calls = _runtime(monkeypatch, "0.24.0")
+    settings.update(
+        vllm_version="0.24.0",
+        inference_offload={"group_size": 2, "num_in_group": 1, "prefetch_step": 1},
+        prefill_token_budget=64,
+    )
+    server = vllm_server.CheckpointServer(checkpoint, settings)
+    server.start()
+    try:
+        command, _ = calls.commands[0]
+        assert command[command.index("--offload-backend") + 1] == "prefetch"
+        assert command[command.index("--offload-group-size") + 1] == "2"
+        assert command[command.index("--max-num-batched-tokens") + 1] == "64"
+        assert "--enable-chunked-prefill" in command
+        assert command[command.index("--max-model-len") + 1] == "128"
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize(
+    "offload",
+    [
+        None,
+        {},
+        {"group_size": 2},
+        {"group_size": True, "num_in_group": 1, "prefetch_step": 1},
+        {"group_size": 2, "num_in_group": 3, "prefetch_step": 1},
+        {"group_size": 2, "num_in_group": 1, "prefetch_step": 0},
+    ],
+)
+def test_invalid_prefetch_settings_reject_before_launch(settings, offload):
+    with pytest.raises(ValueError):
+        vllm_server.CheckpointServer(
+            None, {**settings, "vllm_version": "0.24.0", "inference_offload": offload}
+        )
+
+
+@pytest.mark.parametrize("budget", [True, 0, 129, float("inf")])
+def test_invalid_prefill_budget_rejects_before_launch(settings, budget):
+    with pytest.raises(ValueError, match="prefill_token_budget"):
+        vllm_server.CheckpointServer(None, {**settings, "prefill_token_budget": budget})
 
 
 @pytest.mark.parametrize("profile,dtype", [("0.19.0", "float32"), ("0.19.1", "bfloat16")])

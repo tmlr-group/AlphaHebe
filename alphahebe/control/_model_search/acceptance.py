@@ -19,7 +19,7 @@ class ModelAcceptance:
         return self.collector.collect(version, candidate_id)
 
     def project_evidence(self, evidence, checkpoint):
-        checkpoint.verify()
+        checkpoint.resolve_directory()
         if evidence.status != "complete":
             raise RuntimeError("Model search evaluation failed; no passing observation")
         projected = json.loads(json.dumps(self.project(evidence), allow_nan=False))

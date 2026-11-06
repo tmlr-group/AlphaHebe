@@ -22,7 +22,7 @@ from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.export_precision import preserve_export_precision
 from alphahebe.backends.verl.lora_export import export_lora_checkpoint
 from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
-from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
+from alphahebe.integrations.huggingface import capture_checkpoint, resolve_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset
 
 
@@ -90,7 +90,7 @@ def run_request(request: dict) -> dict:
     runtime = verify_runtime()
     preflight_training("sft", lora=lora is not None)
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
-    model_path = validate_checkpoint(checkpoint)
+    model_path = resolve_checkpoint(checkpoint)
     data_path = Path(request["batch_path"])
     if not data_path.is_absolute() or data_path.is_symlink() or not data_path.is_file():
         raise ValueError("batch_path must be an absolute regular file")
@@ -217,7 +217,7 @@ def run_request(request: dict) -> dict:
         shutil.copytree(export_dir, destination)
         preserve_export_precision(destination)
         export_dir = destination
-    checkpoint.verify()
+    checkpoint.resolve_directory()
     candidate = capture_checkpoint(export_dir)
     result = {
         "status": "complete",
