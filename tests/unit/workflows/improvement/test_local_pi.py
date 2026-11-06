@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import pytest
 from alphacore.storage import FileLease, LeaseBusyError
 
-from alphahebe.integrations.improver_pi import PiSdkRuntime, local
+from alphahebe.integrations import local_improver as local
+from alphahebe.integrations.improver_pi import PiSdkRuntime
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 

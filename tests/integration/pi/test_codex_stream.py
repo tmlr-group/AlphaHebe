@@ -308,8 +308,12 @@ def test_pinned_sdk_final_message_usage_and_tool_arguments_remain_identical(real
         node,
         tmp_path,
         """
-const {join}=await import('node:path');
-const ai=join(process.argv[2],'..','pi-ai','dist');
+const {join,dirname}=await import('node:path');
+const {findPackageJSON}=await import('node:module');
+const aiManifest=findPackageJSON('@earendil-works/pi-ai',
+  pathToFileURL(join(process.argv[2],'dist/index.js')));
+if(!aiManifest) throw new Error('Pinned SDK model runtime is unavailable');
+const ai=join(dirname(aiManifest),'dist');
 const {processResponsesStream}=await import(
   pathToFileURL(join(ai,'api/openai-responses-shared.js')));
 const argumentsText=JSON.stringify({source:'export const result = "用户";\\n'.repeat(64)});

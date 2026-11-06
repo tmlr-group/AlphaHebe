@@ -183,6 +183,7 @@ fixture["optimize"](
     child = subprocess.run(
         [
             sys.executable,
+            "-I",
             "-c",
             script,
             str(path),

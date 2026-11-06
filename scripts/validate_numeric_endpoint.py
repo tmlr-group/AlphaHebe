@@ -1,7 +1,8 @@
 """Bounded Linux numeric acceptance against an admitted original FP8 endpoint.
 
-The actual Pi SDK/model supplies optimizer edits and adaptive choices. Constructed
-endpoint tests qualify transport guards only, never real numeric execution.
+The selected Pi or bounded-chat runtime/model supplies optimizer edits and adaptive
+choices. Constructed endpoint tests qualify transport guards only, never real
+numeric execution.
 """
 
 from __future__ import annotations
@@ -43,35 +44,58 @@ def read_bound(path, expected):
     return json.loads(Path(path).read_text())
 
 
-def validate_admission(receipt):
+def endpoint_port(api_base):
+    if not isinstance(api_base, str):
+        raise ValueError("Runtime endpoint must be an explicit loopback HTTP /v1 URL")
+    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]+)/v1", api_base)
+    if match is None or not 1 <= int(match[1]) <= 65535:
+        raise ValueError("Runtime endpoint must be an explicit loopback HTTP /v1 URL")
+    return int(match[1])
+
+
+def validate_admission(receipt, runtime_profile, *, inference_version="0.19.1"):
+    fields = {"api_base", "model", "execution_path", "tensor_parallel_size", "gpu_uuids"}
+    if not isinstance(runtime_profile, dict) or set(runtime_profile) != fields:
+        raise ValueError("Runtime profile must bind endpoint, model, execution path, TP and GPUs")
+    endpoint_port(runtime_profile["api_base"])
+    for key in ("model", "execution_path"):
+        value = runtime_profile[key]
+        if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
+            raise ValueError(f"Runtime profile requires a nonempty {key}")
+    tp, uuids = runtime_profile["tensor_parallel_size"], runtime_profile["gpu_uuids"]
+    if type(tp) is not int or tp < 1 or not isinstance(uuids, list) or len(uuids) != tp:
+        raise ValueError("Runtime profile TP must match its explicit GPU UUID list")
+    if any(
+        not isinstance(value, str)
+        or not re.fullmatch(r"GPU-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", value)
+        for value in uuids
+    ) or len(set(uuids)) != len(uuids):
+        raise ValueError("Runtime profile requires unique NVIDIA GPU UUIDs")
     required = {
         "schema": "alpha.original-fp8-runtime.v1",
         "status": "passed",
         "service_live": True,
         "non_thinking": True,
-        "api_base": "http://127.0.0.1:19642/v1",
-        "model": "alpha-qwen-original-fp8",
         "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
         "context_window": 8192,
         "weight_quantization": "fp8",
         "activation_dtype": "bfloat16",
-        "execution_path": "marlin-w8a16",
-        "tensor_parallel_size": 2,
-        "gpu_uuids": [
-            "GPU-3d4dff07-03fb-36e1-d48f-8bcaa7c065f2",
-            "GPU-463cf004-ec82-bec3-f2ba-6ebc95c76ea3",
-        ],
+        **runtime_profile,
     }
     for key, value in required.items():
-        if receipt.get(key) != value:
+        if type(receipt.get(key)) is not type(value) or receipt.get(key) != value:
             raise ValueError(f"Unadmitted model runtime field: {key}")
     for key in ("snapshot_inventory_sha256", "inference_lock_sha256"):
         if not re.fullmatch(r"[a-f0-9]{64}", receipt.get(key, "")):
             raise ValueError(f"Missing admitted hash: {key}")
     if not receipt.get("runtime_versions") or not receipt.get("probes"):
         raise ValueError("Actual runtime versions and protocol probes are required")
-    if receipt["runtime_versions"].get("distributions", {}).get("vllm") != "0.19.1":
-        raise ValueError("The admitted inference stack must retain vLLM 0.19.1")
+    if not isinstance(inference_version, str) or not re.fullmatch(
+        r"[0-9]+\.[0-9]+\.[0-9]+", inference_version
+    ):
+        raise ValueError("An explicit inference version is required")
+    if receipt["runtime_versions"].get("distributions", {}).get("vllm") != inference_version:
+        raise ValueError("The admitted inference stack differs from its explicit version")
     return receipt
 
 
@@ -84,7 +108,9 @@ def check_live_runtime(receipt):
         raise ValueError("Admitted service is no longer the same live process")
 
 
-def validate_request(request, alias):
+def validate_request(request, alias, *, transport="pi"):
+    if transport not in {"pi", "bounded-chat"}:
+        raise ValueError("Unknown numeric transport")
     if not isinstance(request, dict) or request.get("model") != alias:
         raise ValueError("Request model differs from the admitted alias")
     fields = [key for key in ("max_tokens", "max_completion_tokens") if key in request]
@@ -93,8 +119,19 @@ def validate_request(request, alias):
     value = request[fields[0]]
     if type(value) is not int or not 0 < value <= 1024:
         raise ValueError("Output budget must be an integer between 1 and 1024")
-    if request.get("stream") is not True:
-        raise ValueError("Pi acceptance requires a streaming response")
+    if transport == "pi":
+        if request.get("stream") is not True:
+            raise ValueError("Pi acceptance requires a streaming response")
+    elif (
+        request.get("stream", False) is not False
+        or request.get("return_token_ids") is not True
+        or request.get("logprobs") is not True
+        or type(request.get("top_logprobs")) is not int
+        or request["top_logprobs"] != 0
+        or type(request.get("top_k")) is not int
+        or request["top_k"] != -1
+    ):
+        raise ValueError("Bounded chat requires non-streaming native token/logprob evidence")
     if request.get("temperature") != 0 or request.get("top_p") != 1 or request.get("seed") != 0:
         raise ValueError("Frozen sampling requires temperature=0, top_p=1, seed=0")
     if "n" in request and (type(request["n"]) is not int or request["n"] != 1):
@@ -116,6 +153,7 @@ def build_gate(
     *,
     request_seconds=90,
     deadline=None,
+    transport="pi",
 ):
     """Bound and retain actual requests without owning the external model server."""
 
@@ -206,7 +244,7 @@ def build_gate(
             body = self.rfile.read(length)
             try:
                 request = json.loads(body)
-                validate_request(request, alias)
+                validate_request(request, alias, transport=transport)
             except (AssertionError, ValueError, TypeError, AttributeError):
                 report.setdefault("gate_errors", []).append("invalid model request")
                 self.send_error(400, "request violates the frozen profile")
@@ -233,6 +271,29 @@ def build_gate(
                 connection.sock = upstream
                 connection.request("POST", self.path, body, {"Content-Type": "application/json"})
                 response = connection.getresponse()
+                if transport == "bounded-chat":
+                    if response.status != 200 or not response.getheader(
+                        "Content-Type", ""
+                    ).startswith("application/json"):
+                        raise ValueError("Native endpoint must return HTTP 200 application/json")
+                    raw = response.read(4 * 1024 * 1024 + 1)
+                    if len(raw) > 4 * 1024 * 1024 or not isinstance(json.loads(raw), dict):
+                        raise ValueError("Native response exceeds four MiB or is not an object")
+                    evidence = output / f"response-{index}.json"
+                    evidence.write_bytes(raw)
+                    report["requests"][index].update(
+                        response_sha256=digest(evidence),
+                        response_bytes=len(raw),
+                        response_status=response.status,
+                    )
+                    save()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
                 if response.status != 200 or not response.getheader("Content-Type", "").startswith(
                     "text/event-stream"
                 ):
@@ -506,13 +567,13 @@ def run_adaptive(repository, adapter, parent, optimizer, decision, output, repor
     assert jobs.reconcile(job_id) == job
 
 
-def installed_probe(manifest, wheelhouse):
+def installed_probe(manifest, wheelhouse, *, transport="pi"):
     """Bind complete imported package bytes to the approved wheelhouse."""
     for name in (
         "alphadiana",
         "alphaapollo",
         "torch",
-        "transformers",
+        *(["transformers"] if transport == "pi" else []),
         "alphacore_cli",
         "alphacore_gui",
     ):
@@ -584,6 +645,31 @@ def validate_pi_runtime(inputs):
     return node, sdk
 
 
+def validate_chat_runtime(inputs, identity=None):
+    """Bind tokenizer, transport implementation and dependency bytes to this profile."""
+    required = {"backend", "tokenizer_files", "distributions", "implementation_sha256"}
+    if (
+        not isinstance(inputs, dict)
+        or set(inputs) != {"schema", "inference_version", "tokenizer_path", "session_identity"}
+        or inputs["schema"] != "alphahebe.bounded-chat-linux-runtime.v1"
+        or not isinstance(inputs["inference_version"], str)
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", inputs["inference_version"])
+        or not isinstance(inputs["session_identity"], dict)
+        or set(inputs["session_identity"]) != required
+        or inputs["session_identity"]["backend"] != "bounded-chat.v1"
+        or not inputs["session_identity"]["tokenizer_files"]
+        or not inputs["session_identity"]["distributions"]
+        or not Path(inputs["tokenizer_path"]).is_absolute()
+    ):
+        raise ValueError("A frozen bounded-chat tokenizer/runtime receipt is required")
+    if identity is not None:
+        if any(identity.get(key) != value for key, value in inputs["session_identity"].items()):
+            raise ValueError("Bounded-chat implementation/tokenizer/dependencies changed")
+        if identity["config"]["tokenizer_path"] != inputs["tokenizer_path"]:
+            raise ValueError("Bounded-chat tokenizer path changed")
+    return inputs
+
+
 def check_session_identity(identity, expected):
     required = {
         "package",
@@ -637,8 +723,8 @@ def reject_changed_identity(repository, run_id):
     assert asdict(repository.get_job(job.job_id)) == before
 
 
-def discovery_worker(output):
-    connection = http.client.HTTPConnection("127.0.0.1", 19642, timeout=10)
+def discovery_worker(output, api_base):
+    connection = http.client.HTTPConnection("127.0.0.1", endpoint_port(api_base), timeout=10)
     try:
         connection.request("GET", "/v1/models")
         response = connection.getresponse()
@@ -662,10 +748,20 @@ class ForbidProviders(importlib.abc.MetaPathFinder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=("fixed", "adaptive"))
-    for name in ("admission", "runtime-inputs", "manifest", "wheelhouse", "output"):
+    parser.add_argument("--transport", choices=("pi", "bounded-chat"), default="pi")
+    parser.add_argument("--optimizer-request-cap", type=int, default=48)
+    for name in (
+        "admission",
+        "runtime-profile",
+        "runtime-inputs",
+        "manifest",
+        "wheelhouse",
+        "output",
+    ):
         parser.add_argument("--" + name, required=True, type=Path)
     for name in (
         "admission-sha256",
+        "runtime-profile-sha256",
         "runtime-inputs-sha256",
         "manifest-sha256",
         "recipe-sha256",
@@ -673,6 +769,8 @@ def main():
     ):
         parser.add_argument("--" + name, required=True)
     args = parser.parse_args()
+    if not 1 <= args.optimizer_request_cap <= 48:
+        raise ValueError("optimizer-request-cap must retain a remaining budget between 1 and 48")
     if sys.platform != "linux" or not sys.flags.isolated or sys.flags.optimize:
         raise ValueError("Run on Linux with python -I and assertions enabled")
     if digest(__file__) != args.recipe_sha256 or not re.fullmatch(
@@ -686,13 +784,14 @@ def main():
         "schema": "alphahebe.numeric-linux-fp8.v1",
         "status": "running",
         "profile": args.profile,
+        "transport": args.transport,
         "recipe_sha256": digest(__file__),
         "declared_recipe_revision": args.recipe_revision,
         "argv": sys.argv,
         "python": sys.version,
         "started_unix": time.time(),
         "limits": {
-            "optimizer_requests": 48,
+            "optimizer_requests": args.optimizer_request_cap,
             "decision_requests": 12 if args.profile == "adaptive" else 0,
             "optimizer_tools": 64,
             "decision_tools": 32,
@@ -723,14 +822,29 @@ def main():
     absolute_deadline = time.monotonic() + deadline_seconds
     save()
     try:
-        admission = validate_admission(read_bound(args.admission, args.admission_sha256))
+        runtime_profile = read_bound(args.runtime_profile, args.runtime_profile_sha256)
+        runtime_inputs = read_bound(args.runtime_inputs, args.runtime_inputs_sha256)
+        if args.transport == "bounded-chat":
+            validate_chat_runtime(runtime_inputs)
+        admission = validate_admission(
+            read_bound(args.admission, args.admission_sha256),
+            runtime_profile,
+            inference_version=(
+                runtime_inputs["inference_version"]
+                if args.transport == "bounded-chat"
+                else "0.19.1"
+            ),
+        )
+        port = endpoint_port(admission["api_base"])
         check_live_runtime(admission)
         manifest = read_bound(args.manifest, args.manifest_sha256)
-        runtime_inputs = read_bound(args.runtime_inputs, args.runtime_inputs_sha256)
-        node, sdk = validate_pi_runtime(runtime_inputs)
-        before = installed_probe(manifest, args.wheelhouse)
+        if args.transport == "pi":
+            node, sdk = validate_pi_runtime(runtime_inputs)
+        before = installed_probe(manifest, args.wheelhouse, transport=args.transport)
         report.update(
             admission_sha256=args.admission_sha256,
+            runtime_profile_sha256=args.runtime_profile_sha256,
+            runtime_profile=runtime_profile,
             manifest_sha256=args.manifest_sha256,
             runtime_inputs_sha256=args.runtime_inputs_sha256,
             installed_before=before,
@@ -738,7 +852,15 @@ def main():
         sys.meta_path.insert(0, blocker)
         with (output / "discovery.log").open("wb") as log:
             subprocess.run(
-                [sys.executable, "-I", "-B", __file__, "_discovery", str(output / "models.json")],
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    __file__,
+                    "_discovery",
+                    str(output / "models.json"),
+                    admission["api_base"],
+                ],
                 timeout=10,
                 check=True,
                 stdout=log,
@@ -762,37 +884,72 @@ def main():
                 state,
                 directory,
                 admission["model"],
-                48 if role == "optimizer" else 12,
+                args.optimizer_request_cap if role == "optimizer" else 12,
                 save,
-                19642,
+                port,
                 deadline=absolute_deadline,
+                transport=args.transport,
             )
             server = http.server.HTTPServer(("127.0.0.1", 0), handler)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             gates.append((handler, server, thread))
             thread.start()
             urls[role] = f"http://127.0.0.1:{server.server_port}/v1"
-        os.environ["HEBE_LOCAL_ACCEPTANCE_KEY"] = "local-acceptance-no-remote-credential"
-        optimizer = PiOptimizerConfig(
-            provider="hebe-linux-fp8",
-            model=admission["model"],
-            node=str(node),
-            sdk_path=sdk,
-            api_key_env="HEBE_LOCAL_ACCEPTANCE_KEY",
-            base_url=urls["optimizer"],
-            api="openai-completions",
-            thinking_level="off",
-            timeout_seconds=600,
-            request_timeout_seconds=90,
-            context_window=8192,
-            max_tokens=1024,
-            isolate_process_group=False,
-            temperature=0,
-            top_p=1,
-            generation_seed=0,
-        )
-        report["session_identity"] = PiOptimizerSession(optimizer).preflight()
-        check_session_identity(report["session_identity"], runtime_inputs["session_identity"])
+        if args.transport == "bounded-chat":
+            from alphahebe.integrations.bounded_chat import (
+                ChatOptimizerConfig,
+                ChatOptimizerSession,
+            )
+
+            optimizer = ChatOptimizerConfig(
+                model=admission["model"],
+                base_url=urls["optimizer"],
+                tokenizer_path=Path(runtime_inputs["tokenizer_path"]),
+                context_window=8192,
+                max_tokens=1024,
+                min_output_tokens=512,
+                max_requests=args.optimizer_request_cap,
+                max_tool_calls=64,
+                timeout_seconds=600,
+                request_timeout_seconds=90,
+            )
+
+            def session_identity(config, role):
+                session = ChatOptimizerSession(
+                    config,
+                    state_path=output / (role + "-preflight-budget.json"),
+                    scope=role + "-preflight",
+                )
+                identity = session.preflight()
+                validate_chat_runtime(runtime_inputs, identity)
+                return identity
+        else:
+            os.environ["HEBE_LOCAL_ACCEPTANCE_KEY"] = "local-acceptance-no-remote-credential"
+            optimizer = PiOptimizerConfig(
+                provider="hebe-linux-fp8",
+                model=admission["model"],
+                node=str(node),
+                sdk_path=sdk,
+                api_key_env="HEBE_LOCAL_ACCEPTANCE_KEY",
+                base_url=urls["optimizer"],
+                api="openai-completions",
+                thinking_level="off",
+                timeout_seconds=600,
+                request_timeout_seconds=90,
+                context_window=8192,
+                max_tokens=1024,
+                isolate_process_group=False,
+                temperature=0,
+                top_p=1,
+                generation_seed=0,
+            )
+
+            def session_identity(config, role):
+                identity = PiOptimizerSession(config).preflight()
+                check_session_identity(identity, runtime_inputs["session_identity"])
+                return identity
+
+        report["session_identity"] = session_identity(optimizer, "optimizer")
         repository = RunRepository(output / "history")
         repository.create_run(
             args.profile, {"purpose": "one actual Linux original-FP8 numeric profile"}
@@ -804,11 +961,16 @@ def main():
             store = NumericImprovementJobs(jobs, optimizer)
             run_fixed(repository, adapter, parent, jobs, store, optimizer, output, report, save)
         else:
-            decision = replace(optimizer, base_url=urls["decision"], isolate_process_group=True)
-            report["decision_session_identity"] = PiOptimizerSession(decision).preflight()
-            check_session_identity(
-                report["decision_session_identity"], runtime_inputs["session_identity"]
+            decision = replace(
+                optimizer,
+                base_url=urls["decision"],
+                **(
+                    {"max_requests": 12, "max_tool_calls": 32}
+                    if args.transport == "bounded-chat"
+                    else {"isolate_process_group": True}
+                ),
             )
+            report["decision_session_identity"] = session_identity(decision, "decision")
             run_adaptive(repository, adapter, parent, optimizer, decision, output, report)
         report["independent_publication_oracle"] = check_publication(report)
         reject_changed_identity(repository, args.profile)
@@ -858,16 +1020,25 @@ def main():
             sys.meta_path.remove(blocker)
         try:
             if before is not None:
-                report["installed_after"] = installed_probe(manifest, args.wheelhouse)
+                report["installed_after"] = installed_probe(
+                    manifest, args.wheelhouse, transport=args.transport
+                )
                 assert report["installed_after"] == before
                 assert digest(args.manifest) == args.manifest_sha256
             if runtime_inputs is not None:
-                validate_pi_runtime(runtime_inputs)
+                if args.transport == "pi":
+                    validate_pi_runtime(runtime_inputs)
+                else:
+                    validate_chat_runtime(
+                        runtime_inputs, session_identity(optimizer, "optimizer-after")
+                    )
                 assert digest(args.runtime_inputs) == args.runtime_inputs_sha256
             if admission is not None:
                 check_live_runtime(admission)
                 assert digest(args.admission) == args.admission_sha256
             assert digest(__file__) == args.recipe_sha256
+            if digest(args.runtime_profile) != args.runtime_profile_sha256:
+                raise ValueError("Admitted runtime profile changed during execution")
             report["input_identity_unchanged"] = True
         except BaseException as error:
             report.update(status="failed", identity_error=repr(error))
@@ -887,6 +1058,6 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["_discovery"]:
-        discovery_worker(Path(sys.argv[2]))
+        discovery_worker(Path(sys.argv[2]), sys.argv[3])
     else:
         main()

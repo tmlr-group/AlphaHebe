@@ -18,7 +18,9 @@ from alphahebe.control.improvement.contracts import (
     TrajectoryReference,
 )
 from alphahebe.control.improvement.tools import ImproverToolBackend
+from alphahebe.integrations.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
 from alphahebe.integrations.improver_pi.local import PiSdkRuntime
+from alphahebe.integrations.local_improver import LocalImproverRuntime
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity
 from alphahebe.runs.search_journal import SearchJournal
@@ -124,7 +126,7 @@ def run_numeric_campaign(
     _optimizer_session_factory=None,
     _decision_session=None,
 ):
-    """Measure once, let one SDK session choose real tools, then drain owned jobs.
+    """Measure once, let one model session choose real tools, then drain owned jobs.
 
     A fresh output directory is mandatory. Existing records support explicit
     reading and job reconciliation; this entry never continues an optimizer.
@@ -140,19 +142,41 @@ def run_numeric_campaign(
     if (
         not decision.base_url
         or urlsplit(decision.base_url).hostname not in {"localhost", "127.0.0.1", "::1"}
-        or decision.codex_auth_file is not None
-        or decision.http_proxy is not None
-        or not decision.isolate_process_group
+        or (
+            not isinstance(decision, ChatOptimizerConfig)
+            and (
+                decision.codex_auth_file is not None
+                or decision.http_proxy is not None
+                or not decision.isolate_process_group
+            )
+        )
         or decision.timeout_seconds is None
         or decision.timeout_seconds > 600
     ):
-        raise ValueError("Numeric decision sessions require an owned bounded local SDK process")
+        raise ValueError("Numeric decision sessions require an owned bounded local runtime")
     parent, candidate = parent_configuration(repository, run_id, parent_version_id)
     output = Path(output).resolve()
     fixed_recipe(optimizer, output=output / "capability-check", run_id=run_id)
-    runtime = PiSdkRuntime(
-        decision, output / "decision.json", status_wait_seconds=600, _session=_decision_session
-    )
+    if isinstance(decision, ChatOptimizerConfig):
+        session = (
+            _decision_session
+            if _decision_session is not None
+            else ChatOptimizerSession(
+                decision,
+                state_path=output / "decision-budget.json",
+                scope=digest(dict(run_id=run_id, parent=parent.version_id, output=str(output))),
+            )
+        )
+        runtime = LocalImproverRuntime(
+            session,
+            output / "decision.json",
+            timeout_seconds=decision.timeout_seconds,
+            status_wait_seconds=600,
+        )
+    else:
+        runtime = PiSdkRuntime(
+            decision, output / "decision.json", status_wait_seconds=600, _session=_decision_session
+        )
     identity = {
         "schema": "alphahebe.numeric-campaign.v1",
         "run_id": run_id,

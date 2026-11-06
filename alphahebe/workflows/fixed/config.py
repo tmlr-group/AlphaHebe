@@ -17,12 +17,14 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.optimizer.features import parse_features
 from alphahebe.search.scoring import ScoringConfig
 
 _SCHEMA = "alphahebe.pipeline.v1"
 _PI_KEYS = {field.name for field in fields(PiOptimizerConfig)}
+_CHAT_KEYS = {field.name for field in fields(ChatOptimizerConfig)}
 _SECRET_KEYS = {
     "apikey",
     "token",
@@ -162,6 +164,24 @@ def _endpoint(value, label):
         or url.fragment
     ):
         raise PipelineConfigError(f"{label} must be an HTTP(S) endpoint without credentials")
+
+
+def _optimizer_model(value, label, base):
+    if isinstance(value, dict) and value.get("runtime") == "bounded-chat":
+        _block(value, label, _CHAT_KEYS, {"model", "base_url", "tokenizer_path", "context_window"})
+        _endpoint(value["base_url"], f"{label}.base_url")
+        value["tokenizer_path"] = Path(
+            _path(value["tokenizer_path"], f"{label}.tokenizer_path", base)
+        )
+        try:
+            config = ChatOptimizerConfig(**value)
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise PipelineConfigError(f"Invalid {label}: {exc}") from exc
+        return {
+            key: str(item) if isinstance(item, Path) else item
+            for key, item in asdict(config).items()
+        }
+    return _pi_model(value, label, base)
 
 
 def _pi_model(value, label, base):
@@ -342,6 +362,8 @@ class PipelineConfig:
     @property
     def optimizer_config(self):
         value = self.models["optimizer"]
+        if value.get("runtime") == "bounded-chat":
+            return ChatOptimizerConfig(**value)
         for key in ("sdk_path", "codex_auth_file"):
             if value[key] is not None:
                 value[key] = Path(value[key])
@@ -385,7 +407,7 @@ def parse_pipeline_config(value, *, base_dir=None):
     models = _block(
         data["models"], "models", {"optimizer", "target", "initial_checkpoint"}, {"optimizer"}
     )
-    models["optimizer"] = _pi_model(models["optimizer"], "models.optimizer", base)
+    models["optimizer"] = _optimizer_model(models["optimizer"], "models.optimizer", base)
     if "target" in models:
         target = _block(
             models["target"],

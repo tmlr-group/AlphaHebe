@@ -184,7 +184,16 @@ class BatchDiagnosis(WorkflowDiagnosis):
             or state.pending["kind"] != "reflection"
             or args["candidate_id"] != state.pending["parent"]
         ):
-            raise ValueError("Diagnose the current reflection parent")
+            message = "Diagnose the current reflection parent"
+            if state.pending and state.pending["kind"] == "reflection":
+                message += f" ({state.pending['parent']!r})"
+                if state.pending.get("candidate_id") is not None:
+                    message += (
+                        f"; {state.pending['candidate_id']!r} is the outstanding revision. "
+                        "Use revise_candidate with its inherited diagnosis and frozen checks, "
+                        "then evaluate the returned new candidate; no new diagnosis is needed"
+                    )
+            raise ValueError(message)
         result = super().record(args)
         state.diagnoses[result["diagnosis_id"]]["iteration"] = state.iteration
         return result

@@ -66,3 +66,55 @@ def test_single_turn_requires_eos_or_explicit_terminal_budget(tokens, mapping_de
             diana_sampling.sample_with_diana(
                 Client(), tokenizer, plan, 32, "step-1-sync-1", {"imports": []}
             )
+
+
+def test_real_tokenizer_batch_encoding_reaches_native_client_as_exact_ids(monkeypatch):
+    from tokenizers import Tokenizer
+    from tokenizers.models import WordLevel
+    from transformers import PreTrainedTokenizerFast
+
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=Tokenizer(WordLevel({"<unk>": 0, "Q": 1, "<eos>": 2}, unk_token="<unk>")),
+        unk_token="<unk>",
+        eos_token="<eos>",
+        chat_template="{{ messages[0]['content'] }}",
+    )
+    messages = [{"role": "user", "content": "Q"}]
+    # Transformers5 returns BatchEncoding by default; dictionary keys are not
+    # native token IDs. Explicit list output independently defines the oracle.
+    expected = tokenizer.apply_chat_template(
+        messages, tokenize=True, add_generation_prompt=True, return_dict=False
+    )
+    seen = []
+
+    class Client:
+        async def generate(self, **kwargs):
+            seen.append(kwargs["prompt_ids"])
+            return SimpleNamespace(token_ids=[2], log_probs=[-0.5], stop_reason="completed")
+
+    plan = SamplingPlan("r", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("t",), 2, 8, 1.0, 0)
+    registered = {}
+    monkeypatch.setattr(
+        diana_sampling.AgentRegistry, "register", lambda name, cls: registered.update({name: cls})
+    )
+
+    def execute(request):
+        harness = registered["hebe_training_client"]()
+        harness.setup({"sampling_plan": asdict(plan)})
+        return harness.solve(
+            SimpleNamespace(
+                ground_truth=None,
+                attachments={},
+                metadata={"sample_index": 0},
+                task_id="t",
+                problem="Q",
+            )
+        )
+
+    monkeypatch.setattr(diana_sampling, "run_request", execute)
+    response = diana_sampling.sample_with_diana(
+        Client(), tokenizer, plan, 32, "step-1-sync-1", {"imports": []}
+    )
+    assert seen == [expected]
+    assert response.metadata["hebe_training"]["turns"][0]["prompt_token_ids"] == tuple(expected)
+    assert response.token_usage == {"prompt_tokens": len(expected), "completion_tokens": 1}

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
+from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.workflows.fixed.config import PipelineConfig, parse_pipeline_config
@@ -58,19 +59,24 @@ def promotion(result, scoring):
 
 
 def fixed_recipe(
-    optimizer: PiOptimizerConfig, *, output: Path, run_id: str, initial_x=0, seed=0
+    optimizer: PiOptimizerConfig | ChatOptimizerConfig,
+    *,
+    output: Path,
+    run_id: str,
+    initial_x=0,
+    seed=0,
 ) -> PipelineConfig:
     """Bind the admitted local-only profile; this is not a general trainer launcher."""
-    if not isinstance(optimizer, PiOptimizerConfig):
-        raise TypeError("optimizer must be PiOptimizerConfig")
+    if not isinstance(optimizer, PiOptimizerConfig | ChatOptimizerConfig):
+        raise TypeError("optimizer must be PiOptimizerConfig or ChatOptimizerConfig")
     if (
         not optimizer.base_url
         or urlsplit(optimizer.base_url).hostname not in {"127.0.0.1", "localhost", "::1"}
-        or optimizer.codex_auth_file is not None
-        or optimizer.http_proxy is not None
+        or isinstance(optimizer, PiOptimizerConfig)
+        and (optimizer.codex_auth_file is not None or optimizer.http_proxy is not None)
     ):
         raise ValueError("numeric jobs require an explicit local model endpoint")
-    if optimizer.isolate_process_group:
+    if isinstance(optimizer, PiOptimizerConfig) and optimizer.isolate_process_group:
         raise ValueError("numeric job Pi process must share its owned execution group")
     if optimizer.timeout_seconds is None or optimizer.timeout_seconds > 600:
         raise ValueError("numeric job optimizer timeout must be bounded by 600 seconds")
@@ -110,6 +116,7 @@ def fixed_recipe(
                 "options": {"executor": {"factory": module + "executor"}},
             },
             "search": {
+                "controller_session_rollover": isinstance(optimizer, ChatOptimizerConfig),
                 "iterations": 1,
                 "max_trials": 6,
                 "max_tool_calls": 64,

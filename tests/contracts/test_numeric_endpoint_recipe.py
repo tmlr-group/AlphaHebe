@@ -61,7 +61,9 @@ def test_alternate_output_budget_has_same_limit():
 
 
 @contextmanager
-def upstream(payload=b"data: {}\n\ndata: [DONE]\n\n", *, trickle=False):
+def upstream(
+    payload=b"data: {}\n\ndata: [DONE]\n\n", *, trickle=False, content_type="text/event-stream"
+):
     observed = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -71,7 +73,7 @@ def upstream(payload=b"data: {}\n\ndata: [DONE]\n\n", *, trickle=False):
         def do_POST(self):
             observed.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Type", content_type)
             self.end_headers()
             try:
                 if trickle:
@@ -97,7 +99,7 @@ def upstream(payload=b"data: {}\n\ndata: [DONE]\n\n", *, trickle=False):
 
 
 @contextmanager
-def gate(tmp_path, port, *, cap=1, seconds=1, deadline=None):
+def gate(tmp_path, port, *, cap=1, seconds=1, deadline=None, transport="pi"):
     report = {"requests": [], "gate_errors": []}
     handler = recipe.build_gate(
         report,
@@ -108,6 +110,7 @@ def gate(tmp_path, port, *, cap=1, seconds=1, deadline=None):
         port,
         request_seconds=seconds,
         deadline=deadline,
+        transport=transport,
     )
     server = http.server.HTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -207,6 +210,14 @@ def admission():
     }
 
 
+def runtime_profile():
+    receipt = admission()
+    return {
+        key: receipt[key]
+        for key in ("api_base", "model", "execution_path", "tensor_parallel_size", "gpu_uuids")
+    }
+
+
 @pytest.mark.parametrize(
     "key,value",
     [
@@ -223,10 +234,10 @@ def admission():
 )
 def test_runtime_admission_refuses_changed_profile(key, value):
     receipt = admission()
-    recipe.validate_admission(receipt)
+    recipe.validate_admission(receipt, runtime_profile())
     receipt[key] = value
     with pytest.raises(ValueError):
-        recipe.validate_admission(receipt)
+        recipe.validate_admission(receipt, runtime_profile())
 
 
 def test_hash_bound_receipt_refuses_drift(tmp_path):
@@ -281,3 +292,186 @@ def test_sdk_inventory_refuses_external_dependency_symlink(tmp_path):
     (root / "outside.json").symlink_to(target)
     with pytest.raises(ValueError, match="escapes"):
         recipe.sdk_inventory(root)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://remote:1234/v1",
+        "https://127.0.0.1:1234/v1",
+        "http://user:secret@127.0.0.1:1234/v1",
+        "http://127.0.0.1:1234/v1?redirect=other",
+        "http://127.0.0.1:1234/v1#fragment",
+        "http://127.0.0.1:1234/v1/",
+        "http://127.0.0.1:0/v1",
+        "http://127.0.0.1:65536/v1",
+        None,
+    ],
+)
+def test_runtime_profile_rejects_unsafe_or_ambiguous_endpoint(endpoint):
+    profile = {**runtime_profile(), "api_base": endpoint}
+    with pytest.raises(ValueError, match="loopback"):
+        recipe.validate_admission(admission(), profile)
+
+
+def test_explicit_runtime_profile_supports_successor_hardware_and_alias():
+    profile = {
+        **runtime_profile(),
+        "api_base": "http://127.0.0.1:23456/v1",
+        "model": "successor-local-model",
+        "tensor_parallel_size": 1,
+        "gpu_uuids": ["GPU-11111111-2222-3333-4444-555555555555"],
+    }
+    receipt = {**admission(), **profile}
+    assert recipe.validate_admission(receipt, profile) == receipt
+    assert recipe.endpoint_port(receipt["api_base"]) == 23456
+    for key, value in profile.items():
+        changed = copy.deepcopy(receipt)
+        changed[key] = "different" if not isinstance(value, list) else []
+        with pytest.raises(ValueError, match="Unadmitted"):
+            recipe.validate_admission(changed, profile)
+    changed = {**receipt, "tensor_parallel_size": True}
+    with pytest.raises(ValueError, match="Unadmitted"):
+        recipe.validate_admission(changed, profile)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"gpu_uuids": []},
+        {"gpu_uuids": ["GPU-11111111-2222-3333-4444-555555555555"] * 2},
+        {"gpu_uuids": ["not-a-GPU", "another"]},
+        {"tensor_parallel_size": True},
+        {"model": ""},
+        {"execution_path": ""},
+        {"context_window": 32768},
+    ],
+)
+def test_runtime_profile_cannot_omit_identity_or_change_task_policy(patch):
+    with pytest.raises(ValueError, match="Runtime profile"):
+        recipe.validate_admission(admission(), {**runtime_profile(), **patch})
+
+
+def test_discovery_uses_explicit_endpoint_and_preserves_response_bound(tmp_path, monkeypatch):
+    observed = []
+
+    class Response:
+        status = 200
+
+        def read(self, limit):
+            observed.append(limit)
+            return b'{"data": [{"id": "successor-local-model"}]}'
+
+    class Connection:
+        def __init__(self, host, port, timeout):
+            observed.append((host, port, timeout))
+
+        def request(self, method, path):
+            observed.append((method, path))
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            observed.append("closed")
+
+    monkeypatch.setattr(recipe.http.client, "HTTPConnection", Connection)
+    path = tmp_path / "models.json"
+    recipe.discovery_worker(path, "http://127.0.0.1:23456/v1")
+    assert observed == [
+        ("127.0.0.1", 23456, 10),
+        ("GET", "/v1/models"),
+        1024 * 1024 + 1,
+        "closed",
+    ]
+    assert json.loads(path.read_text())["data"][0]["id"] == "successor-local-model"
+
+
+def test_profile_endpoint_drives_actual_stream_forwarding(tmp_path):
+    with upstream() as (port, seen):
+        profile = {**runtime_profile(), "api_base": f"http://127.0.0.1:{port}/v1"}
+        receipt = {**admission(), **profile}
+        admitted = recipe.validate_admission(receipt, profile)
+        with gate(tmp_path, recipe.endpoint_port(admitted["api_base"])) as (front, report, _):
+            status, raw = post(front)
+            assert status == 200 and raw.endswith(b"data: [DONE]\n\n")
+            assert len(seen) == len(report["requests"]) == 1
+
+
+def native_request():
+    body = request()
+    body.pop("stream")
+    body.update(return_token_ids=True, logprobs=True, top_logprobs=0, top_k=-1)
+    return body
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"stream": True},
+        {"return_token_ids": False},
+        {"logprobs": False},
+        {"top_logprobs": False},
+        {"top_k": 0},
+    ],
+)
+def test_native_request_requires_complete_token_protocol(patch):
+    with pytest.raises(ValueError, match="native token"):
+        recipe.validate_request(
+            {**native_request(), **patch}, "test-alias", transport="bounded-chat"
+        )
+
+
+def test_native_json_forwarding_retains_bytes_and_request_cap(tmp_path):
+    payload = b'{"model":"test-alias","choices":[],"prompt_token_ids":[]}'
+    with upstream(payload, content_type="application/json") as (remote, observed):
+        with gate(tmp_path, remote, transport="bounded-chat") as (port, report, handler):
+            assert post(port, native_request()) == (200, payload)
+            assert (tmp_path / "response-0.json").read_bytes() == payload
+            assert report["requests"][0]["response_sha256"] == recipe.digest(
+                tmp_path / "response-0.json"
+            )
+            assert post(port, native_request())[0] == 429
+            assert len(observed) == len(report["requests"]) == 1
+
+
+def test_native_admission_version_is_explicit_and_does_not_change_pi_default():
+    receipt = admission()
+    receipt["runtime_versions"]["distributions"]["vllm"] = "0.21.0"
+    assert (
+        recipe.validate_admission(receipt, runtime_profile(), inference_version="0.21.0") == receipt
+    )
+    with pytest.raises(ValueError, match="inference stack"):
+        recipe.validate_admission(receipt, runtime_profile())
+
+
+def chat_inputs():
+    return {
+        "schema": "alphahebe.bounded-chat-linux-runtime.v1",
+        "inference_version": "0.21.0",
+        "tokenizer_path": "/local/tokenizer",
+        "session_identity": {
+            "backend": "bounded-chat.v1",
+            "tokenizer_files": {"tokenizer.json": "a" * 64},
+            "distributions": {"transformers": "5.10.2"},
+            "implementation_sha256": "b" * 64,
+        },
+    }
+
+
+def test_native_runtime_binding_rejects_drift_and_cross_profile_inputs():
+    inputs = chat_inputs()
+    identity = {
+        **inputs["session_identity"],
+        "config": {"tokenizer_path": inputs["tokenizer_path"]},
+    }
+    assert recipe.validate_chat_runtime(inputs, identity) == inputs
+    for key in inputs["session_identity"]:
+        with pytest.raises(ValueError, match="changed"):
+            recipe.validate_chat_runtime(inputs, {**identity, key: "changed"})
+    with pytest.raises(ValueError, match="changed"):
+        recipe.validate_chat_runtime(
+            inputs, {**identity, "config": {"tokenizer_path": "/different"}}
+        )
+    with pytest.raises(ValueError, match="frozen"):
+        recipe.validate_chat_runtime({"schema": "alphahebe.pi-linux-runtime.v1"})

@@ -76,7 +76,7 @@ with `training_executed: false` and `gpu_acceptance: false`. Existing output
 directories are refused. No CPU or MPS training fallback exists.
 
 After provisioning and admitting the Linux environment, transfer the fixture
-and run exactly once with an explicit physical GPU index:
+and run exactly once with an explicit physical GPU index or full GPU UUID:
 
 ```bash
 "$PYTHON" -I scripts/accept_standalone_sft.py run "$TRANSFERRED_FIXTURE_DIRECTORY" --gpu 0

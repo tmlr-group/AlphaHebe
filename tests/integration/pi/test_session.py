@@ -1840,7 +1840,7 @@ def test_strict_arguments_requires_an_explicit_boolean(flag):
 
 def _typed_plan_tool(executions, *, strict_arguments=True):
     # Exercise the actual offered plan schema through the real pinned bridge.
-    from alphahebe.integrations.improver_pi.local import _SUBMIT
+    from alphahebe.integrations.local_improver import _SUBMIT
 
     return OptimizerTool(
         "read_evidence",

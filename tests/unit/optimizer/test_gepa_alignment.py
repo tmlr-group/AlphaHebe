@@ -97,7 +97,41 @@ def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
         first = tools["evaluate_candidate"]({"candidate_id": source})
         assert first["status"] == "repair_required"
         assert first["hebe_acceptance"]["unresolved"] is not early_pass
+        action = first["hebe_acceptance"]["next_action"]
+        assert "revise_candidate" in action and "evaluate_candidate" in action
+        assert "inherits the original diagnosis and frozen checks" in action
+        assert "Checks may remain unresolved" in action
+        before_diagnosis = runner.trials_used
+        rejected = tools["record_diagnosis"](
+            {
+                "candidate_id": source,
+                "evidence_ids": step["evidence"]["evidence_ids"],
+                "finding": "Diagnosing the revision instead of the comparison parent",
+                "hypothesis": "Change its measured output",
+                "proposed_change": "Revise allowed content",
+                "validation_plan": "Measure it again",
+            }
+        )
+        assert rejected["status"] == "rejected"
+        assert "'baseline'" in rejected["error"] and source in rejected["error"]
+        assert "revise_candidate" in rejected["error"]
+        assert "inherited diagnosis and frozen checks" in rejected["error"]
+        assert runner.trials_used == before_diagnosis
         for attempt in range(1, revisions + 1):
+            if attempt == 2:
+                before_duplicate = runner.trials_used
+                duplicate = tools["revise_candidate"](
+                    {
+                        "candidate_id": source,
+                        "files": {"a": "best", "b": "seed"},
+                        "rationale": "Restore the earlier measured draft",
+                    }
+                )
+                assert duplicate["status"] == "rejected"
+                assert "existing candidate 'candidate-0001'" in duplicate["error"]
+                assert "not only from its source" in duplicate["error"]
+                assert "Use read_candidate" in duplicate["error"]
+                assert runner.trials_used == before_duplicate
             source = tools["revise_candidate"](
                 {
                     "candidate_id": source,
@@ -106,9 +140,15 @@ def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
                 }
             )["candidate_id"]
             observed = tools["evaluate_candidate"]({"candidate_id": source})
+            repair = observed["repair_acceptance"]
+            assert repair["requires_repair"] and repair["status"] == "unfulfilled"
+            assert "hebe_acceptance.next_action" in repair["next_action"]
+            assert "Re-diagnose" not in repair["next_action"]
             if attempt < revisions:
                 assert observed["status"] == "repair_required"
         assert observed["search_selection"]["selected"] == "candidate-0001"
+        assert "controller already ranked" in observed["hebe_acceptance"]["next_action"]
+        assert "budget_exhausted" in observed["hebe_acceptance"]["next_action"]
         assert observed["search_selection"]["accepted"]
         assert observed["status"] == "rejected"
         assert tools["begin_iteration"]({})["reason"] == "max_iterations"
