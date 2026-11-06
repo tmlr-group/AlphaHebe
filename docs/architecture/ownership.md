@@ -37,6 +37,8 @@ separately; moving code does not imply those assets are installed applications.
 
 For the qualified dense Qwen GDN profile, `backends.verl.qwen_gdn` owns the
 actor's differentiable normalization, effective FP32 dtype checks and engine registration.
+`backends.verl.lora_checkpoint` owns the FP32 FSDP2 adapter-only HF export; it
+filters frozen parameters before the collective gather.
 `integrations.diana.gdn_precision` owns the selected vLLM packed-decode worker.
 `integrations.diana.fp32_gdn` and `fp32_lora` own the explicit FP32 serving adapters.
 `integrations.diana._internal.native_config` owns the admitted prefetch/prefill
