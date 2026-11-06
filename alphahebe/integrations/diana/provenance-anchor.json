@@ -1,5 +1,5 @@
 {
-  "commit": "1ae9b8e7b5508c6c913ea1043f439b5f36620d06",
+  "commit": "3bf52ebfc4b58af854a5b7d0491d9136fa1dfefe",
   "package": "alphadiana",
   "schema": "alphahebe.diana-provenance.v1",
   "source_files": {
@@ -272,7 +272,7 @@
     "harness/native_program/_linux_restrict.c": "89c9b991ea46c0a5b6aff4db039658246dd772296b15ca9bf915f2e6cbe39f90",
     "harness/native_program/_linux_sandbox.py": "d3279205568705fbb4e5126b901c3399579639c3045e7f5b9b32d7a16ea32c56",
     "harness/native_program/_worker.py": "e1b51d855191a2e1a2e2e39730306fad36b345cd965f42124c9df4d6837b4798",
-    "harness/native_program/program.py": "573f3333f4fb76da8f9179d293c0f51d31d3560408f850ed39797f69d1d6f52d",
+    "harness/native_program/program.py": "9cc2b6e4e143acefdb8b84a0a77de5a6bbf777ba0cd0250e58bac40a25dff498",
     "harness/openclaw/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "harness/openclaw/agent.py": "1e11144f3928f2ee158a074370a4b6e14e93ef362bae2e029127325cfc85292c",
     "harness/openclaw/container_runtime.py": "80a0249ae09aadd5e963fcef3ff2b34a33e64fe5a2a9f1425b6177a0087ac54c",
@@ -1094,7 +1094,7 @@
     "harness/native_program/_linux_restrict.c": "89c9b991ea46c0a5b6aff4db039658246dd772296b15ca9bf915f2e6cbe39f90",
     "harness/native_program/_linux_sandbox.py": "d3279205568705fbb4e5126b901c3399579639c3045e7f5b9b32d7a16ea32c56",
     "harness/native_program/_worker.py": "e1b51d855191a2e1a2e2e39730306fad36b345cd965f42124c9df4d6837b4798",
-    "harness/native_program/program.py": "573f3333f4fb76da8f9179d293c0f51d31d3560408f850ed39797f69d1d6f52d",
+    "harness/native_program/program.py": "9cc2b6e4e143acefdb8b84a0a77de5a6bbf777ba0cd0250e58bac40a25dff498",
     "harness/openclaw/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "harness/openclaw/agent.py": "1e11144f3928f2ee158a074370a4b6e14e93ef362bae2e029127325cfc85292c",
     "harness/openclaw/container_runtime.py": "80a0249ae09aadd5e963fcef3ff2b34a33e64fe5a2a9f1425b6177a0087ac54c",
