@@ -13,6 +13,7 @@ from pathlib import Path
 
 from alphacore.execution.owned_process import run_process_group
 
+from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
@@ -43,12 +44,7 @@ class VerlTrainingBackend:
         self.python = Path(python).absolute()
         if not self.python.is_file() or not os.access(self.python, os.X_OK):
             raise ValueError("training python must be an installed executable")
-        if (
-            not isinstance(gpu, str)
-            or not re.fullmatch(r"[0-9]+(,[0-9]+)*", gpu)
-            or len(set(gpu.split(","))) != len(gpu.split(","))
-        ):
-            raise ValueError("explicitly select unique physical GPU indices")
+        cuda_devices(gpu)
         if (
             type(timeout_seconds) not in (int, float)
             or not math.isfinite(timeout_seconds)

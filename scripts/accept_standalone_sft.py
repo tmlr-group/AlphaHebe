@@ -278,8 +278,14 @@ def installed_providers():
 
 
 def admit_gpu(gpu):
-    if sys.platform != "linux" or not re.fullmatch(r"[0-9]+", gpu):
-        raise RuntimeError("Run requires Linux and one explicit numeric GPU index")
+    from alphahebe._internal.cuda_devices import cuda_devices
+
+    try:
+        devices = cuda_devices(gpu)
+    except ValueError as error:
+        raise RuntimeError("Run requires Linux and one explicit GPU index or full UUID") from error
+    if sys.platform != "linux" or len(devices) != 1:
+        raise RuntimeError("Run requires Linux and one explicit GPU index or full UUID")
     os.environ["CUDA_VISIBLE_DEVICES"] = gpu
     import torch
 
@@ -536,7 +542,7 @@ def main():
         print(json.dumps(prepare(output), indent=2))
     elif args.mode == "run":
         if args.gpu is None:
-            parser.error("run requires --gpu with one explicitly selected CUDA index")
+            parser.error("run requires --gpu with one explicitly selected CUDA index or full UUID")
         print(json.dumps(run(output, args.gpu), indent=2))
     elif args.mode == "_child":
         child(output)

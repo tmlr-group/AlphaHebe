@@ -137,3 +137,22 @@ print(json.dumps({'provider':payload.provider, 'score':outcome['score']}))
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout) == {"provider": "alphahebe", "score": 14}
+
+
+@pytest.mark.parametrize("serialized_x", ["2", "2.0", "2.0000000000000000"])
+def test_unchanged_configuration_feedback_requires_a_real_value_change(tmp_path, serialized_x):
+    repository = RunRepository(tmp_path)
+    repository.create_run("numeric", {})
+    policy = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "x"))}))
+    adapter = ConfigurationArtifactAdapter(repository, "numeric", policy=policy)
+    parent = {"name": "numeric-demo", "version": "1", "config": {"x": 2}}
+    adapter.seed(parent)
+    serialized = '{"name":"numeric-demo","version":"1","config":{"x":' + serialized_x + "}}"
+    with pytest.raises(ValueError, match="numerically equal values do not count"):
+        adapter.parse_artifact(parent, serialized)
+    assert len(repository.list_versions("numeric")) == 1
+    changed = {**parent, "config": {"x": 2.0000000000000004}}
+    actual, mutation = adapter.parse_artifact(parent, json.dumps(changed))
+    assert actual == changed and mutation.kind == "configuration"
+    assert parent["config"]["x"] == 2
+    assert len(repository.list_versions("numeric")) == 1

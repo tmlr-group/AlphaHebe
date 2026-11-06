@@ -12,7 +12,6 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import Mapping
 from dataclasses import asdict
 from importlib import import_module
 from importlib.metadata import version
@@ -22,6 +21,7 @@ from alphadiana.harness.base import Agent
 from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe.integrations.diana._internal.native_config import vllm_api_modules
+from alphahebe.integrations.diana._internal.native_tokens import prompt_token_ids
 from alphahebe.integrations.diana.opencode_training import run_episode, validate_task
 from alphahebe.search.model.sampling import TokenTurn
 
@@ -79,7 +79,7 @@ class LiveChatBackend:
         for message in messages:
             for call in message.get("tool_calls") or []:
                 call["function"]["arguments"] = json.loads(call["function"]["arguments"])
-        ids = _prompt_token_ids(
+        ids = prompt_token_ids(
             self.tokenizer.apply_chat_template(
                 messages,
                 tools=request.get("tools"),
@@ -188,23 +188,6 @@ class LiveChatBackend:
                 "total_tokens": len(ids) + len(native.token_ids),
             },
         }
-
-
-def _prompt_token_ids(value):
-    """Unwrap exactly one native token sequence, without decoding/re-tokenizing."""
-    if isinstance(value, Mapping):
-        value = value.get("input_ids")
-    if hasattr(value, "tolist"):
-        value = value.tolist()
-    if isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], (list, tuple)):
-        value = value[0]
-    if (
-        not isinstance(value, (list, tuple))
-        or not value
-        or any(type(token) is not int or token < 0 for token in value)
-    ):
-        raise ValueError("chat template must return exactly one nonempty native token-ID sequence")
-    return list(value)
 
 
 def register_live_opencode(client, tokenizer, plan, prompt_length, publication, harness, directory):

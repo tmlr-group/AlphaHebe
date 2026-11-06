@@ -230,15 +230,23 @@ def _receipt(output: Path, config, elapsed, job):
                 ):
                     raise ValueError("numeric execution receipt is incomplete")
                 measurements += len(calls[0]["result"]["outcomes"])
-        # This profile disables session retries/rollovers. Count original
-        # completed sessions and every numeric execution, including the
-        # independent repeat and the two fresh loaded-version measurements.
-        session_count = len(search_result["sessions"])
-        if session_count != 1 or measurements > 6:
+        # A bounded-chat context rollover continues the same controller
+        # invocation and its persisted budgets; it is not another optimizer call.
+        # Retries remain forbidden, including when rollover is enabled.
+        sessions = search_result["sessions"]
+        restarts = search_result.get("session_restarts", {})
+        if (
+            not isinstance(sessions, list)
+            or not sessions
+            or (len(sessions) != 1 and not config.search["controller_session_rollover"])
+            or restarts != {"count": 0, "scope": "current_controller_invocation"}
+            or type(restarts.get("count")) is not int
+            or measurements > 6
+        ):
             raise ValueError("numeric execution exceeded the admitted profile")
         receipt["usage"] = {
-            "improver_calls": session_count,
-            "optimizer_calls": session_count,
+            "improver_calls": 1,
+            "optimizer_calls": 1,
             "target_measurements": measurements + 3,
             "training_steps": 0,
             "diagnostics": 0,

@@ -315,6 +315,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
 @pytest.mark.parametrize("legacy_receipt", [False, True])
 def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorithm, legacy_receipt):
     """Constructed trainers exercise worker → receipt → backend, not GPU numerics."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     from alphahebe.backends.verl import job_worker
 
     request, backend = request_and_backend(tmp_path)
@@ -395,6 +396,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         kwargs["on_spawn"](123)
         with monkeypatch.context() as context:
             context.chdir(kwargs["cwd"])
+            context.setenv("CUDA_VISIBLE_DEVICES", kwargs["env"]["CUDA_VISIBLE_DEVICES"])
             job_worker.run_job(json.loads(Path(args[-1]).read_text()))
             if legacy_receipt:
                 receipt = Path("receipt.json")

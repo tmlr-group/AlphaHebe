@@ -450,6 +450,50 @@ def test_real_improvement_projection_loads_canonical_version_and_accounts_all_me
         store.status(arguments["job_id"])
 
 
+@pytest.mark.parametrize("defect", ["retry", "boolean_retry", "empty_sessions", "extra_segment"])
+def test_receipt_rejects_retries_or_unconfigured_rollover_without_new_execution(
+    scenario, monkeypatch, defect
+):
+    from alphahebe.workflows._internal import job_worker
+    from alphahebe.workflows.fixed.config import parse_pipeline_config
+
+    jobs, fixture, arguments = scenario
+    store, plan, _ = improvement(scenario)
+    store.submit(plan, arguments["job_id"], "campaign")
+    info = started(fixture)
+    job = terminal(jobs, arguments["job_id"])
+    assert job.state == "succeeded" and wait_for(lambda: dead(info))
+    stored = json.loads(json.dumps(asdict(job)["inputs"]))["configuration"]
+    config = parse_pipeline_config(stored["configuration"], base_dir=stored["base_dir"])
+    assert config.search["controller_session_rollover"] is False
+    output = jobs._directory(job.job_id) / "execution"
+    path = output / "private/search-result.json"
+    original = path.read_bytes()
+    changed = json.loads(original)
+    if defect == "retry":
+        changed["session_restarts"]["count"] = 1
+    elif defect == "boolean_retry":
+        changed["session_restarts"]["count"] = False
+    elif defect == "empty_sessions":
+        changed["sessions"] = []
+    else:
+        changed["sessions"].append(changed["sessions"][0])
+    read = job_worker.read_bytes
+
+    def altered(root, name, **kwargs):
+        return (
+            json.dumps(changed).encode()
+            if name == "private/search-result.json"
+            else read(root, name, **kwargs)
+        )
+
+    monkeypatch.setattr(job_worker, "read_bytes", altered)
+    with pytest.raises(ValueError, match="exceeded the admitted profile"):
+        job_worker._receipt(output, config, 1, job)
+    assert path.read_bytes() == original
+    assert (fixture / "calls").read_text() == "optimizer\n"
+
+
 @pytest.mark.parametrize("defect", ["budget", "criteria", "evidence", "method", "parent"])
 def test_numeric_campaign_refuses_uncovered_or_unbound_plan_before_dispatch(scenario, defect):
     jobs, fixture, arguments = scenario

@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 import sys
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
+from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
@@ -102,11 +102,7 @@ def run_request(request):
         raise RuntimeError("training must own its isolated Ray cluster")
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
     gpu_count = torch.cuda.device_count()
-    if (
-        not re.fullmatch(r"[0-9]+(,[0-9]+)*", visible)
-        or len(set(visible.split(","))) != len(visible.split(","))
-        or gpu_count != len(visible.split(","))
-    ):
+    if gpu_count != len(cuda_devices(visible)):
         raise RuntimeError("GRPO requires an explicit, unique, available CUDA device selection")
     global_micro_batch = request["micro_batch_size"] * gpu_count
     if harness is None and trajectories % global_micro_batch:

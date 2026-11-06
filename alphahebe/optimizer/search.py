@@ -121,6 +121,43 @@ class WorkflowSearch:
         state["strategy_history"] = copy.deepcopy(self.strategy_history)
         return state
 
+    def _read_state(self, args):
+        """Project explicitly requested JSON paths from the same authorized state.
+
+        Build through the virtual state method so batch-specific fields remain
+        available. The no-argument response retains its existing wire format.
+        """
+        paths = args.get("paths")
+        if paths is None:
+            if "paths" in args:
+                raise ValueError("paths must be a nonempty list of nonempty JSON paths")
+            return self._state({})
+        if not isinstance(paths, list) or not paths:
+            raise ValueError("paths must be a nonempty list of nonempty JSON paths")
+        for path in paths:
+            if (
+                not isinstance(path, list)
+                or not path
+                or any(
+                    type(part) not in (str, int) or (type(part) is int and part < 0)
+                    for part in path
+                )
+            ):
+                raise ValueError("Each path requires string keys or nonnegative integer indices")
+        state = self._state({})
+        values = []
+        for path in paths:
+            value = state
+            for part in path:
+                if isinstance(value, dict) and type(part) is str and part in value:
+                    value = value[part]
+                elif isinstance(value, list | tuple) and type(part) is int and part < len(value):
+                    value = value[part]
+                else:
+                    raise ValueError(f"Unknown state path: {path!r}")
+            values.append({"path": path, "value": copy.deepcopy(value)})
+        return {"values": values}
+
     def _select_strategy(self, args):
         self._candidate("baseline", measured=True)
         chosen = next(
@@ -263,7 +300,9 @@ class WorkflowSearch:
             (
                 "revise_candidate",
                 "Repair a deferred artifact using measured failures. Retains original checks "
-                "and comparison parent; the new artifact must be independently evaluated.",
+                "and comparison parent. Submit genuinely changed, allowlisted content: "
+                "an artifact identical to any existing candidate is rejected, not remeasured. "
+                "Evaluate the returned new candidate independently.",
                 {
                     "candidate_id": _TEXT,
                     "files": {"type": "object", "additionalProperties": {"type": "string"}},
@@ -273,9 +312,12 @@ class WorkflowSearch:
             ),
             (
                 "read_state",
-                "Read measured population, budget and deterministic coverage draw.",
+                "Read measured population, budget and deterministic coverage draw. "
+                "Optional paths selects exact JSON values without the full population, e.g. "
+                '[["pending"], ["budget"]]. All state remains accessible; omitted paths '
+                "returns the complete existing state.",
                 {},
-                self._state,
+                self._read_state,
             ),
             (
                 "read_candidate",
@@ -438,6 +480,26 @@ class WorkflowSearch:
                         **properties,
                         **(
                             {
+                                "paths": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "items": {
+                                            "anyOf": [
+                                                {"type": "string"},
+                                                {"type": "integer", "minimum": 0},
+                                            ]
+                                        },
+                                    },
+                                }
+                            }
+                            if name == "read_state"
+                            else {}
+                        ),
+                        **(
+                            {
                                 "edit_justifications": {
                                     "type": "object",
                                     "properties": {
@@ -454,6 +516,7 @@ class WorkflowSearch:
                     },
                 },
                 self._guard(name, properties, handler),
+                strict_arguments=name == "read_state",
             )
             for name, description, properties, handler in definitions
             if name != "record_repair_checks" or self.owner.features.acceptance.output_checks
@@ -476,6 +539,8 @@ class WorkflowSearch:
                 optional = (
                     {"edit_justifications"}
                     if name in {"propose_candidate", "revise_candidate"}
+                    else {"paths"}
+                    if name == "read_state"
                     else set()
                 )
                 if (
