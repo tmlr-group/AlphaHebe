@@ -44,9 +44,17 @@ def capture_checkpoint(directory: str | Path) -> ModelCheckpoint:
 
 
 def validate_checkpoint(checkpoint: ModelCheckpoint) -> Path:
+    return _validate_layout(checkpoint, checkpoint.verify())
+
+
+def resolve_checkpoint(checkpoint: ModelCheckpoint) -> Path:
+    """Resolve a trusted published version without a full-weight hash pass."""
+    return _validate_layout(checkpoint, checkpoint.resolve_directory())
+
+
+def _validate_layout(checkpoint: ModelCheckpoint, root: Path) -> Path:
     if checkpoint.format != "huggingface-safetensors-full":
         raise ValueError("only full Hugging Face safetensors checkpoints are supported")
-    root = checkpoint.verify()
     names = {item.path for item in checkpoint.files}
     if "config.json" not in names or "tokenizer_config.json" not in names:
         raise ValueError("checkpoint requires model and tokenizer configuration")

@@ -1,6 +1,7 @@
 """Owned-server API profiles and process arguments without starting a GPU process."""
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -44,12 +45,29 @@ def test_invalid_runtime_options_fail_before_process(settings, field, value):
         vllm_server.CheckpointServer(None, {**settings, field: value})
 
 
+def test_server_validates_checkpoint_format_before_runtime_probe(settings, tmp_path, monkeypatch):
+    from alphahebe.artifacts.model import ModelCheckpoint
+
+    for name in ("weights", "tokenizer", "template"):
+        (tmp_path / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        tmp_path, format="unsupported", tokenizer_files=("tokenizer",), template_files=("template",)
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Invalid checkpoint reached the inference runtime")
+
+    monkeypatch.setattr(vllm_server.subprocess, "check_output", forbidden)
+    with pytest.raises(ValueError, match="full Hugging Face"):
+        vllm_server.CheckpointServer(checkpoint, settings).start()
+
+
 def _runtime(monkeypatch, runtime_version):
     calls = SimpleNamespace(commands=[], probes=[], checks=[], stops=[])
     checkpoint = SimpleNamespace(
         directory="/owned/model",
         policy=SimpleNamespace(weights_digest="a" * 64),
-        verify=lambda: calls.checks.append("verify"),
+        resolve_directory=lambda: calls.checks.append("resolve"),
     )
 
     class Socket:
@@ -107,15 +125,17 @@ def _runtime(monkeypatch, runtime_version):
     monkeypatch.setattr(vllm_server.subprocess, "check_output", probe)
     monkeypatch.setattr(vllm_server.subprocess, "Popen", Process)
     monkeypatch.setattr(vllm_server.httpx, "Client", Client)
+    monkeypatch.setattr(vllm_server, "resolve_checkpoint", lambda value: value.resolve_directory())
     return checkpoint, calls
 
 
-@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1"])
+@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1", "0.21.0"])
 def test_server_launch_reads_selected_profile_parser_gpus_and_library_path(
     settings, monkeypatch, profile
 ):
     modern = profile != "0.12.0"
     checkpoint, calls = _runtime(monkeypatch, profile)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
     if modern:
         settings.update(
             vllm_version=profile, tool_call_parser="qwen3_coder", tensor_parallel_size=2
@@ -130,6 +150,7 @@ def test_server_launch_reads_selected_profile_parser_gpus_and_library_path(
         assert ("--disable-log-requests" in args) is (not modern)
         assert "--enable-log-requests" not in args
         assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == "3,7"
+        assert kwargs["env"]["PATH"] == str(Path(sys.executable).parent) + ":/usr/bin:/bin"
         assert kwargs["env"]["LD_LIBRARY_PATH"] == settings["inference_library_path"]
         assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
         assert calls.probes[0][0][0] == sys.executable

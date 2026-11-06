@@ -22,7 +22,6 @@ from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.capture import native_capture_type
 from alphahebe.integrations.diana.policy_server import PolicyServer
 from alphahebe.integrations.diana.vllm_server import CheckpointServer
-from alphahebe.integrations.huggingface import validate_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 _EXECUTION_ID = re.compile(r"[0-9a-f]{32}")
@@ -128,6 +127,7 @@ def run_episode(
                 "require_logprobs": algorithm == "grpo",
                 "require_policy_attestation": True,
                 "require_model_attestation": True,
+                "logprob_format": settings.get("logprob_format", "native"),
                 "chat_template_kwargs": {"enable_thinking": False},
             },
         }
@@ -200,7 +200,6 @@ class NativeCheckpointHarness(Agent):
         context_window = self.settings.get("context_window", self.settings["max_model_len"])
         if self.plan.max_new_tokens >= context_window:
             raise ValueError("Native response budget leaves no room for a prompt")
-        validate_checkpoint(self.checkpoint)
         self.lock = threading.Lock()
         self.backend = CheckpointServer(self.checkpoint, self.settings)
         self.backend.start()
@@ -208,8 +207,9 @@ class NativeCheckpointHarness(Agent):
     def solve(self, task, sandbox=None):
         validate_task(task, getattr(self, "plan", None), sandbox)
         with self.lock:
-            self.checkpoint.verify()
-            response = run_episode(
+            # PolicyServer binds each response to this owned, loaded backend.
+            # Published paths are resolved when loading; samples use that instance.
+            return run_episode(
                 task,
                 self.plan,
                 self.settings,
@@ -217,8 +217,6 @@ class NativeCheckpointHarness(Agent):
                 native_name=self.native_name,
                 execution_id=self.execution_id,
             )
-            self.checkpoint.verify()
-            return response
 
     def teardown(self):
         backend = getattr(self, "backend", None)
