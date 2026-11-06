@@ -12,7 +12,7 @@ from alphahebe.control.model import ModelOptimizationController
 from alphahebe.evidence import ExecutionEvidence
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RepositoryError, RunRepository
-from alphahebe.runs.models import export_model, load_exported_model
+from alphahebe.runs.models import export_model, load_exported_model, resolve_exported_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
 from alphahebe.search.model.training import (
@@ -235,6 +235,32 @@ def test_model_export_backs_up_weights_and_rejects_tampering(training_request, t
     (exported / "checkpoint" / "weights").write_text("corrupted")
     with pytest.raises(ValueError, match="contents differ"):
         load_exported_model(exported)
+
+
+def test_training_result_admission_does_not_rehash_weights(training_request, tmp_path, monkeypatch):
+    def forbid_verification(*args, **kwargs):
+        pytest.fail("training result admission must not rehash model weights")
+
+    monkeypatch.setattr(ModelCheckpoint, "verify", forbid_verification)
+    repository = RunRepository(tmp_path / "history")
+    result = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), ConstructedEvaluator()
+    ).run("run", training_request)
+    assert result.decision.outcome == "promoted"
+
+
+def test_exported_publication_resolves_without_rehashing(training_request, tmp_path, monkeypatch):
+    repository = RunRepository(tmp_path / "history")
+    result = ModelOptimizationController(
+        repository, ConstructedTrainer(tmp_path), ConstructedEvaluator()
+    ).run("run", training_request)
+    exported = export_model(repository, result.selected_version.version_id, tmp_path / "export")
+
+    def forbid_verification(*args, **kwargs):
+        pytest.fail("exported model admission must not rehash weights")
+
+    monkeypatch.setattr(ModelCheckpoint, "verify", forbid_verification)
+    assert resolve_exported_model(exported).directory == str(exported / "checkpoint")
 
 
 def test_training_request_roundtrip_and_digest(training_request):

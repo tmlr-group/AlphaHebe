@@ -233,7 +233,7 @@ def test_yaml_drives_diagnosed_training_and_independent_promotion(model_yaml, al
     assert len(result.training_execution_ids) == 1
 
 
-def test_checkpoint_manifest_is_content_verified_before_factories(model_yaml):
+def test_checkpoint_publication_layout_is_checked_before_factories(model_yaml, monkeypatch):
     directory, data = model_yaml
     checkpoint = ModelCheckpoint.capture(
         directory / "baseline",
@@ -243,10 +243,15 @@ def test_checkpoint_manifest_is_content_verified_before_factories(model_yaml):
     )
     (directory / "manifest.json").write_text(json.dumps(asdict(checkpoint)))
     data["models"]["initial_checkpoint"] = {"manifest": "manifest.json"}
+
+    def forbid_verification(*args, **kwargs):
+        pytest.fail("workflow admission must not rehash published weights")
+
+    monkeypatch.setattr(ModelCheckpoint, "verify", forbid_verification)
     _, task, _ = compose(model_yaml)
     assert task.checkpoint == checkpoint
     (directory / "baseline/weights").write_text("tampered")
-    with pytest.raises(ValueError, match="contents differ"):
+    with pytest.raises(ValueError, match="layout differs"):
         compose(model_yaml)
 
 

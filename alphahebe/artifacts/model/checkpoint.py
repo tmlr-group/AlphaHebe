@@ -161,8 +161,8 @@ class ModelCheckpoint:
     def verify(self, directory: str | Path | None = None) -> Path:
         """Rehash *all* load inputs, rejecting missing, changed and additional files.
 
-        Call immediately before and after loading. The caller owns the directory
-        lease: this verification is not protection from concurrent hostile writes.
+        Use for explicit artifact import and integrity audits. Runtime consumers
+        resolve the publisher-owned directory without repeating this audit.
         """
         root = Path(self.directory if directory is None else directory).absolute()
         if _inventory(root) != self.files:

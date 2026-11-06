@@ -27,7 +27,7 @@ def settings():
         ("tensor_parallel_size", True),
         ("tensor_parallel_size", 0),
         ("tensor_parallel_size", "2"),
-        ("vllm_version", "0.24.0"),
+        ("vllm_version", "0.25.0"),
         ("vllm_version", None),
         ("vllm_version", ["0.19.0"]),
         ("tool_call_parser", ""),
@@ -129,7 +129,7 @@ def _runtime(monkeypatch, runtime_version):
     return checkpoint, calls
 
 
-@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1", "0.21.0"])
+@pytest.mark.parametrize("profile", ["0.12.0", "0.19.0", "0.19.1", "0.21.0", "0.24.0"])
 def test_server_launch_reads_selected_profile_parser_gpus_and_library_path(
     settings, monkeypatch, profile
 ):

@@ -88,7 +88,7 @@ class VerlTrainingBackend:
 
     def validate_request(self, request: ModelTrainingRequest) -> None:
         """Check recipe/harness compatibility without starting a training process."""
-        request.checkpoint.verify()
+        request.checkpoint.resolve_directory()
         if request.algorithm == "sft" and self.harness is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
         if (
@@ -206,5 +206,5 @@ class VerlTrainingBackend:
             tuple(CheckpointFile(**item) for item in receipt["retained_files"]),
             cost=TrainingCost(**receipt.get("cost", {})),
         )
-        result.verify(request)
+        result.resolve(request)
         return result

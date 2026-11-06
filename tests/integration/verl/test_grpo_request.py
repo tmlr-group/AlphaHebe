@@ -232,6 +232,47 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     assert "declared_plugin" in collector.envelope.imports
 
 
+def test_lora_step_reuses_its_publication_without_a_second_weight_scan(tmp_path, monkeypatch):
+    pytest.importorskip("ray")
+    pytest.importorskip("verl")
+    import json
+    from types import SimpleNamespace
+
+    from omegaconf import OmegaConf
+
+    from alphahebe.artifacts.model import ModelCheckpoint
+    from alphahebe.backends.verl import grpo_runner
+
+    baseline = tmp_path / "baseline"
+    baseline.mkdir()
+    for name in ("weights", "tokenizer", "template"):
+        (baseline / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        baseline, format="hf", tokenizer_files=("tokenizer",), template_files=("template",)
+    )
+    trainer = object.__new__(grpo_runner.DianaGRPOTrainer)
+    trainer.config = OmegaConf.create({"alphahebe": {"lora": [8, 16]}})
+    trainer.global_steps = 1
+    trainer.traj_collector = SimpleNamespace(output=tmp_path / "native", checkpoint=checkpoint)
+    publications = []
+
+    def publish(*args, **kwargs):
+        publications.append((args, kwargs))
+        return checkpoint
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("LoRA step reread its already published weights")
+
+    monkeypatch.setattr(grpo_runner.StepwisePPOTrainer, "_save_checkpoint", lambda self: None)
+    monkeypatch.setattr(grpo_runner, "publish_lora_checkpoint", publish)
+    monkeypatch.setattr(grpo_runner, "capture_checkpoint", forbidden)
+    monkeypatch.setattr(ModelCheckpoint, "verify", forbidden)
+    trainer._save_checkpoint()
+    assert len(publications) == 1
+    saved = json.loads((tmp_path / "native/models/step-1.json").read_text())
+    assert saved == json.loads(json.dumps(asdict(checkpoint)))
+
+
 def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkeypatch):
     pytest.importorskip("ray")
     pytest.importorskip("verl")
@@ -254,7 +295,11 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
         "round", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("evox_circle",), 2, 4, 1.0, 0
     )
     collector = module.DianaCollector(
-        checkpoint=SimpleNamespace(verify=Mock(), policy=plan.policy),
+        checkpoint=SimpleNamespace(
+            resolve_directory=Mock(),
+            verify=Mock(side_effect=AssertionError("sampling must not rehash weights")),
+            policy=plan.policy,
+        ),
         plan=plan,
         envelope=envelope,
         output=tmp_path,

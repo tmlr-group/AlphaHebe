@@ -51,7 +51,7 @@ class ModelOptimizationController:
     def run(self, run_id: str, request: ModelTrainingRequest) -> ModelOptimizationResult:
         if set(request.sampling.task_ids) & set(self.promotion.task_ids):
             raise ValueError("training and protected promotion task IDs must be disjoint")
-        request.checkpoint.verify()
+        request.checkpoint.resolve_directory()
         trainer_binding = _binding(self.trainer.public_identity)
         promotion_binding = _binding(self.promotion.public_identity)
         training_harness = json.loads(trainer_binding).get("harness_digest")
@@ -95,7 +95,7 @@ class ModelOptimizationController:
         self, run_id, request, baseline, *, key, trainer_binding, diagnostics=None
     ):
         repository = self.repository
-        request.checkpoint.verify()
+        request.checkpoint.resolve_directory()
         if (
             ModelCheckpoint.from_payload(repository.load_payload(baseline.version_id))
             != request.checkpoint
@@ -132,8 +132,8 @@ class ModelOptimizationController:
             result = self.trainer.train(request, job_id=execution_id)
             if _binding(self.trainer.public_identity) != trainer_binding:
                 raise ValueError("trainer binding changed during the job")
-            result.verify(request)
-            request.checkpoint.verify()
+            result.resolve(request)
+            request.checkpoint.resolve_directory()
             parent = baseline
             for item in result.checkpoints:
                 attempt = repository.record_attempt(
@@ -222,8 +222,8 @@ class ModelOptimizationController:
         candidate_model = ModelCheckpoint.from_payload(
             repository.load_payload(candidate_version.version_id)
         )
-        baseline_model.verify()
-        candidate_model.verify()
+        baseline_model.resolve_directory()
+        candidate_model.resolve_directory()
         incumbent = collector.collect(baseline, "incumbent")
         if incumbent.status != "complete":
             raise RuntimeError("independent baseline evaluation failed; no promotion is authorized")
@@ -232,8 +232,8 @@ class ModelOptimizationController:
         candidate = collector.collect(candidate_version, "candidate")
         if _binding(self.promotion.public_identity) != promotion_binding:
             raise ValueError("protected evaluator changed during the comparison")
-        baseline_model.verify()
-        candidate_model.verify()
+        baseline_model.resolve_directory()
+        candidate_model.resolve_directory()
         selected, reason = gate_decision(incumbent, candidate)
         if (
             candidate.status == "complete"

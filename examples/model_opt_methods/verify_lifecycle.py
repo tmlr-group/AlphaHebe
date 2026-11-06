@@ -5,7 +5,6 @@ Select one idle GPU and the matching isolated SFT or GRPO environment:
     CUDA_VISIBLE_DEVICES=0 python examples/model_opt_methods/verify_lifecycle.py grpo /new/output
 """
 
-import hashlib
 import json
 import math
 import os
@@ -26,22 +25,45 @@ from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RunRepository
-from alphahebe.runs.models import export_model, load_exported_model
+from alphahebe.runs.models import export_model, resolve_exported_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
 from alphahebe.search.model.training import ModelTrainingRequest
 
 
-def parameter_digest(model):
-    """Bind the tensors actually loaded by the consumer, independently of the manifest."""
-    import torch
+def parameter_layout(model):
+    """Record the consumer's exact tensor names, shapes and dtypes."""
+    return {
+        name: {"dtype": str(value.dtype), "shape": list(value.shape)}
+        for name, value in sorted(model.state_dict().items())
+    }
 
-    digest = hashlib.sha256()
-    for name, value in sorted(model.state_dict().items()):
-        tensor = value.detach().cpu().contiguous()
-        digest.update(json.dumps([name, str(tensor.dtype), list(tensor.shape)]).encode())
-        digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
-    return digest.hexdigest()
+
+def verify_loaded_parameters(model, checkpoint, expected_layout):
+    """Compare the actual loaded tensors with their published saved values."""
+    import torch
+    from safetensors import safe_open
+
+    if parameter_layout(model) != expected_layout:
+        raise AssertionError("loaded parameter layout differs from the expected consumer")
+    state = model.state_dict()
+    observed = set()
+    for entry in checkpoint.files:
+        if not entry.path.endswith(".safetensors"):
+            continue
+        with safe_open(
+            Path(checkpoint.directory) / entry.path, framework="pt", device="cpu"
+        ) as saved:
+            for name in saved.keys():
+                if name not in state or name in observed:
+                    raise AssertionError("saved parameter names differ from the loaded model")
+                actual = state[name].detach().cpu()
+                if not torch.equal(actual, saved.get_tensor(name).to(actual.dtype)):
+                    raise AssertionError("loaded parameter values differ from the saved checkpoint")
+                observed.add(name)
+    if observed != set(state):
+        raise AssertionError("saved checkpoint does not contain every loaded parameter")
+    return len(observed)
 
 
 def reload_exports(specification):
@@ -56,12 +78,14 @@ def reload_exports(specification):
         directory = Path(expected["directory"])
         location = json.loads((directory / "model-location.json").read_text())
         assert location["version_id"] == expected["version_id"]
-        checkpoint = load_exported_model(directory)
+        checkpoint = resolve_exported_model(directory)
         assert asdict(checkpoint.policy) == expected["policy"]
         model, tokenizer = load_checkpoint(checkpoint, device="cpu")
-        actual = parameter_digest(model)
-        assert actual == expected["parameter_sha256"], f"{label} loaded different model tensors"
-        reports.append({"role": label, **expected, "loaded_parameter_sha256": actual})
+        try:
+            checked = verify_loaded_parameters(model, checkpoint, expected["parameter_layout"])
+        except AssertionError as error:
+            raise AssertionError(f"{label} loaded different model tensors") from error
+        reports.append({"role": label, **expected, "checked_parameters": checked})
         del model, tokenizer
     return {"mode": "fresh_consumer_checkpoint_reload", "loads": reports}
 
@@ -206,9 +230,9 @@ def main():
         for key, value in before.state_dict().items()
     )
     assert delta > 0
-    parameter_digests = {
-        result.baseline_version.version_id: parameter_digest(before),
-        result.candidate_versions[-1].version_id: parameter_digest(after),
+    parameter_layouts = {
+        result.baseline_version.version_id: parameter_layout(before),
+        result.candidate_versions[-1].version_id: parameter_layout(after),
     }
     del before, after
     native_output = output / "jobs" / result.training_execution_id / "native"
@@ -237,7 +261,7 @@ def main():
             "directory": str(exported),
             "version_id": version.version_id,
             "policy": asdict(checkpoint.policy),
-            "parameter_sha256": parameter_digests[version.version_id],
+            "parameter_layout": parameter_layouts[version.version_id],
         }
     reload_spec = output / "reload-spec.json"
     reload_spec.write_text(json.dumps(reload_specification))

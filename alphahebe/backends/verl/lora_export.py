@@ -13,7 +13,7 @@ import shutil
 from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.huggingface import capture_checkpoint, validate_checkpoint
+from alphahebe.integrations.huggingface import capture_checkpoint, resolve_checkpoint
 
 _ADAPTER_KEY = re.compile(r"(base_model\.model\..+\.lora_[AB])(?:\.default)?\.weight")
 
@@ -26,6 +26,20 @@ def export_lora_checkpoint(
     task_root: str | Path,
     lora: tuple[int, int] | list[int],
 ) -> Path:
+    checkpoint = publish_lora_checkpoint(
+        checkpoint, trainer_export, destination, task_root=task_root, lora=lora
+    )
+    return Path(checkpoint.directory)
+
+
+def publish_lora_checkpoint(
+    checkpoint: ModelCheckpoint,
+    trainer_export: str | Path,
+    destination: str | Path,
+    *,
+    task_root: str | Path,
+    lora: tuple[int, int] | list[int],
+) -> ModelCheckpoint:
     """Export the supported all-linear, bias-free LoRA contract as plain weights.
 
     Only a new destination below the caller's task directory may be written.
@@ -38,7 +52,7 @@ def export_lora_checkpoint(
         or any(type(value) is not int or value < 1 for value in lora)
     ):
         raise ValueError("lora must be a positive (rank, alpha) pair")
-    baseline = validate_checkpoint(checkpoint)
+    baseline = resolve_checkpoint(checkpoint)
     source, target = _export_paths(baseline, trainer_export, destination, task_root)
     adapters = _read_adapters(source)
 
@@ -74,7 +88,7 @@ def export_lora_checkpoint(
     merged = model.merge_and_unload(safe_merge=True)
     if set(merged.state_dict()) != native_keys:
         raise RuntimeError("LoRA merge did not restore the plain model's state keys")
-    checkpoint.verify()
+    checkpoint.resolve_directory()
     target.mkdir(mode=0o700, exist_ok=False)
     merged.save_pretrained(target, safe_serialization=True)
     # Preserve the original architecture, generation settings, tokenizer and
@@ -103,8 +117,8 @@ def export_lora_checkpoint(
         checkpoint.policy.chat_template_digest,
     ):
         raise RuntimeError("LoRA export changed the tokenizer or chat template")
-    checkpoint.verify()
-    return target
+    checkpoint.resolve_directory()
+    return candidate
 
 
 def _export_paths(baseline, trainer_export, destination, task_root):

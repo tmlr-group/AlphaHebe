@@ -80,7 +80,9 @@ def sample_with_diana(
             ):
                 raise ValueError("Diana dispatched an unauthorized task/sample identity")
             messages = [{"role": "user", "content": task.problem}]
-            ids = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True)
+            ids = tokenizer.apply_chat_template(
+                messages, tokenize=True, add_generation_prompt=True, return_dict=False
+            )
             if not ids or len(ids) > prompt_length:
                 raise ValueError("native prompt is empty or exceeds the configured limit")
             identity = json.dumps([plan.round_id, task.task_id, index, plan.seed]).encode()

@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import asdict, replace
 from pathlib import Path
 
 PROFILE = Path(__file__).resolve().parents[1] / "configs/acceptance/standalone-sft-tiny-cuda.json"
@@ -168,10 +169,14 @@ def prepare(output, profile_path=PROFILE):
     if len(dataset) != 4 or not all(0 < count <= 64 for count in supervision):
         raise ValueError("Pinned SFT dataset must supervise all four bounded rows")
     OmegaConf.save(config, output / "training-config.yaml", resolve=True)
+    from alphahebe.integrations.huggingface import capture_checkpoint
+
+    checkpoint = capture_checkpoint(output / "model")
     report = {
         "status": "prepared",
         "profile": profile["name"],
         "files": files(output),
+        "model_checkpoint": json.loads(json.dumps(asdict(checkpoint))),
         "rows": len(rows),
         "supervised_tokens": supervision,
         "token_lengths": lengths,
@@ -198,8 +203,26 @@ def verify_prepared(output):
     report = json.loads((output / "prepared.json").read_text())
     if report["status"] != "prepared" or report["script_sha256"] != digest(__file__):
         raise RuntimeError("Prepared fixture belongs to another script revision")
+    published_weights = {}
+    if "model_checkpoint" in report:
+        from alphahebe.artifacts.model import ModelCheckpoint
+        from alphahebe.integrations.huggingface import resolve_checkpoint
+
+        checkpoint = replace(
+            ModelCheckpoint.from_dict(report["model_checkpoint"]),
+            directory=str((output / "model").absolute()),
+        )
+        resolve_checkpoint(checkpoint)
+        published_weights = {
+            "model/" + item.path: item.sha256
+            for item in checkpoint.files
+            if item.path.endswith(".safetensors")
+        }
     for name, expected in report["files"].items():
-        if digest(output / name) != expected:
+        observed = (
+            published_weights.get(name) if name.endswith(".safetensors") else digest(output / name)
+        )
+        if observed != expected:
             raise RuntimeError(f"Prepared input changed: {name}")
     return report
 
