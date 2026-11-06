@@ -147,6 +147,7 @@ class VerlTrainingBackend:
                     stderr=subprocess.STDOUT,
                     timeout=self.timeout,
                     terminate_grace=10,
+                    cleanup_timeout=30,
                     on_spawn=record_process,
                 )
                 if completed.returncode != 0:

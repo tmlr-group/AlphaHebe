@@ -19,6 +19,13 @@ from alphahebe.integrations.huggingface import resolve_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 
+def prepare_qwen_worker():
+    """Register the actor engine in each Ray process before config deserialization."""
+    from importlib import import_module
+
+    import_module("alphahebe.backends.verl.qwen_gdn")
+
+
 def run_request(request):
     if set(request) - {"harness", "lora", "max_rollout_logprob_error", "replay_rollout_routes"} != {
         "checkpoint",
@@ -342,6 +349,10 @@ def run_request(request):
         env["env_vars"]["HEBE_ROUTE_AUDIT_DIR"] = str(output / "route-replay-audit")
     if qwen_gdn_precision:
         env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_qwen_gdn"
+        # HFModelConfig imports external_lib only in __post_init__. Ray unpickles
+        # that config without running __post_init__, so each worker must register
+        # the engine explicitly or verl silently selects its default vendor.
+        env["worker_process_setup_hook"] = "alphahebe.backends.verl.grpo.prepare_qwen_worker"
     if (harness is not None and harness.name == "hebe_opencode") or (
         native_settings is not None and native_settings.get("inference_dtype") == "float32"
     ):
