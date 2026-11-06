@@ -83,3 +83,22 @@ class QwenFP32Engine(FSDPEngineWithLMHead):
         if inventory["meta_parameters"]:
             raise ValueError("FP32 Qwen actor still has unmaterialized model parameters")
         print(f"QwenFP32Engine initialized: {inventory}", flush=True)
+
+    def save_checkpoint(
+        self, local_path, hdfs_path=None, global_step=0, max_ckpt_to_keep=None, **kwargs
+    ):
+        from verl.utils.fsdp_utils import fsdp_version
+
+        manager = self.checkpoint_manager
+        if (
+            fsdp_version(self.module) == 2
+            and getattr(self.module, "peft_config", None)
+            and manager.checkpoint_save_contents == ["hf_model"]
+            and not hdfs_path
+        ):
+            from alphahebe.backends.verl.lora_checkpoint import save_lora_checkpoint
+
+            return save_lora_checkpoint(manager, local_path, global_step, max_ckpt_to_keep)
+        return super().save_checkpoint(
+            local_path, hdfs_path, global_step, max_ckpt_to_keep, **kwargs
+        )
