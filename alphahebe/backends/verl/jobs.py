@@ -88,7 +88,7 @@ class VerlTrainingBackend:
 
     def validate_request(self, request: ModelTrainingRequest) -> None:
         """Check recipe/harness compatibility without starting a training process."""
-        request.checkpoint.verify()
+        request.checkpoint.resolve_directory()
         if request.algorithm == "sft" and self.harness is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
         if (
@@ -127,6 +127,7 @@ class VerlTrainingBackend:
         env.update(
             {"CUDA_VISIBLE_DEVICES": self.gpu, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
         )
+        env["PATH"] = os.pathsep.join((str(self.python.parent), env.get("PATH", os.defpath)))
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
         if self.allocator_strategy == "expandable_segments":
@@ -147,6 +148,7 @@ class VerlTrainingBackend:
                     stderr=subprocess.STDOUT,
                     timeout=self.timeout,
                     terminate_grace=10,
+                    cleanup_timeout=30,
                     on_spawn=record_process,
                 )
                 if completed.returncode != 0:
@@ -206,5 +208,5 @@ class VerlTrainingBackend:
             tuple(CheckpointFile(**item) for item in receipt["retained_files"]),
             cost=TrainingCost(**receipt.get("cost", {})),
         )
-        result.verify(request)
+        result.resolve(request)
         return result

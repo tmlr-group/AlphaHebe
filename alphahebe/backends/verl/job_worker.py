@@ -160,7 +160,7 @@ def run_job(body: dict) -> None:
         or native["parent_policy"] != asdict(request.checkpoint.policy)
     ):
         raise ValueError("native trainer did not complete the bound request")
-    request.checkpoint.verify()
+    request.checkpoint.resolve_directory()
     retained_paths = [
         output / "job.json",
         native_output / "request.json",

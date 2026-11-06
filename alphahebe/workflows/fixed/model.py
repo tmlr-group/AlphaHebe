@@ -32,7 +32,7 @@ def _checkpoint(descriptor):
         checkpoint = ModelCheckpoint.from_dict(
             json.loads(Path(descriptor["manifest"]).read_text(encoding="utf-8"))
         )
-        checkpoint.verify()
+        checkpoint.resolve_directory()
         return checkpoint
     return ModelCheckpoint.capture(
         descriptor["directory"],

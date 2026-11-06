@@ -8,10 +8,15 @@ import socket
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 import httpx
 
-from alphahebe.integrations.diana._internal.native_config import validate_settings
+from alphahebe.integrations.diana._internal.native_config import (
+    validate_settings,
+    vllm_resource_options,
+)
+from alphahebe.integrations.huggingface import resolve_checkpoint
 
 
 class CheckpointServer:
@@ -27,13 +32,15 @@ class CheckpointServer:
         self.model_name = "hebe-" + checkpoint.policy.weights_digest
 
     def start(self):
-        self.checkpoint.verify()
+        resolve_checkpoint(self.checkpoint)
         python = self.settings["inference_python"]
         env = {
             key: value
             for key, value in os.environ.items()
             if key in {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CUDA_VISIBLE_DEVICES"}
         }
+        # JIT helpers such as ninja belong to the selected inference environment.
+        env["PATH"] = os.pathsep.join((str(Path(python).parent), env.get("PATH", os.defpath)))
         env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_API_KEY=self.key)
         if self.settings.get("inference_dtype") == "float32":
             env.update(
@@ -113,6 +120,10 @@ class CheckpointServer:
             )
         elif "gdn_prefill_backend" in self.settings:
             command.extend(["--gdn-prefill-backend", self.settings["gdn_prefill_backend"]])
+        for key, value in vllm_resource_options(self.settings).items():
+            command.append("--" + key.replace("_", "-"))
+            if value is not True:
+                command.append(str(value))
         self.log = tempfile.TemporaryFile(mode="w+b")
         # Inherit Diana worker's process group: its cancellation owns all descendants.
         try:
@@ -134,7 +145,7 @@ class CheckpointServer:
                         if time.monotonic() >= deadline:
                             raise TimeoutError("owned inference startup timed out") from None
                         time.sleep(0.5)
-            self.checkpoint.verify()
+            self.checkpoint.resolve_directory()
         except BaseException:
             self.close()
             raise

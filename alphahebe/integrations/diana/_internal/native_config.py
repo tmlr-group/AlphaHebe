@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 _VLLM_API_MODULES = {
@@ -17,6 +18,14 @@ _VLLM_API_MODULES = {
         "vllm.entrypoints.openai.chat_completion.protocol",
         "vllm.tool_parsers",
     ),
+    "0.21.0": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
+    "0.24.0": (
+        "vllm.entrypoints.openai.chat_completion.protocol",
+        "vllm.tool_parsers",
+    ),
 }
 
 
@@ -24,7 +33,7 @@ def vllm_api_modules(vllm_version, tool_call_parser):
     """Resolve only explicitly supported capture APIs; never guess from a version."""
     if not isinstance(vllm_version, str) or vllm_version not in _VLLM_API_MODULES:
         raise ValueError(
-            "vllm_version must select a supported API profile: 0.12.0, 0.19.0, or 0.19.1"
+            "vllm_version must select a supported API profile: " + ", ".join(_VLLM_API_MODULES)
         )
     if not isinstance(tool_call_parser, str) or not re.fullmatch(
         r"[A-Za-z][A-Za-z0-9_-]*", tool_call_parser
@@ -48,6 +57,9 @@ def validate_settings(settings):
             raise ValueError("context_window must be a positive integer")
         if context_window > settings["max_model_len"]:
             raise ValueError("context_window must not exceed max_model_len")
+    logprob_format = settings.get("logprob_format", "native")
+    if not isinstance(logprob_format, str) or logprob_format not in {"native", "token-id-content"}:
+        raise ValueError("unsupported native capture logprob_format")
     fraction = settings["gpu_memory_utilization"]
     if type(fraction) not in (float, int) or not 0 < fraction < 1:
         raise ValueError("gpu_memory_utilization must be between zero and one")
@@ -66,14 +78,33 @@ def validate_settings(settings):
         settings.get("vllm_version", "0.12.0"), settings.get("tool_call_parser", "hermes")
     )
     if "gdn_prefill_backend" in settings and (
-        settings.get("vllm_version") not in {"0.19.0", "0.19.1"}
+        settings.get("vllm_version") not in {"0.19.0", "0.19.1", "0.24.0"}
         or settings["gdn_prefill_backend"] not in {"triton", "flashinfer", "torch"}
     ):
-        raise ValueError("gdn_prefill_backend requires vLLM 0.19.0/0.19.1 and triton or flashinfer")
+        raise ValueError("gdn_prefill_backend requires a supported vLLM GDN profile")
     if settings.get("gdn_prefill_backend") == "torch" and (
-        settings.get("inference_dtype") != "float32" or settings.get("vllm_version") != "0.19.1"
+        settings.get("inference_dtype") != "float32"
+        or settings.get("vllm_version") not in {"0.19.1", "0.24.0"}
     ):
-        raise ValueError("Torch GDN requires explicit FP32 and vLLM 0.19.1")
+        raise ValueError("Torch GDN requires explicit FP32 and vLLM 0.19.1/0.24.0")
+    if "inference_offload" in settings:
+        offload = settings["inference_offload"]
+        if settings.get("vllm_version") != "0.24.0":
+            raise ValueError("inference_offload requires vLLM 0.24.0")
+        if not isinstance(offload, Mapping) or set(offload) != {
+            "group_size",
+            "num_in_group",
+            "prefetch_step",
+        }:
+            raise ValueError("inference_offload requires explicit prefetch group settings")
+        if any(type(value) is not int or value < 1 for value in offload.values()):
+            raise ValueError("inference_offload values must be positive integers")
+        if offload["num_in_group"] > offload["group_size"]:
+            raise ValueError("offloaded layers must not exceed the prefetch group size")
+    if "prefill_token_budget" in settings:
+        budget = settings["prefill_token_budget"]
+        if type(budget) is not int or not 0 < budget <= settings["max_model_len"]:
+            raise ValueError("prefill_token_budget must be positive and within max_model_len")
     if "inference_library_path" in settings and (
         not isinstance(settings["inference_library_path"], str)
         or not settings["inference_library_path"]
@@ -115,6 +146,9 @@ def checkpoint_settings(config):
         "vllm_version",
         "gdn_prefill_backend",
         "inference_dtype",
+        "logprob_format",
+        "inference_offload",
+        "prefill_token_budget",
     }
     if not required <= set(config) or set(config) - (required | set(defaults) | optional):
         raise ValueError("unsupported or missing checkpoint-bound native settings")
@@ -134,3 +168,22 @@ def checkpoint_settings(config):
     if "system_prompt" in settings and not isinstance(settings["system_prompt"], str):
         raise ValueError("Native system_prompt must be text")
     return settings
+
+
+def vllm_resource_options(settings):
+    """Translate admitted resource controls for both training and owned serving."""
+    options = {}
+    if "inference_offload" in settings:
+        offload = settings["inference_offload"]
+        options.update(
+            offload_backend="prefetch",
+            offload_group_size=offload["group_size"],
+            offload_num_in_group=offload["num_in_group"],
+            offload_prefetch_step=offload["prefetch_step"],
+        )
+    if "prefill_token_budget" in settings:
+        options.update(
+            max_num_batched_tokens=settings["prefill_token_budget"],
+            enable_chunked_prefill=True,
+        )
+    return options

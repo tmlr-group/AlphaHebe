@@ -83,3 +83,26 @@ def test_rejects_duplicate_and_missing_files(bundle):
         replace(bundle, files=bundle.files + bundle.files)
     with pytest.raises(ValueError, match="present in bundle"):
         replace(bundle, tokenizer_files=("missing",))
+
+
+def test_published_directory_resolution_never_reads_weight_contents(bundle, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Resolving a published version attempted a content read")
+
+    monkeypatch.setattr(Path, "open", forbidden)
+    assert bundle.resolve_directory() == Path(bundle.directory)
+
+
+@pytest.mark.parametrize("mutation", ["add", "remove", "resize", "symlink"])
+def test_published_directory_rejects_invalid_layout(bundle, mutation):
+    root = Path(bundle.directory)
+    if mutation == "add":
+        (root / "extra").write_text("extra")
+    elif mutation == "remove":
+        (root / "weights").unlink()
+    elif mutation == "resize":
+        (root / "weights").write_text("different size")
+    else:
+        (root / "alias").symlink_to(root / "weights")
+    with pytest.raises(ValueError, match="layout|symlinks"):
+        bundle.resolve_directory()

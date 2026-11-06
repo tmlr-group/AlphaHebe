@@ -14,7 +14,7 @@ from alphahebe.runs.repository import RunRepository
 
 
 def inspect_run(repository: RunRepository, run_id: str) -> dict[str, Any]:
-    """Return a JSON-shaped inventory with protected evidence references redacted."""
+    """Inspect run records and published layouts without auditing model contents."""
 
     run = repository.get_run(run_id)
     result = {
@@ -30,13 +30,15 @@ def inspect_run(repository: RunRepository, run_id: str) -> dict[str, Any]:
         if version.artifact_kind != "model":
             continue
         try:
-            ModelCheckpoint.from_payload(repository.load_payload(version.version_id)).verify()
+            ModelCheckpoint.from_payload(
+                repository.load_payload(version.version_id)
+            ).resolve_directory()
         except (OSError, ValueError) as exc:
             model_availability[version.version_id] = {"state": "blocked", "detail": str(exc)}
         else:
             model_availability[version.version_id] = {
                 "state": "available",
-                "detail": "All external checkpoint files match their manifest now.",
+                "detail": "Published checkpoint file layout is available.",
             }
     if model_availability:
         result["model_checkpoint_availability"] = model_availability

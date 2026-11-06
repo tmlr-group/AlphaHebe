@@ -232,6 +232,158 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     assert "declared_plugin" in collector.envelope.imports
 
 
+@pytest.mark.parametrize("dtype", ["bfloat16", "float32"])
+def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, monkeypatch, dtype):
+    import json
+    import sys
+
+    ray = pytest.importorskip("ray")
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    from omegaconf import OmegaConf
+
+    from alphahebe.integrations.huggingface import capture_checkpoint
+
+    model = tmp_path / "model"
+    config = transformers.Qwen3_5Config(
+        text_config={
+            "vocab_size": 64,
+            "hidden_size": 32,
+            "intermediate_size": 64,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 1,
+            "head_dim": 16,
+            "linear_conv_kernel_dim": 2,
+            "linear_key_head_dim": 8,
+            "linear_value_head_dim": 8,
+            "linear_num_key_heads": 1,
+            "linear_num_value_heads": 2,
+            "layer_types": ["linear_attention", "full_attention"],
+            "rope_parameters": {
+                "rope_type": "default",
+                "rope_theta": 10000.0,
+                "partial_rotary_factor": 1.0,
+                "mrope_section": [3, 3, 2],
+            },
+        },
+        vision_config={
+            "depth": 1,
+            "hidden_size": 32,
+            "out_hidden_size": 32,
+            "intermediate_size": 64,
+            "num_heads": 2,
+            "patch_size": 4,
+            "temporal_patch_size": 2,
+            "spatial_merge_size": 1,
+        },
+    )
+    transformers.Qwen3_5ForConditionalGeneration(config).to(torch.bfloat16).save_pretrained(model)
+    (model / "tokenizer_config.json").write_text(json.dumps({"chat_template": "{{ messages }}"}))
+    checkpoint = capture_checkpoint(model)
+    value = request()
+    value.update(checkpoint=asdict(checkpoint), output_dir=str(tmp_path / "native"), lora=[8, 16])
+    value["micro_batch_size"] = 1
+    value["sampling_plan"]["policy"] = asdict(checkpoint.policy)
+    value["training_envelope"] = {
+        "configuration": {
+            "benchmark_name": "custom",
+            "scorer_name": "exact_match",
+            "benchmark_config": {"problems": [{"id": "task", "problem": "Q", "answer": "A"}]},
+        }
+    }
+    value["harness"] = {
+        "name": "hebe_pi",
+        "config": {
+            "image": "sha256:" + "0" * 64,
+            "inference_python": sys.executable,
+            "vllm_version": "0.24.0",
+            "tensor_parallel_size": 2,
+            "max_model_len": 128,
+        },
+    }
+    if dtype == "float32":
+        value["harness"]["config"].update(
+            inference_dtype=dtype,
+            gdn_prefill_backend="torch",
+            inference_offload={"group_size": 2, "num_in_group": 1, "prefetch_step": 1},
+            prefill_token_budget=64,
+        )
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(ray, "is_initialized", lambda: False)
+    monkeypatch.setattr(ray, "shutdown", lambda: None)
+
+    class BeforeLaunch(Exception):
+        pass
+
+    def stop(**kwargs):
+        expected = "hebe_qwen_fp32" if dtype == "float32" else "hebe_qwen_gdn"
+        assert kwargs["runtime_env"]["env_vars"]["VERL_ENGINE_VENDOR"] == expected
+        assert kwargs["runtime_env"]["worker_process_setup_hook"] == (
+            "alphahebe.backends.verl.grpo.prepare_qwen_worker"
+        )
+        raise BeforeLaunch
+
+    monkeypatch.setattr(ray, "init", stop)
+    with pytest.raises(BeforeLaunch):
+        run_request(value)
+    resolved = OmegaConf.load(tmp_path / "native/resolved-config.yaml")
+    assert resolved.actor_rollout_ref.model.external_lib == "alphahebe.backends.verl.qwen_gdn"
+    worker = resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls
+    if dtype == "float32":
+        assert worker == "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker"
+        assert resolved.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
+        assert resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.offload_backend == "prefetch"
+        assert resolved.actor_rollout_ref.rollout.max_num_batched_tokens == 64
+        assert resolved.actor_rollout_ref.rollout.enable_chunked_prefill
+    else:
+        assert worker == "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
+    assert resolved.actor_rollout_ref.actor.fsdp_config.offload_policy is True
+    assert resolved.alphahebe.get("max_rollout_logprob_error", 0.05) == 0.05
+
+
+def test_lora_step_reuses_its_publication_without_a_second_weight_scan(tmp_path, monkeypatch):
+    pytest.importorskip("ray")
+    pytest.importorskip("verl")
+    import json
+    from types import SimpleNamespace
+
+    from omegaconf import OmegaConf
+
+    from alphahebe.artifacts.model import ModelCheckpoint
+    from alphahebe.backends.verl import grpo_runner
+
+    baseline = tmp_path / "baseline"
+    baseline.mkdir()
+    for name in ("weights", "tokenizer", "template"):
+        (baseline / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        baseline, format="hf", tokenizer_files=("tokenizer",), template_files=("template",)
+    )
+    trainer = object.__new__(grpo_runner.DianaGRPOTrainer)
+    trainer.config = OmegaConf.create({"alphahebe": {"lora": [8, 16]}})
+    trainer.global_steps = 1
+    trainer.traj_collector = SimpleNamespace(output=tmp_path / "native", checkpoint=checkpoint)
+    publications = []
+
+    def publish(*args, **kwargs):
+        publications.append((args, kwargs))
+        return checkpoint
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("LoRA step reread its already published weights")
+
+    monkeypatch.setattr(grpo_runner.StepwisePPOTrainer, "_save_checkpoint", lambda self: None)
+    monkeypatch.setattr(grpo_runner, "publish_lora_checkpoint", publish)
+    monkeypatch.setattr(grpo_runner, "capture_checkpoint", forbidden)
+    monkeypatch.setattr(ModelCheckpoint, "verify", forbidden)
+    trainer._save_checkpoint()
+    assert len(publications) == 1
+    saved = json.loads((tmp_path / "native/models/step-1.json").read_text())
+    assert saved == json.loads(json.dumps(asdict(checkpoint)))
+
+
 def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkeypatch):
     pytest.importorskip("ray")
     pytest.importorskip("verl")
@@ -254,7 +406,11 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
         "round", PolicyIdentity("a" * 64, "b" * 64, "c" * 64), ("evox_circle",), 2, 4, 1.0, 0
     )
     collector = module.DianaCollector(
-        checkpoint=SimpleNamespace(verify=Mock(), policy=plan.policy),
+        checkpoint=SimpleNamespace(
+            resolve_directory=Mock(),
+            verify=Mock(side_effect=AssertionError("sampling must not rehash weights")),
+            policy=plan.policy,
+        ),
         plan=plan,
         envelope=envelope,
         output=tmp_path,
