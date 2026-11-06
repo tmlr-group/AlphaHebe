@@ -12,7 +12,10 @@ from pathlib import Path
 
 import httpx
 
-from alphahebe.integrations.diana._internal.native_config import validate_settings
+from alphahebe.integrations.diana._internal.native_config import (
+    validate_settings,
+    vllm_resource_options,
+)
 from alphahebe.integrations.huggingface import resolve_checkpoint
 
 
@@ -117,6 +120,10 @@ class CheckpointServer:
             )
         elif "gdn_prefill_backend" in self.settings:
             command.extend(["--gdn-prefill-backend", self.settings["gdn_prefill_backend"]])
+        for key, value in vllm_resource_options(self.settings).items():
+            command.append("--" + key.replace("_", "-"))
+            if value is not True:
+                command.append(str(value))
         self.log = tempfile.TemporaryFile(mode="w+b")
         # Inherit Diana worker's process group: its cancellation owns all descendants.
         try:
