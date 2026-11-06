@@ -10,6 +10,7 @@ from alphacore.storage import FileLease, LeaseBusyError
 
 from alphahebe._internal.json_file import digest
 from alphahebe.control.improvement.contracts import ImprovementBudget
+from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.runs import RunRepository
@@ -39,8 +40,8 @@ class Decision:
         )
 
 
-@pytest.fixture
-def setup(tmp_path):
+@pytest.fixture(params=["pi", "bounded-chat"])
+def setup(tmp_path, request):
     repository = RunRepository(tmp_path / "history")
     repository.create_run("campaign", {})
     parent = configuration_adapter(repository, "campaign").seed(
@@ -55,7 +56,17 @@ def setup(tmp_path):
     )
     args = dict(
         optimizer=replace(decision, isolate_process_group=False),
-        decision=decision,
+        decision=(
+            ChatOptimizerConfig(
+                model="fixture",
+                base_url=decision.base_url,
+                tokenizer_path=tmp_path / "tokenizer",
+                context_window=8192,
+                timeout_seconds=15,
+            )
+            if request.param == "bounded-chat"
+            else decision
+        ),
         output=tmp_path / "campaign",
         budget=ImprovementBudget(
             improver_calls=1,

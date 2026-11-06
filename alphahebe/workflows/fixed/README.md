@@ -140,3 +140,61 @@ unsupported and fails before backend construction.
 This entry point creates new pipeline runs. Existing consumers and their active
 frozen runs continue through their original entry points and recorded source
 versions; the new schema does not rewrite old checkpoints or journals.
+
+## Explicit bounded chat optimizer
+
+The optional `alphahebe[bounded-chat]` extra provides `ChatOptimizerConfig` and
+`ChatOptimizerSession` in `alphahebe.integrations.bounded_chat`. The optimizer
+block can select it explicitly:
+
+```yaml
+models:
+  optimizer:
+    runtime: bounded-chat
+    model: local-model
+    base_url: http://localhost:8000/v1
+    tokenizer_path: /absolute/path/to/local/tokenizer
+    context_window: 8192
+    max_tokens: 1024
+    min_output_tokens: 128
+    max_requests: 48
+    max_tool_calls: 64
+    timeout_seconds: 600
+    request_timeout_seconds: 120
+```
+
+This runtime requires native prompt and completion token IDs, complete finite
+logprobs and a non-thinking tool API compatible with the exact cached tokenizer
+and chat template. The native API must normalize typed tool envelopes as
+`type`/`function`, with function fields `name`/`description`/`parameters`; generic
+parameter dictionaries retain canonical wire order. Native prompt IDs verify this
+rendering for every response. It loads no model weights and downloads no tokenizer files.
+It sends full skills/tools and lossless JSON tool results. Each request uses at
+most the configured output maximum and the exact remaining context. Insufficient
+context seals a conversation segment; controller rollover must be configured to
+continue, and the controller still enforces progress, revisions and termination.
+Budget exhaustion and incomplete responses fail rather than complete a search.
+
+The normal pipeline binds its private `chat-budget.json` to the configuration and
+owns its lifetime. Request/tool counters and deadline persist across segments
+and process restarts. A missing budget on resume is rejected. Conversation
+checkpoints record intent before tool dispatch and results before acknowledgement;
+the existing controller journal reconciles committed effects. Direct callers must
+supply the same owned `state_path` and `scope`, and set `resume=True` on recovery.
+`api_key_env` optionally names a credential environment variable; no credential
+value belongs in a recipe or checkpoint. Ambient proxies and automatic retries
+are disabled. The enclosing owned worker supplies the hard process deadline.
+
+Numeric fixed jobs accept this explicit configuration and enable their existing
+controller rollover, preserving one iteration, six trials, two revisions, 64
+controller tool calls and independent promotion. Pi configuration and its SDK
+safety/compaction behavior remain unchanged.
+
+`run_numeric_campaign` also accepts `ChatOptimizerConfig` as its explicit
+`decision` configuration, independently of its optimizer transport. It uses the
+same six improver tools and strict plan submission through `LocalImproverRuntime`,
+with its own `decision-budget.json` and single-use decision journal. Status waits
+poll only the submitted job; the backend retains budget and promotion authority.
+Failed or completed decision journals cannot launch another session. Readback
+uses `read_numeric_campaign` without model calls. Transport support alone does
+not establish real adaptive acceptance or qualify any training runtime.

@@ -91,6 +91,7 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     value["harness"] = {"name": "hebe_opencode"}
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: (8, 0))
     monkeypatch.setattr(ray, "is_initialized", lambda: False)
 
     class BeforeLaunch(Exception):
@@ -160,6 +161,7 @@ def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, 
         value["harness"]["config"]["gdn_prefill_backend"] = "triton"
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: (8, 0))
     monkeypatch.setattr(ray, "is_initialized", lambda: False)
 
     class BeforeLaunch(Exception):

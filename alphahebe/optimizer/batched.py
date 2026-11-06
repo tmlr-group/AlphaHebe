@@ -424,6 +424,15 @@ class BatchToolState(WorkflowSearch):
         self.iterations.append({**copy.deepcopy(step), "admission": copy.deepcopy(result)})
         self.pending = None
         row["search_selection"] = copy.deepcopy(result)
+        if self.owner.termination_mode == "controller":
+            gate["next_action"] = (
+                "This revision chain is complete. The controller already ranked its "
+                "measured versions; search_selection reports the result. Continue with "
+                "begin_iteration or begin_parent_iteration according to the active "
+                "parent-selection policy. If it reports budget_exhausted, return "
+                "normally; the controller owns final selection. Do not rank the full "
+                "population yourself."
+            )
         return {
             "candidate_id": name,
             "status": row["status"],
@@ -513,6 +522,9 @@ class BatchToolState(WorkflowSearch):
             "evaluate_candidate": "Evaluate baseline selection or the pending paired batch; "
             "admitted candidates also receive full selection evaluation.",
             "read_evidence": "Read only the current reflection parent's training batch evidence.",
+            "record_diagnosis": "Record an initial diagnosis of the current pending.parent "
+            "using its reflection evidence. Revisions inherit their existing diagnosis and "
+            "frozen checks; use revise_candidate on pending.candidate_id to continue them.",
             "compare_candidates": "Read the recorded paired admission result; no new execution.",
         }
         tools = (

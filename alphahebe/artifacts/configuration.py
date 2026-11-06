@@ -228,7 +228,10 @@ class ConfigurationArtifactAdapter:
             if self.codec.read(parent, selector) != self.codec.read(candidate, selector)
         ]
         if not changed:
-            raise ValueError("Candidate configuration must differ from its parent")
+            raise ValueError(
+                "Candidate configuration must differ from its parent: change an allowlisted "
+                "value. Formatting or numerically equal values do not count as a change"
+            )
         return candidate, ArtifactMutation(
             kind="configuration",
             paths=tuple(json.dumps(list(selector.path)) for selector in changed),

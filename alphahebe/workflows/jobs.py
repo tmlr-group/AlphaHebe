@@ -16,6 +16,7 @@ from alphacore.storage import FileLease, LeaseBusyError, read_bytes
 
 from alphahebe._internal.bindings import factory_identity
 from alphahebe._internal.json_file import digest
+from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.runs import JobRecord, RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
@@ -48,7 +49,7 @@ class NumericJobs:
         run_id: str,
         request_digest: str,
         plan_digest: str,
-        optimizer: PiOptimizerConfig,
+        optimizer: PiOptimizerConfig | ChatOptimizerConfig,
         initial_x=0,
         seed=0,
         timeout_seconds=600,
