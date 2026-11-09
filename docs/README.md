@@ -2,6 +2,9 @@
 
 - [Architecture](architecture/ownership.md): runtime owners, dependency direction,
   public compatibility and [issue-69 contracts](architecture/issue-69-contracts.md).
+  [Lifecycle-bound strategy skills](architecture/lifecycle-strategy-skills.md)
+  is a proposed catalog, method decomposition and staged-loading implementation
+  plan; it is not an implemented runtime/configuration API.
 - [Guides](guides): methods, fixed/adaptive workflows, integration and user recipes.
   Start with [the application service](guides/improvement-service.md),
   [baselines](guides/baselines.md) or [model learning](guides/model_learning.md).
