@@ -9,6 +9,22 @@ not directories or execution authority. It extends the existing optimization
 owners rather than introducing another RSI engine. This document-only change
 does not move installed resources, change prompts, or enable a new strategy.
 
+The first implementation milestone covers the five existing harness methods:
+GEPA, Meta-Harness, TextGrad, SkillOpt, and AFlow. Its delivery order, actual
+AlphaDiana target bindings, method-specific checks, and research acceptance are
+defined in the [five-method adoption plan](five-method-adoption-plan.md), tracked
+by [issue #80](https://example.invalid/private-reference).
+That plan owns rollout and experimental gates; this document owns the proposed
+component, loading, and recovery contracts.
+
+The first effectiveness milestone is **single-problem optimization**, using
+public feedback and private evaluation seeds for the same ALE-Bench problem.
+Repeat whole optimization runs on Pi, OpenCode, and DeepSeek target harnesses;
+cross-problem generalization belongs to the next phase. New method adoption
+waits for the plan's engineering and stable single-problem improvement gates.
+The wider catalog below records possible capabilities, not additional first-round
+work: model-training extensions, arbitrary topology, and online memory are deferred.
+
 ## 1. Current implementation and scope
 
 The [ownership map](ownership.md) and [four optimization responsibilities](optimization-modules.md)
@@ -42,6 +58,21 @@ and not the target agent's deployable skills or memory artifacts. None of those
 three namespaces may be implicitly discovered from another.
 
 ## 2. Lifecycle and ownership
+
+| Component | Responsibility | Execution authority |
+| --- | --- | --- |
+| Improver skill | Guide Hebe's evidence interpretation, strategy choice, and use of tools. | Cannot grant permissions, perform algorithm arithmetic by assertion, or declare measured success. |
+| Operator tool | Perform one bounded operation, such as evidence projection, one edit, or candidate validation. | Typed inputs/outputs, explicit effects, failure state, and budget accounting. |
+| Algorithm tool | Apply a decision/update rule and maintain its required state; may call operators. | Coverage sampling, backward/update, archive or tree rules remain executable code. A whole-loop wrapper alone does not complete step decomposition. |
+| Optimization recipe/workflow | Compose compatible steps and coordinate Hebe, target execution, and Diana measurement. | Freeze edit scope, evidence access, allowed bindings, budget, and final promotion policy before optimization. |
+| Target runtime component | The prompt, allowed source/configuration, or other supported artifact actually loaded by the target. | Separate from improver skills and from the outer optimization workflow. |
+
+Before optimization, the workflow binds the editable component/path/field set,
+allowed operations, and immutable model/runtime/evaluator settings. Skills expose
+these constraints to Hebe; tool guards and artifact adapters enforce them before
+effects, and the runner verifies the resulting artifact identity. Strategy
+switching cannot expand the scope. A component is editable only when both the
+workflow authorizes it and the target adapter can apply and verify that operation.
 
 The optional outer campaign observes the target, examines authorized capabilities
 and budget, and chooses harness improvement, model improvement, investigation,
@@ -180,10 +211,10 @@ provenance and historical meaning must remain explicit.
 | --- | --- | --- | --- | --- |
 | GEPA-style agent workflow | `trajectory-reflection` | `full-rewrite` on the selected text slot | `example-coverage` + `epoch-shuffle` + `strict-improvement`; optional existing lineage merge stays a code feature | `paired-quality`, optionally configured repair/preservation. Preserve same-batch screening and complete selection measurements. |
 | Basic Meta-Harness | `success-failure-contrast` when matching evidence exists; otherwise `trajectory-reflection` | `source-patch`, including full allowed-file replacements | `archive-guided`; complete-envelope or ordered task policy explicitly chosen | `paired-quality`; generic agent workflow can additionally use measured exploration and repair checks. Those additions are a new recipe, not silent parity with the basic loop. |
-| TextGrad | `dependency-feedback` | `full-rewrite` of the declared variable | Method-owned update/validation rule, not automatically GEPA coverage | Preserve actual backward feedback and validation rollback. Current bridge has one shared harness variable; a general multi-node graph is additional work. |
+| TextGrad | `dependency-feedback` | Actual TGD update of the declared text variable | Method-owned update/validation rule, not automatically GEPA coverage | Preserve actual forward/backward feedback and validation rollback. Current bridge has one shared harness variable; a general multi-node graph is additional work. Ordinary critic rewriting is not equivalent. |
 | Current SkillOpt bridge | `success-failure-contrast` / actual upstream analyst | `full-rewrite` | Existing upstream validation/keep-best loop | Existing bridge disables slow update and uses full rewrites. `budgeted-local-edit` and separately tested consolidation are extensions, not already implemented SkillOpt behavior. |
-| AFlow | Observed workflow errors and prior modification experience | `workflow-edit` | `tree-expansion` with the bound official implementation | Actual workflow execution; preserve adapter constraints and measured selected artifact. Do not silently replace upstream selection with an agent's guess. |
-| Diagnosed SFT/GRPO | Authorized trajectory diagnosis | `authorized-training` | Existing caller-authorized model recipes and model-search policy | Existing checkpoint measurements and repair checks. No file-edit skill tools, arbitrary training commands, or automatic interrupted-training resume. |
+| AFlow | Observed workflow errors and prior modification experience | `workflow-edit` within the supported configuration surface | `tree-expansion` with the bound official implementation | The current Diana bridge permits limited configuration fields, not arbitrary topology. Preserve actual execution identity and upstream selection; no replacement with an agent's guess. |
+| Diagnosed SFT/GRPO (later scope) | Authorized trajectory diagnosis | `authorized-training` | Existing caller-authorized model recipes and model-search policy | Preserve current routes while the five harness methods migrate. New model-stage bindings are outside this milestone; no arbitrary training commands or automatic interrupted-training resume. |
 
 The five adapters remain under `text_opt_methods/`; SFT/GRPO semantics remain
 under `model_opt_methods/`. Skills explain agent decisions; executable algorithms
@@ -333,17 +364,22 @@ delivers the design; the commits below describe the follow-up implementation.
 
 | Commit | Change and owning code | Required acceptance |
 | --- | --- | --- |
-| 1. Catalog and resources | Add typed strategy declarations in `skills/`, source/scope sections, deterministic packaged loading; split current common/diagnosis/training guidance into reviewed characteristic resources. | Unknown/duplicate/path-traversal IDs rejected; exact content hashes; clean installed wheel contains every declared file; no ambient discovery. |
+| 0. Baseline and capability ledger | Record all five methods' entry paths, artifact kinds, upstream versions, algorithm semantics, recovery support, and current test evidence. Freeze the single-problem protocol and budgets. | Same-name native and agent variants are distinguished; missing Diana bindings and real-run evidence are explicit. |
+| 1. Catalog and resources | Add typed strategy declarations in `skills/`, source/scope sections, deterministic packaged loading; extract common and harness strategy guidance while preserving existing model-training routes. | Unknown/duplicate/path-traversal IDs rejected; exact content hashes; clean installed wheel contains every declared file; no ambient discovery. |
 | 2. Recipe binding | Extend `workflows/fixed/config.py` and composition; resolve full skill IDs against existing features, revision/scoring, artifacts, providers, and stage support. | Parse/preflight without external effects; reject unsupported or contradictory combinations; normalized binding included in run identity. No unsupported strategy represented as available. |
 | 3. Workflow phase dispatch | Add operation-to-stage dispatch around existing diagnosis/mutation/acceptance/search collaborators and session transport; preserve canonical controller state. | Constructed source and numeric/classification workflows execute legal phases, use the selected skill hashes, retain comparison scope, and refuse prohibited tools and evidence reads. Bound stage/model/tool overhead and zero-progress loops. |
 | 4. Workflow recovery and runtime qualification | Extend `optimizer/recovery.py`, stage journal records, Pi and bounded-chat bindings; retire old current-source resource IDs and imports in one migration. | Interrupt before/after tools, measurement receipt, result delivery, and handoff; resume with no duplicated committed effects or budget resets. Reject changed skills/bindings; preserve unresolved effects. Installed runtime tests cover both transports using controlled endpoints. |
 | 5. GEPA / Meta-Harness recipes | Publish coverage-reflection and archive-source recipes over available workflow features, keeping algorithm/pin provenance. Align the separate named routes only through tested step adapters. | Deterministic probes verify coverage vs archive behavior, exact ordered occurrences, paired admission, failed/no-submission distinctions, revisions, merge constraints, and separate protected promotion. Preserve the original complete-loop route until migration acceptance. |
-| 6. Additional method and model stages | Extract actual one-step TextGrad/SkillOpt/AFlow operations as justified; add model stage binding over authorized recipes. | No nested whole optimizer loops, fake graph feedback, or renamed full rewrites. Training remains effect-owner-bound; test recipe restriction, checkpoint identity, failure cleanup, and independent promotion. Reject unsupported resume. |
+| 6. Remaining text methods | Extract actual one-step TextGrad and SkillOpt operations and bind them to real Diana target outputs and feedback. | Preserve graph/backward/TGD and positive/negative analyst/rewrite/keep-best semantics. No substitute direct-LLM rollout, nested whole loops, or fictitious skill-package support. |
+| 7. AFlow and target adapters | Extract the official AFlow tree/experience steps over qualified configuration fields; complete native fixed-model OpenCode integration alongside Pi/DeepSeek. | Verify actual field consumption and artifact loading; preserve measured tree state and source restrictions; reject unsupported topology and resume. No checkpoint/GPU training path required for OpenCode harness optimization. |
+| 8. Joint engineering and effectiveness acceptance | Qualify the final candidate and repeat full single-problem optimization runs through Diana on the prescribed method/target matrix. | Five methods pass engineering and real-loop checks; each of the three target harnesses has a confirmed improvement path and at least two mechanisms qualify before new adoption. Negative methods remain experimental; see the companion plan. |
 
 New local-edit limits, shortcut critics/pruning, adaptive task selection,
 quality-cost archives, and online memory/test-time protocols are separate features.
 Do not smuggle them into a skill path migration. Add them only with an executable
-contract and its own focused comparisons. No A800/model/benchmark is hardcoded.
+contract and its own focused comparisons. No A800/model/benchmark is hardcoded
+into the component APIs; the initial experimental recipe freezes one ALE problem
+and its model/environment explicitly.
 
 ## 8. Verification and review gates
 
@@ -374,9 +410,16 @@ The implementation must demonstrate:
   or reject them clearly. No assumption that a generic file payload is a working
   target skill/memory/tool integration.
 
-Research claims require separate, authorized experiments: same initial artifact,
-tasks, execution models, visible feedback, and explicit total-cost accounting,
-then independent frozen evaluation. A static-versus-staged comparison changes
+The implementation/research milestone in issue #80 includes real Diana-backed
+effectiveness experiments after engineering qualification. This documentation PR
+only specifies them and supplies no execution or improvement evidence. Use the
+same initial artifact, fixed problem, execution models, visible feedback, and
+explicit total-cost accounting, followed by independent private-seed evaluation.
+The [adoption plan](five-method-adoption-plan.md) distinguishes refactor preservation
+from improvement over an unchanged target, freezes candidates before final
+evaluation, and defines the gate for admitting additional methods. Cross-problem
+generalization is explicitly next-phase work, not a first-round gate.
+A static-versus-staged comparison changes
 model-facing context and call structure; it cannot claim stochastic/numeric
 parity merely because deterministic controller rules are preserved.
 

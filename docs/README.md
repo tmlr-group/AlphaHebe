@@ -5,6 +5,9 @@
   [Lifecycle-bound strategy skills](architecture/lifecycle-strategy-skills.md)
   is a proposed catalog, method decomposition and staged-loading implementation
   plan; it is not an implemented runtime/configuration API.
+  The [five-method adoption plan](architecture/five-method-adoption-plan.md)
+  specifies the initial decomposition, AlphaDiana integration with Pi/OpenCode/
+  DeepSeek targets, and single-problem improvement gates before further adoption.
 - [Guides](guides): methods, fixed/adaptive workflows, integration and user recipes.
   Start with [the application service](guides/improvement-service.md),
   [baselines](guides/baselines.md) or [model learning](guides/model_learning.md).
