@@ -36,6 +36,17 @@ from alphahebe.runs.records import (
     TrialExecution,
 )
 
+_HISTORY_TABLES = frozenset(
+    {
+        "runs",
+        "lifecycle_events",
+        "proposal_attempts",
+        "artifact_versions",
+        "trial_executions",
+        "promotion_decisions",
+    }
+)
+
 
 class RepositoryError(RuntimeError):
     """Base error for an invalid or unavailable repository operation."""
@@ -132,6 +143,17 @@ class RunRepository:
                     metadata.get("protected_access_sha256"),
                     hashlib.sha256(access_token.encode()).hexdigest(),
                 )
+                tables = {
+                    row["name"]
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    )
+                }
+                missing = _HISTORY_TABLES - tables
+                if missing:
+                    raise IntegrityError(
+                        f"run repository is missing history tables: {', '.join(sorted(missing))}"
+                    )
         except sqlite3.Error as exc:
             raise RepositoryError(
                 "protected evidence requires an initialized run repository"
@@ -491,6 +513,7 @@ class RunRepository:
     ) -> ArtifactVersion:
         """Publish payload bytes before atomically making their version visible."""
 
+        self._require_writable()
         _require_text(idempotency_key, "idempotency_key")
         blob_digest = hashlib.sha256(payload.content).hexdigest()
         metadata_json = _canonical_json(dict(payload.metadata))
