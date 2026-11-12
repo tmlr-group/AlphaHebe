@@ -6,8 +6,9 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import tempfile
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
 from alphahebe.artifacts.version import ARTIFACT_VERSION_SCHEMA
 from alphahebe.runs._storage.blobs import BlobIntegrityError, ContentAddressedBlobStore
+from alphahebe.runs._storage.inspection import copy_stable_database
 from alphahebe.runs.jobs import (
     JOB_RECORD_SCHEMA,
     TERMINAL_JOB_STATES,
@@ -36,16 +38,28 @@ from alphahebe.runs.records import (
     TrialExecution,
 )
 
-_HISTORY_TABLES = frozenset(
-    {
-        "runs",
-        "lifecycle_events",
-        "proposal_attempts",
-        "artifact_versions",
-        "trial_executions",
-        "promotion_decisions",
-    }
-)
+_HISTORY_COLUMNS = {
+    "runs": "run_id, manifest_json, schema_version, sequence",
+    "lifecycle_events": "sequence, run_id, event_type, record_id, payload_json",
+    "proposal_attempts": (
+        "attempt_id, run_id, method_id, status, parent_ids_json, proposal_json, diagnostics_json, "
+        "rejection_reason, method_candidate_id, method_checkpoint_ref, schema_version, sequence"
+    ),
+    "artifact_versions": (
+        "version_id, run_id, attempt_id, parent_ids_json, artifact_ref, artifact_digest, "
+        "artifact_kind, provider, media_type, payload_schema_version, codec, codec_version, "
+        "metadata_json, mutation_json, schema_version, sequence"
+    ),
+    "trial_executions": (
+        "execution_id, run_id, version_id, status, envelope_json, replay_of_id, evidence_ref, "
+        "protected_evidence_ref, runtime_checkpoint_ref, trajectory_refs_json, cost_json, error, "
+        "reproduction_json, schema_version, sequence"
+    ),
+    "promotion_decisions": (
+        "decision_id, run_id, incumbent_execution_id, candidate_execution_id, "
+        "selected_version_id, outcome, reason, protected_evidence_ref, schema_version, sequence"
+    ),
+}
 
 
 class RepositoryError(RuntimeError):
@@ -125,13 +139,24 @@ class RunRepository:
         self._initialize(protected_access_token)
 
     @classmethod
-    def open_existing_protected(cls, root: str | Path, *, access_token: str) -> RunRepository:
-        """Open an existing initialized repository for authorized inspection."""
+    @contextmanager
+    def open_existing_protected(
+        cls, root: str | Path, *, access_token: str
+    ) -> Iterator[RunRepository]:
+        """Inspect one authorized ledger snapshot without updating its files."""
         _require_text(access_token, "access_token")
         repository = cls.__new__(cls)
         repository._configure_storage(root, read_only=True)
-        try:
-            with repository._connection() as connection:
+        with ExitStack() as resources:
+            workspace = Path(
+                resources.enter_context(tempfile.TemporaryDirectory(prefix="alphahebe-history-"))
+            )
+            try:
+                database = copy_stable_database(repository.database_path, workspace)
+                connection = resources.enter_context(
+                    closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True))
+                )
+                connection.row_factory = sqlite3.Row
                 metadata = dict(
                     connection.execute(
                         "SELECT key, value FROM repository_metadata "
@@ -149,22 +174,31 @@ class RunRepository:
                         "SELECT name FROM sqlite_master WHERE type = 'table'"
                     )
                 }
-                missing = _HISTORY_TABLES - tables
+                missing = _HISTORY_COLUMNS.keys() - tables
                 if missing:
                     raise IntegrityError(
                         f"run repository is missing history tables: {', '.join(sorted(missing))}"
                     )
-        except sqlite3.Error as exc:
-            raise RepositoryError(
-                "protected evidence requires an initialized run repository"
-            ) from exc
-        return repository
+                for table, columns in _HISTORY_COLUMNS.items():
+                    connection.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+            except PermissionError:
+                raise
+            except (OSError, sqlite3.Error) as exc:
+                raise RepositoryError(
+                    "protected evidence requires a stable, initialized run repository"
+                ) from exc
+            repository._read_connection = connection
+            try:
+                yield repository
+            finally:
+                repository._read_connection = None
 
     def _configure_storage(self, root: str | Path, *, read_only: bool) -> None:
         self.root = Path(root).resolve()
         self.database_path = self.root / "run.sqlite3"
         self.blob_root = self.root / "blobs" / "sha256"
         self._read_only = read_only
+        self._read_connection: sqlite3.Connection | None = None
         self._protected_access_digest: bytes | None = None
         self._blobs = ContentAddressedBlobStore(self.blob_root, create=not read_only)
 
@@ -1443,17 +1477,16 @@ class RunRepository:
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         if self._read_only:
-            connection = sqlite3.connect(
-                f"{self.database_path.as_uri()}?mode=ro", uri=True, timeout=30
-            )
-        else:
-            connection = sqlite3.connect(self.database_path, timeout=30)
+            if self._read_connection is None:
+                raise RepositoryError("protected inspection is closed")
+            yield self._read_connection
+            return
+        connection = sqlite3.connect(self.database_path, timeout=30)
         try:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
-            if not self._read_only:
-                connection.execute("PRAGMA journal_mode = WAL")
-                connection.execute("PRAGMA synchronous = FULL")
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = FULL")
             connection.execute("PRAGMA busy_timeout = 30000")
             yield connection
         finally:
