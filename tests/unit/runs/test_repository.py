@@ -12,6 +12,7 @@ import pytest
 
 from alphahebe import ArtifactPayload, RunRepository
 from alphahebe.runs import (
+    RUN_REPOSITORY_SCHEMA,
     IdempotencyConflict,
     IntegrityError,
     RepositoryError,
@@ -267,6 +268,72 @@ def test_repository_without_protected_authority_cannot_enable_one_later(
 
     with pytest.raises(PermissionError, match="access denied"):
         RunRepository(repository.root, protected_access_token="late-authority")
+
+
+@pytest.mark.parametrize("existing_file", ["missing", "empty", "partial"])
+def test_open_existing_protected_never_initializes_a_ledger(tmp_path, existing_file):
+    root = tmp_path / "history ? #"
+    database = root / "run.sqlite3"
+    if existing_file != "missing":
+        root.mkdir()
+        database.touch()
+    if existing_file == "partial":
+        # An interrupted creator may have persisted only the schema marker.
+        connection = sqlite3.connect(database)
+        try:
+            connection.execute(
+                "CREATE TABLE repository_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO repository_metadata(key, value) VALUES ('schema', ?)",
+                (RUN_REPOSITORY_SCHEMA,),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+    before = database.read_bytes() if database.exists() else None
+    expected_error = PermissionError if existing_file == "partial" else RepositoryError
+    with pytest.raises(expected_error):
+        RunRepository.open_existing_protected(root, access_token="unregistered")
+    if before is None:
+        assert not root.exists()
+    else:
+        assert list(root.iterdir()) == [database]
+        assert database.read_bytes() == before
+
+
+def test_open_existing_protected_reads_prebound_credential_without_write_access(tmp_path):
+    root = tmp_path / "bound ? #"
+    repository = RunRepository(root, protected_access_token="evaluator-authority")
+    _, version = _seed(repository)
+    execution = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"authority": "promotion"},
+        idempotency_key="protected-fixture",
+    )
+    evidence = {"score": 0.75}
+    reference = repository.store_execution_evidence(execution.execution_id, evidence)
+    repository.finish_execution(
+        execution.execution_id, status="complete", protected_evidence_ref=reference
+    )
+    with pytest.raises(PermissionError, match="access denied"):
+        RunRepository.open_existing_protected(root, access_token="wrong")
+    reader = RunRepository.open_existing_protected(root, access_token="evaluator-authority")
+    assert (
+        reader.load_execution_evidence(execution.execution_id, access_token="evaluator-authority")
+        == evidence
+    )
+    assert reader.get_execution(execution.execution_id).protected_evidence_ref is None
+    with pytest.raises(PermissionError, match="access denied"):
+        reader.load_execution_evidence(execution.execution_id, access_token="wrong")
+    with pytest.raises(RepositoryError, match="inspection only"):
+        reader.create_run("another", {})
+    with pytest.raises(RepositoryError, match="inspection only"):
+        reader.store_execution_evidence(execution.execution_id, evidence)
+    disabled = RunRepository(tmp_path / "disabled")
+    with pytest.raises(PermissionError, match="access denied"):
+        RunRepository.open_existing_protected(disabled.root, access_token="evaluator-authority")
 
 
 def test_promotion_outcome_must_match_selected_version(tmp_path: Path) -> None:
