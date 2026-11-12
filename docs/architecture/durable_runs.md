@@ -49,6 +49,10 @@ The AlphaApollo optimization CLI accepts this authority through the
 that creates a repository if protected references must later be resolved through the
 API; the token itself is never written to the repository.
 
+Inspection clients use `RunRepository.open_existing_protected(root, access_token=...)`
+to read an existing protected ledger. This path verifies the credential already
+bound to the repository without initializing or updating the ledger.
+
 ## Harness integration paths
 
 `BoundedStructuredConfigMaterializer` handles both serialized configuration files
