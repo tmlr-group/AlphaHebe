@@ -196,18 +196,21 @@ class DianaModelEvaluator:
             evidence = self.collect(
                 self.repository.get_version(original.artifact_version_id), candidate_id
             )
+            evidence_ref = self.repository.store_execution_evidence(replay_id, asdict(evidence))
         except BaseException as exc:
-            self.repository.finish_execution(
-                replay_id,
-                status="failed" if isinstance(exc, Exception) else "cancelled",
-                error=f"{type(exc).__name__}: model replay did not complete",
-            )
+            try:
+                self.repository.finish_execution(
+                    replay_id,
+                    status="failed" if isinstance(exc, Exception) else "cancelled",
+                    error=f"{type(exc).__name__}: model replay did not complete",
+                )
+            except Exception as recording_error:
+                raise exc from recording_error
             raise
         self.repository.finish_execution(
             replay_id,
             status=evidence.status,
-            protected_evidence_ref="protected-evidence://sha256/"
-            + hashlib.sha256(canonical_bytes(asdict(evidence))).hexdigest(),
+            protected_evidence_ref=evidence_ref,
             trajectory_refs=evidence.trajectory_refs,
             cost=asdict(evidence.cost),
             error=evidence.error,
