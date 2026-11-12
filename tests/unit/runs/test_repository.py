@@ -270,15 +270,14 @@ def test_repository_without_protected_authority_cannot_enable_one_later(
         RunRepository(repository.root, protected_access_token="late-authority")
 
 
-@pytest.mark.parametrize("existing_file", ["missing", "empty", "partial"])
+@pytest.mark.parametrize("existing_file", ["missing", "empty", "partial", "metadata_only"])
 def test_open_existing_protected_never_initializes_a_ledger(tmp_path, existing_file):
     root = tmp_path / "history ? #"
     database = root / "run.sqlite3"
     if existing_file != "missing":
         root.mkdir()
         database.touch()
-    if existing_file == "partial":
-        # An interrupted creator may have persisted only the schema marker.
+    if existing_file in {"partial", "metadata_only"}:
         connection = sqlite3.connect(database)
         try:
             connection.execute(
@@ -288,13 +287,19 @@ def test_open_existing_protected_never_initializes_a_ledger(tmp_path, existing_f
                 "INSERT INTO repository_metadata(key, value) VALUES ('schema', ?)",
                 (RUN_REPOSITORY_SCHEMA,),
             )
+            if existing_file == "metadata_only":
+                connection.execute(
+                    "INSERT INTO repository_metadata(key, value) "
+                    "VALUES ('protected_access_sha256', ?)",
+                    (hashlib.sha256(b"fixture-token").hexdigest(),),
+                )
             connection.commit()
         finally:
             connection.close()
     before = database.read_bytes() if database.exists() else None
     expected_error = PermissionError if existing_file == "partial" else RepositoryError
     with pytest.raises(expected_error):
-        RunRepository.open_existing_protected(root, access_token="unregistered")
+        RunRepository.open_existing_protected(root, access_token="fixture-token")
     if before is None:
         assert not root.exists()
     else:
@@ -305,7 +310,7 @@ def test_open_existing_protected_never_initializes_a_ledger(tmp_path, existing_f
 def test_open_existing_protected_reads_prebound_credential_without_write_access(tmp_path):
     root = tmp_path / "bound ? #"
     repository = RunRepository(root, protected_access_token="evaluator-authority")
-    _, version = _seed(repository)
+    attempt, version = _seed(repository)
     execution = repository.begin_execution(
         run_id="run-1",
         artifact_version_id=version.version_id,
@@ -331,6 +336,18 @@ def test_open_existing_protected_reads_prebound_credential_without_write_access(
         reader.create_run("another", {})
     with pytest.raises(RepositoryError, match="inspection only"):
         reader.store_execution_evidence(execution.execution_id, evidence)
+    payload = _payload(b"distinct artifact that must never be published")
+    digest = hashlib.sha256(payload.content).hexdigest()
+    target = repository.blob_root / digest[:2] / digest[2:]
+    assert not target.parent.exists()
+    with pytest.raises(RepositoryError, match="inspection only"):
+        reader.commit_artifact(
+            run_id="run-1",
+            attempt_id=attempt.attempt_id,
+            payload=payload,
+            idempotency_key="inspection-only",
+        )
+    assert not target.parent.exists()
     disabled = RunRepository(tmp_path / "disabled")
     with pytest.raises(PermissionError, match="access denied"):
         RunRepository.open_existing_protected(disabled.root, access_token="evaluator-authority")
