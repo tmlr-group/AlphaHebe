@@ -13,6 +13,7 @@ from alphahebe.control.model import ModelOptimizationController
 from alphahebe.evidence import ExecutionEvidence
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RepositoryError, RunRepository
+from alphahebe.runs.history import RunHistory
 from alphahebe.runs.models import export_model, load_exported_model, resolve_exported_model
 from alphahebe.runs.operations import inspect_run
 from alphahebe.search.model.sampling import SamplingPlan
@@ -125,6 +126,15 @@ def test_training_cost_survives_reopen_and_inspection(training_request, tmp_path
         if item["execution_id"] == result.training_execution_id
     )
     assert execution["cost"] == asdict(cost)
+    history = RunHistory(reopened)
+    rows = history.inspect("run")["measurements"]
+    training, incumbent, candidate = rows
+    assert training["execution"]["execution_id"] == result.training_execution_id
+    assert training["execution"]["evidence_ref"].startswith("training-receipt://sha256/")
+    assert training["execution"]["cost"] == asdict(cost)
+    assert training["evidence_state"] == "unavailable" and training["score"] is None
+    assert incumbent["evidence_state"] == candidate["evidence_state"] == "protected"
+    assert history.performance("run", scope=training["scope_id"])["ranking"] == []
 
 
 @pytest.mark.parametrize(
