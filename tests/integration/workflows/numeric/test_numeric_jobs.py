@@ -129,6 +129,9 @@ def test_actual_pipeline_receipts_reopen_and_duplicate_never_dispatch(scenario, 
     assert reopened.submit(**arguments) == job
     assert reopened.result(job.job_id) == receipt
     assert reopened.cancel(job.job_id) == job
+    foreign = NumericJobs(jobs.repository, jobs.root.with_name("other-jobs"))
+    with pytest.raises(ValueError, match="job belongs to another execution root"):
+        foreign.result(job.job_id)
     output = jobs._directory(job.job_id) / "execution/result.json"
     output.write_text("{}")
     with pytest.raises(ValueError, match="receipt bytes changed"):
@@ -138,6 +141,7 @@ def test_actual_pipeline_receipts_reopen_and_duplicate_never_dispatch(scenario, 
 @pytest.mark.parametrize("operation", ["cancel", "timeout"])
 def test_real_blocked_pipeline_and_descendant_are_stopped(scenario, operation):
     jobs, fixture, arguments = scenario
+    job_id = arguments["job_id"]
     (fixture / "options.json").write_text('{"mode":"block"}')
     if operation == "timeout":
         arguments["timeout_seconds"] = 2
@@ -145,8 +149,13 @@ def test_real_blocked_pipeline_and_descendant_are_stopped(scenario, operation):
     info = started(fixture)
     assert all(alive(pid) for pid in [info["pipeline"], *info["descendants"]])
     if operation == "cancel":
-        assert jobs.cancel(arguments["job_id"]).cancel_requested
-    job = terminal(jobs, arguments["job_id"])
+        foreign = NumericJobs(jobs.repository, jobs.root.with_name("other-jobs"))
+        with pytest.raises(ValueError, match="job belongs to another execution root"):
+            foreign.cancel(job_id)
+        assert not jobs.status(job_id).cancel_requested
+        assert alive(info["pipeline"])
+        assert jobs.cancel(job_id).cancel_requested
+    job = terminal(jobs, job_id)
     assert job.state == ("cancelled" if operation == "cancel" else "failed"), job
     assert job.cleanup_confirmed
     assert wait_for(lambda: dead(info))
