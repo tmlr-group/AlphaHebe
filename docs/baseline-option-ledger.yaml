@@ -1,0 +1,28 @@
+schema: alphahebe.baseline-option-ledger.v1
+precedence: defaults < yaml < cli
+entries:
+  - {key: method, default: none, consumer: method dispatcher, validation: known method and mode}
+  - {key: mode, default: baseline, consumer: capability validator, validation: method/mode compatibility}
+  - {key: target.model, default: null, consumer: target solver, validation: target request identity}
+  - {key: target.runtime, default: diana, consumer: target-harness adapter, validation: supported runtime}
+  - {key: target.endpoint, default: null, consumer: provider client, validation: public endpoint/identity}
+  - {key: target.config, default: {}, consumer: Diana harness config, validation: harness-owned schema}
+  - {key: artifact.kind, default: prompt, consumer: method capability gate, validation: method/artifact compatibility}
+  - {key: artifact.source, default: null, consumer: Meta-Harness source adapter, validation: pinned clean workspace}
+  - {key: artifact.prompt, default: null, consumer: TextGrad/SkillOpt adapter, validation: prompt artifact}
+  - {key: artifact.workflow, default: null, consumer: AFlow adapter, validation: workflow artifact}
+  - {key: artifact.constraints, default: {}, consumer: mutation policy, validation: immutable/protected fields}
+  - {key: optimizer, default: {}, consumer: native method adapter, validation: method-owned options}
+  - {key: internal_models.reflection, default: null, consumer: reflection/critic adapter, validation: provider identity}
+  - {key: internal_models.proposer, default: null, consumer: Meta-Harness proposer, validation: proposer identity}
+  - {key: search, default: {}, consumer: search controller, validation: iterations/batch/frontier rules}
+  - {key: measurement.search_samples, default: 1, consumer: public search envelope, validation: positive integer}
+  - {key: measurement.promotion_samples, default: search_samples, consumer: independent promotion envelope, validation: positive integer}
+  - {key: measurement.repeats, default: 1, consumer: independent evaluation scheduler, validation: positive integer}
+  - {key: training.backend, default: null, consumer: SFT/GRPO/DPO trainer, validation: installed backend}
+  - {key: training.preference_data, default: null, consumer: offline DPO, validation: regular file and digest}
+  - {key: training.reference_model, default: null, consumer: offline DPO, validation: immutable reference identity}
+  - {key: training.reference_cache, default: null, consumer: offline DPO, validation: prepared cache directory}
+  - {key: budgets, default: {}, consumer: persistent budget ledger, validation: pre-dispatch reservation}
+  - {key: resume, default: {enabled: false, policy: reject_identity_change}, consumer: identity/resume guard, validation: identity digest}
+  - {key: output, default: {}, consumer: run artifact writer, validation: isolated output directory}

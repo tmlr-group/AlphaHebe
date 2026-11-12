@@ -1,0 +1,12 @@
+schema: alphahebe.baseline-unified.v1
+method: dpo
+mode: training
+target: {harness: pi, runtime: diana, model: {name: Qwen/Qwen3.6-35B-A3B}}
+artifact: {kind: model}
+training:
+  backend: offline_dpo
+  preference_data: ./path/to/release-input
+  reference_model: qwen-reference@sha256:replace-me
+  reference_cache: ./path/to/release-input
+  beta: 0.1
+measurement: {search_samples: 1, promotion_samples: 3}

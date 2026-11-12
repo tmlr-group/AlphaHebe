@@ -1,0 +1,6 @@
+schema: alphahebe.baseline-unified.v1
+method: agent_driven
+mode: agent
+target: {harness: pi, runtime: diana, model: {name: Qwen/Qwen3.6-35B-A3B}}
+artifact: {kind: none}
+optimizer: {}

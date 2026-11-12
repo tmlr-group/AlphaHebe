@@ -1,0 +1,13 @@
+schema: alphahebe.baseline-capability-matrix.v1
+statuses: [supported, experimental, unsupported, blocked]
+entries:
+  - {method: none, target: pi, artifact: none, backend: controller, status: supported, owner: alphahebe.control}
+  - {method: agent_driven, target: pi, artifact: none, backend: improver, status: supported, owner: alphahebe.improver}
+  - {method: gepa, target: pi, artifact: prompt, backend: diana, status: supported, owner: alphahebe.methods.gepa}
+  - {method: meta_harness, target: pi, artifact: source, backend: diana, status: supported, owner: alphahebe.methods.meta_harness}
+  - {method: textgrad, target: pi, artifact: prompt, backend: diana, status: experimental, owner: alphahebe.methods.textgrad}
+  - {method: skillopt, target: pi, artifact: prompt, backend: diana, status: experimental, owner: alphahebe.methods.skillopt}
+  - {method: aflow, target: pi, artifact: workflow, backend: diana, status: experimental, owner: alphahebe.methods.aflow}
+  - {method: sft, target: pi, artifact: model, backend: apollo, status: supported, owner: alphahebe.integrations.apollo.sft}
+  - {method: grpo, target: pi, artifact: model, backend: apollo, status: supported, owner: alphahebe.integrations.apollo.grpo_runner}
+  - {method: dpo, target: pi, artifact: model, backend: apollo-offline, status: blocked, owner: alphahebe.backends.verl.off_policy, reason: explicit preference data and reference cache are required}
