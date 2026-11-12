@@ -12,10 +12,12 @@ import pytest
 
 from alphahebe import ArtifactPayload, RunRepository
 from alphahebe.runs import (
+    RUN_REPOSITORY_SCHEMA,
     IdempotencyConflict,
     IntegrityError,
     RepositoryError,
     ReproductionReport,
+    UnknownRecordError,
 )
 
 
@@ -267,6 +269,167 @@ def test_repository_without_protected_authority_cannot_enable_one_later(
 
     with pytest.raises(PermissionError, match="access denied"):
         RunRepository(repository.root, protected_access_token="late-authority")
+
+
+@pytest.mark.parametrize(
+    "existing_file", ["missing", "empty", "partial", "metadata_only", "missing_columns"]
+)
+def test_open_existing_protected_never_initializes_a_ledger(tmp_path, existing_file):
+    root = tmp_path / "history ? #"
+    database = root / "run.sqlite3"
+    if existing_file != "missing":
+        root.mkdir()
+        database.touch()
+    if existing_file in {"partial", "metadata_only", "missing_columns"}:
+        connection = sqlite3.connect(database)
+        try:
+            connection.execute(
+                "CREATE TABLE repository_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO repository_metadata(key, value) VALUES ('schema', ?)",
+                (RUN_REPOSITORY_SCHEMA,),
+            )
+            if existing_file != "partial":
+                connection.execute(
+                    "INSERT INTO repository_metadata(key, value) "
+                    "VALUES ('protected_access_sha256', ?)",
+                    (hashlib.sha256(b"fixture-token").hexdigest(),),
+                )
+            if existing_file == "missing_columns":
+                for name in (
+                    "runs",
+                    "lifecycle_events",
+                    "proposal_attempts",
+                    "artifact_versions",
+                    "trial_executions",
+                    "promotion_decisions",
+                ):
+                    connection.execute(f"CREATE TABLE {name}(placeholder TEXT)")
+            connection.commit()
+        finally:
+            connection.close()
+    before = database.read_bytes() if database.exists() else None
+    expected_error = PermissionError if existing_file == "partial" else RepositoryError
+    with (
+        pytest.raises(expected_error),
+        RunRepository.open_existing_protected(root, access_token="fixture-token"),
+    ):
+        pytest.fail("incomplete ledger was admitted")
+    if before is None:
+        assert not root.exists()
+    else:
+        assert list(root.iterdir()) == [database]
+        assert database.read_bytes() == before
+
+
+def test_open_existing_protected_reads_prebound_credential_without_write_access(tmp_path):
+    root = tmp_path / "bound ? #"
+    repository = RunRepository(root, protected_access_token="evaluator-authority")
+    attempt, version = _seed(repository)
+    execution = repository.begin_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"authority": "promotion"},
+        idempotency_key="protected-fixture",
+    )
+    evidence = {"score": 0.75}
+    reference = repository.store_execution_evidence(execution.execution_id, evidence)
+    repository.finish_execution(
+        execution.execution_id, status="complete", protected_evidence_ref=reference
+    )
+    before = {path.name for path in root.iterdir()}
+    assert "run.sqlite3-wal" not in before and "run.sqlite3-shm" not in before
+    before_database = repository.database_path.read_bytes()
+    with (
+        pytest.raises(PermissionError, match="access denied"),
+        RunRepository.open_existing_protected(root, access_token="wrong"),
+    ):
+        pytest.fail("wrong credential was admitted")
+    assert {path.name for path in root.iterdir()} == before
+    with RunRepository.open_existing_protected(root, access_token="evaluator-authority") as reader:
+        assert (
+            reader.load_execution_evidence(
+                execution.execution_id, access_token="evaluator-authority"
+            )
+            == evidence
+        )
+        assert reader.get_execution(execution.execution_id).protected_evidence_ref is None
+        with pytest.raises(PermissionError, match="access denied"):
+            reader.load_execution_evidence(execution.execution_id, access_token="wrong")
+        with pytest.raises(RepositoryError, match="inspection only"):
+            reader.create_run("another", {})
+        with pytest.raises(RepositoryError, match="inspection only"):
+            reader.store_execution_evidence(execution.execution_id, evidence)
+        payload = _payload(b"distinct artifact that must never be published")
+        digest = hashlib.sha256(payload.content).hexdigest()
+        target = repository.blob_root / digest[:2] / digest[2:]
+        assert not target.parent.exists()
+        with pytest.raises(RepositoryError, match="inspection only"):
+            reader.commit_artifact(
+                run_id="run-1",
+                attempt_id=attempt.attempt_id,
+                payload=payload,
+                idempotency_key="inspection-only",
+            )
+        assert not target.parent.exists()
+    with pytest.raises(RepositoryError, match="inspection is closed"):
+        reader.get_run("run-1")
+    assert {path.name for path in root.iterdir()} == before
+    assert repository.database_path.read_bytes() == before_database
+    disabled = RunRepository(tmp_path / "disabled")
+    with (
+        pytest.raises(PermissionError, match="access denied"),
+        RunRepository.open_existing_protected(disabled.root, access_token="evaluator-authority"),
+    ):
+        pytest.fail("disabled protected access was admitted")
+
+
+def test_protected_snapshot_reads_committed_wal_without_touching_repository(tmp_path):
+    repository = RunRepository(tmp_path, protected_access_token="fixture-token")
+    main_before_commit = repository.database_path.read_bytes()
+    writer = sqlite3.connect(repository.database_path)
+    try:
+        writer.execute("PRAGMA wal_autocheckpoint = 0")
+        writer.execute("SELECT value FROM repository_metadata").fetchall()
+        repository.create_run("in-wal", {"snapshot": "committed"})
+        assert repository.database_path.read_bytes() == main_before_commit
+        originals = {path.name: path.read_bytes() for path in tmp_path.glob("run.sqlite3*")}
+        assert {"run.sqlite3-wal", "run.sqlite3-shm"} <= originals.keys()
+        with RunRepository.open_existing_protected(
+            tmp_path, access_token="fixture-token"
+        ) as reader:
+            assert reader.get_run("in-wal").manifest == {"snapshot": "committed"}
+            assert {
+                path.name: path.read_bytes() for path in tmp_path.glob("run.sqlite3*")
+            } == originals
+            repository.create_run("after-open", {})
+            with pytest.raises(UnknownRecordError):
+                reader.get_run("after-open")
+        assert repository.get_run("after-open").run_id == "after-open"
+    finally:
+        writer.close()
+
+
+def test_protected_snapshot_retries_if_writer_changes_the_copied_database(tmp_path, monkeypatch):
+    from alphahebe.runs._storage import inspection
+
+    repository = RunRepository(tmp_path, protected_access_token="fixture-token")
+    copyfile = inspection.shutil.copyfile
+    main_copies = 0
+
+    def copy_with_commit(source, destination):
+        nonlocal main_copies
+        copyfile(source, destination)
+        if source == repository.database_path:
+            main_copies += 1
+            if main_copies == 1:
+                repository.create_run("concurrent-commit", {})
+
+    monkeypatch.setattr(inspection.shutil, "copyfile", copy_with_commit)
+    with RunRepository.open_existing_protected(tmp_path, access_token="fixture-token") as reader:
+        assert reader.get_run("concurrent-commit").run_id == "concurrent-commit"
+    assert main_copies == 2
 
 
 def test_promotion_outcome_must_match_selected_version(tmp_path: Path) -> None:
