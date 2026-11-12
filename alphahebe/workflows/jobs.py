@@ -166,11 +166,12 @@ class NumericJobs:
 
     def cancel(self, job_id: str) -> JobRecord:
         """Only the original live supervisor consumes this durable intent."""
+        self.status(job_id)
         return self.repository.request_job_cancel(job_id)
 
     def result(self, job_id: str) -> dict:
         """Verify original output bytes without dispatching or resuming an optimizer."""
-        job = self.repository.get_job(job_id)
+        job = self.status(job_id)
         if job.state != "succeeded":
             raise RuntimeError("job has no completed numeric execution receipt")
         receipt = json.loads(json.dumps(asdict(job)["receipt"]))
