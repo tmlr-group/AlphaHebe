@@ -1,0 +1,24 @@
+schema: alphahebe.baseline-unified.v1
+method: meta_harness
+mode: optimization
+target:
+  harness: pi
+  runtime: diana
+  model: {name: Qwen/Qwen3.6-35B-A3B, api_base_env: OPENAI_BASE_URL, api_key_env: OPENAI_API_KEY}
+artifact:
+  kind: source
+  source: {workspace: ./candidate-workspace, entrypoint: candidate.ts}
+optimizer:
+  iterations: 2
+  objective: Improve the candidate while preserving the public source contract.
+  proposer: {kind: structured_chat}
+internal_models:
+  proposer: {name: Qwen/Qwen3.6-35B-A3B}
+measurement:
+  search_samples: 1
+  promotion_samples: 3
+  search: {configuration: {benchmark_name: custom}, imports: [], timeout_seconds: 7200}
+  promotion: {configuration: {benchmark_name: custom}, imports: [], timeout_seconds: 7200}
+search: {iterations: 2, max_trials: 3}
+budgets: {optimizer_calls: 2, target_measurements: 12}
+output: {run_id: meta-harness-example}

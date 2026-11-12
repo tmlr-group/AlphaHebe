@@ -1,18 +1,14 @@
-#!/usr/bin/env python
-"""Run one frozen AlphaHebe improvement experiment arm end to end.
+#!/usr/bin/env python3
+"""Single public entry point for configuration-driven baseline experiments.
 
-Example:
-    python scripts/run_baseline.py \
-        --harness pi \
-        --model Qwen/Qwen3.6-35B-A3B \
-        --algorithm grpo \
-        --benchmark ale_bench \
-        --config configs/baselines/pi_qwen_grpo_ale.yaml \
-        --output runs/pi_qwen_grpo_ale
+Examples::
 
-The configuration file owns every experimental decision; CLI selections only
-override the four identity choices above. Credentials are referenced by
-environment variable name and never appear in commands or persisted files.
+    python scripts/run_baseline.py validate --config configs/baseline/meta.yaml --output out
+    python scripts/run_baseline.py run --config configs/baseline/meta.yaml --output out
+    python scripts/run_baseline.py report --output out
+
+Validation writes only the requested/resolved plan and capability ledgers. It
+never starts a model, container, evaluator, trainer, or optimizer.
 """
 
 from __future__ import annotations
@@ -21,39 +17,98 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import yaml
 
-from alphahebe.experiments import load_spec, merge_cli, run_baseline
-from alphahebe.experiments.config import ALGORITHMS, read_yaml
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from alphahebe.experiments.dispatch import run_plan  # noqa: E402
+from alphahebe.experiments.unified import (  # noqa: E402
+    CapabilityBlocked,
+    UnifiedSpecificationError,
+    compile_config,
+    write_plan,
+)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--harness", choices=("pi", "deepseek_harness"))
-    parser.add_argument("--model")
-    parser.add_argument("--algorithm", choices=ALGORITHMS)
-    parser.add_argument("--benchmark", choices=("hle_verified", "ale_bench", "evox_problems"))
-    parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--resume", action="store_true")
-    args = parser.parse_args()
-    config = read_yaml(args.config)
-    overrides = {key: getattr(args, key) for key in ("harness", "model", "algorithm", "benchmark")}
-    spec = load_spec(merge_cli(config, overrides), base_dir=args.config.resolve().parent)
-    experiment = run_baseline(spec, args.output, resume=args.resume)
-    print(json.dumps(experiment["result"], indent=2))
-    print(
-        json.dumps(
-            {
-                "spec_digest": experiment["spec_digest"],
-                "report": str(Path(args.output).resolve() / "experiment.json"),
-            },
-            indent=2,
-        )
+def _load(path: Path) -> dict[str, Any]:
+    try:
+        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise UnifiedSpecificationError(
+            f"cannot read configuration {path}: {exc}"
+        ) from exc
+    if not isinstance(value, dict):
+        raise UnifiedSpecificationError("configuration must be a YAML mapping")
+    return value
+
+
+def _overrides(values: list[str]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for item in values:
+        if "=" not in item:
+            raise UnifiedSpecificationError(f"--set requires PATH=VALUE, got {item!r}")
+        path, raw = item.split("=", 1)
+        try:
+            value = yaml.safe_load(raw)
+        except yaml.YAMLError as exc:
+            raise UnifiedSpecificationError(
+                f"invalid --set value {item!r}: {exc}"
+            ) from exc
+        result[path] = value
+    return result
+
+
+def _compile(args: argparse.Namespace):
+    config_path = Path(args.config).resolve()
+    raw = _load(config_path)
+    return compile_config(
+        raw, base_dir=config_path.parent, overrides=_overrides(args.set_values)
     )
-    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("validate", "run"):
+        command = sub.add_parser(name)
+        command.add_argument("--config", required=True, type=Path)
+        command.add_argument("--output", required=True, type=Path)
+        command.add_argument("--set", dest="set_values", action="append", default=[])
+        command.add_argument("--resume", action="store_true")
+    report = sub.add_parser("report")
+    report.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "report":
+            report_path = args.output.resolve() / "experiment.json"
+            if not report_path.is_file():
+                raise UnifiedSpecificationError(f"missing report: {report_path}")
+            print(
+                json.dumps(
+                    json.loads(report_path.read_text()), indent=2, sort_keys=True
+                )
+            )
+            return 0
+        plan = _compile(args)
+        if args.command == "validate":
+            path = write_plan(plan, args.output)
+            print(
+                json.dumps(
+                    {"status": "validated", "plan": str(path), "digest": plan.identity}
+                )
+            )
+            return 0
+        result = run_plan(plan, args.output, resume=args.resume)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    except (UnifiedSpecificationError, CapabilityBlocked) as exc:
+        print(f"baseline configuration error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
