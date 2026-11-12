@@ -1,15 +1,17 @@
 """Projection/authority unit fixtures; actual checkpoint loading has a separate smoke."""
 
 import hashlib
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana import model_evaluation
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.runs import RunRepository
+from alphahebe.runs import RepositoryError, RunRepository
+from alphahebe.runs.history import RunHistory
 
 
 @pytest.fixture
@@ -21,7 +23,7 @@ def evaluator_fixture(tmp_path, monkeypatch):
     checkpoint = ModelCheckpoint.capture(
         root, format="test", tokenizer_files=("tokenizer",), template_files=("template",)
     )
-    repository = RunRepository(tmp_path / "history")
+    repository = RunRepository(tmp_path / "history", protected_access_token="fixture-token")
     repository.create_run("run", {})
     attempt = repository.record_attempt(
         run_id="run", method_id="test", status="materialized", idempotency_key="base"
@@ -157,6 +159,75 @@ def test_training_execution_cannot_be_replayed_as_protected_evaluation(evaluator
     with pytest.raises(ValueError, match="original protected"):
         evaluator.replay(original.execution_id, idempotency_key="not-allowed")
     assert len(repository.list_executions("run")) == 1
+
+
+def _record_protected_evaluation(repository, version, evaluator):
+    collector = RepositoryEvidenceCollector(
+        evaluator,
+        repository,
+        run_id="run",
+        authority="promotion",
+        envelope=evaluator.public_identity,
+    )
+    collector.collect(version, "candidate")
+    return repository.get_execution(collector.execution_id_for("candidate"))
+
+
+@pytest.mark.parametrize("status", ["complete", "failed"])
+def test_model_replay_evidence_survives_reopen(evaluator_fixture, monkeypatch, status):
+    repository, version, evaluator = evaluator_fixture
+    original = _record_protected_evaluation(repository, version, evaluator)
+    run_material = evaluator.executor._run_material
+    calls = []
+
+    def rerun(*args, **kwargs):
+        calls.append(kwargs["candidate_id"])
+        evidence, result = run_material(*args, **kwargs)
+        return replace(
+            evidence,
+            status=status,
+            score=0.75 if status == "complete" else None,
+            error="constructed evaluation failure" if status == "failed" else None,
+        ), result
+
+    monkeypatch.setattr(evaluator.executor, "_run_material", rerun)
+    evidence = evaluator.replay(original.execution_id, idempotency_key="rerun")
+    reopened = RunRepository(repository.root, protected_access_token="fixture-token")
+    saved_original, replay = reopened.list_executions("run")
+    assert saved_original == original
+    assert replay.replay_of_execution_id == original.execution_id
+    assert replay.artifact_version_id == original.artifact_version_id
+    assert replay.status == status and replay.protected_evidence_ref is None
+    with pytest.raises(PermissionError):
+        reopened.load_execution_evidence(replay.execution_id, access_token="wrong")
+    saved = reopened.load_execution_evidence(replay.execution_id, access_token="fixture-token")
+    assert saved["execution_digest"] == evidence.execution_digest
+    assert saved["evaluator_digest"] == evidence.evaluator_digest
+    assert saved["artifact_digest"] == version.artifact_digest
+    assert saved["score"] == evidence.score and saved["error"] == evidence.error
+    assert [
+        row["score"]
+        for row in RunHistory(reopened).measurements("run", access_token="fixture-token")
+    ] == [1.0, evidence.score]
+    with pytest.raises(RepositoryError, match="replay already exists"):
+        evaluator.replay(original.execution_id, idempotency_key="rerun")
+    assert calls == ["candidate"]
+
+
+def test_model_replay_storage_failure_leaves_no_dangling_reference(evaluator_fixture, monkeypatch):
+    repository, version, evaluator = evaluator_fixture
+    original = _record_protected_evaluation(repository, version, evaluator)
+
+    def unavailable(*args, **kwargs):
+        raise OSError("constructed replay evidence storage failure")
+
+    monkeypatch.setattr(repository, "store_execution_evidence", unavailable)
+    with pytest.raises(OSError, match="replay evidence storage failure"):
+        evaluator.replay(original.execution_id, idempotency_key="rerun")
+    reopened = RunRepository(repository.root, protected_access_token="fixture-token")
+    _, replay = reopened.list_executions("run")
+    protected = reopened.get_protected_execution(replay.execution_id, access_token="fixture-token")
+    assert protected.status == "failed" and protected.protected_evidence_ref is None
 
 
 def test_model_evaluator_binds_the_configured_runtime(tmp_path):
