@@ -15,11 +15,10 @@ import tempfile
 from contextlib import nullcontext
 from pathlib import Path
 
-from native_harness import fixture_server, git, module_source
-
 from alphahebe._internal.json_file import write_json
 from alphahebe.integrations.diana.optimize import run
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
+from examples.integrations.native_harness import fixture_server, git, module_source
 
 GUIDANCE = "Write CANDIDATE_GOOD to marker.txt before solving the task using the shell."
 

@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +24,21 @@ from alphahebe.runs import RunRepository
 
 IMAGE = os.environ.get("ALPHADIANA_NATIVE_IMAGE")
 FAKE_IMAGE = "sha256:" + "a" * 64
+
+
+def test_methods_demo_loads_from_copied_examples(tmp_path):
+    examples = Path(__file__).resolve().parents[3] / "examples"
+    shutil.copytree(examples, tmp_path / "examples")
+    result = subprocess.run(
+        [sys.executable, "-m", "examples.text_opt_methods.methods_demo", "--help"],
+        cwd=tmp_path,
+        env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--method {gepa,meta_harness}" in result.stdout
 
 
 def envelope():
