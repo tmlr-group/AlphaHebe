@@ -137,7 +137,7 @@ class RunHistory:
     def measurements(
         self, run_id: str, *, scope: str | None = None, access_token=None
     ) -> list[dict]:
-        """Keep independent attempts and failures; missing evidence is never zero."""
+        """Keep every execution; only evaluation evidence contributes a score."""
         self.repository.get_run(run_id)
         result = []
         for execution in self.repository.list_executions(run_id):
@@ -154,7 +154,12 @@ class RunHistory:
                 "evaluator_digest": None,
                 "evidence_state": "unavailable",
             }
-            protected = execution.envelope.get("authority") == "promotion"
+            authority = execution.envelope.get("authority")
+            if authority == "training":
+                # A training receipt describes the job, not an evaluation measurement.
+                result.append(row)
+                continue
+            protected = authority == "promotion"
             if protected and access_token is None:
                 row["evidence_state"] = "protected"
                 result.append(row)
