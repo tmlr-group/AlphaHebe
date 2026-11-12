@@ -6,8 +6,9 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import tempfile
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
 from alphahebe.artifacts.version import ARTIFACT_VERSION_SCHEMA
 from alphahebe.runs._storage.blobs import BlobIntegrityError, ContentAddressedBlobStore
+from alphahebe.runs._storage.inspection import copy_stable_database
 from alphahebe.runs.jobs import (
     JOB_RECORD_SCHEMA,
     TERMINAL_JOB_STATES,
@@ -35,6 +37,29 @@ from alphahebe.runs.records import (
     RunRecord,
     TrialExecution,
 )
+
+_HISTORY_COLUMNS = {
+    "runs": "run_id, manifest_json, schema_version, sequence",
+    "lifecycle_events": "sequence, run_id, event_type, record_id, payload_json",
+    "proposal_attempts": (
+        "attempt_id, run_id, method_id, status, parent_ids_json, proposal_json, diagnostics_json, "
+        "rejection_reason, method_candidate_id, method_checkpoint_ref, schema_version, sequence"
+    ),
+    "artifact_versions": (
+        "version_id, run_id, attempt_id, parent_ids_json, artifact_ref, artifact_digest, "
+        "artifact_kind, provider, media_type, payload_schema_version, codec, codec_version, "
+        "metadata_json, mutation_json, schema_version, sequence"
+    ),
+    "trial_executions": (
+        "execution_id, run_id, version_id, status, envelope_json, replay_of_id, evidence_ref, "
+        "protected_evidence_ref, runtime_checkpoint_ref, trajectory_refs_json, cost_json, error, "
+        "reproduction_json, schema_version, sequence"
+    ),
+    "promotion_decisions": (
+        "decision_id, run_id, incumbent_execution_id, candidate_execution_id, "
+        "selected_version_id, outcome, reason, protected_evidence_ref, schema_version, sequence"
+    ),
+}
 
 
 class RepositoryError(RuntimeError):
@@ -108,15 +133,74 @@ class RunRepository:
         *,
         protected_access_token: str | None = None,
     ) -> None:
+        if protected_access_token is not None:
+            _require_text(protected_access_token, "protected_access_token")
+        self._configure_storage(root, read_only=False)
+        self._initialize(protected_access_token)
+
+    @classmethod
+    @contextmanager
+    def open_existing_protected(
+        cls, root: str | Path, *, access_token: str
+    ) -> Iterator[RunRepository]:
+        """Inspect one authorized ledger snapshot without updating its files."""
+        _require_text(access_token, "access_token")
+        repository = cls.__new__(cls)
+        repository._configure_storage(root, read_only=True)
+        with ExitStack() as resources:
+            workspace = Path(
+                resources.enter_context(tempfile.TemporaryDirectory(prefix="alphahebe-history-"))
+            )
+            try:
+                database = copy_stable_database(repository.database_path, workspace)
+                connection = resources.enter_context(
+                    closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True))
+                )
+                connection.row_factory = sqlite3.Row
+                metadata = dict(
+                    connection.execute(
+                        "SELECT key, value FROM repository_metadata "
+                        "WHERE key IN ('schema', 'protected_access_sha256')"
+                    ).fetchall()
+                )
+                _expect_schema(metadata.get("schema", ""), RUN_REPOSITORY_SCHEMA, "repository")
+                repository._bind_protected_access(
+                    metadata.get("protected_access_sha256"),
+                    hashlib.sha256(access_token.encode()).hexdigest(),
+                )
+                tables = {
+                    row["name"]
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    )
+                }
+                missing = _HISTORY_COLUMNS.keys() - tables
+                if missing:
+                    raise IntegrityError(
+                        f"run repository is missing history tables: {', '.join(sorted(missing))}"
+                    )
+                for table, columns in _HISTORY_COLUMNS.items():
+                    connection.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+            except PermissionError:
+                raise
+            except (OSError, sqlite3.Error) as exc:
+                raise RepositoryError(
+                    "protected evidence requires a stable, initialized run repository"
+                ) from exc
+            repository._read_connection = connection
+            try:
+                yield repository
+            finally:
+                repository._read_connection = None
+
+    def _configure_storage(self, root: str | Path, *, read_only: bool) -> None:
         self.root = Path(root).resolve()
         self.database_path = self.root / "run.sqlite3"
         self.blob_root = self.root / "blobs" / "sha256"
-        if protected_access_token is not None:
-            _require_text(protected_access_token, "protected_access_token")
+        self._read_only = read_only
+        self._read_connection: sqlite3.Connection | None = None
         self._protected_access_digest: bytes | None = None
-        self.root.mkdir(parents=True, exist_ok=True)
-        self._blobs = ContentAddressedBlobStore(self.blob_root)
-        self._initialize(protected_access_token)
+        self._blobs = ContentAddressedBlobStore(self.blob_root, create=not read_only)
 
     def create_run(
         self,
@@ -463,6 +547,7 @@ class RunRepository:
     ) -> ArtifactVersion:
         """Publish payload bytes before atomically making their version visible."""
 
+        self._require_writable()
         _require_text(idempotency_key, "idempotency_key")
         blob_digest = hashlib.sha256(payload.content).hexdigest()
         metadata_json = _canonical_json(dict(payload.metadata))
@@ -772,6 +857,7 @@ class RunRepository:
         Read access remains disabled unless the repository was created with a
         protected credential; writing does not silently enable protected reads.
         """
+        self._require_writable()
         execution = self.get_execution(execution_id)
         if execution.status != "pending":
             raise IdempotencyConflict("evidence may only be stored for a pending execution")
@@ -801,11 +887,11 @@ class RunRepository:
             self._authorize_protected_access(access_token)
             execution = self.get_protected_execution(execution_id, access_token=access_token)
             reference = execution.protected_evidence_ref
-            store = ContentAddressedBlobStore(self.root / "protected" / "sha256")
+            store = ContentAddressedBlobStore(self.root / "protected" / "sha256", create=False)
             prefix = "protected-evidence://sha256/"
         else:
             reference = execution.evidence_ref
-            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
+            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256", create=False)
             prefix = "evidence://sha256/"
         if not reference or not reference.startswith(prefix):
             raise IntegrityError("execution has no supported persisted evidence")
@@ -1234,6 +1320,15 @@ class RunRepository:
         ):
             raise PermissionError("protected evidence access denied")
 
+    def _bind_protected_access(self, stored_digest: str | None, supplied_digest: str) -> None:
+        if (
+            not isinstance(stored_digest, str)
+            or not stored_digest.isascii()
+            or not hmac.compare_digest(stored_digest, supplied_digest)
+        ):
+            raise PermissionError("protected evidence access denied")
+        self._protected_access_digest = bytes.fromhex(supplied_digest)
+
     def _initialize(self, protected_access_token: str | None) -> None:
         with self._connection() as connection:
             connection.executescript(
@@ -1359,15 +1454,8 @@ class RunRepository:
                 )
             else:
                 stored_digest = protected_row["value"]
-            if protected_access_token is not None:
-                if stored_digest == "disabled" or not hmac.compare_digest(
-                    stored_digest, supplied_digest or ""
-                ):
-                    raise PermissionError("protected evidence access denied")
-                try:
-                    self._protected_access_digest = bytes.fromhex(stored_digest)
-                except ValueError as exc:
-                    raise IntegrityError("protected access metadata is corrupt") from exc
+            if supplied_digest is not None:
+                self._bind_protected_access(stored_digest, supplied_digest)
             # Additive, versioned migration: existing run/artifact/history rows
             # remain byte-for-byte unchanged, and old readers ignore this table.
             connection.execute(
@@ -1388,19 +1476,29 @@ class RunRepository:
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
+        if self._read_only:
+            if self._read_connection is None:
+                raise RepositoryError("protected inspection is closed")
+            yield self._read_connection
+            return
         connection = sqlite3.connect(self.database_path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
-        connection.execute("PRAGMA busy_timeout = 30000")
         try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = FULL")
+            connection.execute("PRAGMA busy_timeout = 30000")
             yield connection
         finally:
             connection.close()
 
+    def _require_writable(self) -> None:
+        if self._read_only:
+            raise RepositoryError("run repository is open for inspection only")
+
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
+        self._require_writable()
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
