@@ -5,7 +5,7 @@ description: Implement, repair, refactor, or finish an existing change through i
 
 # Shared development guidance
 
-Read the complete [canonical SKILL.md](https://example.invalid/private-reference) at Core revision `5a7bf834463a7199ec4219a0bcae116c4c1101a6`, including its shared references. The pinned inventory is `.agents/core-skills.json`. Resolve that exact bundle locally or through GitHub; do not silently substitute another checkout or initialize scientific submodules just to load guidance.
+Read the complete Core file `.agents/skills/2-implement-and-deliver/SKILL.md` at the repository and revision recorded in [`core-skills.json`](../../core-skills.json). Follow [the pinned bundle guide](../../../SKILLS.md#resolve-the-pinned-core-bundle) to load it locally or through GitHub and resolve its references at the same revision.
 
 Apply the target repository's own instructions, templates, actual validation commands and existing task authority. This move does not adopt another repository's policy or authorize additional publication, messaging or runtime changes.
 
