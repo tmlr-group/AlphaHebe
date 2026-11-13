@@ -21,28 +21,42 @@ def save_lora_checkpoint(manager, local_path, global_step, max_ckpt_to_keep):
         model,
         options=StateDictOptions(full_state_dict=True, cpu_offload=True, ignore_frozen_params=True),
     )
+    error = None
     if manager.rank == 0:
-        if not trainable.issubset(state):
-            raise ValueError("FSDP2 checkpoint is missing trainable LoRA weights")
-        adapters = {name: state[name].detach().contiguous() for name in sorted(trainable)}
-        if any(
-            value.dtype != torch.float32 or not torch.isfinite(value).all()
-            for value in adapters.values()
-        ):
-            raise ValueError("FP32 Qwen checkpoint contains invalid adapter values")
-        from safetensors.torch import save_file
+        try:
+            _write_adapter_checkpoint(manager, local_path, state, trainable)
+            manager.register_checkpoint(local_path, max_ckpt_to_keep)
+            print(
+                f"QwenFP32Engine saved {len(trainable)} FP32 LoRA tensors at step {global_step}",
+                flush=True,
+            )
+        except Exception as exc:
+            error = exc
+    # Every rank must learn the outcome before entering a later collective.
+    failed = [error is not None]
+    torch.distributed.broadcast_object_list(failed, src=0)
+    if error is not None:
+        raise error
+    if failed[0]:
+        raise RuntimeError("Rank zero failed to save the FP32 LoRA checkpoint")
 
-        destination = Path(local_path) / "huggingface"
-        destination.mkdir(parents=True, exist_ok=True)
-        save_file(adapters, destination / "model.safetensors", metadata={"format": "pt"})
-        model.config.save_pretrained(destination)
-        if manager.processing_class is not None:
-            manager.processing_class.save_pretrained(destination)
-        manager._save_lora_train_meta(local_path, model)
-        print(
-            f"QwenFP32Engine saved {len(adapters)} FP32 LoRA tensors at step {global_step}",
-            flush=True,
-        )
-    torch.distributed.barrier()
-    if manager.rank == 0:
-        manager.register_checkpoint(local_path, max_ckpt_to_keep)
+
+def _write_adapter_checkpoint(manager, local_path, state, trainable):
+    if not trainable.issubset(state):
+        raise ValueError("FSDP2 checkpoint is missing trainable LoRA weights")
+    adapters = {name: state[name].detach().contiguous() for name in sorted(trainable)}
+    if any(
+        value.dtype != torch.float32 or not torch.isfinite(value).all()
+        for value in adapters.values()
+    ):
+        raise ValueError("FP32 Qwen checkpoint contains invalid adapter values")
+    from safetensors.torch import save_file
+
+    destination = Path(local_path) / "huggingface"
+    destination.mkdir(parents=True, exist_ok=True)
+    save_file(adapters, destination / "model.safetensors", metadata={"format": "pt"})
+    model = manager.model
+    model.config.save_pretrained(destination)
+    if manager.processing_class is not None:
+        manager.processing_class.save_pretrained(destination)
+    manager._save_lora_train_meta(local_path, model)
