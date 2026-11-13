@@ -140,7 +140,7 @@ def _evox_problems_split(search, promotion):
 
 
 OPTIMIZER_OPTION_FIELDS = {
-    "gepa": frozenset({"steps", "budget", "engine", "reflection", "diagnosis"}),
+    "gepa": frozenset({"steps", "budget", "engine", "reflection", "diagnosis", "feedback"}),
     "meta_harness": frozenset({"iterations", "objective", "proposer", "diagnosis"}),
     "aflow": frozenset(
         {
@@ -177,6 +177,8 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         raise ValueError("diagnosis is supported only for GEPA and Meta-Harness")
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
+    if config["optimizer"].get("feedback", "traces") not in ("traces", "score_only"):
+        raise ValueError("GEPA feedback must be traces or score_only")
     if config["method"] == "aflow":
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")
@@ -460,19 +462,22 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
 
         feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
+    score_only = options.get("feedback") == "score_only"
     if diagnosis is not None:
         from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
 
         diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
         journals.append(diagnosis_journal)
         feedback = DiagnosisFeedback(
-            feedback,
+            (lambda _: {}) if score_only else feedback,
             private / "diagnosis",
             diagnosis_journal,
             diagnosis[0],
             diagnosis[1],
             trace_provider=feedback.diagnostic_traces,
         )
+    elif score_only:
+        feedback = None
     if config["method"] == "gepa":
         from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 
