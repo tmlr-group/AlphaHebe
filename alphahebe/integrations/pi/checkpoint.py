@@ -16,6 +16,7 @@ def session_checkpoint(checkpoint: dict | None, binding: dict) -> dict:
             "binding": binding,
             "messages": [],
             "tool_receipts": [],
+            "provider_dispatches": 0,
             "phase": "running",
         }
     if not isinstance(checkpoint, dict):
@@ -35,6 +36,16 @@ def session_checkpoint(checkpoint: dict | None, binding: dict) -> dict:
         raise ValueError("Malformed Pi checkpoint messages or tool receipts")
     if state.get("phase") not in {"running", "completed"}:
         raise ValueError("Malformed Pi checkpoint phase")
+    dispatches = state.get("provider_dispatches")
+    if dispatches is None:
+        if binding["identity"].get("max_model_calls") is not None and state["messages"]:
+            raise ValueError("Bounded Pi checkpoint lacks a durable provider dispatch count")
+        state["provider_dispatches"] = 0
+    elif type(dispatches) is not int or dispatches < 0:
+        raise ValueError("Malformed Pi provider dispatch count")
+    limit = binding["identity"].get("max_model_calls")
+    if limit is not None and state["provider_dispatches"] > limit:
+        raise ValueError("Pi checkpoint exceeds its model-call budget")
     if any(
         not isinstance(m, dict) or m.get("role") not in {"user", "assistant", "toolResult"}
         for m in state["messages"]
@@ -149,6 +160,12 @@ def session_checkpoint(checkpoint: dict | None, binding: dict) -> dict:
             ):
                 raise ValueError("Malformed Pi native compaction entry")
             entry_ids.add(entry["id"])
+    completed_turns = sum(
+        message["role"] == "assistant" and message.get("stopReason") not in {"error", "aborted"}
+        for message in state["messages"]
+    )
+    if dispatches is not None and state["provider_dispatches"] < completed_turns:
+        raise ValueError("Pi dispatch count is smaller than completed model turns")
     if state["phase"] == "completed":
         result = state.get("result")
         if (

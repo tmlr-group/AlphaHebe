@@ -14,7 +14,11 @@ from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
-from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRequest
+from alphahebe.text_opt_methods.meta_harness.contracts import (
+    CodeProposal,
+    ProposalRejected,
+    ProposalRequest,
+)
 
 _INSTRUCTIONS = """Propose one basic Meta-Harness source change using only the supplied
 training observations, evaluated population and frontier. Inspect both successes
@@ -64,6 +68,51 @@ def parse_proposal(text: str, request: ProposalRequest) -> dict:
     if not isinstance(value["rationale"], str) or not value["rationale"].strip():
         raise ValueError("Proposal rationale must be nonempty text")
     return value
+
+
+def check_proposal_source(
+    files: dict[str, str], session: Path, node: Path, deadline: float | None = None
+) -> list[dict]:
+    source = session / "source"
+    source.mkdir()
+    helper = session / "check.mjs"
+    helper.write_text(NATIVE_SYNTAX_CHECK)
+    for name, content in files.items():
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    checks = []
+    for name in files:
+        if PurePosixPath(name).suffix not in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
+            raise ValueError("Structured source checks require JavaScript or TypeScript")
+        # The fixed helper parses source without linking imports or evaluating it.
+        command = [
+            str(node),
+            "--experimental-vm-modules",
+            str(helper),
+            str(source / name),
+        ]
+        remaining = deadline - time.monotonic() if deadline is not None else None
+        if remaining is not None and remaining <= 0:
+            raise TimeoutError("Proposer deadline expired before source checks")
+        result = subprocess.run(
+            command, env={"LANG": "C.UTF-8"}, capture_output=True, text=True, timeout=remaining
+        )
+        check = {
+            "file": name,
+            "digest": digest(files[name]),
+            "returncode": result.returncode,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "scope": "syntax-only",
+        }
+        checks.append(check)
+        write_json(session / "checks.json", checks)
+        if result.returncode:
+            if result.returncode != 1:
+                raise RuntimeError("Source checker failed outside candidate syntax validation")
+            raise ProposalRejected("syntax", {"session": str(session)})
+    return checks
 
 
 class StructuredChatCodeProposer:
@@ -148,44 +197,10 @@ class StructuredChatCodeProposer:
             self.identity["reasoning_effort"] = reasoning_effort
 
     def _check(self, files: dict[str, str], session: Path, deadline: float) -> list[dict]:
-        source = session / "source"
-        source.mkdir()
-        helper = session / "check.mjs"
-        helper.write_text(NATIVE_SYNTAX_CHECK)
-        for name, content in files.items():
-            path = source / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-        checks = []
-        for name in files:
-            if PurePosixPath(name).suffix not in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
-                raise ValueError("Structured source checks require JavaScript or TypeScript")
-            # The fixed helper parses source without linking imports or evaluating it.
-            command = [
-                str(self.node),
-                "--experimental-vm-modules",
-                str(helper),
-                str(source / name),
-            ]
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("Proposer deadline expired before source checks")
-            result = subprocess.run(
-                command, env={"LANG": "C.UTF-8"}, capture_output=True, text=True, timeout=remaining
-            )
-            check = {
-                "file": name,
-                "digest": digest(files[name]),
-                "returncode": result.returncode,
-                "stdout": result.stdout,
-                "stderr": result.stderr,
-                "scope": "syntax-only",
-            }
-            checks.append(check)
-            write_json(session / "checks.json", checks)
-            if result.returncode:
-                raise ValueError("Candidate syntax check failed; see private checks.json")
-        return checks
+        try:
+            return check_proposal_source(files, session, self.node, deadline)
+        except ProposalRejected as exc:
+            raise ValueError("Candidate syntax check failed; see private checks.json") from exc
 
     def propose(self, request: ProposalRequest) -> CodeProposal:
         session = self.workspace / f"iteration-{request.iteration:06d}"

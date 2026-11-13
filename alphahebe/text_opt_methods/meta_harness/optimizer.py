@@ -16,7 +16,11 @@ from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRequest
+from alphahebe.text_opt_methods.meta_harness.contracts import (
+    CodeProposal,
+    ProposalRejected,
+    ProposalRequest,
+)
 
 
 class MetaHarnessOptimizer:
@@ -92,16 +96,34 @@ class MetaHarnessOptimizer:
                 tuple(copy.deepcopy(observations)),
                 {"per_task": copy.deepcopy(frontier), "best": best},
             )
+
+            # Persist a rejected attempt so resume does not repeat paid work.
+            def propose(request=request):
+                try:
+                    return asdict(self.proposer.propose(request))
+                except ProposalRejected as exc:
+                    return {"proposal_failure": {"kind": exc.kind, "interaction": exc.interaction}}
+
             raw = (
                 self.journal.call(
                     {"kind": "proposal", "input": asdict(request)},
-                    lambda request=request: asdict(self.proposer.propose(request)),
+                    propose,
                 )
                 if self.journal
-                else asdict(self.proposer.propose(request))
+                else propose()
             )
-            proposal = CodeProposal(**raw)
             name = f"iteration-{iteration:06d}"
+            if set(raw) == {"proposal_failure"}:
+                observations.append(
+                    {
+                        "candidate": name,
+                        "parent": None,
+                        "status": "proposal_failed",
+                        "feedback": raw["proposal_failure"],
+                    }
+                )
+                continue
+            proposal = CodeProposal(**raw)
             try:
                 if not isinstance(proposal.parent, str) or proposal.parent not in candidates:
                     raise CandidateValidationError("Proposer referenced an unknown parent")

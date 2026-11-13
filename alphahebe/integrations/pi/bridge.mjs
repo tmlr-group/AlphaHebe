@@ -21,7 +21,7 @@ input.on("line", (line) => {
       return;
     }
     const waiting = pending.get(message.id);
-    if (message.type !== "tool_result" || !waiting) throw new Error("Unexpected IPC response");
+    if (!waiting || message.type !== waiting.responseType) throw new Error("Unexpected IPC response");
     pending.delete(message.id);
     waiting.resolve(message.result);
   } catch {
@@ -35,6 +35,12 @@ input.on("close", () => {
 
 let session;
 let interrupted = false;
+let rejectionKind = null;
+const transientProviderError = (message) => {
+  const status = message.match(/^\s*(?:HTTP\s+)?([45]\d{2})(?::|\s|$)/i)?.[1];
+  return status ? Number(status) >= 500 || ["408", "429"].includes(status)
+    : /timed?\s*out|timeout|connection error|fetch failed|socket hang up/i.test(message);
+};
 try {
   const config = await initialized;
   const {
@@ -89,7 +95,7 @@ try {
       } } : {}),
       execute: async (id, args) => {
         const result = await new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
+          pending.set(id, { resolve, reject, responseType: "tool_result" });
           emit({ type: "tool_call", id, name: tool.name, arguments: args });
         });
         // Only an acknowledged controller operation counts, never assistant text
@@ -126,9 +132,12 @@ try {
     sessionManager,
     settingsManager: SettingsManager.inMemory({
       compaction: { enabled: config.auto_compaction === true,
-        keepRecentTokens: config.compaction_keep_recent_tokens },
+        keepRecentTokens: config.compaction_keep_recent_tokens,
+        ...(config.compaction_reserve_tokens != null ? { reserveTokens: config.compaction_reserve_tokens } : {}) },
       httpIdleTimeoutMs: config.request_timeout_ms,
-      retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: config.request_timeout_ms } },
+      retry: { enabled: (config.max_transient_retries ?? 0) > 0,
+        maxRetries: config.max_transient_retries ?? 0, baseDelayMs: 1000,
+        provider: { maxRetries: 0, timeoutMs: config.request_timeout_ms } },
       transport: "sse",
     }),
   }));
@@ -158,6 +167,15 @@ try {
   };
   // Check the provider's serialized payload, not the IPC envelope or a token estimate.
   const stream = session.agent.streamFunction;
+  let compacting = false;
+  let modelCalls = config.model_calls_used ?? 0;
+  const checkCallBudget = () => {
+    if ([config.max_model_calls, config.model_call_limit].some(
+      (limit) => limit != null && modelCalls >= limit)) {
+      rejectionKind = "call_limit";
+      throw new Error("AlphaHebe model-call budget exhausted");
+    }
+  };
   // Only these typed request fields are caller-configurable. Do not expose a
   // generic request-body dictionary that could replace model/input/tool authority.
   const sampling = {};
@@ -165,11 +183,21 @@ try {
   if (config.generation_seed != null) sampling.seed = config.generation_seed;
   session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
     ...options,
+    ...(config.request_timeout_ms === 0 ? {
+      // Node OpenAI treats timeout=0 as immediate, unlike Pi's idle setting.
+      // Separate caller cancellation from the SDK-created deadline signal.
+      // The isolated child still exits on explicit abort or parent teardown.
+      fetch: (url, init) => (options?.fetch ?? globalThis.fetch)(url, {
+        ...init, signal: options?.signal,
+      }),
+    } : {}),
     ...(config.temperature != null ? { temperature: config.temperature } : {}),
     ...(Object.keys(sampling).length ? {
       samplingParams: { ...options?.samplingParams, ...sampling },
     } : {}),
     onPayload: async (payload, selectedModel) => {
+      rejectionKind = null;
+      checkCallBudget();
       const replacement = await options?.onPayload?.(payload, selectedModel);
       const effective = replacement ?? payload;
       // Verify actual serialization rather than claiming that an accepted local
@@ -184,6 +212,50 @@ try {
       // The pinned Codex streamSimple drops "off" instead of sending "none".
       // Set the actual payload so the declared experiment policy is honoured.
       applyCodexThinking(config, selectedModel, effective);
+      if (config.thinking_token_budget != null || config.thinking_format === "chat-template") {
+        if (config.thinking_token_budget != null) effective.thinking_token_budget = config.thinking_token_budget;
+        effective.chat_template_kwargs = {
+          enable_thinking: config.thinking_level !== "off", preserve_thinking: true,
+          reasoning_effort: config.thinking_level,
+        };
+        delete effective.reasoning_effort;
+      }
+      if (config.verify_context_tokens) {
+        const body = { model: selectedModel.id, messages: effective.messages,
+          add_generation_prompt: true };
+        for (const key of ["tools", "tool_choice", "chat_template_kwargs", "thinking_token_budget", "reasoning_effort"]) {
+          if (effective[key] != null) body[key] = effective[key];
+        }
+        const signals = [options?.signal,
+          config.request_timeout_ms ? AbortSignal.timeout(config.request_timeout_ms) : null].filter(Boolean);
+        const counted = await fetch(new URL("/tokenize", config.base_url), {
+          method: "POST", headers: { "Content-Type": "application/json",
+            Authorization: `Bearer ${process.env.HEBE_PI_API_KEY}` },
+          body: JSON.stringify(body), ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
+        });
+        if (!counted.ok) throw new Error(`Context tokenization failed (HTTP ${counted.status})`);
+        const { count, max_model_len: capacity } = await counted.json();
+        if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid provider token count");
+        const field = effective.max_tokens != null ? "max_tokens" : "max_completion_tokens";
+        if (config.output_budget === "remaining_context") {
+          if (!Number.isSafeInteger(capacity) || capacity < config.context_window || count >= config.context_window) {
+            throw new Error("Insufficient serving context capacity");
+          }
+          const remaining = config.context_window - count;
+          effective[field] = compacting
+            ? Math.min(effective[field], remaining) : remaining;
+        }
+        const output = effective[field];
+        if (!Number.isSafeInteger(output) || output <= 0 || output > config.max_tokens) {
+          throw new Error("Pi did not serialize a bounded output cap");
+        }
+        emit({ type: "context_tokens", input: count, output_cap: output, window: config.context_window });
+        if (count + output > config.context_window) {
+          rejectionKind = "context_limit";
+          throw new Error("maximum context length exceeded: AlphaHebe token budget");
+        }
+        rejectionKind = null;
+      }
       const bytes = Buffer.byteLength(JSON.stringify(effective), "utf8");
       emit({ type: "request_size", bytes, limit: config.max_request_bytes ?? null });
       snapshot();
@@ -192,23 +264,45 @@ try {
         // This guard runs before transport; unrelated provider errors are not retried.
         throw new Error("maximum context length exceeded: AlphaHebe request byte budget");
       }
+      // Async request preparation can yield to another SDK request. Reserve
+      // synchronously only after checking the now-current total again.
+      checkCallBudget();
+      modelCalls += 1;
+      // The parent durably reserves this call before transport can begin. A
+      // crash may consume a reservation, but cannot create an uncounted retry.
+      const id = `__hebe_dispatch_${modelCalls}`;
+      const recorded = new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject, responseType: "model_dispatch_ack" });
+      });
+      emit({ type: "model_dispatch", id, call: modelCalls,
+        output_cap: effective.max_tokens ?? effective.max_completion_tokens,
+        compaction: !effective.tools?.length });
+      if ((await recorded)?.recorded !== true) throw new Error("Provider dispatch was not reserved");
       return effective;
     },
   });
   let completedAssistantTurns = 0;
+  let lastProviderFailure = null;
   session.subscribe((event) => {
+    if (event.type === "auto_compaction_start") compacting = true;
+    if (["auto_compaction_end", "compaction_end"].includes(event.type)) compacting = false;
     if (event.type === "message_end" && event.message?.role === "toolResult" &&
         event.message.isError === true) failedToolCall = true;
     if (event.type === "message_end" && event.message?.role === "assistant" &&
         !["error", "aborted", "length"].includes(event.message.stopReason)) {
       completedAssistantTurns += 1;
+      lastProviderFailure = null;
+    }
+    if (event.type === "message_end" && event.message?.role === "assistant" &&
+        event.message.stopReason === "error" && rejectionKind == null) {
+      lastProviderFailure = { call: modelCalls, message: event.message.errorMessage || "" };
     }
     // Finalized messages capture reasoning, usage, tool arguments and failures.
     // Skip token deltas: they duplicate content and can grow without bound.
     if (["message_end", "agent_start", "agent_end", "auto_retry_start", "auto_retry_end"].includes(event.type)) {
       emit({ type: "pi_event", event });
     }
-    if (["compaction_end", "auto_compaction_end"].includes(event.type)) {
+    if (["compaction_end", "auto_compaction_start", "auto_compaction_end"].includes(event.type)) {
       emit({ type: "pi_event", event });
       snapshot();
     }
@@ -243,7 +337,10 @@ try {
       }
     }
     const tail = session.messages.at(-1);
-    if (tail.role !== "assistant") {
+    if (config.follow_up) {
+      // Reconcile pending controller receipts before appending a user turn.
+      await session.prompt(config.follow_up, { expandPromptTemplates: false });
+    } else if (tail.role !== "assistant") {
       // The pinned SDK's public prompt() owns overflow recovery, but it has no
       // public resume API for an existing tool-result tail. Use its public
       // native compactor only after the continued agent has settled. Long runs
@@ -257,10 +354,12 @@ try {
         await session.agent.continue();
         const stopped = session.messages.at(-1);
         if (!config.auto_compaction || stopped?.stopReason !== "error" ||
-            stopped.errorMessage !== "maximum context length exceeded: AlphaHebe request byte budget" ||
+            !["maximum context length exceeded: AlphaHebe request byte budget",
+              "maximum context length exceeded: AlphaHebe token budget"].includes(stopped.errorMessage) ||
             recoveredAtTurns === completedAssistantTurns) break;
         recoveredAtTurns = completedAssistantTurns;
-        await session.compact();
+        compacting = true;
+        try { await session.compact(); } finally { compacting = false; }
         session.agent.state.messages = session.messages.filter((message) =>
           !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)));
         emit({ type: "context_recovery", source: "restored-turn-byte-guard",
@@ -287,14 +386,14 @@ try {
   if (!assistants.length) throw new Error("Pi produced no assistant message");
   const last = assistants.at(-1);
   if (["error", "aborted", "length"].includes(last.stopReason)) {
+    if (last.stopReason === "length") rejectionKind = "truncated";
     // The pinned SDK retains provider failures as text, not structured status.
     // Only recognizable transient request failures are eligible for recovery;
     // authentication, configuration and runtime validation failures stay fatal.
     const message = last.errorMessage || "";
-    const status = message.match(/^\s*(?:HTTP\s+)?([45]\d{2})(?::|\s|$)/i)?.[1];
-    interrupted = last.stopReason === "error" && (status
-      ? Number(status) >= 500 || ["408", "429"].includes(status)
-      : /timed?\s*out|timeout|connection error|fetch failed|socket hang up/i.test(message));
+    interrupted = last.stopReason === "error" && (transientProviderError(message) ||
+      rejectionKind === "call_limit" && lastProviderFailure?.call === modelCalls &&
+      transientProviderError(lastProviderFailure.message));
     throw new Error(last.errorMessage || `Pi stopped with ${last.stopReason}`);
   }
   if (config.require_tool_call && customTools.length && completedToolCalls === 0) {
@@ -312,7 +411,11 @@ try {
     },
   });
 } catch (error) {
-  emit({ type: "error", message: error instanceof Error ? error.message : String(error), interrupted });
+  emit({ type: "error", message: error instanceof Error ? error.message : String(error), interrupted,
+    // A denied native retry must not disguise its preceding real service
+    // failure as an ordinary missing candidate. The call still stays consumed.
+    rejection_kind: interrupted && rejectionKind === "call_limit" ? null : rejectionKind,
+    call_budget_exhausted: rejectionKind === "call_limit" });
   process.exitCode = 1;
 } finally {
   session?.dispose();
