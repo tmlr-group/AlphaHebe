@@ -12,6 +12,7 @@ IMPROVEMENT_SERVICE_API_VERSION = 1
 _OPERATIONS = {
     "run_off_policy": ("alphahebe.backends.verl.off_policy", "main_entry"),
     "run_hf_training": ("alphahebe.backends.verl.hf_training", "run_hf_training"),
+    "run_apple_metal_sft": ("alphahebe.backends.huggingface.sft", "run_request"),
     "run_native_training": ("alphahebe.integrations.apollo.training", "run_native_training"),
     "run_pretraining": ("alphahebe.backends.megatron.main_pretrain", "main_entry"),
     "prepare_reference_cache": (
