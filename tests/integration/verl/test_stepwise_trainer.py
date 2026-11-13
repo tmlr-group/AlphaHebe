@@ -57,6 +57,7 @@ def test_real_token_rows_keep_native_grpo_math_and_update_publication_order(
             },
         }
     )
+    trainer._codapo = None
     trainer.total_training_steps = 1
     trainer.use_reference_policy = trainer.use_critic = False
     trainer.rollout_publication = RolloutPublication("fixture-model", "fixture-tokenizer")

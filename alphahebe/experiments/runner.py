@@ -491,6 +491,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         lora=training.lora,
         max_rollout_logprob_error=training.max_rollout_logprob_error,
         replay_rollout_routes=training.replay_rollout_routes,
+        codapo=training.codapo,
     )
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     repository = _new_repository(output)
@@ -517,7 +518,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         output / "jobs",
         training_envelope,
         gpu=training.gpu,
-        harness=None if algorithm == "grpo" and harness.name == "hebe_local_model" else harness,
+        harness=None if algorithm != "sft" and harness.name == "hebe_local_model" else harness,
         timeout_seconds=training.timeout_seconds,
         library_path=training.library_path,
         allocator_strategy=training.allocator_strategy,

@@ -522,7 +522,7 @@ def test_non_model_arms_reject_training_sections(algorithm, tmp_path) -> None:
         (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
         config["harness"]["source"] = {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}
         config["algorithm"]["optimizer"] = {"objective": "Improve."}
-    with pytest.raises(SpecificationError, match="training applies to sft and grpo only"):
+    with pytest.raises(SpecificationError, match="training applies to sft, grpo and codapo"):
         load_spec(config)
 
 
@@ -1235,4 +1235,20 @@ def test_process_spec_rejects_a_second_container_authority():
     config = json.loads(json.dumps(ALE_NONE))
     config["harness"]["config"]["runtime"] = "process"
     with pytest.raises(SpecificationError, match="process runtime excludes"):
+        load_spec(config)
+
+
+def test_codapo_arm_binds_explicit_options_and_paired_budget(checkpoint):
+    config = ale_model_arm("codapo", checkpoint, codapo={"percentile": 0.5, "repeat_count": 2})
+    assert load_spec(config).resolved()["training"]["codapo"] == {
+        "percentile": 0.5,
+        "repeat_count": 2,
+        "weight_offset": 0.1,
+    }
+    config["training"]["total_steps"] = 3
+    with pytest.raises(SpecificationError, match="even total_steps"):
+        load_spec(config)
+    del config["training"]["codapo"]
+    config["training"]["total_steps"] = 2
+    with pytest.raises(SpecificationError, match="requires training.codapo"):
         load_spec(config)

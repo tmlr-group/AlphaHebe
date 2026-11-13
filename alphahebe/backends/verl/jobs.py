@@ -99,7 +99,7 @@ class VerlTrainingBackend:
                     "RewardFlow tool training requires a Diana state-transition adapter"
                 )
         if (
-            request.algorithm in {"grpo", "opd"}
+            request.algorithm in {"grpo", "codapo", "opd"}
             and self.harness is not None
             and (
                 self.harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"}
@@ -174,14 +174,14 @@ class VerlTrainingBackend:
                         )
 
                         for lease in (output / "native" / "sampling").glob(
-                            "step-*/native-execution.json"
+                            "step-*/**/native-execution.json"
                         ):
                             cleanup_execution(lease.parent)
                     elif self.harness.name == "hebe_opencode":
                         from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                         for lease in (output / "native" / "sampling").glob(
-                            "step-*/opencode-worker.json"
+                            "step-*/**/opencode-worker.json"
                         ):
                             cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"

@@ -52,15 +52,24 @@ class StepwisePPOTrainer(RayPPOTrainer):
     def __init__(self, *args, traj_collector, **kwargs):
         self.traj_collector = traj_collector
         super().__init__(*args, **kwargs)
+        self._codapo = None
+        if self.config.algorithm.adv_estimator == "codapo":
+            from alphahebe.backends.verl.codapo import CoDaPOLearning, DuplicateBatchDataLoader
+            from alphahebe.model_opt_methods.codapo import CoDaPOConfig
+
+            self._codapo = CoDaPOLearning(CoDaPOConfig(**self.config.alphahebe.codapo))
+            self.train_dataloader = DuplicateBatchDataLoader(self.train_dataloader)
+            # The public step budget already counts both actor updates. The base
+            # constructor sets the native optimizer schedule from that budget.
 
     # ---------------------------------------------------------------- algo hooks
-    # Algorithm subclasses extend the native update loop at these seams
-    # without forking the parity-critical fit() loop. Base defaults = vanilla GRPO:
-    # _before_rollout is a pass-through, _compute_advantage is a byte-identical call
-    # to verl's native compute_advantage. Subclasses override only these hooks.
-    def _before_rollout(self, batch: DataProto, batch_idx: int) -> DataProto:
+    # Algorithm hooks share the native update loop. GRPO passes through the
+    # rollout batch and delegates advantage computation directly to verl.
+    def _before_rollout(self, batch: DataProto, batch_idx: int, metrics: dict) -> DataProto:
         """Transform the PRE-rollout batch (default: identity). batch_idx is the raw
         dataloader-yield counter (0-based, persists across epochs)."""
+        if self._codapo is not None:
+            return self._codapo.before_rollout(batch, batch_idx, metrics)
         return batch
 
     def _compute_advantage(self, batch: DataProto, batch_idx: int, metrics: dict) -> DataProto:
@@ -69,6 +78,13 @@ class StepwisePPOTrainer(RayPPOTrainer):
         Runs after token_level_scores and optional KL shaping are set in fit(). `metrics` is
         passed so algorithm hooks can emit selection/diagnostic metrics.
         """
+        if self._codapo is not None:
+            return self._codapo.compute_advantage(
+                batch,
+                batch_idx,
+                metrics,
+                normalize=self.config.algorithm.get("norm_adv_by_std_in_grpo", True),
+            )
         return compute_advantage(
             batch,
             adv_estimator=str(self.config.algorithm.adv_estimator),
@@ -143,7 +159,7 @@ class StepwisePPOTrainer(RayPPOTrainer):
 
                 # Algorithm hook: transform the PRE-rollout batch before
                 # rollout dispatch extracts the task fields. Default = identity.
-                batch = self._before_rollout(batch, cur_idx)
+                batch = self._before_rollout(batch, cur_idx, metrics)
 
                 gen_batch = self._get_rollout_batch(batch)
                 is_last_step = self.global_steps >= self.total_training_steps
