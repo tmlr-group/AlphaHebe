@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -125,5 +127,89 @@ def test_adapter_export_rejects_additional_trainable_base_weights(tmp_path):
         save_lora_checkpoint(SimpleNamespace(model=model), str(tmp_path), 1, None)
 
 
+def _cpu_export_worker(rank, directory, failure, rendezvous):
+    import torch.distributed as dist
+    from safetensors.torch import load_file
+
+    from alphahebe.backends.verl import lora_checkpoint
+
+    dist.init_process_group(
+        "gloo", init_method=rendezvous, rank=rank, world_size=2, timeout=timedelta(seconds=15)
+    )
+    try:
+        model = _AdapterModel()
+        adapters = {
+            name: weight.detach()
+            for name, weight in model.named_parameters()
+            if weight.requires_grad
+        }
+        lora_checkpoint.get_model_state_dict = lambda *args, **kwargs: adapters if rank == 0 else {}
+        registered = []
+
+        def save_metadata(local_path, model):
+            if failure == "metadata":
+                raise OSError("metadata write failed")
+
+        def register(local_path, max_ckpt_to_keep):
+            if failure == "registration":
+                raise OSError("registration failed")
+            registered.append(local_path)
+
+        manager = SimpleNamespace(
+            rank=rank,
+            model=model,
+            processing_class=None,
+            _save_lora_train_meta=save_metadata,
+            register_checkpoint=register,
+        )
+        if failure == "none":
+            lora_checkpoint.save_lora_checkpoint(manager, directory, 1, None)
+            saved = load_file(str(Path(directory) / "huggingface/model.safetensors"))
+            assert saved.keys() == adapters.keys()
+            assert registered == ([directory] if rank == 0 else [])
+        elif rank == 0:
+            message = {
+                "metadata": "metadata write failed",
+                "registration": "registration failed",
+            }[failure]
+            with pytest.raises(OSError, match=message):
+                lora_checkpoint.save_lora_checkpoint(manager, directory, 1, None)
+            assert not registered
+        else:
+            with pytest.raises(RuntimeError, match="Rank zero failed to save"):
+                lora_checkpoint.save_lora_checkpoint(manager, directory, 1, None)
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.skipif(not torch.distributed.is_gloo_available(), reason="requires CPU Gloo")
+@pytest.mark.parametrize("failure", ["none", "metadata", "registration"])
+def test_lora_export_shares_rank_zero_outcome_with_cpu_peers(tmp_path, failure):
+    def run_rank(rank):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                str(rank),
+                str(tmp_path / "checkpoint"),
+                failure,
+                (tmp_path / "rendezvous").as_uri(),
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=35,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(run_rank, range(2)))
+    assert all(result.returncode == 0 for result in results), "\n".join(
+        result.stdout + result.stderr for result in results
+    )
+
+
 if __name__ == "__main__":
-    _save_worker(int(os.environ["RANK"]), sys.argv[1], "env://")
+    if len(sys.argv) == 5:
+        _cpu_export_worker(int(sys.argv[1]), *sys.argv[2:])
+    else:
+        _save_worker(int(os.environ["RANK"]), sys.argv[1], "env://")
