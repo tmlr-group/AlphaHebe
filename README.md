@@ -48,6 +48,22 @@ This fixture is not real adaptive optimization. See the [example map](examples/R
 for independent basics, method recipes, workflows and optional integrations.
 [Baseline presets](configs/baselines) remain the experiment configuration authority.
 
+### Apple Silicon SFT
+
+The optional `apple-metal-sft` profile runs text-only, single-device SFT on
+PyTorch MPS. `alphahebe.improvement_service.api.run_apple_metal_sft` accepts a
+hash-bound `SFTDataset` and a verified local Hugging Face safetensors checkpoint.
+The profile supports unsharded checkpoints up to 50 million tensor elements,
+training batches up to 16 MiB, and optional `[rank, alpha]` LoRA with rank up to
+64. It publishes a full safetensors checkpoint and a JSON receipt in a new
+output directory. The pinned Torch build requires Python 3.11 or newer. This
+profile was verified on Python 3.13.
+
+With the profile and compatible Core, Apollo and Diana wheels installed, run
+the [offline acceptance example](examples/model_opt_methods/verify_apple_metal_sft.py)
+to generate a tiny model locally, train it, load both checkpoints through Core
+for Apollo execution, and score the saved answers with Diana.
+
 ## Development and acceptance
 
 Tests live in `tests/unit`, `tests/contracts` and `tests/integration`, with shared
