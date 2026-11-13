@@ -17,8 +17,11 @@ A directory name does not authorize different wheel bytes. This combination's
 Mac qualification does not establish Linux/NVIDIA, container, live model,
 native training or deferred acceptance results.
 
-The core, Pi and optional-method jobs select `alphacore,alphacore-cli`. The Diana
-integration job additionally selects `alphadiana`. Each job installs and tests
+CI uses `artifacts/ci-combination.json` and `artifacts/ci-registry.json` for the
+`quality-20261112-hebe-ci` offline profile. The core, Pi and optional-method jobs
+select `alphacore,alphacore-cli`. The Diana integration job additionally selects
+the Diana wheel that matches the packaged trust anchor. The original artifact
+manifest and registry configuration remain the historical publication inputs. Each job installs and tests
 its own Hebe checkout or newly built Hebe wheel. Apollo and GUI remain blocked in
 these profiles; the Diana integration retains its installed-provider provenance
 check outside the source checkout. Diana's packaged pin and trusted file anchor
