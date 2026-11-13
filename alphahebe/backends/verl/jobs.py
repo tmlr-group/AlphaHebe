@@ -219,5 +219,7 @@ class VerlTrainingBackend:
             tuple(CheckpointFile(**item) for item in receipt["retained_files"]),
             cost=TrainingCost(**receipt.get("cost", {})),
         )
-        result.resolve(request)
+        # A worker receipt crosses the publication boundary. Authenticate the new
+        # weights here once before handing the version to runtime consumers.
+        result.verify(request)
         return result
