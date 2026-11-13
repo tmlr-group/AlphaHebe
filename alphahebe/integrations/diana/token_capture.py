@@ -11,6 +11,7 @@ import hashlib
 import json
 import secrets
 import threading
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
@@ -266,16 +267,39 @@ class TokenCaptureEndpoint:
                     except OSError:
                         pass  # Disconnected clients still leave capture poisoned.
 
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        try:
+            self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        except BaseException:
+            self.client.close()
+            raise
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._closed = False
 
     def __enter__(self):
-        self.thread.start()
+        if self._closed:
+            raise RuntimeError("capture endpoint is closed")
+        try:
+            self.thread.start()
+        except BaseException:
+            with suppress(Exception):
+                self.close()
+            raise
         return self
 
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self.thread.is_alive():
+                self.server.shutdown()
+                self.thread.join(timeout=5)
+        finally:
+            try:
+                self.server.server_close()
+            finally:
+                self.client.close()
+
     def __exit__(self, *args):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
-        self.client.close()
+        self.close()
