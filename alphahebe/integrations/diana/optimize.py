@@ -140,7 +140,7 @@ def _evox_problems_split(search, promotion):
 
 
 OPTIMIZER_OPTION_FIELDS = {
-    "gepa": frozenset({"steps", "budget", "engine", "reflection", "diagnosis"}),
+    "gepa": frozenset({"steps", "budget", "engine", "reflection", "diagnosis", "feedback"}),
     "meta_harness": frozenset({"iterations", "objective", "proposer", "diagnosis"}),
     "aflow": frozenset(
         {
@@ -177,6 +177,8 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         raise ValueError("diagnosis is supported only for GEPA and Meta-Harness")
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
+    if config["optimizer"].get("feedback", "traces") not in ("traces", "score_only"):
+        raise ValueError("GEPA feedback must be traces or score_only")
     if config["method"] == "aflow":
         if resume:
             raise ValueError("AFlow CLI resume is not supported; use a new linked run")
@@ -424,7 +426,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             )
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
-    feedback = TrainingFeedback(collectors[0], executors[0])
+    training_feedback = TrainingFeedback(collectors[0], executors[0])
+    feedback = None if options.get("feedback") == "score_only" else training_feedback
     search_config = envelopes[0].configuration
     if (
         config["method"] == "meta_harness"
@@ -441,12 +444,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
         journals.append(diagnosis_journal)
         feedback = DiagnosisFeedback(
-            feedback,
+            feedback if feedback is not None else lambda _: {},
             private / "diagnosis",
             diagnosis_journal,
             diagnosis[0],
             diagnosis[1],
-            trace_provider=feedback.diagnostic_traces,
+            trace_provider=training_feedback.diagnostic_traces,
         )
     if config["method"] == "gepa":
         from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
