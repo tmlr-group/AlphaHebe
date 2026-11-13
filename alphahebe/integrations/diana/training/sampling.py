@@ -25,7 +25,12 @@ def sample_with_diana(
     request,
     harness=None,
     replay_rollout_routes=False,
+    capture_rewardflow=False,
+    training_task_ids=None,
 ):
+    worker_options = (
+        {"training_task_ids": training_task_ids} if training_task_ids is not None else {}
+    )
     # Load benchmark/scorer plugins before registering the bound harness. The Ray
     # caller uses max_calls=1, so this registry cannot leak into a different round.
     for module in request["imports"]:
@@ -43,9 +48,31 @@ def sample_with_diana(
                 harness,
                 replay_rollout_routes,
             )
-            return run_request(request)
+            return run_request(request, **worker_options)
         if harness.name != "hebe_opencode":
-            raise ValueError("unsupported live-token training harness")
+            if not capture_rewardflow:
+                raise ValueError("unsupported live-token training harness")
+            plugin = AgentRegistry.get(harness.name)
+            bind = getattr(plugin, "bind_live_rewardflow", None)
+            if not callable(bind):
+                raise ValueError("Diana plugin lacks the live RewardFlow capture contract")
+            bound = bind(
+                client=client,
+                tokenizer=tokenizer,
+                plan=plan,
+                prompt_length=prompt_length,
+                publication=publication,
+                config=dict(harness.config),
+            )
+            if (
+                not isinstance(bound, type)
+                or not issubclass(bound, Agent)
+                or bound.name != "hebe_training_client"
+                or bound.version != "1"
+            ):
+                raise TypeError("live RewardFlow binding must return the bound Diana Agent class")
+            AgentRegistry.register(bound.name, bound)
+            return run_request(request, **worker_options)
 
         from alphahebe.integrations.diana.opencode_worker import record_worker
         from alphahebe.integrations.diana.training.rollout import register_live_opencode
@@ -60,7 +87,7 @@ def sample_with_diana(
             harness,
             Path(request["output_dir"]).parent,
         )
-        return run_request(request)
+        return run_request(request, **worker_options)
 
     class BoundTokenHarness(Agent):
         name = "hebe_training_client"
@@ -121,12 +148,18 @@ def sample_with_diana(
                 tuple(native.log_probs),
             )
             answer = tokenizer.decode(turn.response_token_ids, skip_special_tokens=True)
+            rewardflow = {}
+            if capture_rewardflow:
+                from alphahebe.integrations.diana.training.rewardflow import identity_capture
+
+                rewardflow["hebe_rewardflow"] = identity_capture(turn, answer)
             return AgentResponse(
                 answer=answer,
                 raw_output=answer,
                 request_messages=messages,
                 token_usage={"prompt_tokens": len(ids), "completion_tokens": len(native.token_ids)},
                 metadata={
+                    **rewardflow,
                     "hebe_training": {
                         "tokens_native": True,
                         "trajectory_complete": True,
@@ -138,12 +171,12 @@ def sample_with_diana(
                         "sampling_plan": asdict(plan),
                         "turns": [asdict(turn)],
                         "policy_publication": publication,
-                    }
+                    },
                 },
             )
 
     AgentRegistry.register(BoundTokenHarness.name, BoundTokenHarness)
-    return run_request(request)
+    return run_request(request, **worker_options)
 
 
 def _register_live_native(

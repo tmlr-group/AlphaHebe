@@ -25,14 +25,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from alphahebe.experiments import load_spec, merge_cli, run_baseline
-from alphahebe.experiments.config import read_yaml
+from alphahebe.experiments.config import ALGORITHMS, read_yaml
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--harness", choices=("pi", "deepseek_harness"))
     parser.add_argument("--model")
-    parser.add_argument("--algorithm", choices=("none", "sft", "grpo", "gepa", "meta_harness"))
+    parser.add_argument("--algorithm", choices=ALGORITHMS)
     parser.add_argument("--benchmark", choices=("hle_verified", "ale_bench", "evox_problems"))
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
