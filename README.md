@@ -59,6 +59,12 @@ training batches up to 16 MiB, and optional `[rank, alpha]` LoRA with rank up to
 output directory. The pinned Torch build requires Python 3.11 or newer. This
 profile was verified on Python 3.13.
 
+A cancellation callback is checked before optimizer steps. On cancellation the
+owned output directory retains the original request and batch plus optimizer,
+model, and RNG state. Resume with the same request and `resume=True`. Keep the
+output directory under the control of the training caller. Recovery uses the
+most recent cooperative cancellation point.
+
 With the profile and compatible Core, Apollo and Diana wheels installed, run
 the [offline acceptance example](examples/model_opt_methods/verify_apple_metal_sft.py)
 to generate a tiny model locally, train it, load both checkpoints through Core

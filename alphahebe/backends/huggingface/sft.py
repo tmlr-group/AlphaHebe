@@ -5,13 +5,18 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import platform
 import shutil
-from dataclasses import asdict
+import stat
+import tempfile
+from collections.abc import Callable
+from dataclasses import asdict, replace
 from pathlib import Path
+from threading import Lock
 from types import SimpleNamespace
 
-from alphacore.storage import read_bytes
+from alphacore.storage import FileLease, read_bytes, sync_directory
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.model import ModelCheckpoint
@@ -21,10 +26,25 @@ from alphahebe.model_opt_methods.sft.selection import SFTDataset
 _MAX_MODEL_ELEMENTS = 50_000_000
 _MAX_BATCH_BYTES = 16 * 1024 * 1024
 _MAX_LORA_RANK = 64
+_MAX_STATE_BYTES = 1_200_000_000
+_TRAINING_LOCK = Lock()
 
 
-def run_request(request: dict) -> dict:
-    """Train on Apple Metal and publish one independently loadable checkpoint."""
+class MetalSFTCancelled(RuntimeError):
+    """Training stopped at a completed step and can resume from the saved state."""
+
+
+def run_request(
+    request: dict,
+    *,
+    resume: bool = False,
+    cancelled: Callable[[], bool] | None = None,
+) -> dict:
+    """Train on Apple Metal. Cooperative cancellation saves a resumable step."""
+    if type(resume) is not bool:
+        raise TypeError("resume must be boolean")
+    if cancelled is not None and not callable(cancelled):
+        raise TypeError("cancelled must be callable")
     expected = {
         "checkpoint",
         "batch_path",
@@ -52,7 +72,7 @@ def run_request(request: dict) -> dict:
     if lora is not None and (
         not isinstance(lora, list)
         or len(lora) != 2
-        or any(type(value) is not int or value < 1 for value in lora)
+        or any(type(value) is not int or not 1 <= value <= 2**31 - 1 for value in lora)
     ):
         raise ValueError("lora must be null or [rank, alpha] with positive integers")
     if lora is not None and lora[0] > _MAX_LORA_RANK:
@@ -72,9 +92,70 @@ def run_request(request: dict) -> dict:
     if dataset.source.plan.policy != checkpoint.policy:
         raise ValueError("SFT samples must match the bound base policy")
     output = Path(request["output_dir"])
-    if not output.is_absolute() or output.resolve().is_relative_to(baseline.resolve()):
+    if (
+        not output.is_absolute()
+        or output.is_symlink()
+        or output.resolve().is_relative_to(baseline.resolve())
+    ):
         raise ValueError("output_dir must be absolute and outside the baseline checkpoint")
 
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if not resume:
+        output.mkdir(mode=0o700, exist_ok=False)
+    with FileLease.acquire(output / ".training.lock"):
+        if resume:
+            saved_request = read_bytes(output, "request.json", limit=_MAX_BATCH_BYTES)
+            if digest(json.loads(saved_request)) != digest(request):
+                raise ValueError("resume request differs from the original run")
+            frozen_data = read_bytes(output, "authorized-batch.json", limit=_MAX_BATCH_BYTES)
+            if frozen_data != content:
+                raise ValueError("resume batch differs from the original run")
+            receipt = output / "result.json"
+            pending = output / ".pending-result.json"
+            candidate_dir = output / "checkpoint"
+            if receipt.is_file() or candidate_dir.exists() or candidate_dir.is_symlink():
+                source = receipt if receipt.is_file() else pending
+                result = json.loads(read_bytes(output, source.name, limit=_MAX_BATCH_BYTES))
+                candidate = ModelCheckpoint.from_dict(result["checkpoint"])
+                if (
+                    result["request_digest"] != digest(request)
+                    or Path(candidate.directory) != candidate_dir
+                ):
+                    raise ValueError("published result is bound to a different request")
+                candidate.verify()
+                if source == pending:
+                    os.replace(pending, receipt)
+                    sync_directory(output)
+                (output / "training-state.pt").unlink(missing_ok=True)
+                return result
+        with _TRAINING_LOCK:
+            return _train(request, checkpoint, baseline, content, output, resume, cancelled)
+
+
+def _save_progress(path, model, optimizer, losses, request_digest, torch):
+    state = {
+        "request_digest": request_digest,
+        "model": model.state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "losses": losses,
+        "cpu_rng": torch.get_rng_state(),
+        "mps_rng": torch.mps.get_rng_state(),
+    }
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".training-")
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            torch.save(state, stream)
+            if stream.tell() > _MAX_STATE_BYTES:
+                raise ValueError("training state exceeds the profile size limit")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        sync_directory(path.parent)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _train(request, checkpoint, baseline, content, output, resume, cancelled):
     import torch
     import transformers
     from safetensors import safe_open
@@ -107,6 +188,8 @@ def run_request(request: dict) -> dict:
     if sum(p.numel() for p in unallocated.parameters()) > _MAX_MODEL_ELEMENTS:
         raise ValueError("This profile requires one unsharded checkpoint up to 50M parameters")
     del unallocated
+    lr, lora = request["learning_rate"], request["lora"]
+    request_digest = digest(request)
     torch.manual_seed(request["seed"])
     model, tokenizer = load_checkpoint(checkpoint)
     model = model.float().to("mps")
@@ -118,10 +201,10 @@ def run_request(request: dict) -> dict:
             LoraConfig(r=lora[0], lora_alpha=lora[1], task_type=TaskType.CAUSAL_LM),
         )
     model.train()
-    output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    write_json(output / "request.json", request)
     frozen_data = output / "authorized-batch.json"
-    frozen_data.write_bytes(content)
+    if not resume:
+        write_json(output / "request.json", request)
+        frozen_data.write_bytes(content)
     rows = NativeTokenDataset(
         str(frozen_data),
         tokenizer,
@@ -133,8 +216,34 @@ def run_request(request: dict) -> dict:
         (parameter for parameter in model.parameters() if parameter.requires_grad),
         lr=lr,
     )
+    progress = output / "training-state.pt"
     losses = []
-    for step in range(request["total_steps"]):
+    if resume:
+        try:
+            descriptor = os.open(progress, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError as exc:
+            raise ValueError("resume requires regular saved training state") from exc
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_STATE_BYTES:
+                raise ValueError("invalid training state file")
+            state = torch.load(stream, weights_only=True, map_location="cpu")
+        losses = state["losses"]
+        if (
+            state["request_digest"] != request_digest
+            or not isinstance(losses, list)
+            or len(losses) > request["total_steps"]
+            or any(type(value) is not float or not math.isfinite(value) for value in losses)
+        ):
+            raise ValueError("training state differs from the original run")
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        torch.set_rng_state(state["cpu_rng"])
+        torch.mps.set_rng_state(state["mps_rng"])
+    for step in range(len(losses), request["total_steps"]):
+        if cancelled is not None and cancelled():
+            _save_progress(progress, model, optimizer, losses, request_digest, torch)
+            raise MetalSFTCancelled(f"Apple Metal SFT cancelled after {len(losses)} steps")
         row = rows[step % len(rows)]
         tokens = row["input_ids"].unsqueeze(0).to("mps")
         labels = tokens.masked_fill(row["loss_mask"].unsqueeze(0).to("mps") == 0, -100)
@@ -149,7 +258,18 @@ def run_request(request: dict) -> dict:
 
     if lora is not None:
         model = model.merge_and_unload(safe_merge=True)
-    candidate_dir = output / "checkpoint"
+    with tempfile.TemporaryDirectory(dir=output, prefix=".checkpoint-") as directory:
+        staging = Path(directory)
+        result = _publish(request, checkpoint, baseline, output, staging, model, losses)
+    progress.unlink(missing_ok=True)
+    return result
+
+
+def _publish(request, checkpoint, baseline, output, candidate_dir, model, losses):
+    import torch
+    import transformers
+    from safetensors import safe_open
+
     model.save_pretrained(candidate_dir, safe_serialization=True)
     for name in set(checkpoint.tokenizer_files) | set(checkpoint.template_files):
         shutil.copyfile(baseline / name, candidate_dir / name)
@@ -162,8 +282,8 @@ def run_request(request: dict) -> dict:
     ):
         raise RuntimeError("SFT changed the tokenizer or chat template identity")
     with (
-        safe_open(baseline / weights_name, framework="pt") as before,
-        safe_open(candidate_dir / weights_name, framework="pt") as after,
+        safe_open(baseline / "model.safetensors", framework="pt") as before,
+        safe_open(candidate_dir / "model.safetensors", framework="pt") as after,
     ):
         if set(before.keys()) != set(after.keys()):
             raise RuntimeError("SFT changed the set of checkpoint tensors")
@@ -176,6 +296,8 @@ def run_request(request: dict) -> dict:
             changed |= not torch.equal(original.to(updated.dtype), updated)
     if not changed:
         raise RuntimeError("SFT completed without a changed safetensors artifact")
+    destination = output / "checkpoint"
+    candidate = replace(candidate, directory=str(destination))
     result = {
         "schema": "alphahebe.apple-metal-sft.v1",
         "checkpoint": asdict(candidate),
@@ -191,5 +313,14 @@ def run_request(request: dict) -> dict:
             "macos": platform.mac_ver()[0],
         },
     }
-    write_json(output / "result.json", result)
+    result = json.loads(json.dumps(result))
+    pending = output / ".pending-result.json"
+    write_json(pending, result)
+    for row in candidate.files:
+        with (candidate_dir / row.path).open("rb") as stream:
+            os.fsync(stream.fileno())
+    sync_directory(candidate_dir)
+    os.replace(candidate_dir, destination)
+    os.replace(pending, output / "result.json")
+    sync_directory(output)
     return result
