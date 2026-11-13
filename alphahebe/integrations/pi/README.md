@@ -165,7 +165,7 @@ resume under changed streaming behavior.
 ### Meta-Harness delivery fallback
 
 `PiCodeProposer` accepts `delivery_retries` (default **1**, **0** disables it).
-In a Diana optimizer recipe this is `options.proposer.delivery_retries`, beside
+In a Diana optimizer recipe this is `optimizer.proposer.delivery_retries`, beside
 `kind: pi` and `runtime`, not a solver setting. The runtime must explicitly set
 `max_model_calls` to at most **20**. Delivery retries must be a nonnegative
 integer smaller than that total call budget.
@@ -290,7 +290,8 @@ in the authorized run location; neither is GitHub material.
 This capability uses the existing `pi-coding-agent@0.85.1` dependency. It does not
 adopt the separate experimental `pi-durable` runtime or upgrade the SDK.
 
-Automatic Pi retries remain disabled. Callers can explicitly enable native
+Automatic Pi retries are disabled by default. Explicit `max_transient_retries`
+remains bounded by the cumulative call budget. Callers can enable native
 compaction with `auto_compaction=True` and optionally set a positive
 `max_request_bytes`. The byte budget is a caller policy, not a claimed provider
 limit: it checks the actual serialized provider payload before transport and asks
