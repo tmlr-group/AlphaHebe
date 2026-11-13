@@ -3,18 +3,22 @@
 import copy
 import json
 import os
+import shutil
 
 import pytest
 
+from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.optimize import run
 from alphahebe.runs import RunRepository
+from alphahebe.text_opt_methods.aflow.runtime import AFlowGraphUtils
 from tests.integration.diana.test_execution import model_endpoint as _model_endpoint
 
 model_endpoint = _model_endpoint
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
 def test_pinned_aflow_cli_uses_real_diana_execution_and_protected_promotion(
-    tmp_path, model_endpoint
+    tmp_path, model_endpoint, monkeypatch, interrupt
 ):
     """Actual upstream and Diana, with only model text supplied by local fixtures."""
     from tests.integration.diana.test_optimization import configuration
@@ -50,7 +54,17 @@ def test_pinned_aflow_cli_uses_real_diana_execution_and_protected_promotion(
 
     reflection = ProposalModel()
     output = tmp_path / "run"
-    result = run(config, output, reflection=reflection)
+    if interrupt:
+        with monkeypatch.context() as patch:
+
+            def interrupt_after_reflection(*args):
+                raise KeyboardInterrupt
+
+            patch.setattr(AFlowGraphUtils, "write_graph_files", interrupt_after_reflection)
+            with pytest.raises(KeyboardInterrupt):
+                run(config, output, reflection=reflection)
+        assert len(requests) == len(reflection.calls) == 1
+    result = run(config, output, resume=interrupt, reflection=reflection)
     assert result["promoted"] is True
     assert result["trial_count"] == 2
     assert len(requests) == 4  # two search trials, independent incumbent/candidate promotion
@@ -78,6 +92,37 @@ def test_pinned_aflow_cli_uses_real_diana_execution_and_protected_promotion(
     )
     assert len(repository.list_promotions("aflow")) == 1
     before = len(requests), len(reflection.calls)
-    with pytest.raises(ValueError, match="resume is not supported"):
-        run(config, output, resume=True, reflection=reflection)
+    assert run(config, output, resume=True, reflection=reflection) == result
+    assert (len(requests), len(reflection.calls)) == before
+    assert len(repository.list_executions("aflow")) == 4
+    assert len(repository.list_promotions("aflow")) == 1
+    if interrupt:
+        return
+
+    changed = copy.deepcopy(config)
+    changed["max_trials"] += 1
+    with pytest.raises(ValueError, match="identity changed"):
+        run(changed, output, resume=True, reflection=reflection)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "alphahebe.text_opt_methods.aflow.upstream.aflow_source_digest",
+            lambda root: "a" * 64,
+        )
+        with pytest.raises(ValueError, match="source or replay identity changed"):
+            run(config, output, resume=True, reflection=reflection)
+
+    for authority in ("method", "search", "promotion"):
+        broken = tmp_path / f"pending-{authority}"
+        shutil.copytree(output, broken)
+        path = broken / "private" / f"{authority}-calls.json"
+        state = json.loads(path.read_text())["state"]
+        state.pop("terminal", None)
+        state["calls"][-1]["status"] = "pending"
+        state["calls"][-1].pop("result")
+        write_json(path, {"state": state, "digest": digest(state)})
+        receipts = path.with_name(f"{path.stem}-receipts")
+        if receipts.exists():
+            shutil.rmtree(receipts)
+        with pytest.raises(RuntimeError, match="dispatch is unresolved"):
+            run(config, broken, resume=True, reflection=reflection)
     assert (len(requests), len(reflection.calls)) == before
