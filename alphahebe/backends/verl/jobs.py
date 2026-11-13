@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -24,6 +25,32 @@ from alphahebe.search.model.training import (
     TrainingCheckpoint,
     TrainingCost,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _cleanup_sampling(output: Path, harness: ModelHarnessConfig) -> None:
+    if harness.name in {"hebe_pi", "hebe_deepseek"}:
+        from alphahebe.integrations.diana._internal.native_training import cleanup_execution
+
+        cleanup, receipt = cleanup_execution, "native-execution.json"
+    elif harness.name == "hebe_opencode":
+        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+
+        cleanup, receipt = cleanup_worker, "opencode-worker.json"
+    else:
+        return
+
+    first_error = None
+    for lease in sorted((output / "native" / "sampling").glob(f"step-*/**/{receipt}")):
+        try:
+            cleanup(lease.parent)
+        except Exception as error:
+            logger.exception("Could not reclaim training worker for %s", lease.parent)
+            if first_error is None:
+                first_error = error
+    if first_error is not None:
+        raise first_error
 
 
 class VerlTrainingBackend:
@@ -150,6 +177,7 @@ class VerlTrainingBackend:
             )
 
         with (output / "job.log").open("xb") as log:
+            training_failed = False
             try:
                 completed = run_process_group(
                     [str(self.python), "-m", "alphahebe.backends.verl.job_worker", str(path)],
@@ -164,26 +192,18 @@ class VerlTrainingBackend:
                 )
                 if completed.returncode != 0:
                     raise RuntimeError(f"training job failed; inspect private log in {output}")
+            except BaseException:
+                training_failed = True
+                raise
             finally:
                 if request.algorithm != "sft" and self.harness is not None:
                     # Also reclaim after process cleanup failure, when the Ray
                     # driver's collector finally could not run its owned cleanup.
-                    if self.harness.name in {"hebe_pi", "hebe_deepseek"}:
-                        from alphahebe.integrations.diana._internal.native_training import (
-                            cleanup_execution,
-                        )
-
-                        for lease in (output / "native" / "sampling").glob(
-                            "step-*/**/native-execution.json"
-                        ):
-                            cleanup_execution(lease.parent)
-                    elif self.harness.name == "hebe_opencode":
-                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
-
-                        for lease in (output / "native" / "sampling").glob(
-                            "step-*/**/opencode-worker.json"
-                        ):
-                            cleanup_worker(lease.parent)
+                    try:
+                        _cleanup_sampling(output, self.harness)
+                    except Exception:
+                        if not training_failed:
+                            raise
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)
