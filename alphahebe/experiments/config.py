@@ -754,7 +754,7 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
 # For the methods supported by experiments, keep these option keys aligned
 # with alphahebe.integrations.diana.optimize.OPTIMIZER_OPTION_FIELDS.
 _OPTIMIZER_KEYS = {
-    "gepa": {"steps", "budget", "engine", "reflection", "diagnosis"},
+    "gepa": {"steps", "budget", "engine", "reflection", "diagnosis", "feedback"},
     "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},
 }
 
@@ -876,6 +876,8 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             spec.algorithm.optimizer["engine"], dict
         ):
             raise SpecificationError("gepa optimizer engine must be a mapping of engine options")
+        if spec.algorithm.optimizer.get("feedback", "traces") not in ("traces", "score_only"):
+            raise SpecificationError("gepa optimizer feedback must be traces or score_only")
     if spec.algorithm.name in ("gepa", "meta_harness"):
         if spec.proposer is None:
             raise SpecificationError(
