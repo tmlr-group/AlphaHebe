@@ -13,6 +13,7 @@ from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.control.model import ModelOptimizationController
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.sampling import SamplingPlan
@@ -76,6 +77,15 @@ def _recipes(spec, checkpoint, *, seed):
                 raise ValueError(f"Recipe {name} data_selection must be a mapping")
             require_keys(selection, selection_fields, f"recipe {name} data_selection")
             value["data_selection"] = SFTSelection(**selection)
+        if value.get("codapo") is not None:
+            if not isinstance(value["codapo"], dict):
+                raise ValueError(f"Recipe {name} codapo must be a mapping")
+            require_keys(
+                value["codapo"],
+                {field.name for field in fields(CoDaPOConfig)},
+                f"recipe {name} codapo",
+            )
+            value["codapo"] = CoDaPOConfig(**value["codapo"])
         result[name] = ModelTrainingRequest(checkpoint=checkpoint, **value)
     return result
 
@@ -110,7 +120,7 @@ def validate_model_config(config):
 
 
 def create_model_task(config, context):
-    """Bind verified weights and complete SFT/GRPO recipes before any training."""
+    """Bind verified weights and complete model recipes before any training."""
     validate_model_config(config)
     task_options = config.task["options"]
     candidate_options = config.candidate["options"]

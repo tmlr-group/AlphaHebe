@@ -16,6 +16,7 @@ from alphahebe.backends.verl.provenance import preflight_training, verify_runtim
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
 from alphahebe.integrations.huggingface import resolve_checkpoint
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -27,7 +28,14 @@ def prepare_qwen_worker():
 
 
 def run_request(request):
-    if set(request) - {"harness", "lora", "max_rollout_logprob_error", "replay_rollout_routes"} != {
+    if set(request) - {
+        "harness",
+        "lora",
+        "max_rollout_logprob_error",
+        "replay_rollout_routes",
+        "algorithm",
+        "codapo",
+    } != {
         "checkpoint",
         "sampling_plan",
         "training_envelope",
@@ -38,6 +46,13 @@ def run_request(request):
         "max_prompt_tokens",
     }:
         raise ValueError("GRPO request fields differ from the supported contract")
+    algorithm = request.get("algorithm", "grpo")
+    if algorithm == "codapo":
+        if not isinstance(request.get("codapo"), dict):
+            raise ValueError("CoDaPO requires explicit codapo options")
+        CoDaPOConfig(**request["codapo"])
+    elif algorithm != "grpo" or "codapo" in request:
+        raise ValueError("unsupported on-policy algorithm or unexpected codapo options")
     tolerance = request.get("max_rollout_logprob_error", 0.05)
     replay_routes = request.get("replay_rollout_routes", False)
     if type(replay_routes) is not bool:
@@ -61,6 +76,8 @@ def run_request(request):
     for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
         if type(request[name]) is not int or request[name] < 1:
             raise ValueError(f"{name} must be a positive integer")
+    if algorithm == "codapo" and request["total_steps"] % 2:
+        raise ValueError("CoDaPO requires complete pairs of optimizer steps")
     lr = request["learning_rate"]
     if type(lr) not in (int, float) or not math.isfinite(lr) or lr <= 0:
         raise ValueError("learning_rate must be positive and finite")
@@ -87,7 +104,7 @@ def run_request(request):
     ):
         raise ValueError("GRPO output must be a new absolute directory outside the baseline")
     runtime = verify_runtime()
-    preflight_training("grpo", lora=lora is not None)
+    preflight_training(algorithm, lora=lora is not None)
 
     import ray
     import torch
@@ -188,7 +205,7 @@ def run_request(request):
         "data.max_prompt_length": request["max_prompt_tokens"],
         "data.max_response_length": plan.max_new_tokens,
         "data.dataloader_num_workers": 0,
-        "algorithm.adv_estimator": "grpo",
+        "algorithm.adv_estimator": algorithm,
         "algorithm.use_kl_in_reward": False,
         "reward.reward_model.enable": False,
         "reward.num_workers": 1,
@@ -204,9 +221,12 @@ def run_request(request):
         "trainer.save_freq": 1,
         "trainer.logger": ["console", "file"],
         "trainer.project_name": "alphahebe-model-learning",
-        "trainer.experiment_name": "grpo",
+        "trainer.experiment_name": algorithm,
         "trainer.balance_batch": False,
     }
+    if algorithm == "codapo":
+        overrides["data.shuffle"] = False
+        overrides["trainer.total_epochs"] = request["total_steps"] // 2
     if harness is not None and harness.name == "hebe_opencode":
         # Long tool contexts amplify reduced-precision inference/training
         # differences. Keep the first live adapter in FP32 and retain the strict
@@ -432,9 +452,22 @@ def run_request(request):
             value = record["data"].get(field)
             if type(value) not in (int, float) or not math.isfinite(value):
                 raise RuntimeError(f"native GRPO produced absent/nonfinite {field}")
+    if algorithm == "codapo":
+        for step, record in zip(expected, metrics, strict=True):
+            values = record["data"]
+            weight = values.get("episode/codapo_weight_mean")
+            key = "codapo_selected_count" if step % 2 else "codapo_reorganized_count"
+            count = values.get(f"episode/{key}")
+            if (
+                type(weight) not in (int, float)
+                or not math.isfinite(weight)
+                or type(count) is not int
+                or count < 1
+            ):
+                raise RuntimeError(f"CoDaPO update {step} lacks weight or selection evidence")
     result = {
         "status": "complete",
-        "algorithm": "grpo",
+        "algorithm": algorithm,
         "parent_policy": asdict(checkpoint.policy),
         "completed_steps": request["total_steps"],
         "checkpoint": asdict(candidate),
