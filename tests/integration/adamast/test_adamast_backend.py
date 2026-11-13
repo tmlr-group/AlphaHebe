@@ -331,12 +331,13 @@ def test_rejected_payload_is_bounded_redacted_and_never_reused(
     def response(trace):
         trace_id = trace["problem_id"]
         if trace_id == "network-error":
-            raise RuntimeError("provider unavailable")
+            raise RuntimeError("provider unavailable at /private/var/folders/test/cache")
         value = original(_Diagnosis(trace_id))
         if trace_id == "bad-quote":
             value["failure_modes"][0]["evidence"] = "The model paraphrased the result."
             value["judge_metadata"]["debug"] = (
-                "Bearer dummy-private-bearer /home/private/config sk-dummyfixturecredential"
+                "Bearer dummy-private-bearer /home/private/config /Users/test/private/config "
+                "/private/tmp/diagnosis-fixture sk-dummyfixturecredential"
             )
             if large_payload:
                 value["judge_metadata"]["padding"] = "x" * 20000
@@ -361,6 +362,12 @@ def test_rejected_payload_is_bounded_redacted_and_never_reused(
     assert rejected["payload_truncated"] is large_payload
     assert "dummy-private-bearer" not in rejected["payload_text"]
     assert "/home/private/config" not in rejected["payload_text"]
+    assert "/Users/test/private/config" not in rejected["payload_text"]
+    assert "/private/tmp/diagnosis-fixture" not in rejected["payload_text"]
+    assert (
+        "/private/var/folders/test/cache"
+        not in result.backend_metadata["errors"]["trace:network-error"]
+    )
     assert "sk-dummyfixturecredential" not in rejected["payload_text"]
     assert api.end_calls == 1
 
