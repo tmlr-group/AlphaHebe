@@ -44,9 +44,11 @@ def test_serialized_configuration_proposals_preserve_authority(configuration):
     version = adapter.materialize_workflow(parent, candidate, "aflow-round-2")
     assert adapter.read_config(version) == child
     assert adapter.repository.list_attempts("aflow")[-1].method_id == "aflow"
-    child["config"]["model"] = "unauthorized"
-    with pytest.raises(PermissionError, match="outside"):
-        adapter.parse_artifact(baseline, json.dumps(child))
+    for field in ("model", "benchmark", "evaluator"):
+        unauthorized = copy.deepcopy(child)
+        unauthorized["config"][field] = "unauthorized"
+        with pytest.raises(PermissionError, match="outside"):
+            adapter.parse_artifact(baseline, json.dumps(unauthorized))
     with pytest.raises(ValueError, match="differ"):
         adapter.parse_artifact(baseline, json.dumps(baseline))
     for invalid in ('"/tmp/private-config.json"', "[]", "null"):
@@ -67,6 +69,8 @@ def test_aflow_configuration_policy_covers_native_harness_slots():
         "config.system_prompt",
         [["config"]],
         [["config", "model"]],
+        [["config", "benchmark"]],
+        [["config", "evaluator"]],
         [["name"]],
         [["config", "system_prompt"]] * 2,
     ],
@@ -76,16 +80,25 @@ def test_aflow_configuration_rejects_unsafe_or_ambiguous_paths(paths):
         _aflow_policy(paths)
 
 
-def test_aflow_resume_rejected_before_any_side_effect(tmp_path):
+def test_aflow_resume_requires_original_output(tmp_path):
+    def envelope(task):
+        return {
+            "configuration": {
+                "benchmark_name": "custom",
+                "scorer_name": "exact_match",
+                "benchmark_config": {"problems": [{"id": task, "problem": task, "answer": "5"}]},
+            }
+        }
+
     config = {
         "method": "aflow",
         "artifact": {},
-        "search": {},
-        "promotion": {},
-        "optimizer": {},
+        "search": envelope("search"),
+        "promotion": envelope("promotion"),
+        "optimizer": {"root": "trusted-upstream", "mutable_paths": [["config", "system_prompt"]]},
         "max_trials": 2,
     }
-    with pytest.raises(ValueError, match="resume is not supported"):
+    with pytest.raises(FileNotFoundError, match="Resume output is missing"):
         run(config, tmp_path / "new", resume=True)
     assert not (tmp_path / "new").exists()
 
@@ -150,6 +163,9 @@ def test_aflow_cli_composition_records_versions_and_independent_promotion(
     monkeypatch.setattr(optimize, "DianaExecutor", Executor)
     monkeypatch.setattr(optimize, "DianaEvidenceCollector", Collector)
     monkeypatch.setattr(optimizer, "AFlowWorkflowOptimizer", Method)
+    from alphahebe.text_opt_methods.aflow import upstream
+
+    monkeypatch.setattr(upstream, "aflow_source_digest", lambda root: "a" * 64)
     config = {
         "method": "aflow",
         "run_id": run_id,

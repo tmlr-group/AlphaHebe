@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import TypeVar
 
 from alphahebe.artifacts import ArtifactMutation
+from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.sampling import MessageLLM
 from alphahebe.text_opt_methods.aflow.contracts import (
     AFlowArtifactAdapter,
     AFlowSearchRecord,
     AFlowSearchResult,
 )
+from alphahebe.text_opt_methods.aflow.replay import JournaledAFlowData, JournaledAFlowModel
 from alphahebe.text_opt_methods.aflow.runtime import (
     AFlowGraphUtils,
     AFlowTrialProjection,
@@ -47,6 +49,8 @@ def run_aflow_search(
     validation_rounds: int = 1,
     check_convergence: bool = False,
     proposal_attempt_limit: int = 10,
+    journal: SearchJournal | None = None,
+    expected_source_digest: str | None = None,
 ) -> AFlowSearchResult[CandidateT]:
     """Call upstream ``Optimizer.optimize('Graph')`` through one artifact adapter."""
 
@@ -77,6 +81,10 @@ def run_aflow_search(
         raise ValueError("artifact_adapter.artifact_name must be a safe path component")
 
     upstream = load_upstream_aflow(aflow_root)
+    if expected_source_digest is not None and upstream.source_digest != expected_source_digest:
+        raise AFlowAdapterError("AFlow source changed after the run identity was frozen")
+    if journal is not None:
+        optimizer_llm = JournaledAFlowModel(optimizer_llm, journal)
     workspace_path = Path(workspace).expanduser().resolve()
     optimizer = instantiate_official_optimizer(
         upstream,
@@ -100,7 +108,9 @@ def run_aflow_search(
     )
     graph_utils.bootstrap(1)
     optimizer.graph_utils = graph_utils
-    optimizer.evaluation_utils = AFlowTrialUtils(evaluator)
+    if journal is not None:
+        optimizer.data_utils = JournaledAFlowData(optimizer.data_utils, journal)
+    optimizer.evaluation_utils = AFlowTrialUtils(evaluator, bind_lineage=journal is not None)
     optimizer.experience_utils = BoundedExperienceUtils(
         optimizer.experience_utils,
         proposal_attempt_limit,
