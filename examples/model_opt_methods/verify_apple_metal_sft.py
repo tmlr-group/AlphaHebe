@@ -7,7 +7,9 @@ Run offline with the installed providers and the apple-metal-sft extra:
 import asyncio
 import hashlib
 import json
+import subprocess
 import sys
+from contextlib import contextmanager
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +25,7 @@ from alphadiana.scorer.exact_match import ExactMatchScorer
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.artifacts.model import ModelCheckpoint
+from alphahebe.backends.huggingface.sft import MetalSFTCancelled
 from alphahebe.improvement_service.api import run_apple_metal_sft
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
@@ -34,6 +37,16 @@ def template_ids(tokenizer, messages):
     if hasattr(values, "keys"):
         values = values["input_ids"]
     return list(values)
+
+
+@contextmanager
+def expect_error(error_type, message):
+    try:
+        yield
+    except error_type as exc:
+        assert message in str(exc)
+    else:
+        raise AssertionError(f"expected {error_type.__name__}")
 
 
 def evaluate(output, name, checkpoint):
@@ -190,8 +203,45 @@ def main():
         "lora": [4, 8],
     }
     report = run_apple_metal_sft(request)
+    interrupted = {**request, "output_dir": str(output / "interrupted")}
+    polls = iter([False] * 7 + [True])
+    with expect_error(MetalSFTCancelled, "after 7 steps"):
+        run_apple_metal_sft(interrupted, cancelled=lambda: next(polls))
+    assert (output / "interrupted/training-state.pt").is_file()
+    assert not (output / "interrupted/result.json").exists()
+    assert not (output / "interrupted/checkpoint").exists()
+    with expect_error(ValueError, "resume request differs"):
+        run_apple_metal_sft({**interrupted, "seed": 24}, resume=True)
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json, sys; from alphahebe.improvement_service.api import run_apple_metal_sft;"
+            "run_apple_metal_sft(json.loads(sys.argv[1]), resume=True)",
+            json.dumps(interrupted),
+        ],
+        check=True,
+        timeout=120,
+    )
+    resumed_dir = Path(interrupted["output_dir"])
+    resumed = json.loads((resumed_dir / "result.json").read_text())
+    assert resumed["completed_steps"] == report["completed_steps"]
+    torch.testing.assert_close(torch.tensor(resumed["losses"]), torch.tensor(report["losses"]))
+    assert not (output / "interrupted/training-state.pt").exists()
+    assert run_apple_metal_sft(interrupted, resume=True) == resumed
+    (resumed_dir / "result.json").rename(resumed_dir / ".pending-result.json")
+    assert run_apple_metal_sft(interrupted, resume=True) == resumed
+    assert (resumed_dir / "result.json").is_file()
+    full = run_apple_metal_sft(
+        {**request, "output_dir": str(output / "full-weights"), "total_steps": 2, "lora": None}
+    )
+    assert full["completed_steps"] == 2
+    ModelCheckpoint.from_dict(full["checkpoint"]).verify()
     candidate = ModelCheckpoint.from_dict(report["checkpoint"])
     after, _ = load_checkpoint(candidate)
+    restored, _ = load_checkpoint(ModelCheckpoint.from_dict(resumed["checkpoint"]))
+    for name, tensor in after.state_dict().items():
+        torch.testing.assert_close(restored.state_dict()[name], tensor)
     delta = max(
         (after.state_dict()[key] - value).abs().max().item()
         for key, value in base.state_dict().items()
@@ -202,6 +252,8 @@ def main():
     result = {
         "parameter_max_delta": delta,
         "training": report,
+        "full_weights_training": full,
+        "resume": {"cancelled_after": 7, "completed_steps": resumed["completed_steps"]},
         "baseline": evaluate(output, "base-run", baseline),
         "candidate": evaluate(output, "candidate-run", candidate),
         "scope": "synthetic supervised labels and held-out prompt; no scientific quality claim",
