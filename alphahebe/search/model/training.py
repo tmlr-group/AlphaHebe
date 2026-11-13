@@ -11,6 +11,8 @@ from typing import Protocol
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint, PolicyIdentity
+from alphahebe.model_opt_methods.opd.config import OPDConfig
+from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan
 
@@ -46,16 +48,29 @@ class ModelTrainingRequest:
     lora: tuple[int, int] | None = None
     max_rollout_logprob_error: float = 0.05
     replay_rollout_routes: bool = False
+    rewardflow: RewardFlowConfig | None = None
+    opd: OPDConfig | None = None
 
     def __post_init__(self):
-        if self.algorithm not in {"sft", "grpo"}:
-            raise ValueError("only sft and grpo are supported")
+        if self.algorithm not in {"sft", "grpo", "rewardflow", "opd"}:
+            raise ValueError("supported training algorithms are sft, grpo, rewardflow and opd")
+        for method, config_type in (("rewardflow", RewardFlowConfig), ("opd", OPDConfig)):
+            config = getattr(self, method)
+            if self.algorithm == method:
+                if not isinstance(config, config_type):
+                    raise TypeError(f"{method} requires its explicit typed configuration")
+            elif config is not None:
+                raise ValueError(f"{method} configuration requires algorithm={method}")
         if not isinstance(self.checkpoint, ModelCheckpoint) or not isinstance(
             self.sampling, SamplingPlan
         ):
             raise TypeError("training requires a ModelCheckpoint and SamplingPlan")
         if self.sampling.policy != self.checkpoint.policy:
             raise ValueError("sampling policy differs from training checkpoint")
+        if self.opd is not None:
+            self.opd.validate_student(self.checkpoint)
+            if self.lora is not None:
+                raise ValueError("native colocated OPD requires full-parameter student training")
         for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -76,28 +91,36 @@ class ModelTrainingRequest:
         ):
             raise ValueError("max_rollout_logprob_error must be positive and finite")
         if self.algorithm == "sft" and self.max_rollout_logprob_error != 0.05:
-            raise ValueError("max_rollout_logprob_error only applies to GRPO")
+            raise ValueError("max_rollout_logprob_error only applies to on-policy training")
         if type(self.replay_rollout_routes) is not bool:
             raise ValueError("replay_rollout_routes must be boolean")
         if self.algorithm != "grpo" and self.replay_rollout_routes:
-            raise ValueError("rollout router replay only applies to GRPO")
-        if self.algorithm == "grpo" and self.sampling.group_size < 2:
+            raise ValueError("rollout router replay only applies to on-policy training")
+        if self.algorithm != "sft" and self.sampling.group_size < 2:
             raise ValueError("GRPO requires multiple samples per group")
         if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):
             raise ValueError("SFT requires an explicit data_selection policy")
-        if self.algorithm == "grpo" and self.data_selection is not None:
+        if self.algorithm != "sft" and self.data_selection is not None:
             raise ValueError("SFT data_selection must not filter GRPO groups")
         if (
-            self.algorithm == "grpo"
+            self.algorithm != "sft"
             and len(self.sampling.task_ids) * self.sampling.group_size % self.micro_batch_size
         ):
             raise ValueError("full sampling batch must divide into microbatches")
+
+    def to_dict(self) -> dict:
+        value = asdict(self)
+        # Preserve historical SFT/GRPO request bytes and digests.
+        for method in ("rewardflow", "opd"):
+            if value[method] is None:
+                del value[method]
+        return value
 
     @property
     def digest(self) -> str:
         return hashlib.sha256(
             json.dumps(
-                asdict(self), sort_keys=True, separators=(",", ":"), allow_nan=False
+                self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode()
         ).hexdigest()
 
@@ -112,6 +135,10 @@ class ModelTrainingRequest:
             value["data_selection"] = SFTSelection(**value["data_selection"])
         if value.get("lora") is not None:
             value["lora"] = tuple(value["lora"])
+        if value.get("rewardflow") is not None:
+            value["rewardflow"] = RewardFlowConfig(**value["rewardflow"])
+        if value.get("opd") is not None:
+            value["opd"] = OPDConfig.from_dict(value["opd"])
         return cls(**value)
 
 

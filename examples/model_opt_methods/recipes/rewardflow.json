@@ -1,0 +1,38 @@
+{
+  "backend": {
+    "python": "/absolute/training-venv/bin/python",
+    "output_root": "/absolute/private-jobs",
+    "gpu": "0",
+    "timeout_seconds": 1800
+  },
+  "training_envelope": {
+    "configuration": {
+      "benchmark_name": "custom",
+      "scorer_name": "exact_match",
+      "benchmark_config": {
+        "problems": [{"id": "train-1", "problem": "What is 1 + 2?", "answer": "3"}]
+      }
+    }
+  },
+  "request": {
+    "algorithm": "rewardflow",
+    "checkpoint": "/absolute/student-checkpoint.json",
+    "sampling": {
+      "round_id": "rewardflow",
+      "task_ids": ["train-1"],
+      "group_size": 4,
+      "max_new_tokens": 128,
+      "temperature": 0.7,
+      "seed": 51
+    },
+    "total_steps": 2,
+    "learning_rate": 0.00001,
+    "micro_batch_size": 2,
+    "max_prompt_tokens": 512,
+    "rewardflow": {
+      "propagation": "decay",
+      "advantage_mode": "mean_norm",
+      "gamma": 0.95
+    }
+  }
+}

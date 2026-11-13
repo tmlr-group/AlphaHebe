@@ -46,6 +46,8 @@ class DianaCollector:
         micro_batch_size=1,
         world_size=1,
         replay_rollout_routes=False,
+        algorithm="grpo",
+        rewardflow=None,
     ):
         self.checkpoint = checkpoint
         self.plan = plan
@@ -59,6 +61,8 @@ class DianaCollector:
             raise ValueError("world_size must be a positive integer")
         self.world_size = world_size
         self.replay_rollout_routes = replay_rollout_routes
+        self.algorithm = algorithm
+        self.rewardflow = rewardflow
         self.trainer = None
         self.client = None
         self.rounds = []
@@ -133,6 +137,7 @@ class DianaCollector:
             request,
             self.harness,
             self.replay_rollout_routes,
+            **({"capture_rewardflow": True} if self.rewardflow is not None else {}),
         )
         try:
             result = ray.get(sampling, timeout=self.envelope.timeout_seconds)
@@ -144,13 +149,13 @@ class DianaCollector:
                 from alphahebe.integrations.diana._internal.native_training import cleanup_execution
 
                 cleanup_execution(round_output)
-            elif self.harness is not None:
+            elif self.harness is not None and self.harness.name == "hebe_opencode":
                 from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                 cleanup_worker(round_output)
         if result.get("runtime") != request["runtime"]:
             raise RuntimeError("Diana sampling runtime differs from the dispatched identity")
-        batch = project_training_batch(plan, result, algorithm="grpo")
+        batch = project_training_batch(plan, result, algorithm=self.algorithm)
         if any(
             row["metadata"]["hebe_training"].get("policy_publication") != publication
             for row in result["records"]
@@ -169,6 +174,17 @@ class DianaCollector:
             raise ValueError(
                 "complete multi-turn rows must divide global microbatches; no row padding"
             )
+        rewardflow_rows = None
+        if self.rewardflow is not None:
+            from alphahebe.backends.verl.rewardflow import prepare_rewardflow
+            from alphahebe.integrations.diana.training.rewardflow import project_rewardflow
+
+            captures = project_rewardflow(result["records"], batch)
+            rewardflow_rows, rewardflow_metrics = prepare_rewardflow(
+                batch.samples, captures, groups, self.rewardflow
+            )
+            graph_bytes = canonical_bytes(captures)
+            (round_output / "rewardflow.json").write_bytes(graph_bytes)
         rows = [
             build_rollout_row(
                 prompt_ids=turn.prompt_token_ids,
@@ -202,6 +218,9 @@ class DianaCollector:
                 for sample in batch.samples
             ],
         }
+        if rewardflow_rows is not None:
+            summary["rewardflow"] = rewardflow_metrics
+            summary["rewardflow_sha256"] = hashlib.sha256(graph_bytes).hexdigest()
         route_rows = None
         if self.replay_rollout_routes:
             from alphahebe.backends.verl._internal.route_evidence import load_route_rows
@@ -238,4 +257,8 @@ class DianaCollector:
             import torch
 
             result.batch["routed_experts"] = torch.from_numpy(route_rows)
+        if rewardflow_rows is not None:
+            from alphahebe.backends.verl.rewardflow import attach_rewardflow_rows
+
+            attach_rewardflow_rows(result, rewardflow_rows)
         return result
