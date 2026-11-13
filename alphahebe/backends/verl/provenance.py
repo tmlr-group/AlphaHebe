@@ -79,7 +79,7 @@ def _check_layered_lora_state(peft):
 
 def _optional_dependency_versions():
     result = {}
-    for name in ("peft", "flash-attn", "vllm", "networkx"):
+    for name in ("peft", "flash-attn", "vllm"):
         try:
             result[name] = version(name)
         except PackageNotFoundError:
