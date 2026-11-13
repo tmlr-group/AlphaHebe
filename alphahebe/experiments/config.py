@@ -620,6 +620,13 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 and options.get("kind") == "structured_chat"
             ):
                 unread = set()
+            if (
+                algorithm.name == "meta_harness"
+                and isinstance(options, dict)
+                and options.get("kind") == "pi"
+            ):
+                # Pi receives an explicit complete runtime, not Codex connection defaults.
+                unread = proposer_only_keys - {"model"}
             ignored = proposer_only_keys & unread
             if ignored:
                 raise SpecificationError(
@@ -809,21 +816,49 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
 
     from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
     proposal_options = spec.algorithm.optimizer.get("proposer", {})
     provider = (
         proposal_options.get("kind", "codex") if isinstance(proposal_options, dict) else "codex"
     )
-    if not isinstance(provider, str) or provider not in {"codex", "structured_chat"}:
-        raise SpecificationError("optimizer.proposer.kind must be codex or structured_chat")
+    providers = {
+        "codex": CodexProposer,
+        "structured_chat": StructuredChatCodeProposer,
+        "pi": PiCodeProposer,
+    }
+    if not isinstance(provider, str) or provider not in providers:
+        raise SpecificationError("optimizer.proposer.kind must be codex, structured_chat or pi")
     if (
         provider == "structured_chat"
         and "enable_thinking" in proposal_options
         and type(proposal_options["enable_thinking"]) is not bool
     ):
         raise SpecificationError("optimizer.proposer.enable_thinking must be a boolean")
-    proposer_class = CodexProposer if provider == "codex" else StructuredChatCodeProposer
+    proposer_class = providers[provider]
+    if provider == "pi":
+        from alphahebe.integrations.pi.session import PiOptimizerConfig
+
+        runtime = proposal_options.get("runtime")
+        if not isinstance(runtime, dict):
+            raise SpecificationError("optimizer.proposer.runtime must be a mapping")
+        try:
+            pi_config = PiOptimizerConfig(**runtime)
+        except (TypeError, ValueError) as exc:
+            raise SpecificationError(f"Invalid Pi proposer runtime: {exc}") from exc
+        if pi_config.model != spec.proposer.model:
+            raise SpecificationError("proposer.model must match optimizer.proposer.runtime.model")
+        retries = proposal_options.get("delivery_retries", 1)
+        if (
+            pi_config.max_model_calls is None
+            or pi_config.max_model_calls > 20
+            or type(retries) is not int
+            or not 0 <= retries < pi_config.max_model_calls
+        ):
+            raise SpecificationError(
+                "Pi delivery_retries requires 0 <= retries < max_model_calls <=20"
+            )
     override_fields = {
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"

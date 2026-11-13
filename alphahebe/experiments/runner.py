@@ -293,7 +293,10 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         raise SpecificationError(
             "optimizer.proposer.auth_file excludes explicit endpoint overrides"
         )
-    base_url = "" if auth_login else _proposer_base_url(spec)
+    pi_proposer = (
+        algorithm == "meta_harness" and isinstance(override, dict) and override.get("kind") == "pi"
+    )
+    base_url = "" if auth_login or pi_proposer else _proposer_base_url(spec)
     if algorithm == "gepa":
         reflection = {
             "base_url": base_url,
@@ -309,7 +312,9 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         options["reflection"] = reflection
         artifact = {"kind": "configuration", "agent": agent}
     else:
-        if auth_login:
+        if pi_proposer:
+            proposer_config = {}
+        elif auth_login:
             proposer_config = {
                 "model": proposer.model,
                 "timeout_seconds": proposer.timeout_seconds,
