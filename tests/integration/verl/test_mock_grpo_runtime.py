@@ -113,6 +113,13 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
     }
 
     class Tokenizer:
+        all_special_ids = [0, 9]
+        special_tokens_map = {"eos_token": "<eos>", "pad_token": "<pad>"}
+        chat_template = "mock-template"
+
+        def get_vocab(self):
+            return {"<pad>": 0, "wrong": 3, "correct": 4, "<eos>": 9}
+
         name_or_path = baseline.directory
         chat_template = "mock-template"
         pad_token_id = 0
@@ -240,7 +247,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                     assert target is sample_with_diana
                     assert resources == {"num_cpus": 1, "max_calls": 1}
 
-                    def sample(*args):
+                    def sample(*args, **kwargs):
                         if state.fail == "sampling":
                             return SimpleNamespace(
                                 value=None,
@@ -257,7 +264,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                             )
 
                             def execute_sampling():
-                                result = target(*args)
+                                result = target(*args, **kwargs)
                                 if state.fail == "runtime_identity":
                                     result["runtime"] = {
                                         **result["runtime"],
@@ -298,8 +305,48 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                     if state.fail == "update":
                         raise RuntimeError("mock GPU actor update failed")
                     before = state.value.detach().clone()
-                    signal = (data["advantages"] * data["responses"].float()).mean().detach()
-                    loss = -state.value.sum() * signal
+                    extra_metrics = {}
+                    if request.get("algorithm") == "opd":
+                        from verl.trainer.distillation.losses import distillation_ppo_loss
+                        from verl.utils.config import omega_conf_to_dataclass
+                        from verl.workers.config import ActorConfig
+
+                        assert data["teacher_ids"].is_nested and data["teacher_logprobs"].is_nested
+                        assert state.teacher_events[-2:] == ["sleep", "sleep"]
+                        values = []
+                        for ids in data["input_ids"].unbind():
+                            assert len(ids) == 4
+                            values.append(
+                                torch.cat(
+                                    (
+                                        torch.zeros(1),
+                                        -0.25 + state.value * (ids[2:3] - 3),
+                                        -0.5 + state.value,
+                                        torch.zeros(1),
+                                    )
+                                )
+                            )
+                        logs = torch.nested.as_nested_tensor(values, layout=torch.jagged)
+                        tu.assign_non_tensor(
+                            data, dp_size=1, batch_num_tokens=None, global_batch_size=None
+                        )
+                        loss, native_metrics = distillation_ppo_loss(
+                            ActorConfig(
+                                strategy="fsdp2", rollout_n=1, ppo_micro_batch_size_per_gpu=2
+                            ),
+                            omega_conf_to_dataclass(state.trainers[-1].config.distillation),
+                            {"log_probs": logs},
+                            data,
+                        )
+                        extra_metrics.update(
+                            {
+                                name: native_metrics[name]
+                                for name in ("actor/pg_loss", "distillation/loss")
+                            }
+                        )
+                    else:
+                        signal = (data["advantages"] * data["responses"].float()).mean().detach()
+                        loss = -state.value.sum() * signal
                     loss.backward()
                     norm = float(state.value.grad.abs().max())
                     with torch.no_grad():
@@ -314,6 +361,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                                 "grad_norm": [norm],
                                 "lr": [request["learning_rate"]],
                                 "mfu": [0.0],
+                                **extra_metrics,
                             }
                         },
                     )
@@ -335,7 +383,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                 return ActorWorker, object
 
             def workers(trainer):
-                assert server_module.vLLMReplica is runner.HebeVLLMReplica
+                assert issubclass(server_module.vLLMReplica, runner.HebeVLLMReplica)
                 state.trainers.append(trainer)
                 trainer.actor_rollout_wg = ActorWorker()
                 server = object.__new__(runner.HebeVLLMHttpServer)
@@ -353,6 +401,44 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
                     update_weights=lambda step: state.events.append(("sync", step)),
                     sleep_replicas=lambda: state.events.append("replicas.sleep"),
                 )
+                if request.get("algorithm") == "opd":
+
+                    class TeacherReplica:
+                        async def wake_up(self):
+                            state.teacher_events.append("wake")
+
+                        async def sleep(self):
+                            state.teacher_events.append("sleep")
+
+                    class TeacherClient:
+                        async def generate(self, *, prompt_ids, sampling_params, **kwargs):
+                            assert state.teacher_events[-2:] == ["wake", "wake"]
+                            assert sampling_params["prompt_logprobs"] == 0
+                            assert sampling_params["temperature"] == 1.0
+                            assert sampling_params["max_tokens"] == 1
+                            state.teacher_prompts.append(prompt_ids)
+                            return SimpleNamespace(
+                                extra_fields={
+                                    "prompt_ids": [[token] for token in [*prompt_ids[1:], 0]],
+                                    "prompt_logprobs": [[-1.5], [-0.1], [-0.2], [0.0]],
+                                }
+                            )
+
+                    state.teacher_events = []
+                    state.teacher_prompts = []
+                    from verl.utils.config import omega_conf_to_dataclass
+
+                    native_config = omega_conf_to_dataclass(trainer.config.distillation)
+                    (teacher_key,) = native_config.teacher_models
+                    trainer.distillation_config = native_config
+                    trainer.teacher_model_manager = SimpleNamespace(
+                        get_client=lambda: {teacher_key: TeacherClient()},
+                        teacher_model_managers={
+                            teacher_key: SimpleNamespace(
+                                rollout_replicas=[TeacherReplica(), TeacherReplica()]
+                            )
+                        },
+                    )
                 if state.fail == "initialize":
                     raise RuntimeError("mock GPU worker initialization failed")
 
@@ -520,3 +606,69 @@ def test_opencode_fp32_recipe_is_resolved_before_mock_ray_startup(mock_grpo_runt
     assert not (output / "result.json").exists()
     assert state.trainers == [] and state.initialized is False
     assert state.events[-1] == "ray.shutdown"
+
+
+@pytest.mark.parametrize("propagation", ["decay", "pagerank", "bfs_ppr"])
+def test_rewardflow_uses_real_diana_capture_and_native_training_loop(
+    mock_grpo_runtime, propagation
+):
+    import numpy as np
+
+    pytest.importorskip("networkx")
+    state = mock_grpo_runtime
+    state.request.update(algorithm="rewardflow", rewardflow={"propagation": propagation})
+    result = grpo.run_request(state.request)
+    output = Path(state.request["output_dir"])
+    assert result["algorithm"] == "rewardflow"
+    assert len(state.updates) == 2
+    for step in (1, 2):
+        capture = output / "sampling" / f"step-{step}" / "rewardflow.json"
+        assert all(item["environment"] == "identity" for item in json.loads(capture.read_text()))
+        with np.load(output / f"numeric-step-{step}.npz") as numeric:
+            np.testing.assert_array_equal(
+                numeric["advantages"],
+                numeric["rewardflow_episode_advantage"] + numeric["rewardflow_step_advantage"],
+            )
+            assert sorted(numeric["token_level_rewards"].sum(-1)) == [0, 1]
+        assert result["metrics"][step - 1]["data"]["rewardflow/graph_groups"] == 1
+
+
+@pytest.mark.parametrize("use_task_rewards", [False, True])
+def test_opd_calls_pinned_loss_after_teacher_sleep(mock_grpo_runtime, use_task_rewards):
+    import numpy as np
+
+    state = mock_grpo_runtime
+    state.request.update(
+        algorithm="opd",
+        opd={
+            "teacher": asdict(state.baseline),
+            "teacher_replicas": 1,
+            "use_task_rewards": use_task_rewards,
+        },
+    )
+    result = grpo.run_request(state.request)
+    assert result["algorithm"] == "opd"
+    assert len(state.updates) == 2
+    assert all(not torch.equal(before, after) for before, after in state.updates)
+    first_metrics = result["metrics"][0]["data"]
+    expected_gradient = 0.0107235759 if use_task_rewards else 0.1875
+    assert first_metrics["actor/grad_norm"] == pytest.approx(expected_gradient, abs=1e-6)
+    for record in result["metrics"]:
+        metrics = record["data"]
+        expected = metrics["actor/distillation/loss"]
+        if use_task_rewards:
+            expected += metrics["actor/pg_loss"]
+        assert metrics["actor/loss"] == pytest.approx(expected, abs=1e-6)
+    assert state.teacher_events == ["wake", "wake", "sleep", "sleep"] * 2
+    assert state.teacher_prompts == [[1, 2, 3, 9], [1, 2, 4, 9]] * 2
+    for step in (1, 2):
+        output = Path(state.request["output_dir"])
+        with np.load(output / f"numeric-step-{step}.npz") as numeric:
+            assert sorted(numeric["token_level_rewards"].sum(-1)) == [0, 1]
+            width = numeric["prompts"].shape[1]
+            assert (
+                numeric["teacher_ids"][:, width - 1 : width + 1, 0] == numeric["responses"][:, :2]
+            ).all()
+            assert np.count_nonzero(numeric["advantages"]) == 4
+        assert result["metrics"][step - 1]["data"]["opd/teacher_scored_rows"] == 2
+        assert "actor/distillation/loss" in result["metrics"][step - 1]["data"]

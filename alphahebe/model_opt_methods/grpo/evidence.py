@@ -54,6 +54,17 @@ def record_training_boundary(
             "token_level_rewards",
         )
     }
+    for key in (
+        "step_rewards",
+        "step_rewards_abs",
+        "rewardflow_episode_reward",
+        "rewardflow_episode_advantage",
+        "rewardflow_step_advantage",
+        "teacher_ids",
+        "teacher_logprobs",
+    ):
+        if key in batch.batch:
+            arrays[key] = batch.batch[key].detach().cpu().numpy()
     arrays["uid"] = np.asarray(batch.non_tensor_batch["uid"], dtype=str)
     if "unreplayed_log_probs" in batch.batch:
         control = batch.batch["unreplayed_log_probs"]

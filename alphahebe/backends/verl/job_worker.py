@@ -123,9 +123,14 @@ def run_job(body: dict) -> None:
     else:
         from alphahebe.backends.verl.grpo import run_request
 
+        method = request.algorithm
+        settings = (
+            {} if method == "grpo" else {"algorithm": method, method: request.to_dict()[method]}
+        )
         native = run_request(
             {
                 **common,
+                **settings,
                 "sampling_plan": asdict(plan),
                 "training_envelope": asdict(envelope),
                 "max_prompt_tokens": request.max_prompt_tokens,
@@ -176,8 +181,10 @@ def run_job(body: dict) -> None:
             )
         ]
     )
-    if request.algorithm == "grpo":
+    if request.algorithm != "sft":
         retained_paths.append(native_output / "ray-runtime.json")
+    if request.algorithm == "rewardflow":
+        retained_paths.extend(path.parent / "rewardflow.json" for path in sampling_paths)
     retained = [
         asdict(
             CheckpointFile(
