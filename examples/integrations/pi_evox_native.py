@@ -33,6 +33,7 @@ from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
 from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
 from alphahebe.integrations.diana.pi_target import (
     PiTargetDianaExecutor,
@@ -176,7 +177,10 @@ def promotion_delivery(result):
 
 def run(args):
     catalog = json.loads(args.catalog.read_text())
-    task_spec = next(task for task in catalog["tasks"] if task["id"] == args.task)
+    task_spec = resolve_catalog_task(
+        next(task for task in catalog["tasks"] if task["id"] == args.task),
+        args.catalog.resolve().parent,
+    )
     native = NativeProgramConfig(**json.loads(args.native_config.read_text()))
     with closing(NativePythonRunner(native)) as candidate_runtime:
         runtime = candidate_runtime.preflight()
