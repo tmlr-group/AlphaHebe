@@ -426,8 +426,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             )
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
-    training_feedback = TrainingFeedback(collectors[0], executors[0])
-    feedback = None if options.get("feedback") == "score_only" else training_feedback
+    feedback = TrainingFeedback(collectors[0], executors[0])
     search_config = envelopes[0].configuration
     if (
         config["method"] == "meta_harness"
@@ -438,19 +437,22 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
 
         feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
+    score_only = options.get("feedback") == "score_only"
     if diagnosis is not None:
         from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
 
         diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
         journals.append(diagnosis_journal)
         feedback = DiagnosisFeedback(
-            feedback if feedback is not None else lambda _: {},
+            (lambda _: {}) if score_only else feedback,
             private / "diagnosis",
             diagnosis_journal,
             diagnosis[0],
             diagnosis[1],
-            trace_provider=training_feedback.diagnostic_traces,
+            trace_provider=feedback.diagnostic_traces,
         )
+    elif score_only:
+        feedback = None
     if config["method"] == "gepa":
         from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 
