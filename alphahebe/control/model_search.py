@@ -93,7 +93,7 @@ class ModelSearch:
             {
                 "schema": "alphahebe.diagnosed-model-search.v1",
                 "baseline": asdict(checkpoint),
-                "recipes": {name: asdict(request) for name, request in recipes.items()},
+                "recipes": {name: request.to_dict() for name, request in recipes.items()},
                 "budget": asdict(budget),
                 "max_repair_attempts": max_repair_attempts,
                 "trainer": identities[0],
@@ -171,7 +171,9 @@ class ModelSearch:
                 "candidates": self.rows,
                 "recipes": {
                     name: {
-                        key: value for key, value in asdict(request).items() if key != "checkpoint"
+                        key: value
+                        for key, value in request.to_dict().items()
+                        if key != "checkpoint"
                     }
                     for name, request in self.recipes.items()
                 },

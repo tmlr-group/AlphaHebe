@@ -85,10 +85,21 @@ class VerlTrainingBackend:
     def validate_request(self, request: ModelTrainingRequest) -> None:
         """Check recipe/harness compatibility without starting a training process."""
         request.checkpoint.resolve_directory()
+        if request.opd is not None:
+            request.opd.teacher.resolve_directory()
         if request.algorithm == "sft" and self.harness is None:
             raise ValueError("SFT requires an explicit Diana harness configuration")
+        if request.algorithm == "rewardflow" and self.harness is not None:
+            if self.harness.version != "1" or self.harness.name in {
+                "hebe_opencode",
+                "hebe_pi",
+                "hebe_deepseek",
+            }:
+                raise ValueError(
+                    "RewardFlow tool training requires a Diana state-transition adapter"
+                )
         if (
-            request.algorithm == "grpo"
+            request.algorithm in {"grpo", "codapo", "opd"}
             and self.harness is not None
             and (
                 self.harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"}
@@ -104,11 +115,15 @@ class VerlTrainingBackend:
         output = self.root / job_id
         if output.resolve().is_relative_to(Path(request.checkpoint.directory).resolve()):
             raise ValueError("training must not write into its baseline model")
+        if request.opd is not None and output.resolve().is_relative_to(
+            Path(request.opd.teacher.directory).resolve()
+        ):
+            raise ValueError("training must not write into its teacher model")
         output.mkdir(parents=True, mode=0o700, exist_ok=False)
         body = {
             "schema": "alphahebe.training-job.v2",
             "job_id": job_id,
-            "request": asdict(request),
+            "request": request.to_dict(),
             "training_envelope": asdict(self.envelope),
             "output_dir": str(output),
             "harness": asdict(self.harness) if self.harness is not None else None,
@@ -150,7 +165,7 @@ class VerlTrainingBackend:
                 if completed.returncode != 0:
                     raise RuntimeError(f"training job failed; inspect private log in {output}")
             finally:
-                if request.algorithm == "grpo" and self.harness is not None:
+                if request.algorithm != "sft" and self.harness is not None:
                     # Also reclaim after process cleanup failure, when the Ray
                     # driver's collector finally could not run its owned cleanup.
                     if self.harness.name in {"hebe_pi", "hebe_deepseek"}:
@@ -159,14 +174,14 @@ class VerlTrainingBackend:
                         )
 
                         for lease in (output / "native" / "sampling").glob(
-                            "step-*/native-execution.json"
+                            "step-*/**/native-execution.json"
                         ):
                             cleanup_execution(lease.parent)
-                    else:
+                    elif self.harness.name == "hebe_opencode":
                         from alphahebe.integrations.diana.opencode_worker import cleanup_worker
 
                         for lease in (output / "native" / "sampling").glob(
-                            "step-*/opencode-worker.json"
+                            "step-*/**/opencode-worker.json"
                         ):
                             cleanup_worker(lease.parent)
         receipt_path = output / "receipt.json"
@@ -204,5 +219,7 @@ class VerlTrainingBackend:
             tuple(CheckpointFile(**item) for item in receipt["retained_files"]),
             cost=TrainingCost(**receipt.get("cost", {})),
         )
-        result.resolve(request)
+        # A worker receipt crosses the publication boundary. Authenticate the new
+        # weights here once before handing the version to runtime consumers.
+        result.verify(request)
         return result

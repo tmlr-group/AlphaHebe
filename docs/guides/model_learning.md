@@ -26,6 +26,8 @@ SFT now requires explicit harness configuration and trajectory selection; see
 data lineage and capability limits. The numerical ledger below describes the
 earlier baseline implementation, not a substitute for testing these changes.
 
+[CoDaPO](codapo.md) uses the same on-policy trainer and Diana sampling boundary.
+
 ## Ownership
 
 - AlphaHebe chooses algorithm, training tasks, group size, sampling settings,

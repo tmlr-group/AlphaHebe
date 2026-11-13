@@ -1,0 +1,42 @@
+{
+  "backend": {
+    "python": "/absolute/training-venv/bin/python",
+    "output_root": "/absolute/private-jobs",
+    "gpu": "0,1",
+    "timeout_seconds": 1800
+  },
+  "training_envelope": {
+    "configuration": {
+      "benchmark_name": "custom",
+      "scorer_name": "exact_match",
+      "benchmark_config": {
+        "problems": [{"id": "train-1", "problem": "What is 1 + 2?", "answer": "3"}]
+      }
+    }
+  },
+  "request": {
+    "algorithm": "opd",
+    "checkpoint": "/absolute/student-checkpoint.json",
+    "sampling": {
+      "round_id": "opd-two-replicas",
+      "task_ids": ["train-1"],
+      "group_size": 4,
+      "max_new_tokens": 512,
+      "temperature": 0.7,
+      "seed": 53
+    },
+    "total_steps": 3,
+    "learning_rate": 0.00001,
+    "micro_batch_size": 2,
+    "max_prompt_tokens": 512,
+    "opd": {
+      "teacher": "/absolute/teacher-checkpoint.json",
+      "teacher_replicas": 2,
+      "teacher_tensor_parallel_size": 1,
+      "teacher_max_model_len": 5632,
+      "teacher_gpu_memory_utilization": 0.25,
+      "student_gpu_memory_utilization": 0.4,
+      "use_task_rewards": true
+    }
+  }
+}
