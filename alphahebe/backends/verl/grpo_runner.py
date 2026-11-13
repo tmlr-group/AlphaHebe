@@ -121,7 +121,10 @@ class DianaGRPOTrainer(StepwisePPOTrainer):
     def _compute_advantage(self, batch, batch_idx, metrics):
         # Delegate the actual algorithm unchanged; this hook only validates and
         # records the token-native boundary before the actor update.
-        if self.traj_collector.harness is None:
+        if self.traj_collector.harness is None or self._codapo is not None:
+            # Apollo CoDaPO scores each active rollout row and carries the
+            # trajectory's terminal success on every row. Keep that weighting
+            # and likelihood granularity for multi-turn captures too.
             batch = super()._compute_advantage(batch, batch_idx, metrics)
         else:
             batch = episode_advantages(
@@ -190,8 +193,9 @@ class DianaTaskRunner(BaseTaskRunner):
         envelope = EvaluationEnvelope(**request["training_envelope"])
         if plan.policy != checkpoint.policy:
             raise ValueError("GRPO initial policy does not match the checkpoint")
-        if config.algorithm.adv_estimator != "grpo" or config.actor_rollout_ref.rollout.n != 1:
-            raise ValueError("only GRPO with Diana-owned sample expansion is supported")
+        algorithm = config.algorithm.adv_estimator
+        if algorithm not in {"grpo", "codapo"} or config.actor_rollout_ref.rollout.n != 1:
+            raise ValueError("GRPO and CoDaPO require Diana-owned sample expansion")
         if config.trainer.val_before_train or config.trainer.test_freq > 0:
             raise ValueError("native trainer validation must remain disabled")
         if (
@@ -221,6 +225,7 @@ class DianaTaskRunner(BaseTaskRunner):
             micro_batch_size=request["micro_batch_size"],
             world_size=config.trainer.n_gpus_per_node * config.trainer.nnodes,
             replay_rollout_routes=request.get("replay_rollout_routes", False),
+            algorithm=algorithm,
         )
         tasks = SamplingTaskDataset(plan.task_ids)
         # Native verl requires a nonempty diagnostic loader even when disabled.

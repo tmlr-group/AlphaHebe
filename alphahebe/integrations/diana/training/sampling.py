@@ -25,7 +25,11 @@ def sample_with_diana(
     request,
     harness=None,
     replay_rollout_routes=False,
+    training_task_ids=None,
 ):
+    worker_options = (
+        {"training_task_ids": training_task_ids} if training_task_ids is not None else {}
+    )
     # Load benchmark/scorer plugins before registering the bound harness. The Ray
     # caller uses max_calls=1, so this registry cannot leak into a different round.
     for module in request["imports"]:
@@ -43,7 +47,7 @@ def sample_with_diana(
                 harness,
                 replay_rollout_routes,
             )
-            return run_request(request)
+            return run_request(request, **worker_options)
         if harness.name != "hebe_opencode":
             raise ValueError("unsupported live-token training harness")
 
@@ -60,7 +64,7 @@ def sample_with_diana(
             harness,
             Path(request["output_dir"]).parent,
         )
-        return run_request(request)
+        return run_request(request, **worker_options)
 
     class BoundTokenHarness(Agent):
         name = "hebe_training_client"
@@ -143,7 +147,7 @@ def sample_with_diana(
             )
 
     AgentRegistry.register(BoundTokenHarness.name, BoundTokenHarness)
-    return run_request(request)
+    return run_request(request, **worker_options)
 
 
 def _register_live_native(

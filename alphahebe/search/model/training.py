@@ -11,6 +11,7 @@ from typing import Protocol
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint, PolicyIdentity
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan
 
@@ -46,10 +47,16 @@ class ModelTrainingRequest:
     lora: tuple[int, int] | None = None
     max_rollout_logprob_error: float = 0.05
     replay_rollout_routes: bool = False
+    codapo: CoDaPOConfig | None = None
 
     def __post_init__(self):
-        if self.algorithm not in {"sft", "grpo"}:
-            raise ValueError("only sft and grpo are supported")
+        if self.algorithm not in {"sft", "grpo", "codapo"}:
+            raise ValueError("only sft, grpo and codapo are supported")
+        if self.algorithm == "codapo":
+            if not isinstance(self.codapo, CoDaPOConfig):
+                raise ValueError("CoDaPO requires explicit codapo options")
+        elif self.codapo is not None:
+            raise ValueError("codapo options require the codapo algorithm")
         if not isinstance(self.checkpoint, ModelCheckpoint) or not isinstance(
             self.sampling, SamplingPlan
         ):
@@ -59,6 +66,8 @@ class ModelTrainingRequest:
         for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        if self.algorithm == "codapo" and self.total_steps % 2:
+            raise ValueError("CoDaPO requires complete pairs of optimizer steps")
         if (
             type(self.learning_rate) not in (int, float)
             or not math.isfinite(self.learning_rate)
@@ -76,28 +85,34 @@ class ModelTrainingRequest:
         ):
             raise ValueError("max_rollout_logprob_error must be positive and finite")
         if self.algorithm == "sft" and self.max_rollout_logprob_error != 0.05:
-            raise ValueError("max_rollout_logprob_error only applies to GRPO")
+            raise ValueError("max_rollout_logprob_error only applies to on-policy training")
         if type(self.replay_rollout_routes) is not bool:
             raise ValueError("replay_rollout_routes must be boolean")
-        if self.algorithm != "grpo" and self.replay_rollout_routes:
-            raise ValueError("rollout router replay only applies to GRPO")
-        if self.algorithm == "grpo" and self.sampling.group_size < 2:
-            raise ValueError("GRPO requires multiple samples per group")
+        if self.algorithm == "sft" and self.replay_rollout_routes:
+            raise ValueError("rollout router replay only applies to on-policy training")
+        if self.algorithm != "sft" and self.sampling.group_size < 2:
+            raise ValueError(f"{self.algorithm.upper()} requires multiple samples per group")
         if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):
             raise ValueError("SFT requires an explicit data_selection policy")
-        if self.algorithm == "grpo" and self.data_selection is not None:
-            raise ValueError("SFT data_selection must not filter GRPO groups")
+        if self.algorithm != "sft" and self.data_selection is not None:
+            raise ValueError(f"SFT data_selection must not filter {self.algorithm.upper()} groups")
         if (
-            self.algorithm == "grpo"
+            self.algorithm != "sft"
             and len(self.sampling.task_ids) * self.sampling.group_size % self.micro_batch_size
         ):
             raise ValueError("full sampling batch must divide into microbatches")
+
+    def to_dict(self) -> dict:
+        value = asdict(self)
+        if self.codapo is None:
+            del value["codapo"]  # Preserve the existing SFT/GRPO wire representation.
+        return value
 
     @property
     def digest(self) -> str:
         return hashlib.sha256(
             json.dumps(
-                asdict(self), sort_keys=True, separators=(",", ":"), allow_nan=False
+                self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode()
         ).hexdigest()
 
@@ -110,6 +125,8 @@ class ModelTrainingRequest:
         value["sampling"] = SamplingPlan(**plan)
         if value.get("data_selection") is not None:
             value["data_selection"] = SFTSelection(**value["data_selection"])
+        if value.get("codapo") is not None:
+            value["codapo"] = CoDaPOConfig(**value["codapo"])
         if value.get("lora") is not None:
             value["lora"] = tuple(value["lora"])
         return cls(**value)

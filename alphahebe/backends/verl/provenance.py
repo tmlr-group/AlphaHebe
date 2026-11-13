@@ -16,6 +16,7 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
     modules = {
         "sft": "verl.trainer.sft_trainer",
         "grpo": "alphahebe.backends.verl.grpo_runner",
+        "codapo": "alphahebe.backends.verl.grpo_runner",
     }
     if algorithm not in modules:
         raise ValueError("unsupported training algorithm")
@@ -37,7 +38,7 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
                 exclude_modules=None,
                 bias="none",
             )
-            if algorithm == "grpo":
+            if algorithm != "sft":
                 _check_layered_lora_state(peft)
     except Exception as error:
         raise RuntimeError(
