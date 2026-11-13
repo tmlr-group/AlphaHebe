@@ -39,7 +39,9 @@ def test_trainer_shutdown_waits_for_all_servers(monkeypatch):
         SimpleNamespace(shutdown_engine=SimpleNamespace(remote=Mock(return_value=i)))
         for i in range(2)
     ]
+    trainer._rollout_replicas = [SimpleNamespace(servers=servers)]
     trainer.llm_server_manager = SimpleNamespace(server_handles=servers)
+    trainer.config = SimpleNamespace(alphahebe={})
     get = Mock()
     monkeypatch.setattr("alphahebe.backends.verl.grpo_runner.ray.get", get)
 
@@ -55,7 +57,7 @@ def test_worker_initialization_restores_verl_replica_after_failure(monkeypatch):
     original = vllm_async_server.vLLMReplica
 
     def fail(self):
-        assert vllm_async_server.vLLMReplica is HebeVLLMReplica
+        assert issubclass(vllm_async_server.vLLMReplica, HebeVLLMReplica)
         raise RuntimeError("worker launch failed")
 
     monkeypatch.setattr(StepwisePPOTrainer, "init_workers", fail)

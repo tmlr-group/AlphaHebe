@@ -64,7 +64,7 @@ class ModelOptimizationController:
             run_id,
             {
                 "schema": "alphahebe.model-optimization.v1",
-                "request": asdict(request),
+                "request": request.to_dict(),
                 "request_digest": request.digest,
                 "trainer": json.loads(trainer_binding),
                 "promotion": json.loads(promotion_binding),
