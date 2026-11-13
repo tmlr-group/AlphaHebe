@@ -19,14 +19,15 @@ from typing import Any
 import yaml
 
 from alphahebe._internal.json_file import digest
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 
 SCHEMA = "alphahebe.baseline-experiment.v1"
 
 HARNESSES = ("pi", "deepseek_harness")
-ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
+ALGORITHMS = ("none", "sft", "grpo", "codapo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
-MODEL_ALGORITHMS = ("sft", "grpo")
+MODEL_ALGORITHMS = ("sft", "grpo", "codapo")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
 BENCHMARK_PLUGINS = {benchmark: f"alphadiana.benchmarks.{benchmark}" for benchmark in BENCHMARKS}
@@ -88,6 +89,7 @@ _TRAINING_KEYS = {
     "group_size",
     "device",
     "selection",
+    "codapo",
     "lora",
 }
 # Derived from SFTSelection itself: one authority for selection option keys.
@@ -172,6 +174,7 @@ class TrainingSpec:
     device: str = "cuda"
     selection: dict[str, Any] | None = None
     lora: tuple[int, int] | None = None
+    codapo: CoDaPOConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +202,10 @@ class BaselineSpec:
         )
 
     def resolved(self) -> dict:
-        return asdict(self)
+        value = asdict(self)
+        if self.training is not None and self.training.codapo is None:
+            del value["training"]["codapo"]
+        return value
 
 
 def _benchmark_tag(name: str) -> str:
@@ -498,6 +504,12 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             raise SpecificationError(
                 "training.allocator_strategy must be default or expandable_segments"
             )
+        codapo = training_raw.get("codapo")
+        if codapo is not None:
+            try:
+                codapo = CoDaPOConfig(**_mapping(codapo, "training.codapo"))
+            except (TypeError, ValueError) as exc:
+                raise SpecificationError(f"training.codapo is invalid: {exc}") from exc
         training = TrainingSpec(
             python=_optional_str(training_raw.get("python"), "training.python"),
             gpu=_identifier(training_raw.get("gpu", "0"), "training.gpu"),
@@ -538,6 +550,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             device=_identifier(training_raw.get("device", "cuda"), "training.device"),
             selection=None if selection is None else dict(selection),
             lora=lora,
+            codapo=codapo,
         )
         if training.device not in {"cpu", "cuda"}:
             raise SpecificationError("training.device must be cpu or cuda")
@@ -549,19 +562,17 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     model_arm = algorithm.name in MODEL_ALGORITHMS
     optimization_arm = algorithm.name in ("gepa", "meta_harness")
     if not model_arm and "training" in config:
-        raise SpecificationError(
-            "training applies to sft and grpo only; this arm would silently ignore it"
-        )
+        raise SpecificationError("training applies to sft, grpo and codapo model arms")
     if not model_arm and any(
         name in benchmark_raw for name in ("train_problem_ids", "heldout_problem_ids")
     ):
         raise SpecificationError(
-            "benchmark train/held-out problem ids apply to sft and grpo only; "
+            "benchmark train/held-out problem ids apply to model training arms; "
             "harness arms evaluate the full frozen inventory"
         )
     if not model_arm and "checkpoint_path" in model_raw:
         raise SpecificationError(
-            "model.checkpoint_path applies to sft and grpo; harness arms sample the "
+            "model.checkpoint_path applies to model training arms; harness arms sample the "
             "deployed endpoint model"
         )
     if model_arm:
@@ -570,7 +581,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             dead_harness.append("config")
         if dead_harness:
             raise SpecificationError(
-                f"harness {sorted(dead_harness)} are not read by sft/grpo arms; "
+                f"harness {sorted(dead_harness)} are not read by model training arms; "
                 "sampling and evaluation run from the local checkpoint (its "
                 "settings belong in training.harness_config)"
             )
@@ -579,7 +590,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         ]
         if dead_model:
             raise SpecificationError(
-                f"model {sorted(dead_model)} are not read by sft/grpo arms; the "
+                f"model {sorted(dead_model)} are not read by model training arms; the "
                 "checkpoint and trainer environment own the model endpoint"
             )
     if not optimization_arm and "max_trials" in config:
@@ -927,7 +938,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
         gpu_count = len(training.gpu.split(","))
         parallel_size = settings.get("tensor_parallel_size", 1)
         if parallel_size > gpu_count or (
-            spec.algorithm.name == "grpo" and gpu_count % parallel_size
+            spec.algorithm.name != "sft" and gpu_count % parallel_size
         ):
             raise SpecificationError(
                 "training.harness_config.tensor_parallel_size must fit the selected GPUs "
@@ -958,9 +969,14 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     for label, id_list in (("train_problem_ids", train_ids), ("heldout_problem_ids", heldout_ids)):
         if len(set(id_list)) != len(id_list):
             raise SpecificationError(f"benchmark.{label} must not repeat a problem id")
-    if spec.algorithm.name == "grpo" and training.group_size < 2:
+    if spec.algorithm.name == "codapo":
+        if training.codapo is None or training.total_steps % 2:
+            raise SpecificationError("codapo requires training.codapo and an even total_steps")
+    elif training.codapo is not None:
+        raise SpecificationError("training.codapo requires the codapo algorithm")
+    if spec.algorithm.name != "sft" and training.group_size < 2:
         raise SpecificationError("grpo requires training.group_size >= 2")
-    if spec.algorithm.name == "grpo" and (
+    if spec.algorithm.name != "sft" and (
         len(train_ids) * training.group_size % training.micro_batch_size
     ):
         raise SpecificationError(
@@ -968,7 +984,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
             "micro_batch_size batches"
         )
     if (
-        spec.algorithm.name == "grpo"
+        spec.algorithm.name != "sft"
         and training.harness == "hebe_local_model"
         and len(train_ids)
         * training.group_size
