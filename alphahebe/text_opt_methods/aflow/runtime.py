@@ -169,10 +169,11 @@ class AFlowGraphUtils(Generic[CandidateT]):
 class AFlowTrialUtils(Generic[CandidateT]):
     """Evaluate candidates while writing AFlow-compatible score evidence."""
 
-    def __init__(self, evaluator: AFlowTrialProjection[CandidateT]) -> None:
+    def __init__(self, evaluator: AFlowTrialProjection[CandidateT], *, bind_lineage=False) -> None:
         if not callable(evaluator):
             raise TypeError("evaluator must be callable")
         self._evaluator = evaluator
+        self._bind_lineage = bind_lineage
 
     async def evaluate_graph(
         self,
@@ -186,10 +187,14 @@ class AFlowTrialUtils(Generic[CandidateT]):
             raise ValueError("validation_rounds must be a positive integer")
         round_index = optimizer.round if initial else optimizer.round + 1
         observations: list[AFlowTrialResult] = []
+        lineage = {}
+        if self._bind_lineage and not initial:
+            parent = json.loads(Path(directory, "parent.json").read_text())["round"]
+            lineage["parent_id"] = f"aflow-round-{parent:06d}-repeat-001"
         try:
             for repeat_index in range(validation_n):
                 proposal_label = f"aflow-round-{round_index:06d}-repeat-{repeat_index + 1:03d}"
-                observation = self._evaluator(optimizer.graph, proposal_label)
+                observation = self._evaluator(optimizer.graph, proposal_label, **lineage)
                 if not isinstance(observation, AFlowTrialResult):
                     raise TypeError("AFlow evaluator must return an AFlowTrialResult")
                 if observation.proposal_label != proposal_label:
