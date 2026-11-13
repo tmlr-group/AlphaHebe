@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 from dataclasses import asdict
+from importlib.metadata import version
 from pathlib import Path
 
 from alphahebe._internal.cuda_devices import cuda_devices
@@ -123,11 +124,10 @@ def run_request(request):
         not output.is_absolute()
         or output.exists()
         or output.resolve().is_relative_to(model_path.resolve())
-        or (teacher_path is not None and output.resolve().is_relative_to(teacher_path.resolve()))
     ):
-        raise ValueError(
-            "training output must be a new absolute directory outside the model checkpoints"
-        )
+        raise ValueError("GRPO output must be a new absolute directory outside the baseline")
+    if teacher_path is not None and output.resolve().is_relative_to(teacher_path.resolve()):
+        raise ValueError("OPD output must be outside the teacher checkpoint")
     runtime = verify_runtime()
     preflight_training(algorithm, lora=lora is not None)
 
@@ -517,6 +517,11 @@ def run_request(request):
         "completed_steps": request["total_steps"],
         "checkpoint": asdict(candidate),
         "runtime": runtime,
+        **(
+            {"rewardflow_dependencies": {"networkx": version("networkx")}}
+            if algorithm == "rewardflow"
+            else {}
+        ),
         "rounds": rounds,
         "metrics": metrics,
         "training_resume_supported": False,
