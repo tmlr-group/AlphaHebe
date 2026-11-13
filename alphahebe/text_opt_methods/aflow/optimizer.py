@@ -6,8 +6,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Generic, TypeVar
 
+from alphahebe._internal.json_file import digest
 from alphahebe.artifacts.workflow import WorkflowCandidateProposal
 from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.runs.errors import RunPersistenceError
+from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import SearchTrialRunner, TrialBudget
 from alphahebe.search.sampling import MessageLLM
 from alphahebe.text_opt_methods.aflow.contracts import (
@@ -16,7 +19,7 @@ from alphahebe.text_opt_methods.aflow.contracts import (
     AFlowTrialResult,
 )
 from alphahebe.text_opt_methods.aflow.search import run_aflow_search
-from alphahebe.text_opt_methods.aflow.upstream import AFlowAdapterError
+from alphahebe.text_opt_methods.aflow.upstream import AbortAFlowDispatch, AFlowAdapterError
 
 CandidateT = TypeVar("CandidateT")
 
@@ -38,6 +41,8 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
         validation_rounds: int = 1,
         check_convergence: bool = False,
         proposal_attempt_limit: int = 10,
+        journal: SearchJournal | None = None,
+        source_digest: str | None = None,
     ) -> None:
         self._artifact_adapter = artifact_adapter
         self._aflow_root = aflow_root
@@ -48,6 +53,8 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
         self._validation_rounds = validation_rounds
         self._check_convergence = check_convergence
         self._proposal_attempt_limit = proposal_attempt_limit
+        self._journal = journal
+        self._source_digest = source_digest
 
     def optimize(
         self,
@@ -84,9 +91,15 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
         trial_evidence: list[SearchTrialFeedback] = []
         trial_errors: list[Exception] = []
 
-        def evaluate(candidate: CandidateT, candidate_id: str) -> AFlowTrialResult:
+        def evaluate(
+            candidate: CandidateT, candidate_id: str, *, parent_id: str | None = None
+        ) -> AFlowTrialResult:
             try:
-                evidence = run_trial.run(candidate, candidate_id=candidate_id)
+                evidence = run_trial.run(
+                    candidate,
+                    candidate_id=candidate_id,
+                    **({"parent_id": parent_id} if parent_id is not None else {}),
+                )
                 if not isinstance(evidence, SearchTrialFeedback):
                     raise TypeError("SearchTrialRunner must return SearchTrialFeedback")
                 trial_evidence.append(evidence)
@@ -97,8 +110,12 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
                     avg_cost=evidence.cost_seconds,
                     total_cost=evidence.cost_seconds,
                 )
+            except RunPersistenceError as exc:
+                raise AbortAFlowDispatch from exc
             except Exception as exc:
                 error = AFlowAdapterError(f"AFlow trial {candidate_id!r} failed: {exc}")
+                if self._journal is not None:
+                    raise AbortAFlowDispatch from error
                 trial_errors.append(error)
                 raise error from exc
 
@@ -114,12 +131,16 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
             validation_rounds=self._validation_rounds,
             check_convergence=self._check_convergence,
             proposal_attempt_limit=self._proposal_attempt_limit,
+            journal=self._journal,
+            expected_source_digest=self._source_digest,
         )
         if trial_errors:
             # Official AFlow catches callback exceptions at its outer-round boundary.
             # Restore the controller-visible failure instead of misreporting a failed
             # trial as a normal unchanged incumbent.
             raise trial_errors[0]
+        if self._journal is not None:
+            self._journal.finish()
         _validate_search_evidence(search.records, trial_evidence)
         measured_children = [
             record for record in search.records if record.round_index > 1 and record.scores
@@ -150,7 +171,7 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
             "paths": list(change.paths) if change is not None else [],
         }
         rounds_run = sum(record.round_index > 1 for record in search.records)
-        return WorkflowCandidateProposal(
+        proposal = WorkflowCandidateProposal(
             method_id=self.method_id,
             parent_artifact_digest=self._artifact_adapter.artifact_digest(incumbent),
             candidate_config=search.best_candidate,
@@ -169,6 +190,32 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
                 "trial_evidence": [asdict(evidence) for evidence in trial_evidence],
             },
         )
+        if self._journal is not None:
+            # The native working files can be rebuilt. Keep the original evidence
+            # path and verify that the reconstructed decisions and scores agree.
+            terminal = self._journal.state.get("terminal")
+            checkpoint = {
+                "artifact_digest": best_digest,
+                "mutation_record": mutation_record,
+                "search_record": dict(proposal.search_record),
+            }
+            if terminal is None:
+                self._journal.complete(checkpoint)
+            else:
+                original_record = terminal["search_record"]
+                checkpoint["search_record"]["workspace"] = original_record["workspace"]
+                if digest(checkpoint) != digest(terminal):
+                    raise RunPersistenceError(
+                        "Reconstructed AFlow state differs from its checkpoint"
+                    )
+                proposal = WorkflowCandidateProposal(
+                    proposal.method_id,
+                    proposal.parent_artifact_digest,
+                    proposal.candidate_config,
+                    proposal.mutation_record,
+                    original_record,
+                )
+        return proposal
 
 
 def _validate_search_evidence(

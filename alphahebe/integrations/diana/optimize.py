@@ -178,8 +178,6 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     if not isinstance(config["optimizer"], dict) or set(config["optimizer"]) - option_fields:
         raise ValueError("Unknown optimizer options")
     if config["method"] == "aflow":
-        if resume:
-            raise ValueError("AFlow CLI resume is not supported; use a new linked run")
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")
         _aflow_policy(config["optimizer"].get("mutable_paths"))
@@ -246,6 +244,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             "private/search",
             "private/promotion",
             "private/proposer",
+            "private/aflow",
         ):
             path = output / relative
             if path.exists() and not path.is_dir():
@@ -296,7 +295,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.runs import UnknownRecordError
 
         try:
-            repository.get_run(run_id)
+            saved_run = repository.get_run(run_id)
         except UnknownRecordError as exc:
             raise ValueError(
                 f"Resume target run {run_id!r} not found; rerun into a fresh output"
@@ -332,6 +331,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             from alphahebe.text_opt_methods.gepa.provenance import backend_identity
 
             proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
+        else:
+            from alphahebe.text_opt_methods.aflow.upstream import aflow_source_digest
+
+            source_digest = aflow_source_digest(options["root"])
+            aflow_identity = {"source_digest": source_digest, "replay_schema": 1}
+            if resume and saved_run.manifest.get("aflow") != aflow_identity:
+                raise ValueError("AFlow source or replay identity changed")
     else:
         from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.source import SourceArtifactAdapter
@@ -381,6 +387,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     }
     if diagnosis is not None:
         identity["diagnosis"] = diagnosis[2]
+    if config["method"] == "aflow":
+        identity["aflow"] = aflow_identity
     # Run creation is idempotent only for an exactly matching immutable manifest.
     repository.create_run(run_id, identity)
     if resume:
@@ -424,6 +432,23 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             )
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
+    if config["method"] == "aflow" and any(
+        call["status"] != "complete" for call in method_journal.state["calls"]
+    ):
+        raise RuntimeError("AFlow dispatch is unresolved; refusing to repeat it")
+    if config["method"] == "aflow" and resume:
+        for journal, collector in zip(journals, collectors, strict=True):
+            for index, call in enumerate(journal.state["calls"]):
+                if call["status"] != "complete":
+                    request = call["request"]
+                    version = repository.get_version(request["version"])
+                    if (
+                        collector.reconcile(
+                            version, request["candidate_id"], consume=False, offset=index
+                        )
+                        is None
+                    ):
+                        raise RuntimeError("AFlow evaluation dispatch is unresolved")
     feedback = TrainingFeedback(collectors[0], executors[0])
     search_config = envelopes[0].configuration
     if (
@@ -470,13 +495,23 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             feedback=feedback,
         )
     elif config["method"] == "aflow":
+        from tempfile import mkdtemp
+
         from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
 
+        workspace = private / "aflow"
+        if resume:
+            # Upstream files are derived from the ordered journals. Preserve each
+            # previous attempt and reconstruct into an empty owned directory.
+            workspace.mkdir(exist_ok=True, mode=0o700)
+            workspace = Path(mkdtemp(prefix="replay-", dir=workspace))
         method = AFlowWorkflowOptimizer(
             artifact_adapter=adapter,
             aflow_root=options["root"],
             optimizer_llm=reflection,
-            workspace=private / "aflow",
+            workspace=workspace,
+            journal=method_journal,
+            source_digest=source_digest,
             **{
                 key: value
                 for key, value in options.items()
@@ -533,6 +568,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     )
     for journal in journals:
         journal.finish()
+    if config["method"] == "aflow":
+        method_journal.finish()
     snapshot = {
         "method": config["method"],
         "run_id": run_id,
