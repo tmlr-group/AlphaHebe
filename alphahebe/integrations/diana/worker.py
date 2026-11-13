@@ -68,7 +68,7 @@ def _require_canonical_bindings(bindings):
             raise ValueError(f"{name} registry must resolve the verified Diana provider")
 
 
-def run_request(request: dict) -> dict:
+def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = None) -> dict:
     runtime = verify_runtime(mode=request.get("provenance_mode", "verified"))
     if request["implementation"] != implementation_identity() or request[
         "plugin_code"
@@ -176,6 +176,27 @@ def run_request(request: dict) -> dict:
             )
         ):
             raise ValueError("Benchmark requires unique, safe task identities")
+        question_keys = None
+        if training_task_ids is not None:
+            # Only the one-shot CoDaPO collector passes this keyword. Keep the
+            # benchmark's own task IDs and exact question text for the scorer.
+            training_plan = material["config"].get("sampling_plan", {})
+            selected = training_plan.get("task_ids", ())
+            if (
+                material["name"] != "hebe_training_client"
+                or set(ids) != set(training_task_ids)
+                or not selected
+                or len(selected) != len(set(selected))
+                or not set(selected) <= set(training_task_ids)
+            ):
+                raise ValueError("CoDaPO benchmark tasks differ from the authorized training set")
+            by_id = {task.task_id: task for task in tasks}
+            tasks = [by_id[task_id] for task_id in selected]
+            if any(not isinstance(task.problem, str) or not task.problem for task in tasks):
+                raise ValueError("CoDaPO requires exact, nonempty question text")
+            question_keys = {
+                task.task_id: hashlib.sha256(task.problem.encode()).hexdigest() for task in tasks
+            }
         task_records = []
         for task in tasks:
             record = asdict(task)
@@ -239,6 +260,7 @@ def run_request(request: dict) -> dict:
             "records": records,
             "manifest": runner.result_store.load_manifest(),
             "dataset_digest": dataset_digest,
+            **({"question_keys": question_keys} if question_keys is not None else {}),
         }
     finally:
         runner.teardown()

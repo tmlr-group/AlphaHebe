@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 from dataclasses import asdict
+from importlib.metadata import version
 from pathlib import Path
 
 from alphahebe._internal.cuda_devices import cuda_devices
@@ -15,7 +16,10 @@ from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.huggingface import resolve_checkpoint
+from alphahebe.integrations.huggingface import resolve_checkpoint, validate_checkpoint
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
+from alphahebe.model_opt_methods.opd.config import OPDConfig
+from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -27,7 +31,17 @@ def prepare_qwen_worker():
 
 
 def run_request(request):
-    if set(request) - {"harness", "lora", "max_rollout_logprob_error", "replay_rollout_routes"} != {
+    optional = {
+        "harness",
+        "lora",
+        "max_rollout_logprob_error",
+        "replay_rollout_routes",
+        "algorithm",
+        "codapo",
+        "rewardflow",
+        "opd",
+    }
+    if set(request) - optional != {
         "checkpoint",
         "sampling_plan",
         "training_envelope",
@@ -38,6 +52,17 @@ def run_request(request):
         "max_prompt_tokens",
     }:
         raise ValueError("GRPO request fields differ from the supported contract")
+    algorithm = request.get("algorithm", "grpo")
+    if algorithm not in {"grpo", "codapo", "rewardflow", "opd"}:
+        raise ValueError("unsupported native on-policy algorithm")
+    for method in ("codapo", "rewardflow", "opd"):
+        if (method in request) != (algorithm == method):
+            raise ValueError(f"{method} requires its explicit native configuration")
+    if algorithm == "codapo":
+        CoDaPOConfig(**request["codapo"])
+    if algorithm == "rewardflow":
+        RewardFlowConfig(**request["rewardflow"])
+    opd = OPDConfig.from_dict(request["opd"]) if algorithm == "opd" else None
     tolerance = request.get("max_rollout_logprob_error", 0.05)
     replay_routes = request.get("replay_rollout_routes", False)
     if type(replay_routes) is not bool:
@@ -48,7 +73,16 @@ def run_request(request):
         ModelHarnessConfig(**request["harness"]) if request.get("harness") is not None else None
     )
     if harness is not None and (
-        harness.name not in {"hebe_opencode", "hebe_pi", "hebe_deepseek"} or harness.version != "1"
+        harness.version != "1"
+        or (
+            algorithm != "rewardflow"
+            and harness.name
+            not in {
+                "hebe_opencode",
+                "hebe_pi",
+                "hebe_deepseek",
+            }
+        )
     ):
         raise ValueError("GRPO requires an explicit supported live-token harness")
     lora = request.get("lora")
@@ -61,6 +95,8 @@ def run_request(request):
     for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
         if type(request[name]) is not int or request[name] < 1:
             raise ValueError(f"{name} must be a positive integer")
+    if algorithm == "codapo" and request["total_steps"] % 2:
+        raise ValueError("CoDaPO requires complete pairs of optimizer steps")
     lr = request["learning_rate"]
     if type(lr) not in (int, float) or not math.isfinite(lr) or lr <= 0:
         raise ValueError("learning_rate must be positive and finite")
@@ -79,6 +115,16 @@ def run_request(request):
     if checkpoint.policy != plan.policy:
         raise ValueError("initial GRPO plan does not match the base policy")
     model_path = resolve_checkpoint(checkpoint)
+    teacher_path = None
+    if opd is not None:
+        if lora is not None or replay_routes:
+            raise ValueError(
+                "native colocated OPD requires full-parameter training without route replay"
+            )
+        opd.validate_student(checkpoint)
+        teacher_path = validate_checkpoint(opd.teacher)
+    if algorithm not in {"grpo", "codapo"} and replay_routes:
+        raise ValueError("rollout router replay only applies to GRPO")
     output = Path(request["output_dir"])
     if (
         not output.is_absolute()
@@ -86,8 +132,10 @@ def run_request(request):
         or output.resolve().is_relative_to(model_path.resolve())
     ):
         raise ValueError("GRPO output must be a new absolute directory outside the baseline")
+    if teacher_path is not None and output.resolve().is_relative_to(teacher_path.resolve()):
+        raise ValueError("OPD output must be outside the teacher checkpoint")
     runtime = verify_runtime()
-    preflight_training("grpo", lora=lora is not None)
+    preflight_training(algorithm, lora=lora is not None)
 
     import ray
     import torch
@@ -108,6 +156,17 @@ def run_request(request):
     if harness is None and trajectories % global_micro_batch:
         raise ValueError("complete GRPO groups must divide global actor microbatches")
     native_settings = None
+    if (
+        algorithm == "rewardflow"
+        and harness is not None
+        and harness.name
+        in {
+            "hebe_pi",
+            "hebe_deepseek",
+            "hebe_opencode",
+        }
+    ):
+        raise ValueError("RewardFlow tool training requires a Diana state-transition adapter")
     if harness is not None and harness.name in {"hebe_pi", "hebe_deepseek"}:
         from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
         from alphahebe.integrations.diana.training.rollout import capture_runtime_types
@@ -188,7 +247,7 @@ def run_request(request):
         "data.max_prompt_length": request["max_prompt_tokens"],
         "data.max_response_length": plan.max_new_tokens,
         "data.dataloader_num_workers": 0,
-        "algorithm.adv_estimator": "grpo",
+        "algorithm.adv_estimator": "codapo" if algorithm == "codapo" else "grpo",
         "algorithm.use_kl_in_reward": False,
         "reward.reward_model.enable": False,
         "reward.num_workers": 1,
@@ -204,9 +263,12 @@ def run_request(request):
         "trainer.save_freq": 1,
         "trainer.logger": ["console", "file"],
         "trainer.project_name": "alphahebe-model-learning",
-        "trainer.experiment_name": "grpo",
+        "trainer.experiment_name": algorithm,
         "trainer.balance_batch": False,
     }
+    if algorithm == "codapo":
+        overrides["data.shuffle"] = False
+        overrides["trainer.total_epochs"] = request["total_steps"] // 2
     if harness is not None and harness.name == "hebe_opencode":
         # Long tool contexts amplify reduced-precision inference/training
         # differences. Keep the first live adapter in FP32 and retain the strict
@@ -336,6 +398,18 @@ def run_request(request):
         overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls"] = (
             "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
         )
+    if opd is not None:
+        from alphahebe.backends.verl.opd import opd_overrides, validate_opd_tokenizers
+
+        overrides.update(
+            opd_overrides(
+                opd,
+                teacher_path,
+                gpu_count,
+                request["max_prompt_tokens"] + plan.max_new_tokens,
+                overrides.get("actor_rollout_ref.rollout.tensor_model_parallel_size", 1),
+            )
+        )
     for key, value in overrides.items():
         OmegaConf.update(
             config,
@@ -360,6 +434,11 @@ def run_request(request):
             },
         )
     OmegaConf.resolve(config)
+    if opd is not None:
+        from verl.utils.config import omega_conf_to_dataclass
+
+        omega_conf_to_dataclass(config.distillation)
+        validate_opd_tokenizers(model_path, teacher_path)
     output.mkdir(parents=True, mode=0o700)
     (output / "request.json").write_text(json.dumps(request, indent=2))
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
@@ -408,6 +487,8 @@ def run_request(request):
     finally:
         ray.shutdown()
     checkpoint.resolve_directory()
+    if opd is not None:
+        opd.teacher.resolve_directory()
     candidate = ModelCheckpoint.from_dict(
         json.loads((output / "models" / f"step-{request['total_steps']}.json").read_text())
     )
@@ -428,17 +509,41 @@ def run_request(request):
             "actor/lr",
             "hebe/max_rollout_old_logprob_error",
             "hebe/nonzero_advantage_tokens",
+            *(
+                ("actor/pg_loss", "actor/distillation/loss", "opd/teacher_scored_rows")
+                if opd is not None
+                else ()
+            ),
+            *(("rewardflow/graph_groups",) if algorithm == "rewardflow" else ()),
         ):
             value = record["data"].get(field)
             if type(value) not in (int, float) or not math.isfinite(value):
                 raise RuntimeError(f"native GRPO produced absent/nonfinite {field}")
+    if algorithm == "codapo":
+        for step, record in zip(expected, metrics, strict=True):
+            values = record["data"]
+            weight = values.get("episode/codapo_weight_mean")
+            key = "codapo_selected_count" if step % 2 else "codapo_reorganized_count"
+            count = values.get(f"episode/{key}")
+            if (
+                type(weight) not in (int, float)
+                or not math.isfinite(weight)
+                or type(count) is not int
+                or count < 1
+            ):
+                raise RuntimeError(f"CoDaPO update {step} lacks weight or selection evidence")
     result = {
         "status": "complete",
-        "algorithm": "grpo",
+        "algorithm": algorithm,
         "parent_policy": asdict(checkpoint.policy),
         "completed_steps": request["total_steps"],
         "checkpoint": asdict(candidate),
         "runtime": runtime,
+        **(
+            {"rewardflow_dependencies": {"networkx": version("networkx")}}
+            if algorithm == "rewardflow"
+            else {}
+        ),
         "rounds": rounds,
         "metrics": metrics,
         "training_resume_supported": False,
