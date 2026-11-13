@@ -236,6 +236,34 @@ def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeyp
     assert cleaned == [backend.root / "cleanup-failure" / "native" / "sampling" / "step-1"]
 
 
+def test_grpo_cleanup_checks_every_worker_and_keeps_training_error(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana import opencode_worker
+
+    request, backend = request_and_backend(tmp_path)
+    request = replace(request, algorithm="grpo", data_selection=None)
+    backend.harness = ModelHarnessConfig("hebe_opencode")
+    cleaned = []
+
+    def cleanup(directory):
+        cleaned.append(directory.name)
+        if directory.name == "first":
+            raise ValueError("invalid worker lease")
+
+    def spawn(*_args, **kwargs):
+        sampling = kwargs["cwd"] / "native" / "sampling" / "step-1"
+        for worker in ("first", "second"):
+            directory = sampling / worker
+            directory.mkdir(parents=True)
+            (directory / "opencode-worker.json").write_text("{}")
+        raise PermissionError("training process cleanup denied")
+
+    monkeypatch.setattr(opencode_worker, "cleanup_worker", cleanup)
+    monkeypatch.setattr(jobs, "run_process_group", spawn)
+    with pytest.raises(PermissionError, match="training process cleanup denied"):
+        backend.train(request, job_id="multi-worker")
+    assert cleaned == ["first", "second"]
+
+
 @pytest.mark.parametrize("job_id", ["../escape", "/absolute", "a/b", "", "a\\b"])
 def test_unsafe_job_id_fails_before_writes(tmp_path, job_id):
     request, backend = request_and_backend(tmp_path)
