@@ -74,6 +74,13 @@ def record_training_boundary(
     if "traj_uid" in batch.non_tensor_batch:
         arrays["traj_uid"] = np.asarray(batch.non_tensor_batch["traj_uid"], dtype=str)
         arrays["turn_index"] = np.asarray(batch.non_tensor_batch["turn_index"], dtype=np.int64)
+    if "codapo_weights" in batch.batch:
+        arrays["codapo_weights"] = batch.batch["codapo_weights"].detach().cpu().numpy()
+        for key in ("task_id", "question_key"):
+            arrays[key] = np.asarray(batch.non_tensor_batch[key], dtype=str)
+        arrays["is_success_terminal"] = np.asarray(
+            batch.non_tensor_batch["is_success_terminal"], dtype=bool
+        )
     with destination.open("xb") as target:
         np.savez_compressed(target, **arrays)
     # Retain finite, identity-validated rejected rows for private diagnosis too.

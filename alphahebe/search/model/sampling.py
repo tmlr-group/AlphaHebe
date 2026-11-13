@@ -160,9 +160,13 @@ class TrainingBatch:
             raise ValueError("incomplete or unexpected task/sample groups")
 
     def validate_for(self, algorithm: str) -> None:
-        if algorithm not in {"sft", "grpo", "rewardflow", "opd"}:
-            raise ValueError("supported training algorithms are sft, grpo, rewardflow and opd")
+        if algorithm not in {"sft", "grpo", "codapo", "rewardflow", "opd"}:
+            raise ValueError(
+                "supported training algorithms are sft, grpo, codapo, rewardflow and opd"
+            )
         if algorithm != "sft":
+            if algorithm == "codapo" and any(sample.success is None for sample in self.samples):
+                raise ValueError("CoDaPO requires explicit terminal task success")
             if self.plan.group_size < 2:
                 raise ValueError("GRPO requires at least two samples per task")
             if any(

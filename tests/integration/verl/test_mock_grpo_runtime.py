@@ -81,6 +81,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
         trainers=[],
         prompts=[],
         updates=[],
+        dispatches=[],
         cancelled=[],
         value=torch.tensor([0.0], dtype=torch.float32, requires_grad=True),
     )
@@ -127,7 +128,8 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
 
         def apply_chat_template(self, messages, *, tokenize, add_generation_prompt):
             assert tokenize and add_generation_prompt
-            assert messages == [{"role": "user", "content": "Public fixture question"}]
+            assert messages[0]["role"] == "user"
+            assert messages[0]["content"] in {"Public fixture question", "Other public question"}
             state.prompts.append(messages)
             return [1, 2]
 
@@ -137,9 +139,10 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
     class TokenClient:
         async def generate(self, request_id, *, prompt_ids, sampling_params, **kwargs):
             assert prompt_ids == [1, 2] and sampling_params["logprobs"] is True
-            index = int(request_id.rsplit(":", 1)[1])
+            _, task_id, index = request_id.rsplit(":", 2)
+            state.dispatches.append((request_id, task_id, sampling_params["seed"]))
             return TokenOutput(
-                token_ids=[3 if index == 0 else 4, 9],
+                token_ids=[3 if index == "0" and task_id != "easy" else 4, 9],
                 log_probs=[-0.25, -0.5],
                 stop_reason="completed",
             )
@@ -300,7 +303,8 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
 
                 def update_actor(self, data):
                     assert set(data["response_mask"].flatten().tolist()) <= {0, 1}
-                    assert torch.count_nonzero(data["advantages"]) == 4
+                    expected = 4 if request.get("algorithm") != "codapo" or not state.updates else 8
+                    assert torch.count_nonzero(data["advantages"]) == expected
                     assert "ground_truth" not in data.keys()
                     if state.fail == "update":
                         raise RuntimeError("mock GPU actor update failed")
@@ -672,3 +676,61 @@ def test_opd_calls_pinned_loss_after_teacher_sleep(mock_grpo_runtime, use_task_r
             assert np.count_nonzero(numeric["advantages"]) == 4
         assert result["metrics"][step - 1]["data"]["opd/teacher_scored_rows"] == 2
         assert "actor/distillation/loss" in result["metrics"][step - 1]["data"]
+
+
+def test_two_round_codapo_focuses_fresh_diana_groups_on_updated_policy(mock_grpo_runtime):
+    import numpy as np
+
+    state = mock_grpo_runtime
+    state.request.update(algorithm="codapo", codapo={"percentile": 0.75, "repeat_count": 4})
+    state.request["sampling_plan"]["task_ids"] = ("task", "easy")
+    state.request["training_envelope"]["configuration"]["benchmark_config"]["problems"].append(
+        {"id": "easy", "problem": "Other public question", "answer": "wrong"}
+    )
+    result = grpo.run_request(state.request)
+    first, second = result["rounds"]
+    assert result["algorithm"] == "codapo"
+    assert first["dispatch_task_ids"] == ["task", "easy"]
+    assert second["dispatch_task_ids"] == ["task", "task"]
+    final = ModelCheckpoint.from_dict(result["checkpoint"])
+    assert (
+        len(
+            {
+                first["policy"]["weights_digest"],
+                second["policy"]["weights_digest"],
+                final.policy.weights_digest,
+            }
+        )
+        == 3
+    )
+    assert first["policy_publication"] == "step-1-sync-2"
+    assert second["policy_publication"] == "step-2-sync-4"
+    assert [row[1] for row in state.dispatches] == ["task", "task", "easy", "easy"] + ["task"] * 4
+    assert len({row[0] for row in state.dispatches}) == len(state.dispatches) == 8
+    assert len({row[2] for row in state.dispatches}) == 8
+    assert len({episode["group_id"] for episode in second["episodes"]}) == 2
+    assert len({episode["trajectory_id"] for episode in second["episodes"]}) == 4
+    assert len(first["captures"]) == 1 and len(second["captures"]) == 2
+    assert len(state.updates) == 2
+    assert all(not torch.equal(before, after) for before, after in state.updates)
+    metrics = [record["data"] for record in result["metrics"]]
+    assert metrics[0]["episode/codapo_selected_count"] == 1
+    assert metrics[1]["episode/codapo_reorganized_count"] == 2
+    assert all(record["episode/codapo_weight_mean"] > 0.1 for record in metrics)
+    output = Path(state.request["output_dir"])
+    for step, summary in enumerate(result["rounds"], 1):
+        for capture in summary["captures"]:
+            path = output / "sampling" / f"step-{step}" / capture["batch_path"]
+            batch = TrainingBatch.from_dict(json.loads(path.read_text()))
+            batch.validate_for("codapo")
+            assert "PRIVATE_GOLD" not in path.read_text()
+        with np.load(output / f"numeric-step-{step}.npz", allow_pickle=False) as evidence:
+            assert set(evidence["task_id"]) == set(summary["dispatch_task_ids"])
+            assert evidence["is_success_terminal"].dtype == np.bool_
+            mask = evidence["response_mask"].astype(bool)
+            assert np.array_equal(
+                evidence["old_log_probs"][mask], evidence["rollout_log_probs"][mask]
+            )
+            assert not evidence["advantages"][~mask].any()
+    final.verify()
+    assert state.events[-2:] == ["engine.shutdown", "ray.shutdown"]

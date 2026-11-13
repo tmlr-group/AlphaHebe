@@ -158,7 +158,7 @@ class DianaGRPOTrainer(StepwisePPOTrainer):
 
             metrics.update(self.traj_collector.rounds[-1]["rewardflow"])
             metrics.update(rewardflow_advantage(batch, rewardflow))
-        elif self.traj_collector.harness is None:
+        elif self.traj_collector.harness is None or self._codapo is not None:
             batch = super()._compute_advantage(batch, batch_idx, metrics)
         else:
             batch = episode_advantages(
@@ -249,8 +249,11 @@ class DianaTaskRunner(BaseTaskRunner):
         algorithm = request.get("algorithm", "grpo")
         if bool(config.distillation.enabled) != (algorithm == "opd"):
             raise ValueError("native distillation is owned by the OPD recipe")
-        if config.algorithm.adv_estimator != "grpo" or config.actor_rollout_ref.rollout.n != 1:
-            raise ValueError("only GRPO with Diana-owned sample expansion is supported")
+        estimator = "codapo" if algorithm == "codapo" else "grpo"
+        if config.algorithm.adv_estimator != estimator or config.actor_rollout_ref.rollout.n != 1:
+            raise ValueError(
+                "on-policy training requires its estimator and Diana-owned sample expansion"
+            )
         if config.trainer.val_before_train or config.trainer.test_freq > 0:
             raise ValueError("native trainer validation must remain disabled")
         if (

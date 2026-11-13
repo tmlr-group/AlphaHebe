@@ -11,6 +11,7 @@ from typing import Protocol
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint, PolicyIdentity
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.opd.config import OPDConfig
 from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
@@ -48,12 +49,20 @@ class ModelTrainingRequest:
     lora: tuple[int, int] | None = None
     max_rollout_logprob_error: float = 0.05
     replay_rollout_routes: bool = False
+    codapo: CoDaPOConfig | None = None
     rewardflow: RewardFlowConfig | None = None
     opd: OPDConfig | None = None
 
     def __post_init__(self):
-        if self.algorithm not in {"sft", "grpo", "rewardflow", "opd"}:
-            raise ValueError("supported training algorithms are sft, grpo, rewardflow and opd")
+        if self.algorithm not in {"sft", "grpo", "codapo", "rewardflow", "opd"}:
+            raise ValueError(
+                "supported training algorithms are sft, grpo, codapo, rewardflow and opd"
+            )
+        if self.algorithm == "codapo":
+            if not isinstance(self.codapo, CoDaPOConfig):
+                raise ValueError("CoDaPO requires explicit codapo options")
+        elif self.codapo is not None:
+            raise ValueError("codapo options require the codapo algorithm")
         for method, config_type in (("rewardflow", RewardFlowConfig), ("opd", OPDConfig)):
             config = getattr(self, method)
             if self.algorithm == method:
@@ -74,6 +83,8 @@ class ModelTrainingRequest:
         for name in ("total_steps", "micro_batch_size", "max_prompt_tokens"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        if self.algorithm == "codapo" and self.total_steps % 2:
+            raise ValueError("CoDaPO requires complete pairs of optimizer steps")
         if (
             type(self.learning_rate) not in (int, float)
             or not math.isfinite(self.learning_rate)
@@ -94,14 +105,14 @@ class ModelTrainingRequest:
             raise ValueError("max_rollout_logprob_error only applies to on-policy training")
         if type(self.replay_rollout_routes) is not bool:
             raise ValueError("replay_rollout_routes must be boolean")
-        if self.algorithm != "grpo" and self.replay_rollout_routes:
+        if self.algorithm not in {"grpo", "codapo"} and self.replay_rollout_routes:
             raise ValueError("rollout router replay only applies to on-policy training")
         if self.algorithm != "sft" and self.sampling.group_size < 2:
-            raise ValueError("GRPO requires multiple samples per group")
+            raise ValueError(f"{self.algorithm.upper()} requires multiple samples per group")
         if self.algorithm == "sft" and not isinstance(self.data_selection, SFTSelection):
             raise ValueError("SFT requires an explicit data_selection policy")
         if self.algorithm != "sft" and self.data_selection is not None:
-            raise ValueError("SFT data_selection must not filter GRPO groups")
+            raise ValueError(f"SFT data_selection must not filter {self.algorithm.upper()} groups")
         if (
             self.algorithm != "sft"
             and len(self.sampling.task_ids) * self.sampling.group_size % self.micro_batch_size
@@ -111,7 +122,7 @@ class ModelTrainingRequest:
     def to_dict(self) -> dict:
         value = asdict(self)
         # Preserve historical SFT/GRPO request bytes and digests.
-        for method in ("rewardflow", "opd"):
+        for method in ("codapo", "rewardflow", "opd"):
             if value[method] is None:
                 del value[method]
         return value
@@ -133,6 +144,8 @@ class ModelTrainingRequest:
         value["sampling"] = SamplingPlan(**plan)
         if value.get("data_selection") is not None:
             value["data_selection"] = SFTSelection(**value["data_selection"])
+        if value.get("codapo") is not None:
+            value["codapo"] = CoDaPOConfig(**value["codapo"])
         if value.get("lora") is not None:
             value["lora"] = tuple(value["lora"])
         if value.get("rewardflow") is not None:

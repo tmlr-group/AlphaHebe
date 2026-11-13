@@ -17,6 +17,7 @@ from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl import jobs
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
 from alphahebe.search.model.training import ModelTrainingRequest
@@ -311,7 +312,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
     assert not (output / "receipt.json").exists()
 
 
-@pytest.mark.parametrize("algorithm", ["sft", "grpo"])
+@pytest.mark.parametrize("algorithm", ["sft", "grpo", "codapo"])
 @pytest.mark.parametrize("legacy_receipt", [False, True])
 def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorithm, legacy_receipt):
     """Constructed trainers exercise worker → receipt → backend, not GPU numerics."""
@@ -325,8 +326,9 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         total_steps=2,
         micro_batch_size=1,
         data_selection=SFTSelection("success_only") if algorithm == "sft" else None,
+        codapo=CoDaPOConfig() if algorithm == "codapo" else None,
     )
-    if algorithm == "grpo":
+    if algorithm != "sft":
         backend.harness = None
     batch = TrainingBatch(
         request.sampling,
@@ -362,7 +364,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
             "checkpoint": asdict(request.checkpoint),
             "runtime": {"fixture": True},
         }
-        if algorithm == "grpo":
+        if algorithm != "sft":
             import hashlib
 
             (output / "models").mkdir()
@@ -372,15 +374,29 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
                 directory = output / "sampling" / f"step-{step}"
                 directory.mkdir(parents=True)
                 data = json.dumps(batch.to_dict()).encode()
-                (directory / "batch.json").write_bytes(data)
+                batch_hash = hashlib.sha256(data).hexdigest()
+                entry = {"step": step}
+                if algorithm == "codapo":
+                    entry["captures"] = []
+                    for capture_index in range(step):
+                        capture = directory / f"capture-{capture_index}"
+                        capture.mkdir()
+                        (capture / "batch.json").write_bytes(data)
+                        entry["captures"].append(
+                            {
+                                "batch_path": f"{capture.name}/batch.json",
+                                "batch_sha256": batch_hash,
+                            }
+                        )
+                else:
+                    (directory / "batch.json").write_bytes(data)
+                    entry["batch_sha256"] = batch_hash
                 (directory / "identity.json").write_text("{}")
                 (output / f"numeric-step-{step}.npz").write_bytes(b"fixture")
                 (output / "models" / f"step-{step}.json").write_text(
                     json.dumps(asdict(request.checkpoint))
                 )
-                result["rounds"].append(
-                    {"step": step, "batch_sha256": hashlib.sha256(data).hexdigest()}
-                )
+                result["rounds"].append(entry)
         (output / "result.json").write_text(json.dumps(result))
         return result
 
@@ -390,7 +406,12 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     # would not substitute the backend's explicitly owned import.
     from alphahebe.backends.verl import grpo
 
-    monkeypatch.setattr(grpo, "run_request", lambda body: native_result())
+    def run_on_policy(body):
+        if algorithm == "codapo":
+            assert body["algorithm"] == "codapo" and body["codapo"] == asdict(request.codapo)
+        return native_result()
+
+    monkeypatch.setattr(grpo, "run_request", run_on_policy)
 
     def spawn(args, **kwargs):
         kwargs["on_spawn"](123)
@@ -410,7 +431,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     if legacy_receipt:
         assert all(value is None for value in asdict(result.cost).values())
     else:
-        rounds = 1 if algorithm == "sft" else 2
+        rounds = {"sft": 1, "grpo": 2, "codapo": 3}[algorithm]
         assert asdict(result.cost) == {
             "wall_seconds": 2.5,
             "prompt_tokens": 6 * rounds,
@@ -422,6 +443,12 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         assert receipt["cost"] == asdict(result.cost)
         if algorithm == "sft":
             assert receipt["selection"]["selected_count"] == 1
+
+    if algorithm == "codapo":
+        receipt = json.loads(Path(result.receipt_path).read_text())
+        assert len(receipt["training_data_digests"]) == 3
+        retained = {item["path"] for item in receipt["retained_files"]}
+        assert "native/sampling/step-2/capture-1/batch.json" in retained
 
 
 def test_dependency_preflight_failure_does_not_start_sampling(tmp_path, monkeypatch):

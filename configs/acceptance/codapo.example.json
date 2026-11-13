@@ -1,0 +1,36 @@
+{
+  "checkpoint_path": "/caller/local/huggingface-checkpoint",
+  "trainer_python": "/caller/verified-cuda-environment/bin/python",
+  "gpu": "0",
+  "job_timeout_seconds": 900,
+  "training_envelope": {
+    "configuration": {
+      "benchmark_name": "custom",
+      "scorer_name": "exact_match",
+      "task_retries": 0,
+      "benchmark_config": {
+        "problems": [
+          {"id": "training-a", "problem": "Reply with red.", "answer": "red"},
+          {"id": "training-b", "problem": "Reply with blue.", "answer": "blue"}
+        ]
+      }
+    },
+    "timeout_seconds": 180
+  },
+  "training": {
+    "algorithm": "codapo",
+    "total_steps": 2,
+    "learning_rate": 0.0001,
+    "micro_batch_size": 2,
+    "max_prompt_tokens": 128,
+    "sampling": {
+      "round_id": "codapo-smoke",
+      "task_ids": ["training-a", "training-b"],
+      "group_size": 4,
+      "max_new_tokens": 64,
+      "temperature": 1.0,
+      "seed": 52
+    },
+    "codapo": {"percentile": 0.5, "repeat_count": 2, "weight_offset": 0.1}
+  }
+}
