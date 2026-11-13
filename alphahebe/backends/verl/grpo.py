@@ -247,7 +247,7 @@ def run_request(request):
         "data.max_prompt_length": request["max_prompt_tokens"],
         "data.max_response_length": plan.max_new_tokens,
         "data.dataloader_num_workers": 0,
-        "algorithm.adv_estimator": algorithm,
+        "algorithm.adv_estimator": "codapo" if algorithm == "codapo" else "grpo",
         "algorithm.use_kl_in_reward": False,
         "reward.reward_model.enable": False,
         "reward.num_workers": 1,
