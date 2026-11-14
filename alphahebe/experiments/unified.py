@@ -922,6 +922,24 @@ def option_ledger() -> list[dict[str, Any]]:
             "solver controls, fixed across comparisons",
         ),
         (
+            "target.config.shell_mode",
+            "persistent; explicit subprocess required for native macOS",
+            "Diana native validator / official DeepSeek SDK plugin composition",
+            "DeepSeek only; fixed shell semantics, not optimizer configuration",
+        ),
+        (
+            "target.config.request_retries",
+            "SDK default: 5 normal retries",
+            "DeepSeek llm-deepseek.retryPolicy.maxRetries",
+            "DeepSeek only; nonnegative integer; outer task deadline remains active",
+        ),
+        (
+            "target.config.stream_idle_timeout",
+            "SDK default: 48 hours; bounded by the task deadline",
+            "DeepSeek llm-deepseek.streamIdleTimeoutMs",
+            "DeepSeek only; explicit seconds must be positive and within target timeout",
+        ),
+        (
             "artifact.prompt",
             None,
             "ConfigurationArtifactAdapter",

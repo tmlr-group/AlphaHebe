@@ -6,6 +6,18 @@
   default: {}
   consumer: Diana target harness parser
   applies_to: solver controls, fixed across comparisons
+- key: target.config.shell_mode
+  default: persistent; explicit subprocess required for native macOS
+  consumer: Diana native validator / official DeepSeek SDK plugin composition
+  applies_to: DeepSeek only; fixed shell semantics, not optimizer configuration
+- key: target.config.request_retries
+  default: 'SDK default: 5 normal retries'
+  consumer: DeepSeek llm-deepseek.retryPolicy.maxRetries
+  applies_to: DeepSeek only; nonnegative integer; outer task deadline remains active
+- key: target.config.stream_idle_timeout
+  default: 'SDK default: 48 hours; bounded by the task deadline'
+  consumer: DeepSeek llm-deepseek.streamIdleTimeoutMs
+  applies_to: DeepSeek only; explicit seconds must be positive and within target timeout
 - key: artifact.prompt
   default: null
   consumer: ConfigurationArtifactAdapter
