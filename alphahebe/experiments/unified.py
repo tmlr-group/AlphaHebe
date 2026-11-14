@@ -659,6 +659,7 @@ def compile_config(
             "validation_rounds",
             "check_convergence",
             "proposal_attempt_limit",
+            "execution_mode",
         },
         "optimizer",
     )
@@ -1204,6 +1205,40 @@ def option_ledger() -> list[dict[str, Any]]:
                 "TextGrad; installed dependency-feedback binding",
             )
         )
+    for name in (
+        "diagnosis",
+        "mutation",
+        "acceptance",
+        "search.parent_selection",
+        "search.task_selection",
+        "search.admission",
+        "search.continuation",
+        "max_sessions",
+    ):
+        rows.append(
+            (
+                f"pipeline.skill_bindings.{name}",
+                "explicit when enabled",
+                "skills.bindings.compile_bindings / optimizer.stages",
+                "ordered fixed workflow phase mode; one frozen executable strategy",
+            )
+        )
+    rows.append(
+        (
+            "optimizer.execution_mode",
+            "reference",
+            "AFlowWorkflowOptimizer",
+            "AFlow; reference scheduler with original or component round; steps reject resume",
+        )
+    )
+    rows.append(
+        (
+            "optimizer.engine.execution_mode",
+            "reference",
+            "skillopt.optimize_text",
+            "SkillOpt; reference trainer or component steps; steps reject resume",
+        )
+    )
     for name in (
         "search_measurements",
         "promotion_measurements",

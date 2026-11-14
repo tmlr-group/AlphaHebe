@@ -146,6 +146,12 @@ def _segment_transition(owner, state, progress_before, progress_after):
     """Decide the original termination rule before sealing a completed segment."""
     if state.fatal is not None:
         return {"action": "controlled_failure"}
+    if owner.skill_bindings is not None:
+        if state.termination_reason is not None:
+            return {"action": "controller_finish"}
+        if digest(progress_after) == digest(progress_before):
+            raise RuntimeError("Phase session made no legal controller progress")
+        return {"action": "continue"}
     if owner.termination_mode != "controller":
         return {"action": "finish"}
     if (
@@ -211,6 +217,8 @@ class AgentWorkflowOptimizer:
         component_map=None,
         edit_policy=None,
         session_retry_limit=3,
+        skill_bindings=None,
+        artifact_kind=None,
     ):
         from alphahebe.optimizer.features import WorkflowFeatures, parse_features
 
@@ -289,6 +297,22 @@ class AgentWorkflowOptimizer:
             revisions=self.search_config,
             scoring=self.scoring_config,
         )
+        self.skill_bindings = None
+        if skill_bindings is not None:
+            from alphahebe.skills.bindings import compile_bindings
+
+            if termination_mode != "controller" or controller_session_rollover:
+                raise ValueError(
+                    "Phase skills require controller termination and no static session rollover"
+                )
+            self.skill_bindings = compile_bindings(
+                skill_bindings,
+                features=self.features,
+                revisions=self.search_config,
+                artifact_kind=artifact_kind,
+                ordered=self.batch_config is not None,
+            )
+            self.method_id = "agent:phase-features"
         if self.batch_config is not None and self.features.needs_backend:
             from alphahebe.optimizer._policy_backend import native_helpers
 
@@ -318,7 +342,9 @@ class AgentWorkflowOptimizer:
             raise ValueError(
                 f"Agent optimization requires at least {minimum} available evaluator calls"
             )
-        skills = (load_skill("optimize"), load_skill("diagnose"))
+        skills = (
+            (load_skill("optimize"), load_skill("diagnose")) if self.skill_bindings is None else ()
+        )
         identity = {
             "schema": "alphahebe.agent-workflow.v10",
             "candidate_history_protocol": "proposal-registration-v1",
@@ -348,6 +374,9 @@ class AgentWorkflowOptimizer:
             "durable_controller_protocol": "tool-receipts-v1",
             "session_retry_limit": self.session_retry_limit,
         }
+        if self.skill_bindings is not None:
+            identity["phase_skills"] = self.skill_bindings.identity
+            identity["phase_dispatch_protocol"] = "fresh-session-controller-handoff-v1"
         if self.batch_config is not None:
             from alphahebe.optimizer._policy_backend import backend_identity
 
@@ -469,6 +498,11 @@ class AgentWorkflowOptimizer:
                     if not _apply_segment_transition(state, transition):
                         segment = None
                 while segment is not None:
+                    if (
+                        self.skill_bindings is not None
+                        and segment >= self.skill_bindings.max_sessions
+                    ):
+                        raise RuntimeError("Phase session budget exhausted")
                     progress_before = list(_controller_progress_marker(state))
                     metadata = recovery.checkpoint.get_segment_metadata() if recovery else None
                     if metadata is None:
@@ -478,10 +512,26 @@ class AgentWorkflowOptimizer:
                             else self.objective
                         )
                         metadata = {"progress_before": progress_before, "prompt": prompt}
+                        if self.skill_bindings is not None:
+                            from alphahebe.optimizer.stages import prepare_stage, stage_prompt
+
+                            metadata["stage"] = prepare_stage(
+                                self,
+                                state,
+                                operation_cursor=len(recovery.checkpoint.operations)
+                                if recovery
+                                else 0,
+                            )
+                            metadata["prompt"] = stage_prompt(self, metadata["stage"])
                         if recovery:
                             recovery.checkpoint.begin_segment(metadata)
                     if (
-                        set(metadata) != {"progress_before", "prompt"}
+                        set(metadata)
+                        != (
+                            {"progress_before", "prompt", "stage"}
+                            if self.skill_bindings is not None
+                            else {"progress_before", "prompt"}
+                        )
                         or not isinstance(metadata["progress_before"], list)
                         or len(metadata["progress_before"]) != len(progress_before)
                         or not isinstance(metadata["prompt"], str)
@@ -491,7 +541,18 @@ class AgentWorkflowOptimizer:
                     progress_before = metadata["progress_before"]
                     prompt = metadata["prompt"]
                     state.event_sink({"kind": "agent_session_segment_start", "segment": segment})
-                    if recovery:
+                    if self.skill_bindings is not None:
+                        from alphahebe.optimizer.stages import run_stage
+
+                        result = run_stage(
+                            self,
+                            state,
+                            metadata["stage"],
+                            prompt=prompt,
+                            recovery=recovery,
+                            on_event=state.event_sink,
+                        )
+                    elif recovery:
                         result = recovery.run_session(
                             self.session,
                             prompt,

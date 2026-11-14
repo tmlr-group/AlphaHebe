@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from hashlib import sha256
 from importlib.resources import files
 
-SKILL_NAMES = ("diagnose", "optimize", "model-training", "dependency-feedback")
+from .catalog import CATALOG
+
+SKILL_NAMES = ("diagnose", "optimize", "model-training", "dependency-feedback", *CATALOG)
 
 
 @dataclass(frozen=True)

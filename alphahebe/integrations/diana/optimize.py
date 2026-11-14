@@ -155,6 +155,7 @@ OPTIMIZER_OPTION_FIELDS = {
             "validation_rounds",
             "check_convergence",
             "proposal_attempt_limit",
+            "execution_mode",
         }
     ),
 }
@@ -217,6 +218,19 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     if config["method"] == "aflow":
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")
+        from alphahebe.text_opt_methods.aflow.optimizer import (
+            validate_options as validate_aflow_options,
+        )
+
+        validate_aflow_options(
+            **{
+                key: value
+                for key, value in config["optimizer"].items()
+                if key not in {"root", "reflection", "mutable_paths"}
+            }
+        )
+        if resume and config["optimizer"].get("execution_mode") == "steps":
+            raise ValueError("AFlow component steps resume is unsupported before dispatch")
         _aflow_policy(config["optimizer"].get("mutable_paths"))
     diagnosis = None
     if "diagnosis" in config["optimizer"]:
@@ -397,6 +411,10 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
             source_digest = aflow_source_digest(options["root"])
             aflow_identity = {"source_digest": source_digest, "replay_schema": 1}
+            if options.get("execution_mode") == "steps":
+                from alphahebe.text_opt_methods.aflow.steps import component_identity
+
+                aflow_identity["component_identity"] = component_identity()
             if resume and saved_run.manifest.get("aflow") != aflow_identity:
                 raise ValueError("AFlow source or replay identity changed")
     else:

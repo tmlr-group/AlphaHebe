@@ -24,7 +24,7 @@ def validate_options(method, options):
     engine = options.get("engine", {})
     if not isinstance(engine, dict):
         raise ValueError("engine must be a mapping")
-    allowed = {"role_description", "strategy_skill"} if method == "textgrad" else set()
+    allowed = {"role_description", "strategy_skill"} if method == "textgrad" else {"execution_mode"}
     if set(engine) - allowed:
         raise ValueError(
             f"Unsupported {method} bridge engine settings: {sorted(set(engine) - allowed)}"
@@ -35,6 +35,11 @@ def validate_options(method, options):
         raise ValueError("role_description must be nonempty text")
     if engine.get("strategy_skill") not in {None, "dependency-feedback"}:
         raise ValueError("Unknown TextGrad strategy skill")
+    if method == "skillopt" and engine.get("execution_mode", "reference") not in (
+        "reference",
+        "steps",
+    ):
+        raise ValueError("SkillOpt execution_mode must be reference or steps")
     ComputeBudget.from_config(options.get("budget"))
 
 
