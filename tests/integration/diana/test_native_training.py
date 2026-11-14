@@ -516,10 +516,8 @@ def test_process_checkpoint_binding_requires_supported_owned_host_runtime(tmp_pa
         "process_root": str(root),
         "inference_python": sys.executable,
     }
-    if sys.platform != "linux":
-        with pytest.raises(
-            ValueError, match="requires Linux for reliable detached-process cleanup"
-        ):
+    if sys.platform not in {"linux", "darwin"}:
+        with pytest.raises(ValueError, match="requires Linux or a qualified native macOS host"):
             checkpoint_settings(config)
         return
     resolved = checkpoint_settings(config)
