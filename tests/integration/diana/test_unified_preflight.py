@@ -105,10 +105,14 @@ def test_process_target_checks_local_prerequisites_before_run_effects(
     assert not output.exists()
 
 
-def test_opencode_does_not_claim_native_provider_validation(monkeypatch):
+def test_opencode_requires_its_versioned_public_validator(monkeypatch):
+    from alphadiana.harness import opencode
+
     from alphahebe.integrations.diana import native
 
     monkeypatch.setattr(
         native, "native_harness", lambda: pytest.fail("OpenCode is outside this public port")
     )
-    validate_target_config({"name": "opencode", "config": {}})
+    monkeypatch.setattr(opencode, "OPENCODE_CONFIG_API_VERSION", 0, raising=False)
+    with pytest.raises(RuntimeError, match="OpenCode configuration API version 1"):
+        validate_target_config({"name": "opencode", "config": {}})

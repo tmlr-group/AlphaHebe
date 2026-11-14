@@ -1,0 +1,77 @@
+# Bounded real-model integration smoke; no benchmark-effectiveness claim.
+# Copy examples/text_opt_methods/meta_native.ts into a clean single-file Git
+# workspace as solver.ts, and replace the three absolute deployment paths.
+schema: alphahebe.baseline-unified.v1
+method: meta_harness
+mode: optimization
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: qwen3.8-27b-fp8
+    api_base: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+  config:
+    pi_bin: /absolute/path/to/pi
+    process_root: /absolute/private/process-root
+    max_tokens: 256
+    max_turns: 3
+    reasoning: 'off'
+    timeout: 60
+    system_prompt: Solve arithmetic tasks accurately. Return only the final integer.
+artifact:
+  kind: source
+  source:
+    workspace: /absolute/standalone/meta-source
+    entrypoint: solver.ts
+internal_models:
+  proposer:
+    kind: structured_chat
+    model: qwen3.8-27b-fp8
+    base_url: http://127.0.0.1:18952/v1
+    max_tokens: 2048
+    timeout_seconds: 60
+    request_timeout_s: 45
+    enable_thinking: false
+    reasoning_effort: none
+search:
+  iterations: 1
+  max_trials: 2
+measurement:
+  search:
+    configuration:
+      benchmark_name: custom
+      scorer_name: exact_match
+      task_retries: 0
+      num_samples: 1
+      benchmark_config:
+        problems:
+        - id: public-arithmetic
+          problem: Compute 17 + 6.
+          answer: '23'
+    timeout_seconds: 75
+  promotion:
+    configuration:
+      benchmark_name: custom
+      scorer_name: exact_match
+      task_retries: 0
+      num_samples: 1
+      benchmark_config:
+        problems:
+        - id: heldout-arithmetic
+          problem: Compute 20 + 3.
+          answer: '23'
+    timeout_seconds: 75
+  concurrency: 1
+optimizer:
+  objective: Improve general arithmetic reliability through the Pi before_agent_start
+    extension. Consider adding one bash arithmetic verification before returning a
+    strict integer-only final answer. Preserve the native extension hook and export,
+    model/runtime bindings, and solver limits. Change only solver.ts. Do not include
+    task identifiers, answers, or task-specific branches. This is a bounded integration
+    check; do not claim measured improvement.
+run_budget:
+  search_measurements: 2
+  promotion_measurements: 2
+  proposer_calls: 1
+  wall_seconds: 300
