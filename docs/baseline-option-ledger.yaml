@@ -98,6 +98,101 @@
   default: false
   consumer: exact plan identity and native journals
   applies_to: GEPA/Meta-Harness/AFlow only
+- key: training.total_steps
+  default: 2
+  consumer: verl DPO trainer.total_training_steps
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.total_epochs
+  default: 1
+  consumer: verl DPO trainer.total_epochs
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.micro_batch_size
+  default: 2
+  consumer: verl DPO data.micro_batch_size_per_gpu
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.train_batch_size
+  default: 128
+  consumer: verl DPO data.train_batch_size
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.learning_rate
+  default: 1.0e-06
+  consumer: verl DPO optim.lr
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.beta
+  default: 0.1
+  consumer: verl DPO alphahebe.dpo.beta
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.label_smoothing
+  default: 0.0
+  consumer: verl DPO alphahebe.dpo.label_smoothing
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.reference_free
+  default: false
+  consumer: verl DPO alphahebe.dpo.reference_free
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.device
+  default: cuda
+  consumer: verl DPO trainer.device
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.seed
+  default: 23
+  consumer: verl DPO trainer.seed
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.max_length
+  default: 2048
+  consumer: verl DPO data.max_length
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.truncation
+  default: error
+  consumer: verl DPO data.truncation
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.prompt_key
+  default: prompt
+  consumer: verl DPO data.prompt_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.chosen_key
+  default: chosen
+  consumer: verl DPO data.chosen_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.rejected_key
+  default: rejected
+  consumer: verl DPO data.rejected_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.sample_id_key
+  default: sample_id
+  consumer: verl DPO data.sample_id_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.num_workers
+  default: 0
+  consumer: verl DPO data.num_workers
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.save_freq
+  default: -1
+  consumer: verl DPO trainer.save_freq
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.max_checkpoints
+  default: null
+  consumer: verl DPO trainer.max_ckpt_to_keep
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
 - key: target.harness
   default: pi
   consumer: load_target

@@ -15,7 +15,7 @@ Linux and NVIDIA tests are excluded on this Mac.
 | AFlow | optimization | Diana configuration / bounded selectors | official AFlow + Diana controller | Pinned official source and native Pi Mac loop |
 | agent_driven | agent | Existing pipeline recipe capabilities | existing fixed pipeline | Existing adapter constraints apply |
 | SFT / GRPO / CoDaPO | training | Existing model/data/harness contracts | existing baseline training runner | GPU excluded; existing evidence remains revision-bound |
-| DPO | training | Explicit paired parquet + reference cache | existing verl off-policy entry | #54 runtime/checkpoint acceptance; GPU excluded |
+| DPO | training | Explicit paired parquet + reference cache; no target harness | existing verl off-policy entry | Current baseline runtime unqualified; #54's historical Metal/HF handoff accepted separately; GPU excluded |
 
 `validate` resolves the actual consumer contract. Unsupported supplied controls fail
 rather than being reported as supported. See [migration and budget units](baseline-migration.md).
