@@ -6,6 +6,7 @@ import pytest
 
 from alphahebe.experiments.dispatch import prepare_plan
 from alphahebe.experiments.unified import compile_config
+from tests.unit.experiments.test_baseline_config import ale_model_arm
 from tests.unit.experiments.test_baseline_runner import resolved_none_config
 from tests.unit.experiments.test_unified_dispatch import native_config
 
@@ -79,3 +80,23 @@ def test_legacy_control_arm_also_preflights_opencode(provider_calls):
     assert len(provider_calls) == 1
     assert provider_calls[0]["name"] == "opencode"
     assert "image" not in provider_calls[0]["config"]
+
+
+@pytest.mark.parametrize("algorithm", ["sft", "grpo", "codapo"])
+def test_checkpoint_training_keeps_its_harness_owner(algorithm, tmp_path, monkeypatch):
+    from alphahebe.experiments import runner
+
+    def unexpected_remote_agent(spec):
+        pytest.fail("Checkpoint training must not resolve remote agent endpoints")
+
+    monkeypatch.setattr(runner, "_agent_material", unexpected_remote_agent)
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    raw = ale_model_arm(algorithm, checkpoint)
+    if algorithm == "codapo":
+        raw["training"]["codapo"] = {"percentile": 0.5, "repeat_count": 2}
+    raw["harness"] = {"name": "opencode"}
+    route, spec = prepare_plan(compile_config(raw))
+    assert route == "legacy"
+    assert spec.training.harness == "hebe_local_model"
+    assert spec.model.checkpoint_path == str(checkpoint)

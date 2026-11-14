@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
+from alphahebe.experiments.config import MODEL_ALGORITHMS
 from alphahebe.experiments.unified import (
     OPTIMIZATION_METHODS,
     UnifiedSpecificationError,
@@ -381,7 +382,8 @@ def _native_composition(plan):
 
 
 def _legacy_plan(spec):
-    if spec.harness.name == "opencode":
+    # Checkpoint training owns its harness and does not consume remote agent settings.
+    if spec.harness.name == "opencode" and spec.algorithm.name not in MODEL_ALGORITHMS:
         from alphahebe.experiments.runner import _agent_material
 
         _agent_material(spec)
