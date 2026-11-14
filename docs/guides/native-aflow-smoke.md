@@ -49,3 +49,18 @@ no new files. TextGrad/SkillOpt do not support this replay route.
 
 This is a bounded engineering check on the qualified Mac native runtime. Linux,
 NVIDIA and container execution are outside this validation profile.
+
+## November 14, 2026 witness
+
+The [portable result](../validation/aflow-native-macos-witness.json) records the
+actual installed Hebe `e0d4683` wheel and Diana `f596cae` provider. One official
+AFlow proposal produced a different allowlisted prompt, which the real Pi target
+loaded. Two search measurements and one independent promotion measurement all
+scored 1.0; the controller retained the baseline (`no_change`). One reflection
+request was reserved. This does not demonstrate an optimization benefit.
+
+Completed replay preserved every existing evidence file and execution count;
+only the native replay working copy was added. Protected problem text was absent
+from the method journal, and no native process leases remained. The initial run
+under the previous approved provider is retained separately in local validation
+storage; its protocol was unchanged for this provider-pin repeat.
