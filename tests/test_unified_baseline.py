@@ -73,9 +73,9 @@ def test_ledger_has_public_owners():
     } <= keys
 
 
-def test_prompt_methods_require_real_target_harness():
-    from alphahebe.experiments.dispatch import _context
+def test_prompt_methods_require_complete_native_configuration():
+    from alphahebe.experiments.dispatch import prepare_plan
 
     plan = compile_config(textgrad_config())
-    with pytest.raises(CapabilityBlocked, match="real target-harness"):
-        _context(plan, {})
+    with pytest.raises(ValueError):
+        prepare_plan(plan)

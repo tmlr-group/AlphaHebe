@@ -24,7 +24,7 @@ from alphahebe.model_opt_methods.sft.selection import SFTSelection
 
 SCHEMA = "alphahebe.baseline-experiment.v1"
 
-HARNESSES = ("pi", "deepseek_harness")
+HARNESSES = ("pi", "deepseek_harness", "opencode")
 ALGORITHMS = ("none", "sft", "grpo", "codapo", "gepa", "meta_harness")
 BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
 MODEL_ALGORITHMS = ("sft", "grpo", "codapo")
@@ -34,6 +34,7 @@ BENCHMARK_PLUGINS = {benchmark: f"alphadiana.benchmarks.{benchmark}" for benchma
 
 IMAGE_ENV = {
     "pi": "PI_HARNESS_IMAGE",
+    "opencode": "OPENCODE_HARNESS_IMAGE",
     "deepseek_harness": "DEEPSEEK_HARNESS_IMAGE",
 }
 
@@ -328,28 +329,8 @@ def _resolve_paths(config: dict, base_dir: str | Path | None) -> dict:
     return config
 
 
-def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSpec:
-    """Parse and validate one experiment specification; fail before any execution.
-
-    Relative harness.source.workspace, model.checkpoint_path, training.python and
-    evox repository_path values resolve against ``base_dir`` (the configuration
-    file's directory) to absolute paths that keep symlinks intact. Unknown
-    structural keys are rejected so a frozen specification can never run with
-    silently substituted defaults.
-    """
-    if not isinstance(config, dict):
-        raise SpecificationError("Specification must be a mapping")
-    schema = config.get("schema", SCHEMA)
-    if schema != SCHEMA:
-        raise SpecificationError(f"Unsupported specification schema {schema!r}")
-    unknown = set(config) - _TOP_LEVEL_KEYS
-    if unknown:
-        raise SpecificationError(
-            f"Unknown top-level keys {sorted(map(repr, unknown))}; "
-            f"allowed: {sorted(_TOP_LEVEL_KEYS)}"
-        )
-    config = _resolve_paths(config, base_dir)
-
+def load_target(config: dict) -> tuple[HarnessSpec, ModelSpec]:
+    """Parse the canonical target bindings shared by baseline and native envelopes."""
     harness_raw = _section(config, "harness", _HARNESS_KEYS)
     harness = HarnessSpec(
         name=_identifier(harness_raw.get("name"), "harness.name"),
@@ -403,6 +384,35 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         api_key_env=_env_name(model_raw.get("api_key_env", "OPENAI_API_KEY"), "model.api_key_env"),
         checkpoint_path=_optional_str(model_raw.get("checkpoint_path"), "model.checkpoint_path"),
     )
+
+    return harness, model
+
+
+def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSpec:
+    """Parse and validate one experiment specification; fail before any execution.
+
+    Relative harness.source.workspace, model.checkpoint_path, training.python and
+    evox repository_path values resolve against ``base_dir`` (the configuration
+    file's directory) to absolute paths that keep symlinks intact. Unknown
+    structural keys are rejected so a frozen specification can never run with
+    silently substituted defaults.
+    """
+    if not isinstance(config, dict):
+        raise SpecificationError("Specification must be a mapping")
+    schema = config.get("schema", SCHEMA)
+    if schema != SCHEMA:
+        raise SpecificationError(f"Unsupported specification schema {schema!r}")
+    unknown = set(config) - _TOP_LEVEL_KEYS
+    if unknown:
+        raise SpecificationError(
+            f"Unknown top-level keys {sorted(map(repr, unknown))}; "
+            f"allowed: {sorted(_TOP_LEVEL_KEYS)}"
+        )
+    config = _resolve_paths(config, base_dir)
+
+    harness, model = load_target(config)
+    harness_raw = config.get("harness", {})
+    model_raw = config.get("model", {})
 
     benchmark_raw = _section(config, "benchmark", _BENCHMARK_KEYS)
     split_fields = {}
