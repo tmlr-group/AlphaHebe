@@ -82,6 +82,32 @@ def test_from_config_rejects_unknown_fields() -> None:
         ComputeBudget.from_config({"task_calls": 7, "unknown": 99})
 
 
+def test_null_wall_time_preserves_call_and_token_limits() -> None:
+    clock = [0.0]
+    budget = ComputeBudget.from_config(
+        {"wall_time_s": None, "task_calls": 1, "reflection_calls": 1, "verify_calls": 1}
+    )
+    meter = ComputeMeter(budget, now=lambda: clock[0])
+    clock[0] = 10**12
+    assert budget.max_tokens == 2048
+    assert meter.remaining_wall_time_s() is None
+    meter.check_wall_time()
+    for kind in ("task", "reflection", "verify"):
+        meter.charge(kind)
+        with pytest.raises(ComputeBudgetExceeded, match=kind):
+            meter.charge(kind)
+    assert meter.counts == {"task": 1, "reflection": 1, "verify": 1}
+
+
+def test_null_wall_time_reaches_task_and_reflection_transports() -> None:
+    meter = ComputeMeter(ComputeBudget(wall_time_s=None))
+    task, reflection = _DeadlineAwareTaskSampler(), _DeadlineAwareLLM()
+    assert MeteredTaskSampler(task, meter).sample("seed", "question").completion == "ok"
+    assert MeteredLLM(reflection, meter, "reflection").propose([]) == "ok"
+    assert task.timeout_s is None and reflection.timeout_s is None
+    assert meter.counts == {"task": 1, "reflection": 1, "verify": 0}
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
