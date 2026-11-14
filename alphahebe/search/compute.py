@@ -15,15 +15,15 @@
 
 """Executable compute budget shared by artifact-search methods (F3, Xiao review #111.3).
 
-"No budget cap" is replaced by an explicit, enforced budget so that a
-seed-vs-optimized comparison is genuinely matched. The knobs live under
+Call and token caps remain enforced even when the optional wall-clock cap is
+disabled. The knobs live under
 ``alphahebe.search.budget.*``:
 
   - ``task_calls``       task-model completions
   - ``reflection_calls`` reflection-model (textual-gradient) completions
   - ``verify_calls``     fitness evaluations
   - ``max_tokens``       per-completion token cap (passed to the endpoint)
-  - ``wall_time_s``      wall-clock deadline for the whole run
+  - ``wall_time_s``      wall-clock deadline for the whole run, or None
   - ``seed``             client-side optimizer RNG seed (not a provider seed)
 
 The meter charges each unit and raises ``ComputeBudgetExceeded`` the moment a cap is
@@ -53,7 +53,7 @@ class ComputeBudget:
     reflection_calls: int = 40
     verify_calls: int = 400
     max_tokens: int = 2048
-    wall_time_s: float = 1800.0
+    wall_time_s: float | None = 1800.0
     seed: int = 0
 
     def __post_init__(self) -> None:
@@ -67,10 +67,11 @@ class ComputeBudget:
             raise TypeError("max_tokens must be an integer")
         if self.max_tokens <= 0:
             raise ValueError("max_tokens must be positive")
-        if isinstance(self.wall_time_s, bool) or not isinstance(self.wall_time_s, (int, float)):
-            raise TypeError("wall_time_s must be a number")
-        if not math.isfinite(self.wall_time_s) or self.wall_time_s <= 0:
-            raise ValueError("wall_time_s must be finite and positive")
+        if self.wall_time_s is not None:
+            if isinstance(self.wall_time_s, bool) or not isinstance(self.wall_time_s, (int, float)):
+                raise TypeError("wall_time_s must be a number or None")
+            if not math.isfinite(self.wall_time_s) or self.wall_time_s <= 0:
+                raise ValueError("wall_time_s must be finite and positive, or None")
         if isinstance(self.seed, bool) or not isinstance(self.seed, int):
             raise TypeError("seed must be an integer")
 
@@ -114,7 +115,7 @@ class ComputeMeter:
     def __init__(self, budget: ComputeBudget, *, now: Any = time.monotonic) -> None:
         self._budget = budget
         self._now = now
-        self._deadline = now() + budget.wall_time_s
+        self._deadline = None if budget.wall_time_s is None else now() + budget.wall_time_s
         self._lock = threading.RLock()
         self._counts: dict[str, int] = {"task": 0, "reflection": 0, "verify": 0}
         self._reserved: dict[str, int] = {"task": 0, "reflection": 0, "verify": 0}
@@ -136,9 +137,11 @@ class ComputeMeter:
         "verify": "verify_calls",
     }
 
-    def remaining_wall_time_s(self) -> float:
+    def remaining_wall_time_s(self) -> float | None:
         """Return remaining wall time, failing once the run deadline is reached."""
         with self._lock:
+            if self._deadline is None:
+                return None
             remaining = self._deadline - self._now()
             if remaining <= 0:
                 raise ComputeBudgetExceeded(
