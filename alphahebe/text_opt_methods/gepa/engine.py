@@ -210,32 +210,10 @@ def _score_one(
     }
 
 
-def optimize_text(
-    *,
-    seed_text: str,
-    trainset: list[PromptExample],
-    valset: list[PromptExample],
-    task_llm: TaskSampler | MessageLLM,
-    reflection_llm: MessageLLM,
-    score_fn: PromptScorer,
-    budget: ComputeBudget | None = None,
-    steps: int = 4,
-    batch_size: int = 3,
-    optimizer_config: dict[str, Any] | None = None,
-    run_identity: Mapping[str, Any] | None = None,
-) -> tuple[str, dict[str, Any]]:
-    """Optimize one system prompt with official GEPA under AlphaHebe caps."""
-    if isinstance(steps, bool) or not isinstance(steps, int):
-        raise TypeError("steps must be an integer")
-    if steps < 0:
-        raise ValueError("steps must be non-negative")
-    if isinstance(batch_size, bool) or not isinstance(batch_size, int):
-        raise TypeError("batch_size must be an integer")
-    if batch_size <= 0:
-        raise ValueError("batch_size must be positive")
-    if steps and not trainset:
-        raise ValueError("trainset must not be empty when steps are requested")
-
+def validate_options(
+    optimizer_config, *, batch_size=1, task_llm=None, score_fn=None, reflection_llm=None
+):
+    """Resolve the native engine options without importing GEPA or executing a model."""
     if optimizer_config is not None and not isinstance(optimizer_config, Mapping):
         raise TypeError("GEPA optimizer_config must be a mapping")
     options = dict(optimizer_config or {})
@@ -403,6 +381,72 @@ def optimize_text(
                 )
     if options.get("resume", False) and options.get("run_dir") is None:
         raise ValueError("GEPA optimizer_config.resume=true requires run_dir")
+
+    return {
+        "options": options,
+        "reflection_strategy": reflection_strategy,
+        "duplication_factor": duplication_factor,
+        "batch_reflection": batch_reflection,
+        "require_concurrent_transport": require_concurrent_transport,
+        "aggregation_prompt_template": aggregation_prompt_template,
+        "map_prompt_template": map_prompt_template,
+        "cache_completed_calls": cache_completed_calls,
+        "restore_rng_on_failure": restore_rng_on_failure,
+        "evaluation_parallel": evaluation_parallel,
+        "evaluation_max_workers": evaluation_max_workers,
+        "reflection_minibatch_size": reflection_minibatch_size,
+        "raw_batch_controller": raw_batch_controller,
+        "controller_config": controller_config,
+    }
+
+
+def optimize_text(
+    *,
+    seed_text: str,
+    trainset: list[PromptExample],
+    valset: list[PromptExample],
+    task_llm: TaskSampler | MessageLLM,
+    reflection_llm: MessageLLM,
+    score_fn: PromptScorer,
+    budget: ComputeBudget | None = None,
+    steps: int = 4,
+    batch_size: int = 3,
+    optimizer_config: dict[str, Any] | None = None,
+    run_identity: Mapping[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Optimize one system prompt with official GEPA under AlphaHebe caps."""
+    if isinstance(steps, bool) or not isinstance(steps, int):
+        raise TypeError("steps must be an integer")
+    if steps < 0:
+        raise ValueError("steps must be non-negative")
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int):
+        raise TypeError("batch_size must be an integer")
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+    if steps and not trainset:
+        raise ValueError("trainset must not be empty when steps are requested")
+
+    prepared = validate_options(
+        optimizer_config,
+        batch_size=batch_size,
+        task_llm=task_llm,
+        score_fn=score_fn,
+        reflection_llm=reflection_llm,
+    )
+    options = prepared["options"]
+    reflection_strategy = prepared["reflection_strategy"]
+    duplication_factor = prepared["duplication_factor"]
+    batch_reflection = prepared["batch_reflection"]
+    require_concurrent_transport = prepared["require_concurrent_transport"]
+    aggregation_prompt_template = prepared["aggregation_prompt_template"]
+    map_prompt_template = prepared["map_prompt_template"]
+    cache_completed_calls = prepared["cache_completed_calls"]
+    restore_rng_on_failure = prepared["restore_rng_on_failure"]
+    evaluation_parallel = prepared["evaluation_parallel"]
+    evaluation_max_workers = prepared["evaluation_max_workers"]
+    reflection_minibatch_size = prepared["reflection_minibatch_size"]
+    raw_batch_controller = prepared["raw_batch_controller"]
+    controller_config = prepared["controller_config"]
 
     try:
         from gepa.optimize_anything import (

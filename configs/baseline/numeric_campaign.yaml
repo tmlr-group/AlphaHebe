@@ -1,0 +1,30 @@
+# Existing numeric capability only: requires an already recorded numeric parent.
+# This template does not create a parent or establish native target/ALE acceptance.
+schema: alphahebe.baseline-unified.v1
+method: agent_driven
+mode: agent
+campaign:
+  repository: /absolute/path/to/existing/history
+  run_id: existing-numeric-run
+  parent_version_id: existing-parent-version
+  max_turns: 1
+  optimizer:
+    provider: local
+    model: qwen3.8-27b-fp8
+    base_url: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+    isolate_process_group: false
+    timeout_seconds: 120
+  decision:
+    provider: local
+    model: qwen3.8-27b-fp8
+    base_url: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+    timeout_seconds: 120
+  budget:
+    improver_calls: 1
+    diagnostics: 0
+    optimizer_calls: 1
+    target_measurements: 8
+    training_steps: 0
+    wall_seconds: 240

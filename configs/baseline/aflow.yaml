@@ -39,3 +39,10 @@ optimizer:
   mutable_paths:
   - - config
     - system_prompt
+
+# Outer target-attempt capacity includes independent promotion and provider retries.
+run_budget:
+  search_measurements: 16
+  promotion_measurements: 2
+  reflection_calls: 16
+  wall_seconds: 300

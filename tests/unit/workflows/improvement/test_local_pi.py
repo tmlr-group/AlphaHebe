@@ -60,6 +60,35 @@ def runtime(tmp_path, execute, **options):
     ), session
 
 
+def test_campaign_deadline_reaches_durable_session_before_model_dispatch(tmp_path):
+    import time
+
+    runner, session = runtime(tmp_path, lambda tools, emit: None)
+    observed = []
+
+    def run_durable(prompt, *, deadline, on_checkpoint, checkpoint, **kwargs):
+        observed.append(deadline)
+        assert checkpoint is None
+        on_checkpoint({"reserved": True})
+        return session.run(prompt, **kwargs)
+
+    session.run_durable = run_durable
+    deadline = time.monotonic() + 1
+    runner.run_turn("Bounded decision", Client(), {"deadline": deadline})
+    assert observed == [deadline]
+    assert json.loads((tmp_path / "turn.checkpoint.json").read_text()) == {"reserved": True}
+
+
+def test_campaign_refuses_session_that_cannot_enforce_invocation_deadline(tmp_path):
+    import time
+
+    runner, session = runtime(tmp_path, lambda tools, emit: None)
+    with pytest.raises(ValueError, match="controller deadline"):
+        runner.run_turn("Bounded decision", Client(), {"deadline": time.monotonic() + 1})
+    assert session.calls == 0
+    assert not (tmp_path / "turn.json").exists()
+
+
 @pytest.mark.parametrize(
     "name,args,expected",
     [

@@ -13,15 +13,16 @@ import json
 import math
 import os
 import re
-import ssl
+import subprocess
+import sys
+import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
 
+from alphacore.execution.owned_process import run_process_group
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import canonical, digest, write_json
@@ -205,35 +206,48 @@ class ChatOptimizerSession:
         body = canonical(request)
         if len(body) > self.config.max_request_bytes:
             raise ChatSessionError("Request exceeds max_request_bytes")
-        headers = {"Content-Type": "application/json"}
-        if credential:
-            headers["Authorization"] = "Bearer " + credential
-        message = Request(self.config.base_url.rstrip("/") + "/chat/completions", body, headers)
-        try:
-            with build_opener(ProxyHandler({})).open(message, timeout=timeout) as response:
-                raw = response.read(self.config.max_response_bytes + 1)
-        except HTTPError as exc:
-            if exc.code in {408, 429, 500, 502, 503, 504}:
+        deadline = time.monotonic() + timeout
+        with tempfile.TemporaryFile() as inputs, tempfile.TemporaryFile() as outputs:
+            inputs.write(
+                canonical(
+                    {
+                        "url": self.config.base_url.rstrip("/") + "/chat/completions",
+                        "request": request,
+                        "credential": credential,
+                        "timeout": timeout,
+                        "max_bytes": self.config.max_response_bytes,
+                    }
+                )
+            )
+            inputs.seek(0)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise OptimizerSessionInterrupted("Chat deadline expired; request budget consumed")
+            try:
+                result = run_process_group(
+                    [sys.executable, "-I", str(Path(__file__).with_name("_chat_request.py"))],
+                    stdin=inputs,
+                    stdout=outputs,
+                    stderr=subprocess.DEVNULL,
+                    timeout=remaining,
+                    terminate_grace=0,
+                )
+            except subprocess.TimeoutExpired:
                 raise OptimizerSessionInterrupted(
-                    f"Chat HTTP {exc.code}; request budget consumed"
+                    "Chat deadline expired; request budget consumed"
                 ) from None
-            raise ChatSessionError(f"Chat HTTP {exc.code}; request rejected") from None
-        except URLError as exc:
-            if isinstance(exc.reason, ssl.SSLCertVerificationError):
-                raise ChatSessionError("Chat TLS certificate verification failed") from None
-            raise OptimizerSessionInterrupted(
-                "Chat connection interrupted; request budget consumed"
-            ) from None
-        except TimeoutError:
-            raise OptimizerSessionInterrupted(
-                "Chat connection interrupted; request budget consumed"
-            ) from None
-        if len(raw) > self.config.max_response_bytes:
-            raise ChatSessionError("Response exceeds max_response_bytes")
-        try:
-            return json.loads(raw)
-        except (ValueError, UnicodeDecodeError):
-            raise ChatSessionError("Chat server did not return JSON") from None
+            if result.returncode:
+                raise OptimizerSessionInterrupted(
+                    "Chat request worker interrupted; request budget consumed"
+                )
+            outputs.seek(0)
+            # JSON escaping may expand the already bounded response up to sixfold.
+            record = json.loads(outputs.read(self.config.max_response_bytes * 6 + 4096))
+        if record["status"] == "interrupted":
+            raise OptimizerSessionInterrupted(record["message"])
+        if record["status"] != "complete":
+            raise ChatSessionError(record["message"])
+        return record["result"]
 
     def run(self, prompt, *, system_prompt, skills, tools, on_event=None):
         return self.run_durable(
@@ -247,8 +261,27 @@ class ChatOptimizerSession:
         )
 
     def run_durable(
-        self, prompt, *, system_prompt, skills, tools, checkpoint, on_checkpoint, on_event=None
+        self,
+        prompt,
+        *,
+        system_prompt,
+        skills,
+        tools,
+        checkpoint,
+        on_checkpoint,
+        on_event=None,
+        deadline=None,
     ):
+        if deadline is not None and (
+            type(deadline) not in (int, float) or not math.isfinite(deadline)
+        ):
+            raise ValueError("deadline must be a finite monotonic timestamp")
+        if (
+            deadline is not None
+            and deadline <= time.monotonic()
+            and not (isinstance(checkpoint, dict) and "result" in checkpoint)
+        ):
+            raise TimeoutError("Chat invocation deadline expired before dispatch")
         self.preflight()
         from jsonschema import Draft202012Validator
 
@@ -383,22 +416,34 @@ class ChatOptimizerSession:
                 budget["deadline"]
             ):
                 raise ChatSessionError("Invalid saved runtime deadline")
+            if deadline is not None:
+                budget["deadline"] = min(
+                    budget["deadline"], time.time() + max(0.0, deadline - time.monotonic())
+                )
+                write_json(self.path, budget)
             self._validate_checkpoint(state, system, prompt, validators)
             if budget["tools"] < len(state["receipts"]):
                 raise ChatSessionError("Runtime budget precedes saved tool intent")
             if "result" in state:
                 return finish(state["result"], state["stop_reason"])
+
+            def remaining():
+                wall = budget["deadline"] - time.time()
+                return wall if deadline is None else min(wall, deadline - time.monotonic())
+
             credential = self._credential()
             handlers = {t.name: t.handler for t in tools}
             save()
             while True:
-                if time.time() >= budget["deadline"]:
+                if remaining() <= 0:
                     raise TimeoutError("Chat session scope exceeded its deadline")
                 for receipt in state["receipts"]:
                     if receipt.get("acknowledged"):
                         continue
                     save()  # Tool intent is durable before controller dispatch.
                     if "result" not in receipt:
+                        if remaining() <= 0:
+                            raise TimeoutError("Chat session scope exceeded its deadline")
                         result = (
                             receipt["rejection"]
                             if "rejection" in receipt
@@ -418,7 +463,7 @@ class ChatOptimizerSession:
                     )
                     receipt["acknowledged"] = True
                     save()
-                if time.time() >= budget["deadline"]:
+                if remaining() <= 0:
                     raise TimeoutError("Chat session scope exceeded its deadline")
                 if budget["requests"] >= self.config.max_requests:
                     raise ChatSessionError("Generation request budget exhausted")
@@ -482,10 +527,12 @@ class ChatOptimizerSession:
                     request,
                     min(
                         self.config.request_timeout_seconds,
-                        max(0.001, budget["deadline"] - time.time()),
+                        max(0.001, remaining()),
                     ),
                     credential,
                 )
+                if remaining() <= 0:
+                    raise TimeoutError("Chat response exceeded its invocation deadline")
                 record(dict(type="model_response", index=budget["requests"] - 1, response=response))
                 message, calls, usage = self._validate_response(response, ids, cap, validators)
                 for key, source in [

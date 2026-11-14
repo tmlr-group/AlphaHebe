@@ -65,7 +65,44 @@ def _reflection(settings):
     if not value.get("model"):
         raise UnifiedSpecificationError("reflection.model is required")
     value["base_url"] = _public_endpoint(value.get("base_url", ""), "reflection.base_url")
+    # The explicit inert client makes the transport's own constructor validate
+    # every option without creating a network client or reading credentials.
+    OpenAIMessageLLM(**value, client=object())
     return value
+
+
+def _proposer(settings, *, base_dir):
+    """Validate the selected existing proposer without starting its runtime."""
+    from alphahebe.experiments.runner import _public_endpoint
+    from alphahebe.integrations.codex import CodexProposer
+    from alphahebe.integrations.pi.proposer import PiCodeProposer
+    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+
+    value = copy.deepcopy(dict(settings))
+    kind = value.pop("kind", "codex")
+    providers = {
+        "codex": CodexProposer,
+        "pi": PiCodeProposer,
+        "structured_chat": StructuredChatCodeProposer,
+    }
+    if not isinstance(kind, str) or kind not in providers:
+        raise UnifiedSpecificationError("Proposer kind must be codex, pi or structured_chat")
+    if "workspace" in value or "client" in value:
+        raise UnifiedSpecificationError("Proposer workspace and client belong to execution")
+    if "base_url" in value:
+        value["base_url"] = _public_endpoint(value["base_url"], "proposer.base_url")
+    try:
+        inspect.signature(providers[kind]).bind(workspace=Path(base_dir), **value)
+    except TypeError as error:
+        raise UnifiedSpecificationError(
+            f"Invalid {kind} proposer configuration: {error}"
+        ) from error
+    if kind == "pi":
+        from alphahebe.workflows.fixed.config import _pi_model
+
+        value["runtime"] = _pi_model(value["runtime"], "proposer.runtime", Path(base_dir))
+    providers[kind].validate_options(**value)
+    return {"kind": kind, **value}
 
 
 def _legacy_from_unified(plan):
@@ -82,7 +119,7 @@ def _legacy_from_unified(plan):
         if "runtime" in harness["config"] and harness["config"]["runtime"] != runtime:
             raise UnifiedSpecificationError("target.runtime conflicts with target.config.runtime")
         harness["config"]["runtime"] = runtime
-    for key in ("image", "source"):
+    for key in ("image", "image_env", "source"):
         if key in target:
             harness[key] = target[key]
     if plan.artifact.get("prompt") is not None:
@@ -167,6 +204,21 @@ def _native_composition(plan):
             "Provide both measurement.search and measurement.promotion, or a benchmark"
         )
     search, promotion = copy.deepcopy(dict(search)), copy.deepcopy(dict(promotion))
+    for name, envelope in (("search", search), ("promotion", promotion)):
+        for public, consumer, container in (
+            ("concurrency", "max_concurrent", envelope["configuration"]),
+            ("timeout_seconds", "timeout_seconds", envelope),
+        ):
+            if public not in measurement:
+                continue
+            existing = container.get(consumer)
+            if benchmark and public == "timeout_seconds" and "timeout_seconds" not in benchmark:
+                existing = None
+            if existing is not None and existing != measurement[public]:
+                raise UnifiedSpecificationError(
+                    f"measurement.{public} conflicts with {name}.{consumer}"
+                )
+            container[consumer] = measurement[public]
     explicit_key = plan.target.get("model", {}).get("api_key_env")
     for envelope in (search, promotion):
         refs = envelope.setdefault("credential_env", {})
@@ -190,18 +242,16 @@ def _native_composition(plan):
             samples = measurement[key]
         envelope["configuration"]["num_samples"] = samples
     options = copy.deepcopy(plan.optimizer)
+    if "reflection" in options:
+        options["reflection"] = _reflection(options["reflection"])
     for key, settings in plan.internal_models.items():
         if key not in ({"proposer"} if plan.method == "meta_harness" else {"reflection"}):
             raise UnifiedSpecificationError(f"{plan.method} does not consume internal_models.{key}")
         if key in options:
             raise UnifiedSpecificationError(f"internal_models.{key} duplicates optimizer.{key}")
         options[key] = dict(settings) if key == "proposer" else _reflection(settings)
-        if key == "proposer" and "base_url" in options[key]:
-            from alphahebe.experiments.runner import _public_endpoint
-
-            options[key]["base_url"] = _public_endpoint(
-                options[key]["base_url"], "proposer.base_url"
-            )
+    if "proposer" in options:
+        options["proposer"] = _proposer(options["proposer"], base_dir=plan.base_dir)
     iterations_key = (
         "iterations"
         if plan.method == "meta_harness"
@@ -228,11 +278,10 @@ def _native_composition(plan):
         ):
             cap = options["budget"]["max_tokens"]
             agent["config"]["max_tokens"] = min(agent["config"].get("max_tokens", cap), cap)
-        if "reflection" in options:
-            cap = options["budget"]["max_tokens"]
-            options["reflection"]["max_tokens"] = min(
-                options["reflection"].get("max_tokens", cap), cap
-            )
+            if "reflection" in options:
+                options["reflection"]["max_tokens"] = min(
+                    options["reflection"].get("max_tokens", cap), cap
+                )
     elif plan.budgets.as_dict():
         raise UnifiedSpecificationError(
             "Use method-owned limits; outer budget counters are unsupported for this route"
@@ -240,7 +289,30 @@ def _native_composition(plan):
     unknown = set(options) - OPTIMIZER_OPTION_FIELDS[plan.method]
     if unknown:
         raise UnifiedSpecificationError(f"Unknown {plan.method} options: {sorted(unknown)}")
+    if plan.method == "gepa":
+        from alphahebe.text_opt_methods.gepa.engine import validate_options
+
+        engine = options.get("engine", {})
+        if set(engine) & {"run_dir", "resume"}:
+            raise UnifiedSpecificationError("Workflow GEPA owns resume through its call journals")
+        validate_options(engine, batch_size=1)
+        if type(options["steps"]) is not int or options["steps"] < 0:
+            raise UnifiedSpecificationError("GEPA steps must be a nonnegative integer")
+    if "diagnosis" in options:
+        from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
+
+        diagnosis_configuration(options["diagnosis"])
     if plan.method == "meta_harness":
+        from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+
+        MetaHarnessOptimizer(
+            artifact_adapter=None,
+            proposer=None,
+            objective=options.get("objective"),
+            iterations=options["iterations"],
+        )
+        if plan.search["max_trials"] < options["iterations"] + 1:
+            raise UnifiedSpecificationError("Meta-Harness requires baseline plus iteration trials")
         source = artifact["source"]
         material = {
             "kind": "source",
@@ -260,11 +332,30 @@ def _native_composition(plan):
         "max_trials": plan.search["max_trials"],
         "run_id": plan.output.get("run_id") or plan.method,
     }
+    if plan.run_budget:
+        config["run_budget"] = plan.run_budget
+        for authority in ("search", "promotion"):
+            config[authority]["configuration"].setdefault("task_retries", 0)
     _envelopes(config)
+    if plan.run_budget:
+        from alphahebe.integrations.diana.optimize import validate_run_budget
+
+        validate_run_budget(config)
     if plan.method == "aflow":
+        from alphahebe.text_opt_methods.aflow.optimizer import validate_options
+
+        validate_options(
+            **{
+                key: value
+                for key, value in options.items()
+                if key not in {"root", "reflection", "mutable_paths"}
+            }
+        )
         _aflow_policy(options.get("mutable_paths"))
         if not options.get("root"):
             raise UnifiedSpecificationError("AFlow requires its pinned upstream root")
+        if plan.search["max_trials"] < 2 * options.get("validation_rounds", 1):
+            raise UnifiedSpecificationError("AFlow requires incumbent and child trial capacity")
     if plan.method in {"textgrad", "skillopt"}:
         from alphahebe.integrations.diana.prompt_workflow import validate_options
 
@@ -288,7 +379,7 @@ def prepare_plan(plan, output=None):
         raise UnifiedSpecificationError(
             "Whole-run repeats require separate frozen output directories"
         )
-    for name in ("concurrency", "timeout_seconds", "retention"):
+    for name in ("retention",):
         if name in plan.measurement:
             raise UnifiedSpecificationError(f"Set {name} at its evaluation envelope owner")
     if set(plan.search) - {"iterations", "batch_size", "max_trials"}:
@@ -303,8 +394,8 @@ def prepare_plan(plan, output=None):
         raise UnifiedSpecificationError(
             "Resume identity is derived from the complete resolved plan"
         )
-    if plan.pipeline and plan.method != "agent_driven":
-        raise UnifiedSpecificationError("pipeline settings apply only to agent_driven")
+    if (plan.pipeline or plan.campaign) and plan.method != "agent_driven":
+        raise UnifiedSpecificationError("pipeline/campaign settings apply only to agent_driven")
     if plan.method in OPTIMIZATION_METHODS:
         if plan.training:
             raise UnifiedSpecificationError("Harness optimization cannot consume training settings")
@@ -314,15 +405,16 @@ def prepare_plan(plan, output=None):
     if plan.method == "agent_driven":
         from alphahebe.workflows.fixed.config import parse_pipeline_config
 
-        if not plan.pipeline:
+        if bool(plan.pipeline) == bool(plan.campaign):
             raise UnifiedSpecificationError(
-                "agent_driven requires the existing pipeline configuration"
+                "agent_driven requires exactly one existing pipeline or campaign configuration"
             )
         # The existing parser owns every runtime, mutation and campaign control.
         duplicate = set(plan.declared) & {
             "target",
             "artifact",
             "budgets",
+            "run_budget",
             "internal_models",
             "training",
             "measurement",
@@ -334,7 +426,13 @@ def prepare_plan(plan, output=None):
             raise UnifiedSpecificationError(
                 f"Agent mode controls belong to pipeline, not {sorted(duplicate)}"
             )
+        if plan.campaign:
+            from alphahebe.workflows.campaign import parse_campaign_config
+
+            return "campaign", parse_campaign_config(plan.campaign, base_dir=Path(plan.base_dir))
         return "agent", parse_pipeline_config(plan.pipeline, base_dir=Path(plan.base_dir))
+    if plan.run_budget:
+        raise UnifiedSpecificationError("run_budget is currently owned by native optimization")
     if plan.method not in OPTIMIZATION_METHODS and plan.method != "agent_driven":
         if plan.optimizer or plan.declared.get("search"):
             raise UnifiedSpecificationError("This route does not consume optimizer/search controls")
@@ -369,6 +467,12 @@ def prepare_plan(plan, output=None):
     from alphahebe.experiments.config import load_spec
 
     raw = _legacy_from_unified(plan)
+    for name in ("concurrency", "timeout_seconds"):
+        if name in plan.measurement:
+            key = "max_concurrent" if name == "concurrency" else name
+            if key in raw["benchmark"]:
+                raise UnifiedSpecificationError(f"measurement.{name} duplicates benchmark.{key}")
+            raw["benchmark"][key] = plan.measurement[name]
     supplied_samples = plan.declared.get("measurement", {}).get("promotion_samples")
     if supplied_samples is not None:
         if "num_samples" in raw["benchmark"]:
@@ -431,6 +535,10 @@ def run_plan(plan, output, *, context=None, resume=False):
         from alphahebe.workflows.fixed.runtime import run_pipeline
 
         result = run_pipeline(config)
+    elif route == "campaign":
+        from alphahebe.workflows.campaign import run_campaign
+
+        result = run_campaign(config, output=root / "campaign")
     else:
         from alphahebe.experiments.runner import run_baseline
 

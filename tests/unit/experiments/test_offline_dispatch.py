@@ -66,3 +66,13 @@ def test_backend_without_checkpoint_cannot_report_success(tmp_path, monkeypatch)
     monkeypatch.setattr(backend, "main_entry", lambda _: None)
     with pytest.raises(RuntimeError, match="fresh loadable checkpoint"):
         run_dpo(config(tmp_path))
+
+
+def test_policy_checkpoint_has_one_authority_before_reading_cache(tmp_path):
+    from alphahebe.experiments.offline import dpo_configuration
+
+    plan = SimpleNamespace(
+        training={"checkpoint": "first"}, target={"model": {"checkpoint_path": "second"}}
+    )
+    with pytest.raises(ValueError, match="duplicates target.model"):
+        dpo_configuration(plan, tmp_path)

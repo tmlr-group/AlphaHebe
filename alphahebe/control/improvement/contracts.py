@@ -335,9 +335,10 @@ class ImprovementBudget:
     training uncapped, but a plan whose configuration declares ``total_steps``
     must cap them (``check_against`` refuses the combination); methods naming
     their step key differently, and optimizer-call coverage for harness
-    methods, are validated executor-side. ``wall_seconds`` is declared on
-    plans and reported through usage, but the campaign enforces no wall
-    clock: the cap is advisory.
+    methods, are validated executor-side. An ImproverCampaign binds a durable
+    wall deadline, propagates it to supported runtimes and refuses new work
+    that cannot fit. Job executors own their declared job wall-time cap;
+    status, cancellation and cleanup remain available after expiry.
     """
 
     improver_calls: int
