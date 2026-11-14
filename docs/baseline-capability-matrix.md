@@ -18,3 +18,9 @@ single-problem effect evidence. Linux and NVIDIA tests are excluded on this Mac.
 
 `validate` resolves the actual consumer contract. Unsupported supplied controls fail
 rather than being reported as supported. See [migration and budget units](baseline-migration.md).
+
+Unified native optimization preflights Pi and DeepSeek target configuration through
+Diana's public validator before creating run records or reserving budgets.
+OpenCode remains experimental: its provider has no equivalent public strict
+configuration validator, so unknown-field rejection before side effects is still
+unqualified. Its inclusion above does not claim that requirement is complete.

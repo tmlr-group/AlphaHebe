@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,20 @@ from alphahebe.experiments.unified import (
     UnifiedSpecificationError,
     compile_config,
 )
+
+
+@pytest.fixture(autouse=True)
+def target_preflight(monkeypatch):
+    """Composition tests inspect the public call; integration tests use Diana."""
+    from alphahebe.integrations.diana import native
+
+    calls = []
+
+    def validate(config, *, harness):
+        calls.append((harness, copy.deepcopy(config)))
+
+    monkeypatch.setattr(native, "native_harness", lambda: SimpleNamespace(validate_config=validate))
+    return calls
 
 
 def native_config(method="textgrad"):
@@ -37,7 +52,7 @@ def native_config(method="textgrad"):
             "harness": "pi",
             "runtime": "process",
             "model": {"name": "solver", "api_base": "http://127.0.0.1:18952/v1"},
-            "config": {"max_tokens": 123, "pi_executable": "/tmp/pi"},
+            "config": {"max_tokens": 123, "pi_bin": "/tmp/pi"},
         },
         "artifact": {"kind": "prompt", "prompt": "Solve carefully."},
         "optimizer": {},
@@ -60,7 +75,7 @@ def native_config(method="textgrad"):
     }
 
 
-def test_native_target_and_reflection_reach_separate_consumers():
+def test_native_target_and_reflection_reach_separate_consumers(target_preflight):
     route, config = prepare_plan(compile_config(native_config()))
     assert route == "native"
     assert config["artifact"] == {
@@ -73,11 +88,12 @@ def test_native_target_and_reflection_reach_separate_consumers():
                 "api_base": "http://127.0.0.1:18952/v1",
                 "runtime": "process",
                 "max_tokens": 123,
-                "pi_executable": "/tmp/pi",
+                "pi_bin": "/tmp/pi",
                 "system_prompt": "Solve carefully.",
             },
         },
     }
+    assert target_preflight == [("pi", config["artifact"]["agent"]["config"])]
     assert config["optimizer"]["reflection"]["model"] == "reflector"
     assert config["optimizer"]["reflection"]["max_tokens"] == 456
     assert config["optimizer"]["budget"] == {
@@ -378,7 +394,7 @@ def test_benchmark_concurrency_retains_historical_default_identity():
     from alphahebe.experiments.runner import _envelope_kwargs
 
     raw = {
-        "harness": {"name": "pi", "config": {"runtime": "process", "pi_executable": "/tmp/pi"}},
+        "harness": {"name": "pi", "config": {"runtime": "process", "pi_bin": "/tmp/pi"}},
         "model": {"name": "solver", "api_base": "http://127.0.0.1:18952/v1"},
         "algorithm": {"name": "none"},
         "benchmark": {"name": "ale_bench", "config": {"problem_ids": ["ahc027"]}},

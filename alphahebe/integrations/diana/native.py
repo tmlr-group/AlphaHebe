@@ -14,3 +14,13 @@ def native_harness():
     if getattr(native, "NATIVE_HARNESS_API_VERSION", None) != 1:
         raise RuntimeError("AlphaHebe requires Diana native-harness API version 1")
     return native
+
+
+def validate_target_config(agent: dict) -> None:
+    """Preflight supported native targets through the provider's public contract.
+
+    This can inspect local paths and probe host process ownership, but never
+    dispatches target/model work. OpenCode has no equivalent public validator.
+    """
+    if agent["name"] in {"pi", "deepseek_harness"}:
+        native_harness().validate_config(agent["config"], harness=agent["name"])
