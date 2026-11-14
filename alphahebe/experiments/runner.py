@@ -121,19 +121,40 @@ def _public_endpoint(value: str, label: str) -> str:
 
 
 def _agent_material(spec: BaselineSpec) -> dict:
+    settings = dict(spec.harness.config)
+    images = {}
+    model = spec.model.name
+    if spec.harness.name == "opencode":
+        # OpenCode's `model` is a CLI provider/model selector, while the baseline
+        # model name is the literal serving ID (which may itself contain '/').
+        model = f"custom/{spec.model.name}"
+        settings.setdefault("model_name", spec.model.name)
+        explicit_image = spec.harness.image is not None or spec.harness.image_env is not None
+        container = settings.get("controller_mode", "host") in {"docker", "podman"}
+        if explicit_image or (
+            container and "controller_image" not in settings and "prepared_runtime" not in settings
+        ):
+            if "controller_image" in settings or "prepared_runtime" in settings:
+                raise SpecificationError(
+                    "OpenCode image has multiple authorities; use harness.image/image_env "
+                    "or controller_image/prepared_runtime"
+                )
+            images["controller_image"] = _image_id(spec)
+    elif settings.get("runtime", "podman") == "podman":
+        images["image"] = _image_id(spec)
     config = {
-        **spec.harness.config,
+        **settings,
         # Frozen specification inputs win over any passthrough harness settings.
-        **(
-            {"image": _image_id(spec)}
-            if spec.harness.config.get("runtime", "podman") == "podman"
-            else {}
-        ),
-        "model": spec.model.name,
+        **images,
+        "model": model,
         "api_base": _api_base(spec),
     }
     material = {"name": spec.harness.name, "version": spec.harness.version, "config": config}
     DianaAgentConfigCodec().validate(material)
+    if spec.harness.name == "opencode":
+        from alphahebe.integrations.diana.native import validate_target_config
+
+        validate_target_config(material)
     return material
 
 

@@ -19,13 +19,13 @@ in environment references. Target model settings belong to `target.model`, nativ
 solver controls to `target.config`, and optimizer reflection to
 `internal_models.reflection`. The actual native target runs through Diana.
 
-For unified native optimization, Pi and DeepSeek configuration is checked by
+For unified native optimization, Pi, DeepSeek and OpenCode configuration is checked by
 Diana's public validator after budget resolution and before run records or
 budget reservations are created. Unknown provider fields and unsupported settings
 are rejected. Process targets also require installed executables and a private
 process directory; on macOS this performs a bounded ownership capability probe
-without target or model work. OpenCode remains experimental because its provider
-does not yet expose equivalent strict configuration preflight.
+without target or model work. OpenCode uses its separate versioned pure validation
+port; it does not probe or prepare host executables or images during validation.
 
 Native measurement accepts a benchmark or a pair of explicit search and
 promotion envelopes. Each envelope uses its explicit sample count when
@@ -138,3 +138,31 @@ Pi/DeepSeek paths and native platform capability before creating run records;
 Diana repeats validation at runtime setup before launching a target solve.
 Native macOS is supported; the ALE
 templates still require the benchmark's real assets for acceptance.
+
+## OpenCode runtime and image migration
+
+OpenCode has its own configuration owner. Unified `target.runtime: process` maps
+to `target.config.controller_mode: host`; `docker` and `podman` map to the matching
+controller mode. `target.runtime: diana` leaves the canonical provider settings
+unchanged (generic CLI defaults to host). Its specialized SWE-bench runtime is
+`target.config.runtime: swebench_container`, not a generic process/container mode.
+Conflicting explicit runtime authorities are rejected.
+
+`target.image` / `target.image_env` bind OpenCode's `controller_image`; host mode
+rejects an image instead of ignoring it. A canonical `controller_image` or
+`prepared_runtime` receipt is an alternative authority and cannot be combined
+with another image binding. Pi/DeepSeek retain their existing image semantics.
+A host OpenCode target no longer needs an unused image environment variable.
+
+Legacy raw `harness.config` must use OpenCode's canonical fields. Previously
+ignored `runtime: process`, `image`, `presence_penalty`, unknown fields and
+mode-inapplicable settings now fail explicitly. Public validation checks types,
+model aliases, context/output limits, memory controls, markdown/proxy conflicts
+and prepared software receipts before run outputs, budget reservation or model
+work. This also applies to legacy control-arm validation. Pure configuration
+acceptance does not certify an OpenCode installation or execute a container.
+
+For OpenCode, `target.model.name` remains the literal serving model ID, including
+any organization/name slash. Hebe binds its CLI selector as `custom/<model ID>`
+and fixes `model_name` to that ID, so an ambient `OPENAI_MODEL_NAME` cannot replace
+the experiment model. Explicit model aliases must agree.

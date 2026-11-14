@@ -104,12 +104,25 @@
   applies_to: native target selection
 - key: target.runtime
   default: diana
-  consumer: runner._agent_material
-  applies_to: native process/container owner
+  consumer: dispatch._legacy_from_unified / runner._agent_material
+  applies_to: Pi/DeepSeek native runtime; OpenCode process maps host, docker/podman
+    map controller_mode
+- key: target.image
+  default: null
+  consumer: runner._agent_material / runner._image_id
+  applies_to: Pi/DeepSeek image; OpenCode controller_image, exclusive with prepared_runtime
 - key: target.image_env
   default: null
   consumer: runner._image_id
   applies_to: container image binding
+- key: target.config.controller_mode
+  default: host
+  consumer: Diana OpenCode public validate_config / OpenCodeAgent.setup
+  applies_to: OpenCode only; host/docker/podman, must agree with target.runtime alias
+- key: target.config.prepared_runtime
+  default: null
+  consumer: Diana OpenCode public validate_config / OpenCodeAgent.setup
+  applies_to: OpenCode Podman prepared receipt; excludes another image authority
 - key: measurement.concurrency
   default: 1
   consumer: Diana ExperimentConfig.max_concurrent
