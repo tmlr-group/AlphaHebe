@@ -88,6 +88,17 @@ def transport(kind, endpoint, tmp_path):
     return selected, value
 
 
+def test_explicit_unbounded_request_keeps_owned_transport():
+    with peer("complete") as (endpoint, calls, _):
+        selected = OpenAIMessageLLM(base_url=endpoint, model="fixture", request_timeout_s=None)
+        try:
+            assert selected.propose([]) == "candidate"
+            assert selected.run_identity["execution"] == "owned-http-process-v1"
+            assert len(calls) == 1
+        finally:
+            selected.close()
+
+
 @pytest.mark.parametrize("kind", ["reflection", "proposer"])
 @pytest.mark.parametrize("mode", ["headers", "body"])
 def test_trickling_peer_cannot_extend_native_outer_deadline(tmp_path, kind, mode):

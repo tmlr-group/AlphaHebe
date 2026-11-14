@@ -50,6 +50,7 @@ from alphahebe.search.prompt.scoring import (
     validate_score_result,
 )
 from alphahebe.search.sampling import BATCH_EXECUTION_SEQUENTIAL, MessageLLM
+from alphahebe.text_opt_methods.gepa.reflection.json_prompt import JSONPromptReflectionAbort
 
 _DEFAULT_OBJECTIVE = (
     "Improve the system prompt so the task model maximizes the provided "
@@ -243,10 +244,10 @@ def validate_options(
     reflection_strategy = options.get("reflection_strategy", "standard")
     if not isinstance(reflection_strategy, str):
         raise TypeError("GEPA optimizer_config.reflection_strategy must be a string")
-    if reflection_strategy not in {"standard", "combee"}:
-        raise ValueError("GEPA reflection_strategy must be 'standard' or 'combee'")
+    if reflection_strategy not in {"standard", "combee", "json_prompt"}:
+        raise ValueError("GEPA reflection_strategy must be 'standard', 'combee' or 'json_prompt'")
     raw_combee = options.get("combee")
-    if reflection_strategy == "standard" and raw_combee is not None:
+    if reflection_strategy != "combee" and raw_combee is not None:
         raise ValueError("GEPA optimizer_config.combee requires reflection_strategy='combee'")
     if raw_combee is not None and not isinstance(raw_combee, Mapping):
         raise TypeError("GEPA optimizer_config.combee must be a mapping")
@@ -633,7 +634,11 @@ def optimize_text(
         cache_evaluation=options.get("cache_evaluation", False),
     )
     reflection_strategy_impl = None
-    if reflection_strategy == "combee":
+    if reflection_strategy == "json_prompt":
+        from alphahebe.text_opt_methods.gepa.reflection.json_prompt import JSONPromptReflectionLM
+
+        reflection_strategy_impl = JSONPromptReflectionLM(reflection_model)
+    elif reflection_strategy == "combee":
         from alphahebe.text_opt_methods.gepa.reflection.combee import (
             AlphaHebeComBEEReflectionLM,
         )
@@ -678,7 +683,7 @@ def optimize_text(
             config=config,
         )
         best_text = _candidate_text(result.best_candidate)
-    except _GEPAReflectionAbort as exc:
+    except (_GEPAReflectionAbort, JSONPromptReflectionAbort) as exc:
         raise exc.error from exc
     except (_GEPABudgetAbort, ComputeBudgetExceeded) as exc:
         error = exc.error if isinstance(exc, _GEPABudgetAbort) else exc
@@ -704,6 +709,14 @@ def optimize_text(
         "backend": "gepa",
         "backend_version": installed_gepa_version,
         "reflection_strategy": reflection_strategy,
+        "json_prompt": (
+            {
+                **reflection_strategy_impl.identity,
+                "observations": reflection_strategy_impl.diagnostics,
+            }
+            if reflection_strategy == "json_prompt"
+            else None
+        ),
         "combee": (
             {
                 "duplication_factor": duplication_factor,

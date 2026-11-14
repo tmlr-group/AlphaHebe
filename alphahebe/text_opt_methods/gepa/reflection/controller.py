@@ -310,7 +310,7 @@ class ComBEEBatchController:
             if reflection_calls > reflection_remaining:
                 continue
             delays = [obs.delay_s for obs in self._observations if obs.batch_size == size]
-            if delays and statistics.median(delays) > remaining_wall:
+            if remaining_wall is not None and delays and statistics.median(delays) > remaining_wall:
                 continue
             affordable.append(size)
         return affordable

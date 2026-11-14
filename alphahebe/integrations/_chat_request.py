@@ -35,11 +35,13 @@ def request_json(*, url, request, credential, timeout, max_bytes, ambient_proxy=
 
     from alphacore.execution.owned_process import run_process_group
 
-    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
-        raise ValueError("HTTP deadline must be positive and finite")
+    if timeout is not None and (
+        type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0
+    ):
+        raise ValueError("HTTP deadline must be positive and finite or None")
     if type(max_bytes) is not int or max_bytes < 1 or type(ambient_proxy) is not bool:
         raise ValueError("Invalid HTTP response capacity or proxy policy")
-    deadline = time.monotonic() + timeout
+    deadline = None if timeout is None else time.monotonic() + timeout
     interrupted = {
         "status": "interrupted",
         "message": "Chat deadline expired; request budget consumed",
@@ -61,8 +63,8 @@ def request_json(*, url, request, credential, timeout, max_bytes, ambient_proxy=
             ).encode()
         )
         inputs.seek(0)
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
             return interrupted
         try:
             result = run_process_group(
@@ -75,13 +77,13 @@ def request_json(*, url, request, credential, timeout, max_bytes, ambient_proxy=
             )
         except subprocess.TimeoutExpired:
             return interrupted
-        if result.returncode or time.monotonic() >= deadline:
+        if result.returncode or deadline is not None and time.monotonic() >= deadline:
             return interrupted
         outputs.seek(0)
         # JSON escaping may expand the already bounded response up to sixfold.
         try:
             record = json.loads(outputs.read(max_bytes * 6 + 4096))
-            return interrupted if time.monotonic() >= deadline else record
+            return interrupted if deadline is not None and time.monotonic() >= deadline else record
         except (ValueError, UnicodeDecodeError):
             return {"status": "error", "message": "Invalid chat worker result"}
 

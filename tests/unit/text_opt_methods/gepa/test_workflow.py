@@ -1,13 +1,18 @@
 """Workflow wrappers retain observed accounting, restart identity and deadlines."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from alphahebe._internal.json_file import digest
+from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.runs.search_journal import SearchJournal
+from alphahebe.search import TrialBudget
 from alphahebe.search.compute import ComputeBudget, ComputeMeter
 from alphahebe.search.prompt.metering import MeteredLLM
 from alphahebe.search.sampling import MessageLLMResult
+from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 from alphahebe.text_opt_methods.gepa.workflow import _workflow_reflection as _WorkflowReflection
 
 
@@ -28,18 +33,21 @@ class ObservedReflection:
 
 
 @pytest.mark.parametrize("batch", [False, True])
-def test_observed_reflection_matches_direct_meter_and_replays_without_calls(tmp_path, batch):
+@pytest.mark.parametrize("wall_time_s", [1800, None])
+def test_observed_reflection_matches_direct_meter_and_replays_without_calls(
+    tmp_path, batch, wall_time_s
+):
     messages = [{"role": "user", "content": "Improve the training candidate"}]
     model = ObservedReflection()
-    budget = ComputeBudget()
+    budget = ComputeBudget(wall_time_s=wall_time_s)
     direct_meter = ComputeMeter(budget)
     direct = MeteredLLM(model, direct_meter, "reflection")
     journal_path = tmp_path / "calls.json"
     failures = []
-    journal = SearchJournal(journal_path, {"budget": 1800})
+    journal = SearchJournal(journal_path, {"budget": wall_time_s})
     wrapped_meter = ComputeMeter(budget)
     wrapped = MeteredLLM(
-        _WorkflowReflection(model, journal, failures, 1800), wrapped_meter, "reflection"
+        _WorkflowReflection(model, journal, failures, wall_time_s), wrapped_meter, "reflection"
     )
     if batch:
         assert direct.propose_batch([messages, messages]) == wrapped.propose_batch(
@@ -58,7 +66,10 @@ def test_observed_reflection_matches_direct_meter_and_replays_without_calls(tmp_
         assert record["backend_metadata"]["usage"]["output_tokens"] == 7
     n_calls = len(model.calls)
     resumed = _WorkflowReflection(
-        model, SearchJournal(journal_path, {"budget": 1800}, resume=True), [], 1800
+        model,
+        SearchJournal(journal_path, {"budget": wall_time_s}, resume=True),
+        [],
+        wall_time_s,
     )
     # Dynamic remaining time differs, but the frozen run/call identity does not.
     if batch:
@@ -126,3 +137,101 @@ def test_sequential_fallback_retains_partial_accounting_and_deadline(tmp_path):
     assert outcomes["completed"] == 1 and outcomes["unknown"] == 1
     assert outcomes["undispatched"] == 1 and outcomes["known_physical_attempts"] == 2
     assert [r["status"] for r in journal.state["calls"]] == ["complete", "pending"]
+
+
+@pytest.mark.parametrize("first_failure", ["truncated", "invalid_json"])
+def test_real_gepa_json_workflow_retries_skips_and_advances_without_failure_pollution(
+    tmp_path, monkeypatch, first_failure
+):
+    pytest.importorskip("gepa.optimize_anything")
+    monkeypatch.chdir(tmp_path)
+    replacement = "New guidance\n```cpp\nexample();\n```\nPreserve inner Markdown."
+    replies = iter(
+        (
+            [
+                ("length", "partial JSON"),
+                ("length", "still partial JSON"),
+            ]
+            if first_failure == "truncated"
+            else [("stop", "invalid JSON")]
+        )
+        + [
+            ("length", "another partial"),
+            ("stop", json.dumps({"prompt": replacement})),
+        ]
+    )
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        reason, text = next(replies)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(finish_reason=reason, message=SimpleNamespace(content=text))]
+        )
+
+    reflection = OpenAIMessageLLM(
+        base_url="http://fixture.invalid/v1",
+        model="fake-reflection",
+        max_tokens=4096,
+        request_timeout_s=900,
+        response_format="json_object",
+        enable_thinking=False,
+        max_attempts_per_round=2,
+        retry_max_tokens=8192,
+        client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
+
+    class Trials:
+        trials_used = 0
+
+        def __init__(self):
+            self.prompts = []
+
+        def run(self, candidate, *, candidate_id, **kwargs):
+            self.trials_used += 1
+            self.prompts.append(candidate["prompt"])
+            assert kwargs.get("timeout_s") is None
+            return SimpleNamespace(
+                candidate_id=candidate_id,
+                score=0.3 if candidate["prompt"] == "seed" else 0.7,
+            )
+
+    trials = Trials()
+    journal = SearchJournal(tmp_path / "method-calls.json", {"test": "json-workflow"})
+    optimizer = GEPAWorkflowOptimizer(
+        read_prompt=lambda candidate: candidate["prompt"],
+        replace_prompt=lambda parent, prompt: {**parent, "prompt": prompt},
+        candidate_digest=digest,
+        reflection_llm=reflection,
+        steps=2,
+        compute_budget=ComputeBudget(
+            task_calls=10, verify_calls=10, reflection_calls=2, wall_time_s=None
+        ),
+        optimizer_config={"reflection_strategy": "json_prompt"},
+        journal=journal,
+        run_identity={"test": "json-workflow"},
+    )
+    result = optimizer.optimize({"prompt": "seed"}, budget=TrialBudget(12), run_trial=trials)
+    assert result.candidate_config == {"prompt": replacement}
+    assert trials.prompts == ["seed", "seed", "seed", replacement, replacement]
+    assert result.search_record["calls"] == {"task": 5, "reflection": 2, "verify": 5}
+    assert [request["max_tokens"] for request in requests] == (
+        [4096, 8192, 4096, 8192] if first_failure == "truncated" else [4096, 4096, 8192]
+    )
+    assert all(request["response_format"] == {"type": "json_object"} for request in requests)
+    assert all(
+        request["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+        for request in requests
+    )
+    assert all(0 < request["timeout"] <= 900 for request in requests)
+    assert requests[-1]["timeout"] <= requests[-2]["timeout"]
+    calls = journal.state["calls"]
+    assert len(calls) == 2 and all(call["status"] == "complete" for call in calls)
+    if first_failure == "truncated":
+        assert calls[0]["result"]["text"] == ""
+        assert calls[0]["result"]["backend_metadata"]["outcome"] == "no_proposal"
+    else:
+        assert calls[0]["result"]["text"] == "invalid JSON"
+    assert len(calls[-1]["result"]["backend_metadata"]["attempts"]) == 2
+    replay = SearchJournal(journal.path, {"test": "json-workflow"}, resume=True)
+    assert replay.replay_result()["best"] == replacement

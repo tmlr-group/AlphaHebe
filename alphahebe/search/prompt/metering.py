@@ -194,7 +194,7 @@ class MeteredLLM:
         self._meter.check_wall_time()
         return results
 
-    def _remaining_or_cancel(self, reservation: Reservation) -> float:
+    def _remaining_or_cancel(self, reservation: Reservation) -> float | None:
         """Release proven-undispatched capacity if the deadline has just expired."""
 
         try:
@@ -207,7 +207,7 @@ class MeteredLLM:
     def _call_one(
         self,
         messages: list[dict[str, str]],
-        timeout_s: float,
+        timeout_s: float | None,
     ) -> tuple[str, Mapping[str, Any]]:
         propose_observed_with_timeout = getattr(
             self._llm,
