@@ -381,3 +381,41 @@ def test_backward_engine_is_restored_after_run() -> None:
     )
 
     assert tg.SingletonBackwardEngine().get_engine() is previous
+
+
+def test_optional_strategy_skill_reaches_only_reflection_and_records_hash():
+    from alphahebe.skills import load_skill
+    from alphahebe.text_opt_methods.textgrad import optimize_text
+
+    reflection = RecordingReflectionLLM()
+    _, extras = optimize_text(
+        seed_text=_SEED,
+        trainset=TRAINSET,
+        valset=VALSET,
+        task_llm=ScriptedTaskLLM(),
+        reflection_llm=reflection,
+        score_fn=aime_score_fn,
+        steps=1,
+        optimizer_config={"strategy_skill": "dependency-feedback"},
+    )
+    bundle = load_skill("dependency-feedback")
+    assert reflection.seen and all(bundle.instructions in message for message in reflection.seen)
+    assert extras["skills"] == {bundle.name: bundle.sha256}
+    assert extras["recipe"] == "textgrad-skill-steps.v1"
+
+
+def test_incompatible_skill_rejects_before_target_calls():
+    from alphahebe.text_opt_methods.textgrad import optimize_text
+
+    task = CountingTaskLLM()
+    with pytest.raises(ValueError, match="strategy_skill"):
+        optimize_text(
+            seed_text=_SEED,
+            trainset=TRAINSET,
+            valset=VALSET,
+            task_llm=task,
+            reflection_llm=RecordingReflectionLLM(),
+            score_fn=aime_score_fn,
+            optimizer_config={"strategy_skill": "optimize"},
+        )
+    assert task.calls == 0
