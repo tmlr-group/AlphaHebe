@@ -19,6 +19,12 @@ in environment references. Target model settings belong to `target.model`, nativ
 solver controls to `target.config`, and optimizer reflection to
 `internal_models.reflection`. The actual native target runs through Diana.
 
+Native measurement accepts a benchmark or a pair of explicit search and
+promotion envelopes. Each envelope uses its explicit sample count when
+provided, and a benchmark's explicit count applies to both derived envelopes.
+Per-envelope unified sample settings can fill in missing counts. Conflicting
+explicit counts are rejected before execution.
+
 GEPA, TextGrad and SkillOpt edit only `artifact.prompt`. Meta-Harness replaces its
 single allowlisted `artifact.source.entrypoint` within the clean pinned workspace.
 AFlow edits only `optimizer.mutable_paths` accepted by its existing configuration

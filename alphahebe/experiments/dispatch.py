@@ -135,9 +135,17 @@ def _native_composition(plan):
     legacy["algorithm"] = {"name": "none"}
     legacy.pop("training", None)
     legacy.pop("max_trials", None)
-    # Explicit envelopes need no duplicate benchmark specification.
-    if plan.measurement.get("benchmark"):
+    measurement = plan.measurement
+    search, promotion = measurement.get("search"), measurement.get("promotion")
+    benchmark = measurement.get("benchmark")
+    if benchmark and (search is not None or promotion is not None):
+        raise UnifiedSpecificationError(
+            "Choose either measurement.benchmark or explicit measurement envelopes"
+        )
+    if benchmark:
         baseline = load_spec(legacy)
+        search = _envelope_kwargs(baseline, "search", credentials=True)
+        promotion = _envelope_kwargs(baseline, "promotion", credentials=True)
     else:
         from alphahebe.experiments.config import (
             AlgorithmSpec,
@@ -154,11 +162,6 @@ def _native_composition(plan):
             AlgorithmSpec("none"),
         )
     agent = _agent_material(baseline)
-    search, promotion = plan.measurement.get("search"), plan.measurement.get("promotion")
-    if search is None and promotion is None and plan.measurement.get("benchmark"):
-        baseline = load_spec(legacy)
-        search = _envelope_kwargs(baseline, "search", credentials=True)
-        promotion = _envelope_kwargs(baseline, "promotion", credentials=True)
     if not isinstance(search, Mapping) or not isinstance(promotion, Mapping):
         raise UnifiedSpecificationError(
             "Provide both measurement.search and measurement.promotion, or a benchmark"
@@ -170,13 +173,21 @@ def _native_composition(plan):
         if explicit_key is not None and "api_key" in refs and refs["api_key"] != explicit_key:
             raise UnifiedSpecificationError("Target and envelope credential references conflict")
         refs.setdefault("api_key", explicit_key or "OPENAI_API_KEY")
+    declared = plan.declared.get("measurement", {})
     for name, envelope in (("search", search), ("promotion", promotion)):
-        samples = plan.measurement.get(name + "_samples", 1)
+        key = name + "_samples"
+        requested = declared.get(key)
         configured = envelope["configuration"].get("num_samples")
-        if configured is not None and configured != samples:
+        if benchmark and "num_samples" not in benchmark:
+            # The legacy compiler injected a default for an omitted count.
+            configured = None
+        if requested is not None and configured is not None and configured != requested:
             raise UnifiedSpecificationError(
                 f"measurement.{name}_samples conflicts with envelope num_samples"
             )
+        samples = requested if requested is not None else configured
+        if samples is None:
+            samples = measurement[key]
         envelope["configuration"]["num_samples"] = samples
     options = copy.deepcopy(plan.optimizer)
     for key, settings in plan.internal_models.items():
