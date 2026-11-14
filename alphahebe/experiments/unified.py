@@ -659,6 +659,7 @@ def compile_config(
             "validation_rounds",
             "check_convergence",
             "proposal_attempt_limit",
+            "execution_mode",
         },
         "optimizer",
     )
@@ -687,9 +688,12 @@ def compile_config(
         "search",
     )
     training = _copy_mapping(merged.get("training"), "training")
-    _reject_unknown(
-        training,
-        {
+    if method == "dpo":
+        from alphahebe.experiments.offline import DPO_TRAINING_KEYS
+
+        training_keys = DPO_TRAINING_KEYS
+    else:
+        training_keys = {
             "backend",
             "preference_data",
             "reference_model",
@@ -719,9 +723,8 @@ def compile_config(
             "checkpoint_dir",
             "replay_rollout_routes",
             "codapo",
-        },
-        "training",
-    )
+        }
+    _reject_unknown(training, training_keys, "training")
     measurement = _copy_mapping(merged.get("measurement"), "measurement")
     _reject_unknown(
         measurement,
@@ -872,7 +875,14 @@ def capability_matrix() -> list[dict[str, Any]]:
             artifacts = ("model",)
         else:
             artifacts = ("prompt",)
-        for target in ("pi", "deepseek_harness", "opencode"):
+        targets = (
+            ("checkpoint",)
+            if method == "dpo"
+            else ("pipeline",)
+            if method == "agent_driven"
+            else ("pi", "deepseek_harness", "opencode")
+        )
+        for target in targets:
             for artifact in artifacts:
                 status = "experimental"
                 reason = None
@@ -883,11 +893,13 @@ def capability_matrix() -> list[dict[str, Any]]:
                         "blocked",
                         "requires the installed offline-DPO backend and explicit preference cache",
                     )
+                if method == "meta_harness" and target == "opencode":
+                    status, reason = "unsupported", "OpenCode source replacement is not implemented"
                 backend = (
-                    "apollo-offline"
+                    "verl-offline"
                     if method == "dpo"
-                    else "apollo"
-                    if method in {"sft", "grpo"}
+                    else "verl"
+                    if method in {"sft", "grpo", "codapo"}
                     else "improver"
                     if method == "agent_driven"
                     else "controller"
@@ -911,6 +923,31 @@ def option_ledger() -> list[dict[str, Any]]:
             {},
             "Diana target harness parser",
             "solver controls, fixed across comparisons",
+        ),
+        (
+            "target.config.shell_mode",
+            "persistent; explicit subprocess required for native macOS",
+            "Diana native validator / official DeepSeek SDK plugin composition",
+            "DeepSeek only; fixed shell semantics, not optimizer configuration",
+        ),
+        (
+            "target.config.request_retries",
+            "SDK default: 5 normal retries",
+            "DeepSeek llm-deepseek.retryPolicy.maxRetries",
+            "DeepSeek only; nonnegative integer; outer task deadline remains active",
+        ),
+        (
+            "target.config.stream_idle_timeout",
+            "SDK default: 48 hours; bounded by the task deadline",
+            "DeepSeek llm-deepseek.streamIdleTimeoutMs",
+            "DeepSeek only; explicit seconds must be positive and within target timeout",
+        ),
+        (
+            "target.config.enable_thinking",
+            "endpoint default when omitted",
+            "Diana OpenCode model options / DeepSeek official SDK extension registry",
+            "explicit boolean chat_template_kwargs.enable_thinking; "
+            "DeepSeek rejects conflicting reasoning",
         ),
         (
             "artifact.prompt",
@@ -985,9 +1022,25 @@ def option_ledger() -> list[dict[str, Any]]:
     from inspect import Parameter, signature
 
     from alphahebe.experiments.config import BenchmarkSpec, ModelSpec, TrainingSpec
+    from alphahebe.experiments.offline import DPO_CONTROL_BINDINGS
     from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
     from alphahebe.integrations.openai import OpenAIMessageLLM
     from alphahebe.integrations.pi import PiOptimizerConfig
+
+    rows.extend(
+        (
+            f"training.{name}",
+            default,
+            f"verl DPO {path}"
+            + (
+                " + engine.seed; trainer RNG initialization and DistributedSampler"
+                if name == "seed"
+                else ""
+            ),
+            "offline DPO; global batches count pairs, microbatches count flattened sequences",
+        )
+        for name, (path, default) in DPO_CONTROL_BINDINGS.items()
+    )
 
     rows.extend(
         [
@@ -1161,6 +1214,40 @@ def option_ledger() -> list[dict[str, Any]]:
                 "TextGrad; installed dependency-feedback binding",
             )
         )
+    for name in (
+        "diagnosis",
+        "mutation",
+        "acceptance",
+        "search.parent_selection",
+        "search.task_selection",
+        "search.admission",
+        "search.continuation",
+        "max_sessions",
+    ):
+        rows.append(
+            (
+                f"pipeline.skill_bindings.{name}",
+                "explicit when enabled",
+                "skills.bindings.compile_bindings / optimizer.stages",
+                "ordered fixed workflow phase mode; one frozen executable strategy",
+            )
+        )
+    rows.append(
+        (
+            "optimizer.execution_mode",
+            "reference",
+            "AFlowWorkflowOptimizer",
+            "AFlow; reference scheduler with original or component round; steps reject resume",
+        )
+    )
+    rows.append(
+        (
+            "optimizer.engine.execution_mode",
+            "reference",
+            "skillopt.optimize_text",
+            "SkillOpt; reference trainer or component steps; steps reject resume",
+        )
+    )
     for name in (
         "search_measurements",
         "promotion_measurements",

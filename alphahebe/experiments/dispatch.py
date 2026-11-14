@@ -537,8 +537,9 @@ def run_plan(plan, output, *, context=None, resume=False):
     if resume and not (root / "resolved-plan.json").is_file():
         raise FileNotFoundError("Resume requires the original resolved plan")
     if route == "dpo":
-        from alphahebe.experiments.offline import validate_dpo_launch
+        from alphahebe.experiments.offline import validate_dpo_launch, validate_dpo_runtime
 
+        validate_dpo_runtime()
         validate_dpo_launch(config)
     write_plan(plan, root)
     write_json(root / "execution-plan.json", effective_plan(route, config))

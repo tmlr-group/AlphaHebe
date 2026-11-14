@@ -15,7 +15,7 @@ from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
 @contextmanager
-def peer(mode, content="candidate"):
+def peer(mode, content="candidate", usage=None):
     calls, disconnected, stop = [], threading.Event(), threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
@@ -44,6 +44,7 @@ def peer(mode, content="candidate"):
                                 "created": 0,
                                 "object": "chat.completion",
                                 "model": "fixture",
+                                "usage": usage,
                                 "choices": [
                                     {
                                         "index": 0,
@@ -132,6 +133,30 @@ def test_native_reflection_preserves_payload_and_physical_attempt_identity():
             "reasoning_effort": "low",
         }
     ]
+
+
+@pytest.mark.parametrize("thinking", [False, True])
+def test_native_reflection_delivers_template_thinking_to_actual_http_peer(thinking):
+    usage = {
+        "prompt_tokens": 17,
+        "completion_tokens": 5,
+        "total_tokens": 22,
+        "completion_tokens_details": {"reasoning_tokens": 0},
+    }
+    with peer("complete", usage=usage) as (endpoint, calls, _):
+        selected = OpenAIMessageLLM(base_url=endpoint, model="fixture", enable_thinking=thinking)
+        result = selected.propose_observed_with_timeout([], timeout_s=5)
+        selected.close()
+    assert result.text == "candidate"
+    assert calls[0]["chat_template_kwargs"] == {"enable_thinking": thinking}
+    assert "extra_body" not in calls[0] and "reasoning_effort" not in calls[0]
+    assert selected.run_identity["enable_thinking"] is thinking
+    assert result.backend_metadata["provider_usage"]["prompt_tokens"] == 17
+    assert result.backend_metadata["provider_usage"]["completion_tokens"] == 5
+    assert (
+        result.backend_metadata["provider_usage"]["completion_tokens_details"]["reasoning_tokens"]
+        == 0
+    )
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])

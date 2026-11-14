@@ -141,7 +141,7 @@ def prepare_reference_cache(
         "validate_reference_metadata": False,
     }
     dataset = PairedPreferenceDataset(
-        parquet_files=input_path,
+        parquet_files=str(input_path) if isinstance(input_path, Path) else input_path,
         tokenizer=tokenizer,
         config=data_config,
         processor=None,

@@ -99,6 +99,8 @@ def test_process_target_checks_local_prerequisites_before_run_effects(
     raw["target"]["config"].update(
         {executable: sys.executable, "process_root": str(tmp_path / "missing")}
     )
+    if harness == "deepseek_harness":
+        raw["target"]["config"]["shell_mode"] = "subprocess"
     output = tmp_path / "not-created"
     with pytest.raises(ValueError, match="owned local directory"):
         run_plan(compile_config(raw), output)
