@@ -99,6 +99,53 @@ def test_native_target_and_reflection_reach_separate_consumers():
     )
 
 
+def test_native_benchmark_sample_count_is_used_without_unified_override():
+    raw = native_config("gepa")
+    raw["measurement"] = {
+        "benchmark": {"name": "ale_bench", "config": {"problem_ids": ["ahc027"]}, "num_samples": 3}
+    }
+    _, config = prepare_plan(compile_config(raw))
+    assert config["search"]["configuration"]["num_samples"] == 3
+    assert config["promotion"]["configuration"]["num_samples"] == 3
+
+
+def test_native_benchmark_and_direct_envelopes_cannot_both_own_measurement():
+    raw = native_config("gepa")
+    raw["measurement"]["benchmark"] = {
+        "name": "ale_bench",
+        "config": {"problem_ids": ["ahc027"]},
+    }
+    with pytest.raises(ValueError, match="benchmark.*envelopes"):
+        prepare_plan(compile_config(raw))
+
+
+def test_native_per_envelope_samples_override_omitted_benchmark_count():
+    raw = native_config("gepa")
+    raw["measurement"] = {
+        "benchmark": {"name": "ale_bench", "config": {"problem_ids": ["ahc027"]}},
+        "search_samples": 2,
+        "promotion_samples": 3,
+    }
+    _, config = prepare_plan(compile_config(raw))
+    assert config["search"]["configuration"]["num_samples"] == 2
+    assert config["promotion"]["configuration"]["num_samples"] == 3
+    raw["measurement"]["benchmark"]["num_samples"] = 2
+    with pytest.raises(ValueError, match="promotion_samples conflicts"):
+        prepare_plan(compile_config(raw))
+
+
+def test_native_direct_envelopes_supply_sampling_without_unified_override():
+    raw = native_config("gepa")
+    raw["measurement"]["search"]["configuration"]["num_samples"] = 2
+    raw["measurement"]["promotion"]["configuration"]["num_samples"] = 3
+    _, config = prepare_plan(compile_config(raw))
+    assert config["search"]["configuration"]["num_samples"] == 2
+    assert config["promotion"]["configuration"]["num_samples"] == 3
+    raw["measurement"]["search_samples"] = 4
+    with pytest.raises(ValueError, match="search_samples conflicts"):
+        prepare_plan(compile_config(raw))
+
+
 def test_dispatch_constructs_native_bridge_without_callbacks(tmp_path, monkeypatch):
     import alphahebe.integrations.diana.optimize as native
 
