@@ -42,7 +42,7 @@ def main():
     mode = request["mode"]
     if mode not in {"reference", "steps"}:
         raise ValueError("unsupported SkillOpt recipe")
-    output = Path(request["output"])
+    output = request["output"]
     scores = []
 
     def score(instance, answer):
@@ -62,10 +62,10 @@ def main():
             ):
                 raise ValueError("Invalid independent scorer response")
         except Exception as exc:
-            (output / "scorer-failure.json").write_text(json.dumps({"error": str(exc)}))
+            (Path(output) / "scorer-failure.json").write_text(json.dumps({"error": str(exc)}))
             raise ScoreUnavailable("Independent scoring failed; no numeric fallback") from exc
         scores.append({"task": instance["id"], "answer": answer, "verdict": verdict})
-        (output / "training-scores.json").write_text(json.dumps(scores, indent=2))
+        (Path(output) / "training-scores.json").write_text(json.dumps(scores, indent=2))
         return verdict["score"], "Diana integer verdict: " + str(verdict["correct"])
 
     task = OpenAIMessageLLM(
@@ -100,14 +100,14 @@ def main():
             ),
             steps=recipe["iterations"],
             batch_size=recipe["batch_size"],
-            optimizer_config={"run_dir": str(output / "native"), "execution_mode": mode},
+            optimizer_config={"run_dir": str(Path(output) / "native"), "execution_mode": mode},
             run_identity={
                 "protocol_digest": request["protocol_digest"],
                 "mode": mode,
                 "scorer": "separate-installed-diana-integer",
             },
         )
-        (output / "result.json").write_text(
+        (Path(output) / "result.json").write_text(
             json.dumps({"prompt": best, "result": result}, indent=2)
         )
     finally:
