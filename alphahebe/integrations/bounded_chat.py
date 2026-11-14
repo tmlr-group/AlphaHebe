@@ -13,16 +13,12 @@ import json
 import math
 import os
 import re
-import subprocess
-import sys
-import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from alphacore.execution.owned_process import run_process_group
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import canonical, digest, write_json
@@ -206,43 +202,15 @@ class ChatOptimizerSession:
         body = canonical(request)
         if len(body) > self.config.max_request_bytes:
             raise ChatSessionError("Request exceeds max_request_bytes")
-        deadline = time.monotonic() + timeout
-        with tempfile.TemporaryFile() as inputs, tempfile.TemporaryFile() as outputs:
-            inputs.write(
-                canonical(
-                    {
-                        "url": self.config.base_url.rstrip("/") + "/chat/completions",
-                        "request": request,
-                        "credential": credential,
-                        "timeout": timeout,
-                        "max_bytes": self.config.max_response_bytes,
-                    }
-                )
-            )
-            inputs.seek(0)
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise OptimizerSessionInterrupted("Chat deadline expired; request budget consumed")
-            try:
-                result = run_process_group(
-                    [sys.executable, "-I", str(Path(__file__).with_name("_chat_request.py"))],
-                    stdin=inputs,
-                    stdout=outputs,
-                    stderr=subprocess.DEVNULL,
-                    timeout=remaining,
-                    terminate_grace=0,
-                )
-            except subprocess.TimeoutExpired:
-                raise OptimizerSessionInterrupted(
-                    "Chat deadline expired; request budget consumed"
-                ) from None
-            if result.returncode:
-                raise OptimizerSessionInterrupted(
-                    "Chat request worker interrupted; request budget consumed"
-                )
-            outputs.seek(0)
-            # JSON escaping may expand the already bounded response up to sixfold.
-            record = json.loads(outputs.read(self.config.max_response_bytes * 6 + 4096))
+        from alphahebe.integrations._chat_request import request_json
+
+        record = request_json(
+            url=self.config.base_url.rstrip("/") + "/chat/completions",
+            request=request,
+            credential=credential,
+            timeout=timeout,
+            max_bytes=self.config.max_response_bytes,
+        )
         if record["status"] == "interrupted":
             raise OptimizerSessionInterrupted(record["message"])
         if record["status"] != "complete":

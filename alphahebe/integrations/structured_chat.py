@@ -14,11 +14,14 @@ from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
+from alphahebe.integrations._chat_request import request_json
 from alphahebe.text_opt_methods.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
     ProposalRequest,
 )
+
+_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 _INSTRUCTIONS = """Propose one basic Meta-Harness source change using only the supplied
 training observations, evaluated population and frontier. Inspect both successes
@@ -216,6 +219,13 @@ class StructuredChatCodeProposer:
             ).strip(),
             "isolation": "none-parse-only-v1",
         }
+        if client is None:
+            from openai.types.chat import ChatCompletion
+
+            self._response_type = ChatCompletion
+            self.identity.update(
+                execution="owned-http-process-v1", max_response_bytes=_MAX_RESPONSE_BYTES
+            )
         if reasoning_effort is not None:
             self.identity["reasoning_effort"] = reasoning_effort
 
@@ -240,43 +250,45 @@ class StructuredChatCodeProposer:
             {"role": "user", "content": json.dumps(asdict(request), ensure_ascii=False)},
         ]
         attempts = []
-        client = self._client
-        if client is None:
-            from openai import OpenAI
-
-            client = OpenAI(
-                base_url=self.base_url,
-                api_key=os.environ.get(self.api_key_env) or "EMPTY",
-                max_retries=0,
-                timeout=min(self.timeout, self.request_timeout),
-            )
         try:
             for index in range(2):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Proposer deadline expired")
-                response = client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    temperature=0,
-                    max_tokens=self.max_tokens,
-                    response_format={"type": "json_object"},
-                    timeout=min(remaining, self.request_timeout),
-                    **(
-                        {
-                            "extra_body": {
-                                "chat_template_kwargs": {"enable_thinking": self.enable_thinking}
-                            }
-                        }
-                        if self.enable_thinking is not None
-                        else {}
-                    ),
-                    **(
-                        {"reasoning_effort": self.reasoning_effort}
-                        if self.reasoning_effort is not None
-                        else {}
-                    ),
+                payload = {
+                    "model": self.model,
+                    "messages": messages,
+                    "temperature": 0,
+                    "max_tokens": self.max_tokens,
+                    "response_format": {"type": "json_object"},
+                }
+                if self.reasoning_effort is not None:
+                    payload["reasoning_effort"] = self.reasoning_effort
+                extra = (
+                    {"chat_template_kwargs": {"enable_thinking": self.enable_thinking}}
+                    if self.enable_thinking is not None
+                    else {}
                 )
+                if self._client is not None:
+                    response = self._client.chat.completions.create(
+                        **payload,
+                        timeout=min(remaining, self.request_timeout),
+                        **({"extra_body": extra} if extra else {}),
+                    )
+                else:
+                    record = request_json(
+                        url=self.base_url.rstrip("/") + "/chat/completions",
+                        request={**payload, **extra},
+                        credential=os.environ.get(self.api_key_env) or "EMPTY",
+                        timeout=min(remaining, self.request_timeout),
+                        max_bytes=_MAX_RESPONSE_BYTES,
+                        ambient_proxy=True,
+                    )
+                    if record["status"] == "interrupted":
+                        raise TimeoutError(record["message"])
+                    if record["status"] != "complete":
+                        raise ValueError(record["message"])
+                    response = self._response_type.model_validate(record["result"])
                 # Preserve truncation, refusal and reasoning evidence before
                 # rejecting the response. Failed Qwen calls can spend their
                 # entire budget thinking without producing any JSON content.
@@ -321,9 +333,6 @@ class StructuredChatCodeProposer:
                 session / "status.json", {"status": "failed", "error_type": type(exc).__name__}
             )
             raise
-        finally:
-            if self._client is None:
-                client.close()
 
     def close(self):
         if self._client is not None:
