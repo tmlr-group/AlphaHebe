@@ -198,3 +198,26 @@ poll only the submitted job; the backend retains budget and promotion authority.
 Failed or completed decision journals cannot launch another session. Readback
 uses `read_numeric_campaign` without model calls. Transport support alone does
 not establish real adaptive acceptance or qualify any training runtime.
+
+The baseline `agent_driven` route can select this existing capability with a
+`campaign` block instead of `pipeline`. Its keys are `repository`, `run_id`,
+`parent_version_id`, `optimizer`, `decision`, `budget`, and `max_turns` (currently
+exactly one for this single-use numeric entry). The repository and parent must
+already exist. The two model blocks use the pipeline's Pi/bounded-chat parsers;
+they are separate bindings. The campaign exposes every `ImprovementBudget`
+counter and admits no training (`training_steps: 0`). These counters account for
+submitted jobs; the outer decision session is separately bounded by `max_turns`
+and its own transport settings. A campaign is not a general arbitrary-method
+launcher and cannot be resumed through the baseline CLI.
+
+Campaign journals bind the original budget, turn limit and absolute wall deadline.
+Each decision turn is recorded before dispatch, including failed or unknown calls;
+reopening cannot reset counters or extend the deadline. An unresolved turn refuses
+continuation. Old journals without a budget binding require read-only reconciliation
+and are not silently adopted. Completed terminal decisions can be read after expiry.
+New jobs must fit their declared wall cap within the remaining campaign time;
+status, cancellation and owned cleanup remain available after expiry. Pi and
+bounded-chat receive the remaining deadline at their actual session boundary.
+Custom runtimes must support that deadline contract, and diagnostics must expose
+a `timeout_s` port before a wall-limited campaign can dispatch them. Mandatory
+cleanup may take additional bounded time after execution has stopped.

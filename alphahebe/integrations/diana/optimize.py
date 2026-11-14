@@ -32,6 +32,7 @@ from alphahebe.integrations.diana.search_feedback import (
 )
 from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
 from alphahebe.runs import RunRepository
+from alphahebe.runs.budget import RunBudget, RunBudgetLedger
 from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
@@ -160,10 +161,42 @@ OPTIMIZER_OPTION_FIELDS = {
 """The single authority for per-method optimizer option keys."""
 
 
+def validate_run_budget(config, envelopes=None):
+    """Resolve actual sample units and reserve capacity for independent promotion."""
+    budget = RunBudget.from_config(config.get("run_budget", {}))
+    unused = {"reflection_calls"} if config["method"] == "meta_harness" else {"proposer_calls"}
+    if config["optimizer"].get("diagnosis") is None:
+        unused.add("diagnostics")
+    if any(getattr(budget, name) is not None for name in unused):
+        raise ValueError(f"This composition does not consume run_budget fields {sorted(unused)}")
+    envelopes = _envelopes(config) if envelopes is None else envelopes
+    counts = []
+    for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
+        evaluation = envelope.configuration
+        key = "problem_ids" if evaluation["benchmark_name"] == "ale_bench" else "problems"
+        tasks = evaluation["benchmark_config"].get(key)
+        if not isinstance(tasks, (list, tuple)) or not tasks:
+            raise ValueError("Outer run accounting requires an explicit frozen task inventory")
+        retries = evaluation.get("task_retries")
+        if type(retries) is not int or retries < 0:
+            raise ValueError("Outer run accounting requires explicit nonnegative task_retries")
+        count = len(tasks) * evaluation.get("num_samples", 1) * (retries + 1)
+        counts.append(count)
+        limit = getattr(budget, authority + "_measurements")
+        minimum = count * (2 if authority == "promotion" else 1)
+        if limit is not None and limit < minimum:
+            raise ValueError(f"run_budget.{authority}_measurements cannot cover required capacity")
+    if budget.wall_seconds is not None and config["optimizer"].get("diagnosis") is not None:
+        raise ValueError(
+            "AdaMAST diagnosis has no cancellable deadline port for a hard run wall cap"
+        )
+    return budget, counts
+
+
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
-    optional = {"run_id"}
+    optional = {"run_id", "run_budget"}
     if set(config) - allowed - optional or not allowed <= set(config):
         raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
     if config["method"] not in OPTIMIZER_OPTION_FIELDS:
@@ -208,6 +241,8 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         if set(config["optimizer"].get("engine", {})) & {"run_dir", "resume"}:
             raise ValueError("Prompt bridge does not support external state or resume")
     envelopes = _envelopes(config)
+    if "run_budget" in config:
+        validate_run_budget(config, envelopes)
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
     if resume and not output.is_dir():
@@ -233,6 +268,11 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
             ("private/search-calls.json", "the original output's call journals"),
             ("private/promotion-calls.json", "the original output's call journals"),
             ("private/method-calls.json", "the original output's call journals"),
+            *(
+                (("private/run-budget.json", "the original run budget"),)
+                if "run_budget" in config
+                else ()
+            ),
         )
         for relative, description in required_records:
             record = output / relative
@@ -417,6 +457,17 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         identity["aflow"] = aflow_identity
     # Run creation is idempotent only for an exactly matching immutable manifest.
     repository.create_run(run_id, identity)
+    run_budget = None
+    measurement_counts = (1, 1)
+    if "run_budget" in config:
+        limits, measurement_counts = validate_run_budget(config, envelopes)
+        run_budget = RunBudgetLedger(private / "run-budget.json", limits, identity, resume=resume)
+        from alphahebe.search.run_budget import BudgetedProposer, BudgetedReflection
+
+        if reflection is not None:
+            reflection = BudgetedReflection(reflection, run_budget)
+        if proposer is not None:
+            proposer = BudgetedProposer(proposer, run_budget)
     if resume:
         baseline_id = json.loads((private / "baseline.json").read_text())["version"]
         baseline = repository.get_version(baseline_id)
@@ -432,8 +483,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         )
         write_json(private / "baseline.json", {"version": baseline.version_id})
     journals, collectors = [], []
-    for authority, executor, envelope in zip(
-        ("search", "promotion"), executors, envelopes, strict=True
+    for authority, executor, envelope, measurement_count in zip(
+        ("search", "promotion"), executors, envelopes, measurement_counts, strict=True
     ):
         path = private / f"{authority}.json"
         if path.exists() and json.loads(path.read_text()) != json.loads(
@@ -457,6 +508,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 run_id,
                 authority,
                 access_token=access_token if authority == "promotion" else None,
+                run_budget=run_budget,
+                measurement_count=measurement_count,
+                attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
             )
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
@@ -501,6 +555,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             diagnosis[0],
             diagnosis[1],
             trace_provider=feedback.diagnostic_traces,
+            run_budget=run_budget,
         )
     elif score_only:
         feedback = None
@@ -661,6 +716,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         "reason": result.reason,
         "trial_count": result.trial_count,
     }
+    if run_budget is not None:
+        summary["run_budget"] = run_budget.snapshot()
     write_json(output / "summary.json", summary)
     return summary
 

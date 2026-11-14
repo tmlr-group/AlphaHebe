@@ -824,7 +824,7 @@ def test_torn_tail_never_drops_a_valid_final_line(tmp_path):
         handle.truncate()
     restarted = _backend_over(tmp_path, FixtureJobStore())
     kinds = [item.kind for item in restarted.entries()]
-    assert kinds == ["observation_served", "capabilities_served"]
+    assert kinds == ["campaign_budget", "observation_served", "capabilities_served"]
 
 
 def test_interior_blank_lines_survive_recovery(tmp_path):
@@ -833,10 +833,10 @@ def test_interior_blank_lines_survive_recovery(tmp_path):
     engine.call("capabilities", {})
     path = engine._journal_path
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    path.write_text(lines[0] + "\n" + lines[1], encoding="utf-8")
+    path.write_text(lines[0] + "\n" + "".join(lines[1:]), encoding="utf-8")
     restarted = _backend_over(tmp_path, FixtureJobStore())
     kinds = [item.kind for item in restarted.entries()]
-    assert kinds == ["observation_served", "capabilities_served"]
+    assert kinds == ["campaign_budget", "observation_served", "capabilities_served"]
 
 
 # --- Loop-2 round-4 regressions: race release, ordering, refunds, tolerance ---
@@ -986,7 +986,7 @@ def test_valid_unterminated_line_is_normalized_for_future_appends(tmp_path):
     restarted.call("capabilities", {})  # append after the crash
     again = _backend_over(tmp_path, FixtureJobStore())
     kinds = [item.kind for item in again.entries()]
-    assert kinds == ["observation_served", "capabilities_served"]
+    assert kinds == ["campaign_budget", "observation_served", "capabilities_served"]
 
 
 def test_tool_list_authorities_stay_in_sync():
@@ -1358,10 +1358,8 @@ def test_crash_mid_diagnostic_keeps_its_charge(tmp_path):
     }
     with pytest.raises(RuntimeError):
         engine.call("diagnose", payload)
-    # The failed execution refunded; a journaled started-without-completed
-    # crash (killed process) keeps the charge on restart.
-    assert engine.budget_snapshot()["diagnostics"] == 1
-    engine.journal("diagnostic_started", {"operation": "rerun_measurement"})
+    # Failed/unknown execution retains its charge, including after restart.
+    assert engine.budget_snapshot()["diagnostics"] == 0
     restarted = _backend_over(
         tmp_path,
         FixtureJobStore(),
@@ -1387,7 +1385,7 @@ def test_foreign_jobs_cannot_be_cancelled(tmp_path):
 # --- Loop-2 round-7 regressions: refunded diagnostics, runtime failures ---
 
 
-def test_refunded_diagnostics_are_not_recharged_by_restart(tmp_path):
+def test_failed_diagnostics_stay_charged_after_restart(tmp_path):
 
     class ExplodingDiagnostics:
         def diagnose(self, operation, parameters):
@@ -1407,18 +1405,20 @@ def test_refunded_diagnostics_are_not_recharged_by_restart(tmp_path):
     for _ in range(3):
         with pytest.raises(RuntimeError):
             first.call("diagnose", payload)
-    assert first.budget_snapshot()["diagnostics"] == 3  # all refunded live
+    assert first.budget_snapshot()["diagnostics"] == 0  # failed effects are charged
 
     restarted = _backend_over(
         tmp_path, FixtureJobStore(), budget=budget, diagnostics=ExplodingDiagnostics()
     )
-    assert restarted.budget_snapshot()["diagnostics"] == 3  # not re-charged
+    assert restarted.budget_snapshot()["diagnostics"] == 0  # restart cannot refund unknown work
 
 
 def test_runtime_failures_enter_the_error_path(tmp_path):
     from alphahebe.workflows.improvement import ImproverCampaign
 
     class ExplodingRuntime:
+        supports_campaign_deadline = True
+
         def run_turn(self, instructions, tools, context):
             raise RuntimeError("Pi session failed")
 
@@ -1434,6 +1434,8 @@ def test_non_iterable_evidence_refs_do_not_crash_the_campaign(tmp_path):
     from alphahebe.workflows.improvement import ImproverCampaign, TurnResult
 
     class HostileRuntime:
+        supports_campaign_deadline = True
+
         def run_turn(self, instructions, tools, context):
             return TurnResult(
                 final_text='{"action": "stop", "rationale": "done", "evidence_refs": 5}'
@@ -1766,6 +1768,8 @@ def test_unhashable_decision_action_is_an_error_not_a_crash(tmp_path):
     from alphahebe.workflows.improvement import ImproverCampaign, TurnResult
 
     class HostileRuntime:
+        supports_campaign_deadline = True
+
         def __init__(self):
             self.turns = 0
 

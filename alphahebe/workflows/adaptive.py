@@ -26,6 +26,8 @@ class NumericImprovementJobs:
     are not capabilities of this adapter.
     """
 
+    supports_job_deadline = True
+
     def __init__(self, jobs: NumericJobs, optimizer, *, _session_factory=None):
         fixed_recipe(optimizer, output=jobs.root / "capability-check", run_id="capability")
         self.jobs, self.optimizer = jobs, optimizer

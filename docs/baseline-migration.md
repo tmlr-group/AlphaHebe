@@ -19,6 +19,14 @@ in environment references. Target model settings belong to `target.model`, nativ
 solver controls to `target.config`, and optimizer reflection to
 `internal_models.reflection`. The actual native target runs through Diana.
 
+For unified native optimization, Pi and DeepSeek configuration is checked by
+Diana's public validator after budget resolution and before run records or
+budget reservations are created. Unknown provider fields and unsupported settings
+are rejected. Process targets also require installed executables and a private
+process directory; on macOS this performs a bounded ownership capability probe
+without target or model work. OpenCode remains experimental because its provider
+does not yet expose equivalent strict configuration preflight.
+
 Native measurement accepts a benchmark or a pair of explicit search and
 promotion envelopes. Each envelope uses its explicit sample count when
 provided, and a benchmark's explicit count applies to both derived envelopes.
@@ -29,8 +37,8 @@ GEPA, TextGrad and SkillOpt edit only `artifact.prompt`. Meta-Harness replaces i
 single allowlisted `artifact.source.entrypoint` within the clean pinned workspace.
 AFlow edits only `optimizer.mutable_paths` accepted by its existing configuration
 adapter; `artifact.kind: workflow` does not enable arbitrary topology editing.
-Unsupported constraints, campaign counters and scheduling controls are rejected,
-not accepted as inert settings. `optimizer.engine` is validated by its native
+Unsupported artifact constraints and scheduling controls are rejected. Native
+outer limits belong to `run_budget`; campaign limits belong to `campaign.budget`. `optimizer.engine` is validated by its native
 algorithm owner; algorithms are not replaced by a generic agent loop.
 
 TextGrad/SkillOpt currently require one public search problem with one sample.
@@ -48,8 +56,8 @@ full search envelopes; independent promotion is additional work. TextGrad/SkillO
 charge the initial bridge observation against the method capacity. Explicit null
 cannot disable native hard limits. Other routes retain their own existing limits.
 
-Agent-driven mode embeds the existing `pipeline` schema, whose parser owns model,
-mutation, search and session controls. Do not also supply target/search/budget
+Agent-driven mode selects exactly one existing `pipeline` or `campaign` owner.
+The `pipeline` parser owns model, mutation, search and session controls. Do not also supply target/search/budget
 blocks; the compiler refuses parallel authorities. The pipeline's existing run
 output and resume semantics remain authoritative.
 
@@ -67,7 +75,66 @@ output, and verify each new Hugging Face checkpoint with the existing loader. CU
 remains tracked in #54 and is skipped on the requested Mac-only profile.
 
 The examples are configuration templates requiring local model, provider, source,
-and data assets. A template is not runtime acceptance. The current approved Diana
-provider rejects native process execution on macOS because detached-process cleanup
-is Linux-only; Linux/container tests are explicitly excluded for this delivery.
-Therefore none of these new bridges establishes ALE improvement or all-host closure.
+and data assets. A template is not runtime acceptance. The approved Diana provider
+supports trusted native process execution on macOS after a fail-closed capability
+probe. Seatbelt labels track descendants across fork, exec, detachment and parent
+exit; they provide process lifecycle ownership, not filesystem or data isolation.
+Use the actual installed Node/Python/compiler executable: Apple developer shims
+such as `xcrun` are unsupported inside this labelled process. Private macOS APIs
+may be unavailable on other OS versions or in nested sandboxes, where launch is
+refused. Linux/container and NVIDIA tests remain excluded for this delivery.
+This native-host support does not establish ALE improvement or all-host closure.
+
+## Independent configuration owners
+
+`target.config` retains solver episode controls. Reflection request settings are
+independent in `internal_models.reflection`; their explicit token cap is not
+silently replaced by the default method token cap. An explicitly declared
+`budgets.output_tokens` (or `optimizer.budget.max_tokens`) remains a shared upper
+ceiling for solver and reflection completions. `optimizer.reflection` is an
+exclusive alternative binding, never merged with `internal_models.reflection`.
+GEPA's `optimizer.engine` reaches the native options validator before execution,
+including ComBEE, objective/background, candidate selection, cache and evaluation
+settings. Its complete-envelope workflow still excludes parallel metric calls,
+external checkpoints and adaptive ComBEE requiring those checkpoints.
+
+`measurement.concurrency` maps to Diana `max_concurrent` for actual target samples;
+`measurement.timeout_seconds` maps to the full evaluation-envelope deadline.
+Per-envelope and benchmark bindings remain available. A different explicit value
+at two authorities is rejected. A null envelope timeout disables only that owner;
+an outer run deadline, if supplied, still applies. `target.image_env` resolves
+through the same canonical container image owner as historical baseline YAML.
+
+`run_budget` controls a complete native optimization run independently of the
+method's `budgets`/`ComputeBudget`. Its counters are `search_measurements`,
+`promotion_measurements`, `reflection_calls`, `proposer_calls`, and `diagnostics`;
+`wall_seconds` sets a persistent outer deadline. Omitted/null outer caps are
+unlimited and never disable method or solver limits. Search/promotion units are
+maximum target sample attempts: frozen task count × samples × (`task_retries` + 1),
+not model/tool calls inside a target episode. With a run budget, omitted provider
+`task_retries` is explicitly fixed to zero in both execution envelopes. Without a
+run budget, historical retry behavior is unchanged. Preflight checks the capacity
+needed for initial search and independent incumbent/candidate promotion. Failures
+and unknown outcomes do not refund dispatched capacity; resume retains identities,
+reservations and the original deadline. AdaMAST diagnosis with a finite outer
+wall cap is rejected until that provider offers a cancellable deadline port.
+
+`campaign` exposes the existing numeric capability over an already recorded
+repository/run/parent, with separate `optimizer`, `decision`, and `budget` bindings.
+See `configs/baseline/numeric_campaign.yaml`. Its typed `ImprovementBudget` exposes
+improver/diagnostic/optimizer/target/training counters and a hard campaign deadline.
+The numeric capability does not support training, and its single-use decision
+runtime currently accepts `max_turns: 1` only. It is not a generic native target
+campaign. The baseline command refuses campaign resume, conflicting pipeline or
+outer control blocks, and unsupported settings before dispatch.
+
+Native target settings in `target.config` are forwarded to Diana's public harness
+configuration. Pi process execution uses `pi_bin` and `process_root`; its reasoning
+setting is `reasoning`. The independent optimizer Pi SDK uses `thinking_level`.
+Replace the templates' absolute executable/root placeholders with an installed
+executable and an owned directory with mode `0700`. Pure configuration compilation
+does not probe the host. The public `validate` and `run` commands then preflight
+Pi/DeepSeek paths and native platform capability before creating run records;
+Diana repeats validation at runtime setup before launching a target solve.
+Native macOS is supported; the ALE
+templates still require the benchmark's real assets for acceptance.

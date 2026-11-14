@@ -40,6 +40,11 @@ def dpo_configuration(plan, output):
         raise UnifiedSpecificationError(f"Unsupported offline DPO controls: {sorted(unknown)}")
     if training.get("backend", "verl") != "verl":
         raise UnifiedSpecificationError("Offline DPO uses the existing verl backend")
+    policy = plan.target.get("model", {}).get("checkpoint_path")
+    if "checkpoint" in training and policy is not None:
+        raise UnifiedSpecificationError(
+            "training.checkpoint duplicates target.model.checkpoint_path"
+        )
     source = Path(training["preference_data"])
     cache = Path(training["reference_cache"])
     if any(not path.is_file() or path.is_symlink() for path in (source, cache)):
@@ -64,7 +69,7 @@ def dpo_configuration(plan, output):
     )
     if metadata.get("reference_model_identity") != reference:
         raise UnifiedSpecificationError("DPO reference identity differs from the prepared cache")
-    checkpoint = training.get("checkpoint") or plan.target.get("model", {}).get("checkpoint_path")
+    checkpoint = training.get("checkpoint") or policy
     if not checkpoint:
         raise UnifiedSpecificationError("DPO requires an explicit policy checkpoint")
     with initialize_config_module(

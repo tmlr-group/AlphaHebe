@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import time
@@ -145,6 +146,13 @@ class LocalImproverRuntime:
     model turn or create authority to replay an uncertain submission.
     """
 
+    supports_campaign_deadline = True
+
+    def validate_campaign_deadline(self):
+        durable = getattr(self.session, "run_durable", None)
+        if not callable(durable) or "deadline" not in inspect.signature(durable).parameters:
+            raise ValueError("Campaign decision session does not support a controller deadline")
+
     def __init__(
         self,
         session,
@@ -183,6 +191,13 @@ class LocalImproverRuntime:
     def run_turn(self, instructions: str, tools: ToolClient, context: Mapping[str, object]):
         if not isinstance(instructions, str) or not instructions.strip():
             raise ValueError("Improver instructions must be nonempty")
+        deadline = context.get("deadline")
+        if deadline is not None:
+            if type(deadline) not in (int, float) or not math.isfinite(deadline):
+                raise ValueError("Campaign deadline must be a finite monotonic timestamp")
+            self.validate_campaign_deadline()
+            if deadline <= time.monotonic():
+                raise TimeoutError("Campaign deadline expired before decision dispatch")
         identity = {
             "schema": self.journal_schema,
             "session": dict(self.session.identity),
@@ -209,6 +224,8 @@ class LocalImproverRuntime:
             journal = SearchJournal(self.path, identity)
             events, calls = [], []
             turn_deadline = time.monotonic() + self.timeout_seconds
+            if deadline is not None:
+                turn_deadline = min(turn_deadline, deadline)
             fatal = []
 
             def emit(event):
@@ -282,12 +299,23 @@ class LocalImproverRuntime:
             ]
 
             def execute():
-                result = self.session.run(
+                settings = dict(
+                    system_prompt=SYSTEM_PROMPT, skills=(), tools=registered, on_event=emit
+                )
+                if deadline is not None:
+                    runner = self.session.run_durable
+                    settings.update(
+                        checkpoint=None,
+                        on_checkpoint=lambda state: write_json(
+                            self.path.with_suffix(".checkpoint.json"), state
+                        ),
+                        deadline=turn_deadline,
+                    )
+                else:
+                    runner = self.session.run
+                result = runner(
                     instructions,
-                    system_prompt=SYSTEM_PROMPT,
-                    skills=(),
-                    tools=registered,
-                    on_event=emit,
+                    **settings,
                 )
                 if fatal:
                     raise fatal[0]

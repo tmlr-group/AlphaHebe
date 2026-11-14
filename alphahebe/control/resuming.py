@@ -18,11 +18,25 @@ class JournalEvidenceCollector:
     was interrupted. Missing/in-flight records are not retried automatically.
     """
 
-    def __init__(self, collector, journal, repository, run_id, authority, access_token=None):
+    def __init__(
+        self,
+        collector,
+        journal,
+        repository,
+        run_id,
+        authority,
+        access_token=None,
+        *,
+        run_budget=None,
+        measurement_count=1,
+        attempts_per_sample=1,
+    ):
         self.collector, self.journal, self.repository = collector, journal, repository
         self.run_id, self.authority = run_id, authority
         self.evidence = {}
         self.access_token = access_token
+        self.run_budget, self.measurement_count = run_budget, measurement_count
+        self.attempts_per_sample = attempts_per_sample
 
     def collect(self, version, candidate_id, *, timeout_s=None):
         return self._collect(version, candidate_id, timeout_s=timeout_s)
@@ -37,13 +51,25 @@ class JournalEvidenceCollector:
         request = self._request(version, candidate_id, batch)
 
         def execute():
+            execution_deadline = deadline
+            if self.run_budget is not None:
+                remaining = self.run_budget.reserve(
+                    self.authority + "_measurements",
+                    self.measurement_count
+                    if batch is None
+                    else len(batch.example_ids) * self.attempts_per_sample,
+                    **deadline.kwargs(),
+                )
+                execution_deadline = Deadline(remaining)
             evidence = (
-                self.collector.collect(version, candidate_id, **deadline.kwargs())
+                self.collector.collect(version, candidate_id, **execution_deadline.kwargs())
                 if batch is None
                 else self.collector.collect_batch(
-                    version, candidate_id, batch=batch, **deadline.kwargs()
+                    version, candidate_id, batch=batch, **execution_deadline.kwargs()
                 )
             )
+            if self.run_budget is not None:
+                self.run_budget.remaining()
             self._validate_execution(evidence, version, candidate_id, batch)
             raw = asdict(evidence)
             state = {

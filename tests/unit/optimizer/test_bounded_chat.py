@@ -157,6 +157,70 @@ def test_transient_request_consumes_budget_before_retry(make_session):
         run(make_session([], max_requests=1, resume=True), checkpoint=saved[-1])
 
 
+def test_controller_deadline_tightens_request_and_survives_next_session(make_session, monkeypatch):
+    import time
+
+    session = make_session()
+    timeouts = []
+
+    def request(body, timeout, credential):
+        timeouts.append(timeout)
+        return response()
+
+    monkeypatch.setattr(session, "_request", request)
+    session.run_durable(
+        "objective",
+        system_prompt="system",
+        skills=(),
+        tools=(),
+        checkpoint=None,
+        on_checkpoint=lambda _: None,
+        deadline=time.monotonic() + 0.5,
+    )
+    expiry = json.loads(session.path.read_text())["deadline"]
+    assert 0 < timeouts[0] <= 0.5
+    later = make_session([response()], resume=True)
+    later.run_durable(
+        "next objective",
+        system_prompt="system",
+        skills=(),
+        tools=(),
+        checkpoint=None,
+        on_checkpoint=lambda _: None,
+        deadline=time.monotonic() + 300,
+    )
+    assert json.loads(later.path.read_text())["deadline"] == expiry
+
+
+def test_expired_controller_deadline_never_requests_but_allows_completed_replay(make_session):
+    import time
+
+    session = make_session([response()])
+    saved = []
+    run(session, save=lambda state: saved.append(copy.deepcopy(state)))
+    reopened = make_session([], resume=True)
+    result = reopened.run_durable(
+        "objective",
+        system_prompt="system",
+        skills=(),
+        tools=(),
+        checkpoint=saved[-1],
+        on_checkpoint=lambda _: None,
+        deadline=time.monotonic() - 1,
+    )
+    assert result.text == "done"
+    with pytest.raises(TimeoutError, match="before dispatch"):
+        reopened.run_durable(
+            "another objective",
+            system_prompt="system",
+            skills=(),
+            tools=(),
+            checkpoint=None,
+            on_checkpoint=lambda _: None,
+            deadline=time.monotonic() - 1,
+        )
+
+
 def test_missing_budget_refuses_resume_and_same_instance_reset(make_session):
     first = make_session([response()])
     run(first)
@@ -455,6 +519,61 @@ def test_nonobject_checkpoint_refused_before_request(make_session, checkpoint):
     with pytest.raises(ChatSessionError, match="identity"):
         run(session, checkpoint=checkpoint)
     assert not session.path.exists()
+
+
+@pytest.mark.parametrize("phase", ["headers", "body"])
+def test_trickling_http_cannot_extend_total_deadline_or_refund_request(
+    make_session, monkeypatch, phase
+):
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    observed = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            observed.append(True)
+            try:
+                if phase == "headers":
+                    self.wfile.write(b"HTTP/1.1 200 OK\r\nX-Trickle: ")
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Length", "100000")
+                    self.end_headers()
+                for _ in range(100):
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+                    time.sleep(0.02)
+            except OSError:
+                pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    session = make_session(
+        [],
+        base_url=f"http://127.0.0.1:{server.server_port}/v1",
+        timeout_seconds=0.4,
+        request_timeout_seconds=5,
+        max_requests=1,
+    )
+    monkeypatch.setattr(session, "_request", ChatOptimizerSession._request.__get__(session))
+    try:
+        started = time.monotonic()
+        with pytest.raises(OptimizerSessionInterrupted, match="deadline"):
+            run(session)
+        assert time.monotonic() - started < 1.5
+        assert len(observed) == 1
+        assert json.loads(session.path.read_text())["requests"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def test_nonobject_budget_refused_before_request(make_session):

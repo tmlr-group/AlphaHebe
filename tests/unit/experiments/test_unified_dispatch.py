@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,20 @@ from alphahebe.experiments.unified import (
     UnifiedSpecificationError,
     compile_config,
 )
+
+
+@pytest.fixture(autouse=True)
+def target_preflight(monkeypatch):
+    """Composition tests inspect the public call; integration tests use Diana."""
+    from alphahebe.integrations.diana import native
+
+    calls = []
+
+    def validate(config, *, harness):
+        calls.append((harness, copy.deepcopy(config)))
+
+    monkeypatch.setattr(native, "native_harness", lambda: SimpleNamespace(validate_config=validate))
+    return calls
 
 
 def native_config(method="textgrad"):
@@ -37,7 +52,7 @@ def native_config(method="textgrad"):
             "harness": "pi",
             "runtime": "process",
             "model": {"name": "solver", "api_base": "http://127.0.0.1:18952/v1"},
-            "config": {"max_tokens": 123, "pi_executable": "/tmp/pi"},
+            "config": {"max_tokens": 123, "pi_bin": "/tmp/pi"},
         },
         "artifact": {"kind": "prompt", "prompt": "Solve carefully."},
         "optimizer": {},
@@ -60,7 +75,7 @@ def native_config(method="textgrad"):
     }
 
 
-def test_native_target_and_reflection_reach_separate_consumers():
+def test_native_target_and_reflection_reach_separate_consumers(target_preflight):
     route, config = prepare_plan(compile_config(native_config()))
     assert route == "native"
     assert config["artifact"] == {
@@ -73,11 +88,12 @@ def test_native_target_and_reflection_reach_separate_consumers():
                 "api_base": "http://127.0.0.1:18952/v1",
                 "runtime": "process",
                 "max_tokens": 123,
-                "pi_executable": "/tmp/pi",
+                "pi_bin": "/tmp/pi",
                 "system_prompt": "Solve carefully.",
             },
         },
     }
+    assert target_preflight == [("pi", config["artifact"]["agent"]["config"])]
     assert config["optimizer"]["reflection"]["model"] == "reflector"
     assert config["optimizer"]["reflection"]["max_tokens"] == 456
     assert config["optimizer"]["budget"] == {
@@ -326,3 +342,289 @@ def test_direct_envelopes_use_canonical_frozen_target_guards(config_override):
     raw["target"]["config"].update(config_override)
     with pytest.raises(ValueError, match="frozen inputs"):
         prepare_plan(compile_config(raw))
+
+
+def test_explicit_reflection_cap_is_not_replaced_by_an_undeclared_method_default():
+    raw = native_config()
+    raw["budgets"].pop("output_tokens")
+    raw["internal_models"]["reflection"]["max_tokens"] = 16000
+    _, config = prepare_plan(compile_config(raw))
+    assert config["optimizer"]["reflection"]["max_tokens"] == 16000
+    assert config["artifact"]["agent"]["config"]["max_tokens"] == 123
+    assert config["optimizer"]["budget"]["max_tokens"] == 2048
+
+
+def test_optimizer_reflection_binding_reaches_its_native_owner():
+    raw = native_config()
+    binding = raw["internal_models"].pop("reflection")
+    raw["optimizer"]["reflection"] = binding
+    _, config = prepare_plan(compile_config(raw))
+    assert config["optimizer"]["reflection"]["model"] == binding["model"]
+    raw["internal_models"]["reflection"] = binding
+    with pytest.raises(ValueError, match="duplicates"):
+        prepare_plan(compile_config(raw))
+
+
+@pytest.mark.parametrize("value", [0, True, float("nan")])
+def test_invalid_transport_option_fails_before_output(value, tmp_path):
+    raw = native_config()
+    raw["internal_models"]["reflection"]["request_timeout_s"] = value
+    with pytest.raises((ValueError, TypeError)):
+        run_plan(compile_config(raw), tmp_path / "must-not-exist")
+    assert not (tmp_path / "must-not-exist").exists()
+
+
+def test_measurement_concurrency_and_timeout_reach_real_envelope_owner():
+    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+
+    raw = native_config()
+    raw["measurement"].update(concurrency=3, timeout_seconds=17)
+    _, config = prepare_plan(compile_config(raw))
+    for authority in ("search", "promotion"):
+        envelope = EvaluationEnvelope(**config[authority])
+        assert envelope.configuration["max_concurrent"] == 3
+        assert envelope.timeout_seconds == 17
+    raw["measurement"]["search"]["configuration"]["max_concurrent"] = 2
+    with pytest.raises(ValueError, match="concurrency conflicts"):
+        prepare_plan(compile_config(raw))
+
+
+def test_benchmark_concurrency_retains_historical_default_identity():
+    from alphahebe.experiments.config import load_spec
+    from alphahebe.experiments.runner import _envelope_kwargs
+
+    raw = {
+        "harness": {"name": "pi", "config": {"runtime": "process", "pi_bin": "/tmp/pi"}},
+        "model": {"name": "solver", "api_base": "http://127.0.0.1:18952/v1"},
+        "algorithm": {"name": "none"},
+        "benchmark": {"name": "ale_bench", "config": {"problem_ids": ["ahc027"]}},
+    }
+    spec = load_spec(raw)
+    assert "max_concurrent" not in spec.resolved()["benchmark"]
+    assert (
+        "max_concurrent"
+        not in _envelope_kwargs(spec, "promotion", credentials=True)["configuration"]
+    )
+    raw["benchmark"]["max_concurrent"] = 4
+    spec = load_spec(raw)
+    assert spec.resolved()["benchmark"]["max_concurrent"] == 4
+    assert (
+        _envelope_kwargs(spec, "promotion", credentials=True)["configuration"]["max_concurrent"]
+        == 4
+    )
+
+
+def test_gepa_engine_rejects_invalid_options_before_target_dispatch(tmp_path):
+    raw = native_config("gepa")
+    raw["optimizer"]["engine"] = {"reflection_minibatch_size": 0}
+    with pytest.raises(ValueError, match="reflection_minibatch_size"):
+        run_plan(compile_config(raw), tmp_path / "must-not-exist")
+    assert not (tmp_path / "must-not-exist").exists()
+
+
+def test_gepa_supported_engine_settings_reach_native_validator():
+    from alphahebe.text_opt_methods.gepa.engine import validate_options
+
+    raw = native_config("gepa")
+    engine = {
+        "reflection_strategy": "combee",
+        "candidate_selection_strategy": "pareto",
+        "objective": "Reduce errors",
+        "background": "Preserve successful reasoning",
+        "reflection_minibatch_size": 2,
+        "cache_evaluation": True,
+        "evaluation": {"parallel": False, "max_workers": 1},
+        "combee": {"duplication_factor": 3, "batch_reflection": True},
+    }
+    raw["optimizer"]["engine"] = engine
+    _, config = prepare_plan(compile_config(raw))
+    prepared = validate_options(config["optimizer"]["engine"])
+    assert prepared["options"] == engine
+    assert prepared["duplication_factor"] == 3
+    assert prepared["reflection_minibatch_size"] == 2
+
+
+def test_relative_python_preserves_virtualenv_symlink(tmp_path):
+    import sys
+
+    from alphahebe.experiments.unified import _resolve_relative_paths
+
+    (tmp_path / "venv-python").symlink_to(sys.executable)
+    resolved = _resolve_relative_paths({"training": {"python": "venv-python"}}, tmp_path)
+    assert resolved["training"]["python"] == str(tmp_path / "venv-python")
+
+
+def test_proposer_rejects_unknown_settings_without_starting_runtime():
+    from alphahebe.experiments.dispatch import _proposer
+
+    with pytest.raises(ValueError, match="unexpected keyword"):
+        _proposer(
+            {
+                "kind": "structured_chat",
+                "model": "m",
+                "base_url": "http://localhost/v1",
+                "silent_override": True,
+            },
+            base_dir=".",
+        )
+
+
+def test_run_budget_is_independent_and_freezes_provider_retry_capacity():
+    raw = native_config()
+    raw["run_budget"] = {
+        "search_measurements": 8,
+        "promotion_measurements": 2,
+        "reflection_calls": 2,
+        "wall_seconds": 30,
+    }
+    plan = compile_config(raw)
+    _, config = prepare_plan(plan)
+    assert config["optimizer"]["budget"]["reflection_calls"] == 5
+    assert config["run_budget"]["reflection_calls"] == 2
+    assert config["search"]["configuration"]["task_retries"] == 0
+    assert config["promotion"]["configuration"]["task_retries"] == 0
+    raw["measurement"]["promotion"]["configuration"]["task_retries"] = 1
+    with pytest.raises(ValueError, match="promotion_measurements.*capacity"):
+        prepare_plan(compile_config(raw))
+    raw["run_budget"]["promotion_measurements"] = 4
+    _, changed = prepare_plan(compile_config(raw))
+    assert changed["promotion"]["configuration"]["task_retries"] == 1
+    assert compile_config(raw).identity != plan.identity
+
+
+def test_numeric_campaign_reuses_actual_parser_and_dispatch_owner(tmp_path, monkeypatch):
+    import alphahebe.workflows.campaign as owner
+
+    model = {
+        "provider": "local",
+        "model": "test",
+        "base_url": "http://127.0.0.1:18952/v1",
+        "api_key_env": "LOCAL_TEST_KEY",
+        "timeout_seconds": 15,
+    }
+    raw = {
+        "method": "agent_driven",
+        "mode": "agent",
+        "campaign": {
+            "repository": "history",
+            "run_id": "existing",
+            "parent_version_id": "v1",
+            "optimizer": {**model, "isolate_process_group": False},
+            "decision": model,
+            "budget": {
+                "improver_calls": 1,
+                "wall_seconds": 30,
+                "optimizer_calls": 1,
+                "target_measurements": 8,
+                "training_steps": 0,
+            },
+            "max_turns": 1,
+        },
+    }
+    observed = []
+    monkeypatch.setattr(
+        owner,
+        "run_campaign",
+        lambda config, *, output: observed.append((config, output)) or {"completed": True},
+    )
+    plan = compile_config(raw, base_dir=tmp_path)
+    route, config = prepare_plan(plan)
+    assert route == "campaign"
+    assert config["repository"] == str(tmp_path / "history")
+    result = run_plan(plan, tmp_path / "result")
+    assert observed[0][0]["budget"]["wall_seconds"] == 30
+    assert observed[0][1] == tmp_path / "result" / "campaign"
+    assert result["result"] == {"completed": True}
+    raw["run_budget"] = {"wall_seconds": 1}
+    with pytest.raises(ValueError, match="controls belong to pipeline"):
+        prepare_plan(compile_config(raw, base_dir=tmp_path))
+
+
+def test_option_ledger_covers_canonical_training_and_transport_fields():
+    import inspect
+    from dataclasses import fields
+
+    from alphahebe.experiments.config import TrainingSpec
+    from alphahebe.experiments.unified import option_ledger
+    from alphahebe.integrations.openai import OpenAIMessageLLM
+
+    keys = {row["key"] for row in option_ledger()}
+    assert {"training." + item.name for item in fields(TrainingSpec)} <= keys
+    assert {
+        "internal_models.reflection." + name
+        for name in inspect.signature(OpenAIMessageLLM).parameters
+        if name != "client"
+    } <= keys
+
+
+@pytest.mark.parametrize(
+    "kind, change",
+    [
+        ("structured_chat", {"timeout_seconds": -1}),
+        ("structured_chat", {"request_timeout_s": float("nan")}),
+        ("structured_chat", {"enable_thinking": "yes"}),
+        ("structured_chat", {"reasoning_effort": ""}),
+        ("codex", {"auth_file": "auth.json"}),
+        ("codex", {"timeout_seconds": False}),
+        ("codex", {"attempt_timeout_seconds": float("inf")}),
+        ("codex", {"max_attempts": 0}),
+    ],
+)
+def test_proposer_transport_options_fail_before_runtime(tmp_path, monkeypatch, kind, change):
+    from alphahebe.experiments.dispatch import _proposer
+
+    def no_executable_lookup(*_):
+        pytest.fail("Configuration validation must not inspect or start executables")
+
+    monkeypatch.setattr("shutil.which", no_executable_lookup)
+    settings = {
+        "kind": kind,
+        "model": "fixture",
+        "base_url": "http://localhost:18952/v1",
+        "api_key_env": "HEBE_TEST_KEY",
+        **change,
+    }
+    with pytest.raises(ValueError):
+        _proposer(settings, base_dir=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "change, delivery_retries",
+    [
+        ({}, 3),
+        ({"auto_compaction": False}, 1),
+        ({"verify_context_tokens": False}, 1),
+        ({"require_tool_call": True}, 1),
+        ({"compaction_reserve_tokens": 1}, 1),
+    ],
+)
+def test_pi_proposer_delivery_policy_fails_before_sdk(
+    tmp_path, monkeypatch, change, delivery_retries
+):
+    from alphahebe.experiments.dispatch import _proposer
+    from alphahebe.integrations.pi.session import PiOptimizerSession
+
+    def no_preflight(*_):
+        pytest.fail("Configuration validation must not start the SDK")
+
+    monkeypatch.setattr(PiOptimizerSession, "preflight", no_preflight)
+    runtime = {
+        "provider": "openai",
+        "model": "fixture",
+        "api_key_env": "HEBE_TEST_KEY",
+        "base_url": "http://localhost:18952/v1",
+        "max_tokens": 128,
+        "context_window": 4096,
+        "max_model_calls": 3,
+        "auto_compaction": True,
+        "verify_context_tokens": True,
+        "compaction_reserve_tokens": 256,
+        "compaction_keep_recent_tokens": 256,
+    }
+    valid = _proposer({"kind": "pi", "runtime": runtime}, base_dir=tmp_path)
+    assert valid["runtime"]["max_model_calls"] == 3
+    with pytest.raises(ValueError):
+        _proposer(
+            {"kind": "pi", "runtime": {**runtime, **change}, "delivery_retries": delivery_retries},
+            base_dir=tmp_path,
+        )
