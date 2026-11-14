@@ -115,7 +115,14 @@ def _legacy_from_unified(plan):
         "config": copy.deepcopy(target.get("config", {})),
     }
     runtime = target.get("runtime", "diana")
-    if runtime != "diana":
+    if harness["name"] == "opencode" and runtime in {"process", "docker", "podman"}:
+        mode = "host" if runtime == "process" else runtime
+        if harness["config"].get("runtime", ""):
+            raise UnifiedSpecificationError("target.runtime conflicts with OpenCode runtime")
+        if harness["config"].get("controller_mode", mode) != mode:
+            raise UnifiedSpecificationError("target.runtime conflicts with controller_mode")
+        harness["config"]["controller_mode"] = mode
+    elif runtime != "diana":
         if "runtime" in harness["config"] and harness["config"]["runtime"] != runtime:
             raise UnifiedSpecificationError("target.runtime conflicts with target.config.runtime")
         harness["config"]["runtime"] = runtime
@@ -373,10 +380,18 @@ def _native_composition(plan):
     return config
 
 
+def _legacy_plan(spec):
+    if spec.harness.name == "opencode":
+        from alphahebe.experiments.runner import _agent_material
+
+        _agent_material(spec)
+    return "legacy", spec
+
+
 def prepare_plan(plan, output=None):
     """Resolve the actual consumer contract without launching external work."""
     if plan.legacy is not None:
-        return "legacy", build_legacy_spec(plan)
+        return _legacy_plan(build_legacy_spec(plan))
     if plan.measurement.get("repeats", 1) != 1:
         raise UnifiedSpecificationError(
             "Whole-run repeats require separate frozen output directories"
@@ -480,7 +495,7 @@ def prepare_plan(plan, output=None):
         if "num_samples" in raw["benchmark"]:
             raise UnifiedSpecificationError("promotion_samples duplicates benchmark.num_samples")
         raw["benchmark"]["num_samples"] = supplied_samples
-    return "legacy", load_spec(raw)
+    return _legacy_plan(load_spec(raw))
 
 
 def effective_plan(route, config):
