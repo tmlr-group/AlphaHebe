@@ -61,3 +61,37 @@ ALE effectiveness, the full five-method real-target matrix, OpenCode's complete
 configuration contract, lifecycle skill routing, or DPO/checkpoint acceptance in
 #54. These remain distinct from local configuration and process-lifecycle tests.
 #81 remains open for its remaining acceptance criteria.
+
+## Final validation
+
+Package source is `1c73710271610a50240973e2fc41ac4633e94a97`; subsequent report
+commits do not change packaged code. The independently installed Hebe wheel has
+SHA256 `074d855a827612e0786444e43813b1f122d302bb661e53c924390ae14054f42c`.
+All 409 package files match the source archive and installed bytes. Runtime
+provenance verification also rejects both direct tampering and a forged RECORD.
+
+- Full provider-upgrade Mac suite: 3,641 passed, 111 skipped; four tests still
+  asserted the historical blanket Mac refusal. Those assertions were corrected
+  for qualified Darwin and all four passed in the final wheel's affected suite.
+- Final wheel affected suite: 505 passed, nine explicit native-image/Podman skips.
+  This includes public configuration/preflight, campaign budgets/recovery, real
+  numeric HTTP workers, artifact contracts and native outer-timeout cleanup.
+- Full Ruff check and format check passed. Optional Apollo/trainer/AdaMAST and
+  unavailable opt-in environment checks remain skips, not acceptance claims.
+- The real public CLI GEPA run used Pi 0.85.1 / Node 24.22.3 with the local
+  Qwen3.8-27B-FP8 model, separate public/held-out arithmetic problems, one method
+  step, and native process execution. It recorded three search samples, one
+  physical reflection request, and one independent held-out evaluation of the
+  unchanged winner. All target answers were 23 with exact-match score 1.0.
+  A changed prompt was generated and evaluated; the selected outcome was
+  `no_change`, not an improvement claim.
+- Target caps were 256 output tokens, three turns and 60 seconds; reflection used
+  2048 tokens, reasoning effort `none` and 45 seconds. Outer reservations stayed
+  within 6 search / 2 promotion / 4 reflection / 240 seconds. An earlier 512-token
+  reflection was correctly rejected as truncated, with no invalid promotion.
+- Completed CLI resume left journal, budget and result bytes unchanged. No
+  invocation leases remained. See the [portable witness](validation/native-macos-budget-witness.json).
+
+Hosted CI is reported on the PR separately. No Linux or NVIDIA execution was
+performed for this validation; OCI publishing and runner provisioning were not
+silently substituted for local verification.
