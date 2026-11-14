@@ -22,9 +22,11 @@ of copying SPIN's actor/update loop.  Preference pairs are flattened as adjacent
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterable
 from typing import Any
 
+import numpy as np
 import torch
 
 from alphahebe.backends.verl.off_policy import normalize_training_namespace
@@ -184,6 +186,14 @@ def build_dpo_trainer(config):
     class DPOTrainer(SFTTrainer):
         def __init__(self, *args, **kwargs):
             trainer_config = kwargs.get("config", args[0] if args else None)
+            # Native SFTTrainer does not consume trainer.seed. Seed before its
+            # model/config construction, including CPU initialization and dropout.
+            seed = trainer_config.trainer.seed
+            if type(seed) is not int or not 0 <= seed < 2**32:
+                raise ValueError("DPO trainer.seed must be an integer in [0, 2**32)")
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
             dpo_config = trainer_config.get("alphahebe", {}).get("dpo", {})
             if bool(dpo_config.get("reference_free", False)):
                 trainer_config.data.require_reference_logps = False
@@ -251,6 +261,7 @@ def build_dpo_trainer(config):
                 shuffle=True,
                 num_replicas=dp_size,
                 rank=dp_rank,
+                seed=int(self.config.trainer.seed),
                 drop_last=True,
             )
             self.global_batch_size = global_pair_batch_size
@@ -277,6 +288,7 @@ def build_dpo_trainer(config):
                     shuffle=False,
                     num_replicas=dp_size,
                     rank=dp_rank,
+                    seed=int(self.config.trainer.seed),
                     drop_last=True,
                 )
                 self.val_dataloader = StatefulDataLoader(

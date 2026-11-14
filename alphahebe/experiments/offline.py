@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from copy import deepcopy
 from pathlib import Path
 
 from alphahebe.experiments.unified import UnifiedSpecificationError
@@ -28,6 +29,7 @@ DPO_CONTROL_BINDINGS = {
     "chosen_key": ("data.chosen_key", "chosen"),
     "rejected_key": ("data.rejected_key", "rejected"),
     "sample_id_key": ("data.sample_id_key", "sample_id"),
+    "apply_chat_template_kwargs": ("data.apply_chat_template_kwargs", {}),
     "num_workers": ("data.num_workers", 0),
     "save_freq": ("trainer.save_freq", -1),
     "max_checkpoints": ("trainer.max_ckpt_to_keep", None),
@@ -48,7 +50,9 @@ def _dpo_controls(training):
         raise UnifiedSpecificationError(f"Unsupported offline DPO controls: {sorted(unknown)}")
     if training.get("backend", "verl") != "verl":
         raise UnifiedSpecificationError("Offline DPO uses the existing verl backend")
-    values = {key: training.get(key, default) for key, (_, default) in DPO_CONTROL_BINDINGS.items()}
+    values = deepcopy(
+        {key: training.get(key, default) for key, (_, default) in DPO_CONTROL_BINDINGS.items()}
+    )
     for key in (
         "total_steps",
         "total_epochs",
@@ -61,6 +65,8 @@ def _dpo_controls(training):
     for key in ("seed", "num_workers"):
         if type(values[key]) is not int or values[key] < 0:
             raise UnifiedSpecificationError(f"training.{key} must be a non-negative integer")
+    if values["seed"] >= 2**32:
+        raise UnifiedSpecificationError("training.seed must be smaller than 2**32")
     micro = values["micro_batch_size"]
     if micro % 2 or 2 * values["train_batch_size"] % micro:
         raise UnifiedSpecificationError(
@@ -98,6 +104,19 @@ def _dpo_controls(training):
         != 4
     ):
         raise UnifiedSpecificationError("DPO preference column names must be distinct")
+    template = values["apply_chat_template_kwargs"]
+    if not isinstance(template, dict) or any(not isinstance(key, str) for key in template):
+        raise UnifiedSpecificationError("training.apply_chat_template_kwargs must be a mapping")
+    if set(template) & {"tokenize", "add_generation_prompt", "conversation"}:
+        raise UnifiedSpecificationError(
+            "DPO owns tokenize, add_generation_prompt and conversation template arguments"
+        )
+    try:
+        json.dumps(template, sort_keys=True, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise UnifiedSpecificationError(
+            "Chat template arguments must be finite JSON values"
+        ) from exc
     save_freq = values["save_freq"]
     if save_freq != "after_each_epoch" and not (
         type(save_freq) is int and (save_freq == -1 or save_freq > 0)
@@ -151,6 +170,12 @@ def dpo_configuration(plan, output):
             "DPO preference rows cannot fill training.train_batch_size; "
             "the native loader drops incomplete batches"
         )
+    available_steps = controls["total_epochs"] * (len(source_frame) // controls["train_batch_size"])
+    if available_steps < controls["total_steps"]:
+        raise UnifiedSpecificationError(
+            "DPO training.total_epochs cannot supply training.total_steps with these "
+            "preference rows and pair batch size; increase epochs or lower total_steps"
+        )
     if source_frame[columns].to_json(orient="records") != cache_frame[columns].to_json(
         orient="records"
     ):
@@ -168,6 +193,12 @@ def dpo_configuration(plan, output):
     for key in ("max_length", "truncation", "prompt_key", "chosen_key", "rejected_key"):
         if metadata.get(key) != controls[key]:
             raise UnifiedSpecificationError(f"DPO training.{key} differs from the prepared cache")
+    if json.dumps(
+        metadata.get("apply_chat_template_kwargs"), sort_keys=True, allow_nan=False
+    ) != json.dumps(controls["apply_chat_template_kwargs"], sort_keys=True, allow_nan=False):
+        raise UnifiedSpecificationError(
+            "DPO chat template arguments differ from the prepared cache"
+        )
     checkpoint = training.get("checkpoint") or policy
     if not checkpoint:
         raise UnifiedSpecificationError("DPO requires an explicit policy checkpoint")
@@ -182,10 +213,13 @@ def dpo_configuration(plan, output):
         "alphahebe.dpo.reference_model_revision": training.get("reference_revision"),
         "trainer.default_local_dir": str(Path(output) / "checkpoints"),
         "trainer.resume_mode": "disable",
+        "engine.seed": controls["seed"],
     }
     updates.update({path: controls[key] for key, (path, _) in DPO_CONTROL_BINDINGS.items()})
     for key, value in updates.items():
-        OmegaConf.update(config, key, value)
+        # Replace declared mapping owners instead of merging into Hydra's struct
+        # defaults. This keeps unknown top-level configuration paths forbidden.
+        OmegaConf.update(config, key, value, merge=False)
     return config
 
 
