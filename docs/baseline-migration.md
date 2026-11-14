@@ -67,10 +67,15 @@ output, and verify each new Hugging Face checkpoint with the existing loader. CU
 remains tracked in #54 and is skipped on the requested Mac-only profile.
 
 The examples are configuration templates requiring local model, provider, source,
-and data assets. A template is not runtime acceptance. The current approved Diana
-provider rejects native process execution on macOS because detached-process cleanup
-is Linux-only; Linux/container tests are explicitly excluded for this delivery.
-Therefore none of these new bridges establishes ALE improvement or all-host closure.
+and data assets. A template is not runtime acceptance. The approved Diana provider
+supports trusted native process execution on macOS after a fail-closed capability
+probe. Seatbelt labels track descendants across fork, exec, detachment and parent
+exit; they provide process lifecycle ownership, not filesystem or data isolation.
+Use the actual installed Node/Python/compiler executable: Apple developer shims
+such as `xcrun` are unsupported inside this labelled process. Private macOS APIs
+may be unavailable on other OS versions or in nested sandboxes, where launch is
+refused. Linux/container and NVIDIA tests remain excluded for this delivery.
+This native-host support does not establish ALE improvement or all-host closure.
 
 ## Independent configuration owners
 
@@ -114,3 +119,12 @@ The numeric capability does not support training, and its single-use decision
 runtime currently accepts `max_turns: 1` only. It is not a generic native target
 campaign. The baseline command refuses campaign resume, conflicting pipeline or
 outer control blocks, and unsupported settings before dispatch.
+
+Native target settings in `target.config` are forwarded to Diana's public harness
+configuration. Pi process execution uses `pi_bin` and `process_root`; its reasoning
+setting is `reasoning`. The independent optimizer Pi SDK uses `thinking_level`.
+Replace the templates' absolute executable/root placeholders with an installed
+executable and an owned directory with mode `0700`. Configuration compilation does
+not probe the host. Diana validates these paths and native platform capability at
+runtime setup before launching a target solve. Native macOS is supported; the ALE
+templates still require the benchmark's real assets for acceptance.
