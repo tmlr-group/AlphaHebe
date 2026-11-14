@@ -1,0 +1,68 @@
+# Bounded native Mac engineering smoke; frozen arithmetic tasks, not effectiveness evidence.
+# Materialize pi_bin and an owned private 0700 process_root before run/validate.
+schema: alphahebe.baseline-unified.v1
+method: skillopt
+mode: optimization
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: qwen3.8-27b-fp8
+    api_base: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+  config:
+    pi_bin: /absolute/path/to/pi
+    process_root: /absolute/private/process-root
+    max_tokens: 256
+    max_turns: 3
+    reasoning: 'off'
+    timeout: 60
+artifact:
+  kind: prompt
+  prompt: Use bash exactly once to solve the arithmetic task. Return only the numeric
+    output, without commentary.
+internal_models:
+  reflection:
+    model: qwen3.8-27b-fp8
+    base_url: http://127.0.0.1:18952/v1
+    max_tokens: 2048
+    request_timeout_s: 45
+    reasoning_effort: none
+search:
+  iterations: 1
+  max_trials: 6
+measurement:
+  search:
+    configuration:
+      benchmark_name: custom
+      scorer_name: exact_match
+      task_retries: 0
+      num_samples: 1
+      benchmark_config:
+        problems:
+        - id: train
+          problem: Compute 11 + 12.
+          answer: '23'
+  promotion:
+    configuration:
+      benchmark_name: custom
+      scorer_name: exact_match
+      task_retries: 0
+      num_samples: 1
+      benchmark_config:
+        problems:
+        - id: heldout
+          problem: Compute 20 + 3.
+          answer: '23'
+  timeout_seconds: 75
+  concurrency: 1
+budgets:
+  solver_calls: 6
+  target_measurements: 6
+  reflection_calls: 4
+  wall_seconds: 240
+run_budget:
+  search_measurements: 6
+  promotion_measurements: 2
+  reflection_calls: 4
+  wall_seconds: 300
