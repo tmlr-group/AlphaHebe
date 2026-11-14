@@ -24,6 +24,22 @@ from alphahebe.text_opt_methods.aflow.upstream import AbortAFlowDispatch, AFlowA
 CandidateT = TypeVar("CandidateT")
 
 
+def validate_options(
+    *, rounds=8, sample=4, validation_rounds=1, check_convergence=False, proposal_attempt_limit=10
+):
+    """Validate the native search controls without importing an upstream checkout."""
+    for name, value in (
+        ("rounds", rounds),
+        ("sample", sample),
+        ("validation_rounds", validation_rounds),
+        ("proposal_attempt_limit", proposal_attempt_limit),
+    ):
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
+    if type(check_convergence) is not bool:
+        raise ValueError("check_convergence must be boolean")
+
+
 class AFlowWorkflowOptimizer(Generic[CandidateT]):
     """Use official AFlow search with a provider-owned Workflow artifact adapter."""
 
@@ -68,16 +84,13 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
         self._artifact_adapter.validate_artifact(incumbent)
         if not isinstance(budget, TrialBudget):
             raise TypeError("budget must be a TrialBudget")
-        if (
-            isinstance(self._validation_rounds, bool)
-            or not isinstance(self._validation_rounds, int)
-            or self._validation_rounds <= 0
-        ):
-            raise ValueError("validation_rounds must be a positive integer")
-        if isinstance(self._rounds, bool) or not isinstance(self._rounds, int):
-            raise TypeError("rounds must be an integer")
-        if self._rounds <= 0:
-            raise ValueError("rounds must be positive")
+        validate_options(
+            rounds=self._rounds,
+            sample=self._sample,
+            validation_rounds=self._validation_rounds,
+            check_convergence=self._check_convergence,
+            proposal_attempt_limit=self._proposal_attempt_limit,
+        )
 
         remaining = budget.max_trials - run_trial.trials_used
         affordable_rounds = remaining // self._validation_rounds - 1

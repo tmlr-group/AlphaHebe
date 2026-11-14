@@ -126,12 +126,15 @@ class DiagnosisFeedback:
     generation/refinement is deliberately outside this optimization entrypoint.
     """
 
-    def __init__(self, feedback, directory, journal, config, limits, *, trace_provider):
+    def __init__(
+        self, feedback, directory, journal, config, limits, *, trace_provider, run_budget=None
+    ):
         if not callable(trace_provider):
             raise TypeError("diagnosis requires an explicit full-trace provider")
         self.feedback, self.directory, self.journal = feedback, directory, journal
         self.trace_provider = trace_provider
         self.config, self.limits = config, limits
+        self.run_budget = run_budget
         self.backend = AdaMastDiagnosisBackend(directory, config)
         expected = journal.state["identity"]["diagnosis"]["taxonomy_sha256"]
         if config.taxonomy_path and self.backend.imported_taxonomy_sha256 != expected:
@@ -147,6 +150,8 @@ class DiagnosisFeedback:
         }
 
         def diagnose():
+            if self.run_budget is not None and traces:
+                self.run_budget.reserve("diagnostics", len(traces))
             iteration_id = "measurement-" + sha256(feedback.candidate_id.encode()).hexdigest()
             with self.backend.iteration(iteration_id) as iteration:
                 iteration.diagnose(traces)

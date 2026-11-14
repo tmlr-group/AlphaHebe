@@ -297,7 +297,9 @@ def test_configured_http_sessions_and_real_isolated_worker(tmp_path, transport, 
             optimizer=optimizer,
             decision=decision,
             output=tmp_path / "campaign",
-            budget=replace(budget, improver_calls=2, target_measurements=10),
+            # The outer campaign also pays for initial measurement and decision
+            # transport, so its total must exceed the explicit 45-second job.
+            budget=replace(budget, improver_calls=2, target_measurements=10, wall_seconds=60),
         )
         assert result["observation"]["measured"] == {"objective": 10}
         assert len(observed) == len(result["jobs"]) == 1

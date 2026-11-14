@@ -73,8 +73,44 @@ class ImproverCampaign:
     state: CampaignState = field(default_factory=CampaignState)
 
     def run(self, observation: Observation | None = None) -> CampaignState:
+        recovered = self.backend.bind_campaign(self.max_turns)
+        self.state.turns = recovered["turns"]
+        self.state.decisions = tuple(
+            entry.payload for entry in self.backend.entries() if entry.kind == "decision"
+        )
+        self.state.errors = tuple(
+            entry.payload["error"]
+            for entry in self.backend.entries()
+            if entry.kind == "turn_completed" and entry.payload.get("error") is not None
+        )
+        self.state.terminal = next(
+            (
+                item["action"]
+                for item in reversed(self.state.decisions)
+                if item.get("action") in {"retain", "stop"}
+            ),
+            None,
+        )
+        if self.state.terminal is not None:
+            self.state.incumbent_version = self.backend.incumbent_version
+            return self.state
+        if not getattr(self.runtime, "supports_campaign_deadline", False):
+            raise ValueError("Campaign runtime must support its invocation deadline")
+        validate = getattr(self.runtime, "validate_campaign_deadline", None)
+        if validate is not None:
+            validate()
         observation = observation or self._observe()
         while self.state.terminal is None and self.state.turns < self.max_turns:
+            if self.backend.remaining_seconds() <= 0:
+                self._record_decision(
+                    {
+                        "action": "stop",
+                        "rationale": "campaign wall budget exhausted",
+                        "evidence_refs": [],
+                    }
+                )
+                self.state.terminal = "stop"
+                break
             remaining = self.backend.budget_snapshot()
             if (remaining.get("improver_calls") or 0) < 1:
                 self._record_decision(
@@ -89,18 +125,26 @@ class ImproverCampaign:
                 break
             self.state.incumbent_version = self.backend.incumbent_version
             instructions = self._instructions(observation, remaining)
+            turn, deadline = self.backend.reserve_turn()
+            self.state.turns = turn
             try:
-                result = self.runtime.run_turn(instructions, self._client(), {})
+                result = self.runtime.run_turn(instructions, self._client(), {"deadline": deadline})
             except Exception as exc:
                 # Runtime failures (e.g. a Pi session error) enter the
                 # campaign error path, never a silent or scored outcome.
                 self.state.errors = (*self.state.errors, f"{type(exc).__name__}: {exc}"[:200])
-                self.state.turns += 1
+                self.backend.journal(
+                    "turn_completed",
+                    {"turn": turn, "status": "failed", "error": self.state.errors[-1]},
+                )
                 continue
-            self.state.turns += 1
             decision = self._decision_from(result)
             if decision is None:
                 self.state.errors = (*self.state.errors, result.final_text[:200])
+                self.backend.journal(
+                    "turn_completed",
+                    {"turn": turn, "status": "failed", "error": self.state.errors[-1]},
+                )
                 continue
             try:
                 self._record_decision(decision)
@@ -109,7 +153,12 @@ class ImproverCampaign:
                 # evidence refs) are model-input errors, not campaign crashes:
                 # record and continue.
                 self.state.errors = (*self.state.errors, result.final_text[:200])
+                self.backend.journal(
+                    "turn_completed",
+                    {"turn": turn, "status": "failed", "error": self.state.errors[-1]},
+                )
                 continue
+            self.backend.journal("turn_completed", {"turn": turn, "status": "complete"})
             action = decision.get("action")
             if action not in PLAN_ACTIONS:
                 self.state.errors = (*self.state.errors, f"unknown action {action!r}")

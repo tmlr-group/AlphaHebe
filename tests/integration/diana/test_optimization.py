@@ -133,6 +133,34 @@ def test_split_overlap_rejected_before_output_creation(tmp_path):
     assert not (tmp_path / "absent").exists()
 
 
+def test_outer_budget_counts_real_samples_and_reflection_without_charging_replay(
+    tmp_path, model_endpoint
+):
+    pytest.importorskip("gepa")
+    endpoint, requests = model_endpoint
+    config = configuration(endpoint)
+    config["run_budget"] = {
+        "search_measurements": 6,
+        "promotion_measurements": 2,
+        "reflection_calls": 4,
+    }
+    model = Reflection()
+    output = tmp_path / "outer-budget"
+    result = run(config, output, reflection=model)
+    reserved = result["run_budget"]["reserved"]
+    assert reserved["search_measurements"] + reserved["promotion_measurements"] == len(requests)
+    assert reserved["promotion_measurements"] == 2
+    assert reserved["reflection_calls"] == len(model.calls)
+    before = len(requests), len(model.calls)
+    assert run(config, output, reflection=model, resume=True) == result
+    assert (len(requests), len(model.calls)) == before
+    changed = copy.deepcopy(config)
+    changed["run_budget"]["reflection_calls"] += 1
+    with pytest.raises(ValueError, match="identity"):
+        run(changed, output, reflection=model, resume=True)
+    assert (len(requests), len(model.calls)) == before
+
+
 def test_aggregate_gepa_reflection_retains_original_tasks_and_excludes_private_feedback(
     tmp_path, model_endpoint
 ):

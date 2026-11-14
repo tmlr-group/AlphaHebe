@@ -57,6 +57,7 @@ _BENCHMARK_KEYS = {
     "scorer_config",
     "timeout_seconds",
     "num_samples",
+    "max_concurrent",
     "train_problem_ids",
     "heldout_problem_ids",
 }
@@ -145,6 +146,7 @@ class BenchmarkSpec:
     num_samples: int = 1
     train_problem_ids: tuple[str, ...] = ()
     heldout_problem_ids: tuple[str, ...] = ()
+    max_concurrent: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,6 +206,10 @@ class BaselineSpec:
 
     def resolved(self) -> dict:
         value = asdict(self)
+        if self.benchmark.max_concurrent == 1:
+            # Historical envelopes already default to one worker; preserve
+            # their configuration/resume identity when no new control is used.
+            del value["benchmark"]["max_concurrent"]
         if self.training is not None and self.training.codapo is None:
             del value["training"]["codapo"]
         return value
@@ -433,6 +439,9 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             benchmark_raw.get("timeout_seconds", 7200), "benchmark.timeout_seconds"
         ),
         num_samples=_positive_int(benchmark_raw.get("num_samples", 1), "benchmark.num_samples"),
+        max_concurrent=_positive_int(
+            benchmark_raw.get("max_concurrent", 1), "benchmark.max_concurrent"
+        ),
         train_problem_ids=train_ids,
         heldout_problem_ids=heldout_ids,
     )
