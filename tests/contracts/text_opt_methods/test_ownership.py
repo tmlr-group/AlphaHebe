@@ -23,6 +23,7 @@ _LEAVES = (
     "gepa.reflection.combee",
     "gepa.reflection.controller",
     "gepa.reflection.sampling",
+    "meta_harness.archive",
     "meta_harness.contracts",
     "meta_harness.optimizer",
     "skillopt.optimizer",
@@ -76,11 +77,16 @@ def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> Non
 def test_method_global_is_used_by_the_actual_optimizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    canonical = importlib.import_module("alphahebe.text_opt_methods.meta_harness.optimizer")
+    canonical = importlib.import_module("alphahebe.text_opt_methods.meta_harness.archive")
     sentinel = object()
     monkeypatch.setattr(canonical, "ProposalRequest", sentinel)
     assert canonical.ProposalRequest is sentinel
-    assert canonical.MetaHarnessOptimizer.optimize.__globals__["ProposalRequest"] is sentinel
+    assert canonical.SourceArchive.request.__globals__["ProposalRequest"] is sentinel
+    optimizer = importlib.import_module("alphahebe.text_opt_methods.meta_harness.optimizer")
+    assert (
+        optimizer.MetaHarnessOptimizer.optimize.__globals__["SourceArchive"]
+        is canonical.SourceArchive
+    )
 
 
 def test_cold_package_exports_resolve_to_the_canonical_implementation() -> None:

@@ -1265,6 +1265,55 @@ def _durable_fixture_session(real_pi, url, **options):
     )
 
 
+def test_expired_dispatch_reservation_never_reaches_the_provider(
+    real_pi, model_server, monkeypatch
+):
+    from alphahebe.integrations.pi import session as runtime
+
+    url, requests, _ = model_server
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    session = _durable_fixture_session(real_pi, url)
+    deadline = time.monotonic() + 3
+    expired_reservation = []
+    acknowledgements = []
+    popen = runtime.subprocess.Popen
+
+    def track_ack(*args, **kwargs):
+        process = popen(*args, **kwargs)
+        if not str(args[0][-1]).endswith("bridge.mjs"):
+            return process
+        write = process.stdin.write
+
+        def record_write(data):
+            if json.loads(data).get("type") == "model_dispatch_ack":
+                acknowledgements.append(True)
+            return write(data)
+
+        process.stdin.write = record_write
+        return process
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", track_ack)
+
+    def checkpoint(state):
+        if state["provider_dispatches"] == 1 and not expired_reservation:
+            time.sleep(max(0, deadline - time.monotonic()) + 0.05)
+            expired_reservation.append(True)
+
+    with pytest.raises(TimeoutError, match="deadline"):
+        session.run_durable(
+            "Reply",
+            system_prompt="Test",
+            skills=[],
+            tools=[],
+            on_checkpoint=checkpoint,
+            deadline=deadline,
+        )
+
+    assert expired_reservation
+    assert acknowledgements == []
+    assert requests == []
+
+
 @pytest.mark.parametrize("boundary", ["intent", "receipt", "message"])
 def test_real_pi_resumes_interrupted_tool_round_without_repeating_completed_tool(
     boundary,
