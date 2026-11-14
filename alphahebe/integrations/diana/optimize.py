@@ -140,6 +140,8 @@ def _evox_problems_split(search, promotion):
 
 
 OPTIMIZER_OPTION_FIELDS = {
+    "textgrad": frozenset({"steps", "batch_size", "budget", "reflection", "engine"}),
+    "skillopt": frozenset({"steps", "batch_size", "budget", "reflection", "engine"}),
     "gepa": frozenset({"steps", "budget", "engine", "reflection", "diagnosis", "feedback"}),
     "meta_harness": frozenset({"iterations", "objective", "proposer", "diagnosis"}),
     "aflow": frozenset(
@@ -164,7 +166,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     optional = {"run_id"}
     if set(config) - allowed - optional or not allowed <= set(config):
         raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
-    if config["method"] not in {"gepa", "aflow", "meta_harness"}:
+    if config["method"] not in OPTIMIZER_OPTION_FIELDS:
         raise ValueError("Expected a gepa, aflow or meta_harness method")
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
         raise ValueError("Optional run_id must be a non-empty string")
@@ -188,6 +190,23 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
 
         diagnosis = diagnosis_configuration(config["optimizer"]["diagnosis"])
+    if config["method"] in {"textgrad", "skillopt"}:
+        from alphahebe.integrations.diana.prompt_workflow import validate_options
+
+        validate_options(config["method"], config["optimizer"])
+        if reflection is None and not config["optimizer"].get("reflection"):
+            raise ValueError("Prompt bridge requires an explicit reflection binding")
+        if resume:
+            raise ValueError("TextGrad/SkillOpt Diana resume is unsupported before dispatch")
+        search = config["search"]["configuration"]
+        benchmark = search["benchmark_name"]
+        inventory = search["benchmark_config"].get(
+            "problem_ids" if benchmark == "ale_bench" else "problems", []
+        )
+        if len(inventory) != 1 or search.get("num_samples", 1) != 1:
+            raise ValueError("Prompt bridge requires one frozen search problem and one sample")
+        if set(config["optimizer"].get("engine", {})) & {"run_dir", "resume"}:
+            raise ValueError("Prompt bridge does not support external state or resume")
     envelopes = _envelopes(config)
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
@@ -311,7 +330,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     artifact = config["artifact"]
     options = config["optimizer"]
     executors = []
-    if config["method"] in {"gepa", "aflow"}:
+    if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}:
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("Configuration search requires a configuration artifact")
         policy = (
@@ -333,7 +352,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             from alphahebe.text_opt_methods.gepa.provenance import backend_identity
 
             proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
-        else:
+        elif config["method"] == "aflow":
             from alphahebe.text_opt_methods.aflow.upstream import aflow_source_digest
 
             source_digest = aflow_source_digest(options["root"])
@@ -407,7 +426,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             if set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Pi optimization requires a single self-contained extension tree")
         baseline = adapter.seed(
-            artifact["agent"] if config["method"] in {"gepa", "aflow"} else artifact["workspace"]
+            artifact["agent"]
+            if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}
+            else artifact["workspace"]
         )
         write_json(private / "baseline.json", {"version": baseline.version_id})
     journals, collectors = [], []
@@ -503,6 +524,29 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             journal=method_journal,
             run_identity=identity,
             feedback=feedback,
+        )
+    elif config["method"] in {"textgrad", "skillopt"}:
+        from alphahebe.integrations.diana.prompt_workflow import DianaPromptOptimizer
+
+        def replace_native_prompt(parent, prompt):
+            child = copy.deepcopy(parent)
+            child["config"]["system_prompt"] = prompt
+            adapter.validate_candidate(parent, child, policy)
+            return child
+
+        method = DianaPromptOptimizer(
+            method=config["method"],
+            read_prompt=lambda candidate: candidate["config"]["system_prompt"],
+            replace_prompt=replace_native_prompt,
+            candidate_digest=adapter.candidate_digest,
+            reflection=reflection,
+            feedback=feedback,
+            steps=options.get("steps", 1),
+            batch_size=options.get("batch_size", 1),
+            compute_budget=ComputeBudget.from_config(options.get("budget")),
+            options=options.get("engine"),
+            journal=method_journal,
+            run_identity=identity,
         )
     elif config["method"] == "aflow":
         from tempfile import mkdtemp

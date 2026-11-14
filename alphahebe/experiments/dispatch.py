@@ -1,0 +1,434 @@
+"""Compile baseline plans into existing execution owners, then dispatch once."""
+
+from __future__ import annotations
+
+import copy
+import inspect
+import os
+from collections.abc import Mapping
+from pathlib import Path
+
+from alphahebe._internal.json_file import write_json
+from alphahebe.experiments.unified import (
+    OPTIMIZATION_METHODS,
+    UnifiedSpecificationError,
+    build_legacy_spec,
+    write_plan,
+)
+from alphahebe.search.compute import ComputeBudget
+
+_BUDGET_FIELDS = {
+    "solver_calls": "task_calls",
+    "reflection_calls": "reflection_calls",
+    "target_measurements": "verify_calls",
+    "output_tokens": "max_tokens",
+    "wall_seconds": "wall_time_s",
+}
+
+
+def _budget(plan, context=None, output=None):
+    if context:
+        raise UnifiedSpecificationError("Execution bindings must come from the resolved plan")
+    unsupported = set(plan.budgets.as_dict()) - set(_BUDGET_FIELDS)
+    if unsupported:
+        raise UnifiedSpecificationError(
+            f"This native method cannot enforce budgets {sorted(unsupported)}"
+        )
+    base = dict(plan.optimizer.get("budget", {}))
+    for name, value in plan.budgets.as_dict().items():
+        key = _BUDGET_FIELDS[name]
+        if key in base:
+            raise UnifiedSpecificationError(f"budgets.{name} duplicates optimizer.budget.{key}")
+        base[key] = value
+    return ComputeBudget.from_config(base)
+
+
+def _reflection(settings):
+    from alphahebe.experiments.runner import _public_endpoint
+    from alphahebe.integrations.openai import OpenAIMessageLLM
+
+    value = dict(settings)
+    if "name" in value:
+        if "model" in value:
+            raise UnifiedSpecificationError("reflection.name and reflection.model conflict")
+        value["model"] = value.pop("name")
+    endpoint_env = value.pop("api_base_env", None)
+    if endpoint_env is not None:
+        if "base_url" in value:
+            raise UnifiedSpecificationError("reflection endpoint has two authorities")
+        value["base_url"] = os.environ.get(endpoint_env, "")
+    allowed = set(inspect.signature(OpenAIMessageLLM).parameters) - {"client"}
+    if set(value) - allowed:
+        raise UnifiedSpecificationError(
+            f"Unknown reflection settings: {sorted(set(value) - allowed)}"
+        )
+    if not value.get("model"):
+        raise UnifiedSpecificationError("reflection.model is required")
+    value["base_url"] = _public_endpoint(value.get("base_url", ""), "reflection.base_url")
+    return value
+
+
+def _legacy_from_unified(plan):
+    target = plan.target
+    if target.get("endpoint") or target.get("search_envelope") or target.get("promotion_envelope"):
+        raise UnifiedSpecificationError("Use target.model.api_base and measurement envelopes")
+    harness = {
+        "name": target["harness"],
+        "version": target.get("version") or "model-deployment-v1",
+        "config": copy.deepcopy(target.get("config", {})),
+    }
+    runtime = target.get("runtime", "diana")
+    if runtime != "diana":
+        if "runtime" in harness["config"] and harness["config"]["runtime"] != runtime:
+            raise UnifiedSpecificationError("target.runtime conflicts with target.config.runtime")
+        harness["config"]["runtime"] = runtime
+    for key in ("image", "source"):
+        if key in target:
+            harness[key] = target[key]
+    if plan.artifact.get("prompt") is not None:
+        if "system_prompt" in harness["config"]:
+            raise UnifiedSpecificationError(
+                "artifact.prompt conflicts with target.config.system_prompt"
+            )
+        harness["config"]["system_prompt"] = plan.artifact["prompt"]
+    return {
+        "schema": "alphahebe.baseline-experiment.v1",
+        "harness": harness,
+        "model": target.get("model", {}),
+        "benchmark": plan.measurement.get("benchmark", {}),
+        "algorithm": {"name": plan.method, "optimizer": plan.optimizer},
+        **({"training": plan.training} if plan.training else {}),
+        **(
+            {"max_trials": plan.search.get("max_trials", 4)}
+            if plan.method in {"gepa", "meta_harness"}
+            else {}
+        ),
+        "run_id": plan.output.get("run_id"),
+    }
+
+
+def _native_composition(plan):
+    from dataclasses import asdict
+
+    from alphahebe.experiments.config import load_spec
+    from alphahebe.experiments.runner import _agent_material, _envelope_kwargs, _source_revision
+    from alphahebe.integrations.diana.optimize import (
+        OPTIMIZER_OPTION_FIELDS,
+        _aflow_policy,
+        _envelopes,
+    )
+
+    artifact = plan.artifact
+    if artifact.get("constraints") or artifact.get("immutable") or artifact.get("workflow"):
+        raise UnifiedSpecificationError(
+            "Use fixed prompt/source scope or AFlow mutable_paths; "
+            "arbitrary artifact constraints/topology are unsupported"
+        )
+    legacy = _legacy_from_unified(plan)
+    if plan.target.get("source") or (plan.method != "meta_harness" and artifact.get("source")):
+        raise UnifiedSpecificationError("Only Meta-Harness consumes artifact.source")
+    if artifact.get("agent") is not None:
+        raise UnifiedSpecificationError(
+            "Use target for the complete agent binding; artifact.agent is ambiguous"
+        )
+    # Reuse the established model endpoint, image and credential handling.
+    legacy["algorithm"] = {"name": "none"}
+    legacy.pop("training", None)
+    legacy.pop("max_trials", None)
+    # Explicit envelopes need no duplicate benchmark specification.
+    if plan.measurement.get("benchmark"):
+        baseline = load_spec(legacy)
+    else:
+        from alphahebe.experiments.config import (
+            AlgorithmSpec,
+            BaselineSpec,
+            BenchmarkSpec,
+            load_target,
+        )
+
+        harness, model = load_target(legacy)
+        baseline = BaselineSpec(
+            harness,
+            model,
+            BenchmarkSpec("ale_bench"),
+            AlgorithmSpec("none"),
+        )
+    agent = _agent_material(baseline)
+    search, promotion = plan.measurement.get("search"), plan.measurement.get("promotion")
+    if search is None and promotion is None and plan.measurement.get("benchmark"):
+        baseline = load_spec(legacy)
+        search = _envelope_kwargs(baseline, "search", credentials=True)
+        promotion = _envelope_kwargs(baseline, "promotion", credentials=True)
+    if not isinstance(search, Mapping) or not isinstance(promotion, Mapping):
+        raise UnifiedSpecificationError(
+            "Provide both measurement.search and measurement.promotion, or a benchmark"
+        )
+    search, promotion = copy.deepcopy(dict(search)), copy.deepcopy(dict(promotion))
+    explicit_key = plan.target.get("model", {}).get("api_key_env")
+    for envelope in (search, promotion):
+        refs = envelope.setdefault("credential_env", {})
+        if explicit_key is not None and "api_key" in refs and refs["api_key"] != explicit_key:
+            raise UnifiedSpecificationError("Target and envelope credential references conflict")
+        refs.setdefault("api_key", explicit_key or "OPENAI_API_KEY")
+    for name, envelope in (("search", search), ("promotion", promotion)):
+        samples = plan.measurement.get(name + "_samples", 1)
+        configured = envelope["configuration"].get("num_samples")
+        if configured is not None and configured != samples:
+            raise UnifiedSpecificationError(
+                f"measurement.{name}_samples conflicts with envelope num_samples"
+            )
+        envelope["configuration"]["num_samples"] = samples
+    options = copy.deepcopy(plan.optimizer)
+    for key, settings in plan.internal_models.items():
+        if key not in ({"proposer"} if plan.method == "meta_harness" else {"reflection"}):
+            raise UnifiedSpecificationError(f"{plan.method} does not consume internal_models.{key}")
+        if key in options:
+            raise UnifiedSpecificationError(f"internal_models.{key} duplicates optimizer.{key}")
+        options[key] = dict(settings) if key == "proposer" else _reflection(settings)
+        if key == "proposer" and "base_url" in options[key]:
+            from alphahebe.experiments.runner import _public_endpoint
+
+            options[key]["base_url"] = _public_endpoint(
+                options[key]["base_url"], "proposer.base_url"
+            )
+    iterations_key = (
+        "iterations"
+        if plan.method == "meta_harness"
+        else "rounds"
+        if plan.method == "aflow"
+        else "steps"
+    )
+    requested_search = plan.declared.get("search", {})
+    if "iterations" in requested_search and iterations_key in options:
+        raise UnifiedSpecificationError(f"search.iterations duplicates optimizer.{iterations_key}")
+    options.setdefault(iterations_key, plan.search.get("iterations", 1))
+    if plan.method in {"textgrad", "skillopt"}:
+        if "batch_size" in requested_search and "batch_size" in options:
+            raise UnifiedSpecificationError("search.batch_size duplicates optimizer.batch_size")
+        options.setdefault("batch_size", plan.search.get("batch_size", 1))
+    elif plan.search.get("batch_size", 1) != 1:
+        raise UnifiedSpecificationError(
+            "This route uses a complete envelope, not search.batch_size"
+        )
+    if plan.method in {"gepa", "textgrad", "skillopt"}:
+        options["budget"] = asdict(_budget(plan))
+        if "output_tokens" in plan.budgets.as_dict() or "max_tokens" in plan.optimizer.get(
+            "budget", {}
+        ):
+            cap = options["budget"]["max_tokens"]
+            agent["config"]["max_tokens"] = min(agent["config"].get("max_tokens", cap), cap)
+        if "reflection" in options:
+            cap = options["budget"]["max_tokens"]
+            options["reflection"]["max_tokens"] = min(
+                options["reflection"].get("max_tokens", cap), cap
+            )
+    elif plan.budgets.as_dict():
+        raise UnifiedSpecificationError(
+            "Use method-owned limits; outer budget counters are unsupported for this route"
+        )
+    unknown = set(options) - OPTIMIZER_OPTION_FIELDS[plan.method]
+    if unknown:
+        raise UnifiedSpecificationError(f"Unknown {plan.method} options: {sorted(unknown)}")
+    if plan.method == "meta_harness":
+        source = artifact["source"]
+        material = {
+            "kind": "source",
+            "agent": agent,
+            "workspace": source["workspace"],
+            "entrypoint": source["entrypoint"],
+            "revision": _source_revision(Path(source["workspace"]), source["entrypoint"]),
+        }
+    else:
+        material = {"kind": "configuration", "agent": agent}
+    config = {
+        "method": plan.method,
+        "artifact": material,
+        "search": search,
+        "promotion": promotion,
+        "optimizer": options,
+        "max_trials": plan.search["max_trials"],
+        "run_id": plan.output.get("run_id") or plan.method,
+    }
+    _envelopes(config)
+    if plan.method == "aflow":
+        _aflow_policy(options.get("mutable_paths"))
+        if not options.get("root"):
+            raise UnifiedSpecificationError("AFlow requires its pinned upstream root")
+    if plan.method in {"textgrad", "skillopt"}:
+        from alphahebe.integrations.diana.prompt_workflow import validate_options
+
+        validate_options(plan.method, options)
+        cfg = search["configuration"]
+        inventory = cfg["benchmark_config"].get(
+            "problem_ids" if cfg["benchmark_name"] == "ale_bench" else "problems", []
+        )
+        if len(inventory) != 1 or cfg["num_samples"] != 1:
+            raise UnifiedSpecificationError(
+                "Prompt bridge requires one frozen search problem and one sample"
+            )
+    return config
+
+
+def prepare_plan(plan, output=None):
+    """Resolve the actual consumer contract without launching external work."""
+    if plan.legacy is not None:
+        return "legacy", build_legacy_spec(plan)
+    if plan.measurement.get("repeats", 1) != 1:
+        raise UnifiedSpecificationError(
+            "Whole-run repeats require separate frozen output directories"
+        )
+    for name in ("concurrency", "timeout_seconds", "retention"):
+        if name in plan.measurement:
+            raise UnifiedSpecificationError(f"Set {name} at its evaluation envelope owner")
+    if set(plan.search) - {"iterations", "batch_size", "max_trials"}:
+        raise UnifiedSpecificationError(
+            "Unsupported search settings; use the selected native optimizer namespace"
+        )
+    if set(plan.output) - {"run_id"}:
+        raise UnifiedSpecificationError(
+            "Output location is owned by --output; retention is not implemented"
+        )
+    if plan.resume.get("identity") is not None:
+        raise UnifiedSpecificationError(
+            "Resume identity is derived from the complete resolved plan"
+        )
+    if plan.pipeline and plan.method != "agent_driven":
+        raise UnifiedSpecificationError("pipeline settings apply only to agent_driven")
+    if plan.method in OPTIMIZATION_METHODS:
+        if plan.training:
+            raise UnifiedSpecificationError("Harness optimization cannot consume training settings")
+        if plan.method == "meta_harness" and plan.target["harness"] == "opencode":
+            raise UnifiedSpecificationError("OpenCode source edits are unsupported")
+        return "native", _native_composition(plan)
+    if plan.method == "agent_driven":
+        from alphahebe.workflows.fixed.config import parse_pipeline_config
+
+        if not plan.pipeline:
+            raise UnifiedSpecificationError(
+                "agent_driven requires the existing pipeline configuration"
+            )
+        # The existing parser owns every runtime, mutation and campaign control.
+        duplicate = set(plan.declared) & {
+            "target",
+            "artifact",
+            "budgets",
+            "internal_models",
+            "training",
+            "measurement",
+            "search",
+            "resume",
+            "output",
+        }
+        if duplicate:
+            raise UnifiedSpecificationError(
+                f"Agent mode controls belong to pipeline, not {sorted(duplicate)}"
+            )
+        return "agent", parse_pipeline_config(plan.pipeline, base_dir=Path(plan.base_dir))
+    if plan.method not in OPTIMIZATION_METHODS and plan.method != "agent_driven":
+        if plan.optimizer or plan.declared.get("search"):
+            raise UnifiedSpecificationError("This route does not consume optimizer/search controls")
+        if any(
+            key in plan.declared.get("measurement", {})
+            for key in ("search", "promotion", "search_samples")
+        ):
+            raise UnifiedSpecificationError(
+                "Use measurement.benchmark for this baseline/training route"
+            )
+        if (
+            set(plan.artifact) - {"kind", "prompt", "constraints", "immutable"}
+            or plan.artifact.get("constraints")
+            or plan.artifact.get("immutable")
+        ):
+            raise UnifiedSpecificationError("Unsupported baseline/training artifact controls")
+    if plan.budgets.as_dict() or plan.internal_models:
+        raise UnifiedSpecificationError(
+            "This route uses its existing training/solver limits, not native optimizer budgets"
+        )
+    if plan.method == "dpo":
+        if plan.declared.get("measurement") or plan.artifact.get("prompt"):
+            raise UnifiedSpecificationError("Offline DPO has no automatic evaluator/prompt path")
+        declared_target = plan.declared.get("target", {})
+        if set(declared_target) - {"model"} or set(declared_target.get("model", {})) - {
+            "checkpoint_path"
+        }:
+            raise UnifiedSpecificationError("Offline DPO target only accepts model.checkpoint_path")
+        from alphahebe.experiments.offline import dpo_configuration
+
+        return "dpo", dpo_configuration(plan, output or "DPO_OUTPUT")
+    from alphahebe.experiments.config import load_spec
+
+    raw = _legacy_from_unified(plan)
+    supplied_samples = plan.declared.get("measurement", {}).get("promotion_samples")
+    if supplied_samples is not None:
+        if "num_samples" in raw["benchmark"]:
+            raise UnifiedSpecificationError("promotion_samples duplicates benchmark.num_samples")
+        raw["benchmark"]["num_samples"] = supplied_samples
+    return "legacy", load_spec(raw)
+
+
+def effective_plan(route, config):
+    """Serialize the exact consumer contract without credentials or runtime objects."""
+    if route == "legacy":
+        value = config.resolved()
+    elif route == "agent":
+        value = config.identity
+    elif route == "dpo":
+        from omegaconf import OmegaConf
+
+        value = OmegaConf.to_container(config, resolve=True)
+    else:
+        value = config
+    return {"route": route, "configuration": value}
+
+
+def run_plan(plan, output, *, context=None, resume=False):
+    if context:
+        raise UnifiedSpecificationError("Runtime callback injection is not a public baseline route")
+    if plan.resume.get("enabled") and not resume:
+        raise UnifiedSpecificationError("resume.enabled requires --resume; no work was started")
+    root = Path(output).resolve()
+    route, config = prepare_plan(plan, root)
+    if plan.legacy is not None:
+        # Preserve historical output layout and the existing native resume owner.
+        from alphahebe.experiments.runner import run_baseline
+
+        if (root / "resolved-plan.json").exists():
+            write_plan(plan, root)
+        result = run_baseline(config, root, resume=resume)
+        write_plan(plan, root)
+        return result
+    if resume and (route != "native" or plan.method not in {"gepa", "meta_harness", "aflow"}):
+        raise UnifiedSpecificationError("This route does not support resume; no work was started")
+    root = Path(output).resolve()
+    if resume and not (root / "resolved-plan.json").is_file():
+        raise FileNotFoundError("Resume requires the original resolved plan")
+    if route == "dpo":
+        from alphahebe.experiments.offline import validate_dpo_launch
+
+        validate_dpo_launch(config)
+    write_plan(plan, root)
+    write_json(root / "execution-plan.json", effective_plan(route, config))
+    if route == "dpo":
+        from alphahebe.experiments.offline import run_dpo
+
+        result = run_dpo(config)
+    elif route == "native":
+        from alphahebe.integrations.diana.optimize import run
+
+        result = run(config, root / "native", resume=resume)
+    elif route == "agent":
+        from alphahebe.workflows.fixed.runtime import run_pipeline
+
+        result = run_pipeline(config)
+    else:
+        from alphahebe.experiments.runner import run_baseline
+
+        result = run_baseline(config, root / "legacy", resume=resume)
+    report = {
+        "schema": "alphahebe.unified-experiment-report.v1",
+        "plan_digest": plan.identity,
+        "method": plan.method,
+        "result": result,
+    }
+    write_json(root / "experiment.json", report)
+    return report

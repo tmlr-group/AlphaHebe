@@ -1,0 +1,14 @@
+schema: alphahebe.baseline-unified.v1
+method: dpo
+mode: training
+artifact:
+  kind: model
+training:
+  backend: verl
+  checkpoint: /absolute/policy/checkpoint
+  preference_data: /absolute/preferences.parquet
+  reference_cache: /absolute/preferences-with-reference.parquet
+  reference_model: /absolute/reference/checkpoint
+  total_steps: 2
+  micro_batch_size: 1
+  beta: 0.1

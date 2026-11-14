@@ -1,0 +1,100 @@
+- key: target.model
+  default: null
+  consumer: runner._agent_material / model worker
+  applies_to: all native targets
+- key: target.config
+  default: {}
+  consumer: Diana target harness parser
+  applies_to: solver controls, fixed across comparisons
+- key: artifact.prompt
+  default: null
+  consumer: ConfigurationArtifactAdapter
+  applies_to: GEPA/TextGrad/SkillOpt prompt slot
+- key: artifact.source
+  default: null
+  consumer: SourceMutationPolicy
+  applies_to: Meta-Harness single replace_file entrypoint
+- key: optimizer.mutable_paths
+  default: null
+  consumer: optimize._aflow_policy
+  applies_to: AFlow bounded configuration
+- key: optimizer
+  default: {}
+  consumer: native optimizer constructor
+  applies_to: selected native algorithm only
+- key: internal_models.reflection
+  default: null
+  consumer: OpenAIMessageLLM
+  applies_to: GEPA/TextGrad/SkillOpt/AFlow
+- key: internal_models.proposer
+  default: null
+  consumer: native source proposer
+  applies_to: Meta-Harness
+- key: search.iterations
+  default: 1
+  consumer: steps/iterations/rounds of selected method
+  applies_to: native search
+- key: search.max_trials
+  default: 1
+  consumer: TrialBudget
+  applies_to: complete public search envelopes
+- key: search.batch_size
+  default: 1
+  consumer: TextGrad/SkillOpt minibatch
+  applies_to: prompt methods only
+- key: measurement.search_samples
+  default: 1
+  consumer: EvaluationEnvelope.num_samples
+  applies_to: search
+- key: measurement.promotion_samples
+  default: 1
+  consumer: EvaluationEnvelope.num_samples
+  applies_to: independent promotion
+- key: measurement.search
+  default: null
+  consumer: DianaExecutor
+  applies_to: public search authority
+- key: measurement.promotion
+  default: null
+  consumer: DianaExecutor
+  applies_to: protected controller authority
+- key: budgets.solver_calls
+  default: 200
+  consumer: ComputeBudget.task_calls
+  applies_to: method sampler invocations
+- key: budgets.target_measurements
+  default: 400
+  consumer: ComputeBudget.verify_calls
+  applies_to: method verifier calls
+- key: budgets.reflection_calls
+  default: 40
+  consumer: ComputeBudget.reflection_calls
+  applies_to: internal reflection
+- key: budgets.output_tokens
+  default: 2048
+  consumer: ComputeBudget.max_tokens
+  applies_to: method completion token cap
+- key: budgets.wall_seconds
+  default: 1800
+  consumer: ComputeBudget.wall_time_s
+  applies_to: method deadline, not outer campaign
+- key: training
+  default: null
+  consumer: existing TrainingSpec / offline DPO recipe
+  applies_to: method-specific supported controls
+- key: training.preference_data
+  default: null
+  consumer: DPO row identity preflight
+  applies_to: offline DPO
+- key: training.reference_cache
+  default: null
+  consumer: PairedPreferenceDataset
+  applies_to: cached parquet with refmeta sidecar
+- key: pipeline
+  default: null
+  consumer: parse_pipeline_config / run_pipeline
+  applies_to: agent_driven canonical controls
+- key: resume
+  default: false
+  consumer: exact plan identity and native journals
+  applies_to: GEPA/Meta-Harness/AFlow only
