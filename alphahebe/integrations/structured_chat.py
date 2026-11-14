@@ -116,20 +116,19 @@ def check_proposal_source(
 
 
 class StructuredChatCodeProposer:
-    def __init__(
-        self,
+    @staticmethod
+    def validate_options(
         *,
-        workspace: str | Path,
-        model: str,
-        base_url: str,
-        api_key_env: str = "OPENAI_API_KEY",
-        max_tokens: int = 8192,
-        request_timeout_s: float = 300,
-        timeout_seconds: float = 300,
-        enable_thinking: bool | None = None,
-        reasoning_effort: str | None = None,
-        client=None,
+        model,
+        base_url,
+        api_key_env="OPENAI_API_KEY",
+        max_tokens=8192,
+        request_timeout_s=300,
+        timeout_seconds=300,
+        enable_thinking=None,
+        reasoning_effort=None,
     ):
+        """Validate the complete transport binding without Node or model effects."""
         url = urlsplit(base_url)
         if (
             url.scheme not in {"http", "https"}
@@ -146,12 +145,6 @@ class StructuredChatCodeProposer:
             or timeout_seconds <= 0
         ):
             raise ValueError("Proposer timeout must be positive and finite")
-        node = shutil.which("node")
-        if not node:
-            raise RuntimeError("Structured proposer source checks require node")
-        self.node = Path(node).resolve()
-        self.workspace = Path(workspace).resolve()
-        self.timeout = timeout_seconds
         if not isinstance(model, str) or not model.strip():
             raise ValueError("Proposer model is required")
         if not isinstance(api_key_env, str) or not api_key_env.isidentifier():
@@ -164,16 +157,46 @@ class StructuredChatCodeProposer:
             or request_timeout_s <= 0
         ):
             raise ValueError("Proposer request timeout must be positive and finite")
-        self.model, self.max_tokens = model, max_tokens
-        self.request_timeout = request_timeout_s
         if enable_thinking is not None and type(enable_thinking) is not bool:
             raise ValueError("Proposer enable_thinking must be a boolean when supplied")
-        self.enable_thinking = enable_thinking
         if reasoning_effort is not None and (
             not isinstance(reasoning_effort, str) or not reasoning_effort.strip()
         ):
             raise ValueError("Proposer reasoning_effort must be a nonempty string")
-        self.reasoning_effort = reasoning_effort
+
+    def __init__(
+        self,
+        *,
+        workspace: str | Path,
+        model: str,
+        base_url: str,
+        api_key_env: str = "OPENAI_API_KEY",
+        max_tokens: int = 8192,
+        request_timeout_s: float = 300,
+        timeout_seconds: float = 300,
+        enable_thinking: bool | None = None,
+        reasoning_effort: str | None = None,
+        client=None,
+    ):
+        self.validate_options(
+            model=model,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            max_tokens=max_tokens,
+            request_timeout_s=request_timeout_s,
+            timeout_seconds=timeout_seconds,
+            enable_thinking=enable_thinking,
+            reasoning_effort=reasoning_effort,
+        )
+        node = shutil.which("node")
+        if not node:
+            raise RuntimeError("Structured proposer source checks require node")
+        self.node = Path(node).resolve()
+        self.workspace = Path(workspace).resolve()
+        self.timeout = timeout_seconds
+        self.model, self.max_tokens = model, max_tokens
+        self.request_timeout = request_timeout_s
+        self.enable_thinking, self.reasoning_effort = enable_thinking, reasoning_effort
         self.base_url, self.api_key_env = base_url, api_key_env
         self._client = client
         self.identity = {
@@ -203,6 +226,12 @@ class StructuredChatCodeProposer:
             raise ValueError("Candidate syntax check failed; see private checks.json") from exc
 
     def propose(self, request: ProposalRequest) -> CodeProposal:
+        return self.propose_with_timeout(request, timeout_s=self.timeout)
+
+    def propose_with_timeout(self, request: ProposalRequest, *, timeout_s) -> CodeProposal:
+        from alphahebe._internal.deadline import Deadline
+
+        deadline = Deadline(min(self.timeout, Deadline(timeout_s).kwargs()["timeout_s"])).expires
         session = self.workspace / f"iteration-{request.iteration:06d}"
         session.mkdir(parents=True, exist_ok=False, mode=0o700)
         write_json(session / "request.json", asdict(request))
@@ -210,7 +239,6 @@ class StructuredChatCodeProposer:
             {"role": "system", "content": _INSTRUCTIONS},
             {"role": "user", "content": json.dumps(asdict(request), ensure_ascii=False)},
         ]
-        deadline = time.monotonic() + self.timeout
         attempts = []
         client = self._client
         if client is None:

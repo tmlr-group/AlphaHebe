@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -115,6 +116,8 @@ class UnifiedPlan:
     base_dir: str = "."
     declared: dict[str, Any] = field(default_factory=dict)
     pipeline: dict[str, Any] = field(default_factory=dict)
+    campaign: dict[str, Any] = field(default_factory=dict)
+    run_budget: dict[str, Any] = field(default_factory=dict)
     legacy: dict[str, Any] | None = None
     capabilities: tuple[MethodCapability, ...] = field(default_factory=tuple)
 
@@ -137,6 +140,10 @@ class UnifiedPlan:
             "capabilities": [item.as_dict() for item in self.capabilities],
             "pipeline": self.pipeline,
         }
+        if self.run_budget:
+            value["run_budget"] = self.run_budget
+        if self.campaign:
+            value["campaign"] = self.campaign
         if self.legacy is not None:
             value["legacy"] = self.legacy
         return value
@@ -250,7 +257,7 @@ def _resolve_relative_paths(
     def resolve(mapping: dict[str, Any], key: str) -> None:
         path = mapping.get(key)
         if isinstance(path, str) and path and not Path(path).is_absolute():
-            mapping[key] = str((root / path).resolve())
+            mapping[key] = os.path.abspath(root / Path(path).expanduser())
 
     for section, keys in (
         (
@@ -323,6 +330,21 @@ def _resolve_relative_paths(
             cfg = envelope.get("configuration", {}).get("benchmark_config", {})
             if isinstance(cfg, dict):
                 resolve(cfg, "repository_path")
+    for section in (value.get("optimizer", {}), value.get("internal_models", {})):
+        if not isinstance(section, dict):
+            continue
+        proposer = section.get("proposer", {})
+        if isinstance(proposer, dict):
+            resolve(proposer, "auth_file")
+            runtime = proposer.get("runtime", {})
+            if isinstance(runtime, dict):
+                for key in ("sdk_path", "codex_auth_file"):
+                    resolve(runtime, key)
+                if "/" in str(runtime.get("node", "")):
+                    resolve(runtime, "node")
+        diagnosis = section.get("diagnosis", {})
+        if isinstance(diagnosis, dict):
+            resolve(diagnosis, "taxonomy_path")
     return value
 
 
@@ -501,6 +523,7 @@ def compile_config(
     allowed_top = {
         "schema",
         "pipeline",
+        "campaign",
         "method",
         "mode",
         "target",
@@ -513,6 +536,7 @@ def compile_config(
         "resume",
         "output",
         "budgets",
+        "run_budget",
         "algorithm",
         "harness",
         "model",
@@ -577,6 +601,7 @@ def compile_config(
             "endpoint",
             "config",
             "image",
+            "image_env",
             "source",
             "search_envelope",
             "promotion_envelope",
@@ -718,6 +743,11 @@ def compile_config(
     output = _copy_mapping(merged.get("output"), "output")
     _reject_unknown(output, {"run_id", "root", "retention"}, "output")
     budgets = _validate_budget(_copy_mapping(merged.get("budgets"), "budgets"))
+    run_budget = _copy_mapping(merged.get("run_budget"), "run_budget")
+    if run_budget:
+        from alphahebe.runs.budget import RunBudget
+
+        run_budget = RunBudget.from_config(run_budget).as_dict()
     if merged.get("pipeline"):
         from alphahebe.workflows.fixed.config import parse_pipeline_config
 
@@ -770,7 +800,7 @@ def compile_config(
     if (
         legacy is None
         and method in {"gepa", "aflow", "textgrad", "skillopt"}
-        and not internal_models.get("reflection")
+        and not (internal_models.get("reflection") or optimizer.get("reflection"))
     ):
         raise UnifiedSpecificationError(f"{method} requires internal_models.reflection")
     if method == "meta_harness" and not (
@@ -782,6 +812,16 @@ def compile_config(
     for key in ("search_samples", "promotion_samples", "repeats"):
         if key in measurement:
             measurement[key] = _positive(measurement[key], f"measurement.{key}")
+    if "concurrency" in measurement:
+        measurement["concurrency"] = _positive(
+            measurement["concurrency"], "measurement.concurrency"
+        )
+    if "timeout_seconds" in measurement:
+        value = measurement["timeout_seconds"]
+        if value is not None:
+            measurement["timeout_seconds"] = _optional_positive(
+                value, "measurement.timeout_seconds", float_value=True
+            )
     for key in ("iterations", "max_trials", "batch_size"):
         if key in search:
             search[key] = _positive(search[key], f"search.{key}")
@@ -810,6 +850,8 @@ def compile_config(
         declared=declared,
         base_dir=str(Path(base_dir or ".").resolve()),
         pipeline=_copy_mapping(merged.get("pipeline"), "pipeline"),
+        campaign=_copy_mapping(merged.get("campaign"), "campaign"),
+        run_budget=run_budget,
         legacy=legacy,
         capabilities=capabilities,
     )
@@ -901,7 +943,12 @@ def option_ledger() -> list[dict[str, Any]]:
         ("budgets.solver_calls", 200, "ComputeBudget.task_calls", "method sampler invocations"),
         ("budgets.target_measurements", 400, "ComputeBudget.verify_calls", "method verifier calls"),
         ("budgets.reflection_calls", 40, "ComputeBudget.reflection_calls", "internal reflection"),
-        ("budgets.output_tokens", 2048, "ComputeBudget.max_tokens", "method completion token cap"),
+        (
+            "budgets.output_tokens",
+            None,
+            "dispatch explicit shared completion ceiling",
+            "explicit upper cap; omitted preserves solver/reflection settings",
+        ),
         (
             "budgets.wall_seconds",
             1800,
@@ -934,6 +981,194 @@ def option_ledger() -> list[dict[str, Any]]:
             "GEPA/Meta-Harness/AFlow only",
         ),
     ]
+    from dataclasses import MISSING, fields
+    from inspect import Parameter, signature
+
+    from alphahebe.experiments.config import BenchmarkSpec, ModelSpec, TrainingSpec
+    from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
+    from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.pi import PiOptimizerConfig
+
+    rows.extend(
+        [
+            ("target.harness", "pi", "load_target", "native target selection"),
+            ("target.runtime", "diana", "runner._agent_material", "native process/container owner"),
+            ("target.image_env", None, "runner._image_id", "container image binding"),
+            (
+                "measurement.concurrency",
+                1,
+                "Diana ExperimentConfig.max_concurrent",
+                "target samples",
+            ),
+            (
+                "measurement.timeout_seconds",
+                "owner default",
+                "EvaluationEnvelope.timeout_seconds",
+                "complete evaluation envelope; null disables only this timeout",
+            ),
+            (
+                "campaign",
+                None,
+                "parse_campaign_config / run_campaign",
+                "existing numeric campaign; exclusive with pipeline",
+            ),
+            (
+                "campaign.max_turns",
+                1,
+                "ImproverCampaign",
+                "numeric entry supports one decision session",
+            ),
+            (
+                "campaign.budget",
+                None,
+                "ImprovementBudget / ImproverToolBackend",
+                "persistent campaign calls/jobs/measurements/training/deadline",
+            ),
+            (
+                "run_budget",
+                {},
+                "RunBudget / RunBudgetLedger",
+                "native experiment, independent of method budget",
+            ),
+        ]
+    )
+    for prefix, owner, scope, cls in (
+        (
+            "target.model",
+            "load_target / runner._agent_material",
+            "baseline and native targets",
+            ModelSpec,
+        ),
+        (
+            "measurement.benchmark",
+            "load_spec / runner._envelope_kwargs",
+            "canonical benchmark route",
+            BenchmarkSpec,
+        ),
+        (
+            "training",
+            "TrainingSpec / ModelTrainingRequest / VerlTrainingBackend",
+            "SFT/GRPO/CoDaPO",
+            TrainingSpec,
+        ),
+        (
+            "pipeline.models.optimizer",
+            "PiOptimizerConfig / PiOptimizerSession",
+            "Pi fixed pipeline",
+            PiOptimizerConfig,
+        ),
+        (
+            "internal_models.proposer.runtime",
+            "PiOptimizerConfig / PiCodeProposer",
+            "Meta-Harness Pi proposer",
+            PiOptimizerConfig,
+        ),
+        (
+            "pipeline.models.optimizer",
+            "ChatOptimizerConfig / ChatOptimizerSession",
+            "bounded-chat fixed pipeline",
+            ChatOptimizerConfig,
+        ),
+        (
+            "campaign.decision",
+            "PiOptimizerConfig / PiSdkRuntime",
+            "numeric Pi campaign decision",
+            PiOptimizerConfig,
+        ),
+        (
+            "campaign.optimizer",
+            "PiOptimizerConfig / NumericImprovementJobs",
+            "numeric Pi job optimizer",
+            PiOptimizerConfig,
+        ),
+    ):
+        for item in fields(cls):
+            default = (
+                item.default if item.default is not MISSING else "owner required/default factory"
+            )
+            rows.append((f"{prefix}.{item.name}", default, owner, scope))
+    for name, parameter in signature(OpenAIMessageLLM).parameters.items():
+        if name == "client":
+            continue
+        default = parameter.default if parameter.default is not Parameter.empty else "required"
+        rows.append(
+            (
+                f"internal_models.reflection.{name}",
+                default,
+                "OpenAIMessageLLM",
+                "native reflection; optimizer.reflection is an exclusive alternative",
+            )
+        )
+    for name, default in {
+        "background": None,
+        "cache_evaluation": False,
+        "candidate_selection_strategy": "pareto",
+        "objective": "native GEPA objective",
+        "reflection_minibatch_size": 1,
+        "reflection_strategy": "standard",
+        "evaluation.parallel": False,
+        "evaluation.max_workers": 1,
+        "combee.duplication_factor": 2,
+        "combee.batch_reflection": True,
+        "combee.require_concurrent_transport": False,
+        "combee.map_prompt_template": None,
+        "combee.aggregation_prompt_template": None,
+        "combee.retry.cache_completed_calls": True,
+        "combee.retry.restore_rng_on_failure": True,
+        "combee.batch_controller": None,
+    }.items():
+        rows.append(
+            (
+                f"optimizer.engine.{name}",
+                default,
+                "gepa.engine.validate_options / optimize_text",
+                "GEPA workflow; parallel evaluation and external checkpoints excluded",
+            )
+        )
+    for name, default in {
+        "role_description": "native TextGrad prompt role",
+        "strategy_skill": None,
+    }.items():
+        rows.append(
+            (
+                f"optimizer.engine.{name}",
+                default,
+                "textgrad.optimize_text",
+                "TextGrad; installed dependency-feedback binding",
+            )
+        )
+    for name in (
+        "search_measurements",
+        "promotion_measurements",
+        "reflection_calls",
+        "proposer_calls",
+        "diagnostics",
+        "wall_seconds",
+    ):
+        rows.append(
+            (
+                f"run_budget.{name}",
+                None,
+                "RunBudgetLedger",
+                "null means unlimited outer capacity; method limits remain active",
+            )
+        )
+    for name in (
+        "improver_calls",
+        "diagnostics",
+        "optimizer_calls",
+        "target_measurements",
+        "training_steps",
+        "wall_seconds",
+    ):
+        rows.append(
+            (
+                f"campaign.budget.{name}",
+                "ImprovementBudget default",
+                "CampaignLedger",
+                "numeric capability forbids training; caller budget and deadline persist",
+            )
+        )
     return [
         dict(key=key, default=default, consumer=owner, applies_to=scope)
         for key, default, owner, scope in rows

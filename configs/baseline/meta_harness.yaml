@@ -38,3 +38,10 @@ measurement:
       private_num_seeds: 1
 optimizer:
   objective: Improve the single public problem without changing protected evaluation.
+
+# Outer target-attempt capacity includes independent promotion and provider retries.
+run_budget:
+  search_measurements: 16
+  promotion_measurements: 2
+  proposer_calls: 2
+  wall_seconds: 300

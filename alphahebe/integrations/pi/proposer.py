@@ -36,10 +36,10 @@ may compact old context; original documents remain available through read_histor
 
 
 class PiCodeProposer:
-    def __init__(self, *, workspace, runtime: dict, delivery_retries: int = 1):
-        self.workspace = Path(workspace).resolve()
-        self.session = PiOptimizerSession(PiOptimizerConfig(**runtime))
-        config = self.session.config
+    @staticmethod
+    def validate_options(*, runtime, delivery_retries=1):
+        """Validate Pi-specific delivery policy before SDK preflight or target effects."""
+        config = PiOptimizerConfig(**runtime)
         if (
             config.max_model_calls is None
             or config.max_model_calls > 20
@@ -50,7 +50,6 @@ class PiCodeProposer:
                 "Pi proposer requires max_model_calls <=20 and "
                 "0 <= delivery_retries < max_model_calls"
             )
-        self.delivery_retries = delivery_retries
         if (
             not config.auto_compaction
             or config.max_model_calls is None
@@ -71,6 +70,13 @@ class PiCodeProposer:
             and config.compaction_reserve_tokens < (config.max_tokens or 16384)
         ):
             raise ValueError("Pi proposer compaction reserve must cover its output cap")
+        return config
+
+    def __init__(self, *, workspace, runtime: dict, delivery_retries: int = 1):
+        config = self.validate_options(runtime=runtime, delivery_retries=delivery_retries)
+        self.workspace = Path(workspace).resolve()
+        self.session = PiOptimizerSession(config)
+        self.delivery_retries = delivery_retries
         self.session.preflight()
         self.node = Path(self.session._node_path()).resolve()
         self.identity = {
@@ -86,11 +92,21 @@ class PiCodeProposer:
         }
 
     def propose(self, request):
+        return self._propose(request)
+
+    def propose_with_timeout(self, request, *, timeout_s):
+        from alphahebe._internal.deadline import Deadline
+
+        return self._propose(request, outer_deadline=Deadline(timeout_s).expires)
+
+    def _propose(self, request, *, outer_deadline=None):
         deadline = (
             None
             if self.session.config.timeout_seconds is None
             else time.monotonic() + self.session.config.timeout_seconds
         )
+        if outer_deadline is not None:
+            deadline = min(deadline, outer_deadline) if deadline is not None else outer_deadline
         root = self.workspace / f"iteration-{request.iteration:06d}"
         root.mkdir(parents=True, mode=0o700, exist_ok=False)
         write_json(root / "request.json", asdict(request))

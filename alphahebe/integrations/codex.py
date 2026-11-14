@@ -110,6 +110,69 @@ def _force_loopback_direct(environment: dict[str, str]) -> None:
 
 
 class CodexProposer:
+    @staticmethod
+    def validate_options(
+        *,
+        model,
+        base_url=None,
+        api_key_env=None,
+        auth_file=None,
+        proxy_env=None,
+        timeout_seconds=300,
+        reasoning_effort="medium",
+        max_attempts=3,
+        attempt_timeout_seconds=None,
+    ):
+        """Validate configuration before inspecting credentials or starting executables."""
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("Proposer model is required")
+        if proxy_env is not None and (
+            not isinstance(proxy_env, str) or not proxy_env.isidentifier()
+        ):
+            raise ValueError("Explicit proxy environment variable must be an identifier")
+        if auth_file is not None:
+            if not isinstance(auth_file, (str, Path)) or not str(auth_file).strip():
+                raise ValueError("auth_file must name a credential file")
+            if base_url is not None or api_key_env is not None:
+                raise ValueError("Choose auth_file or explicit endpoint/key environment")
+        else:
+            if not isinstance(api_key_env, str) or not api_key_env.isidentifier() or not base_url:
+                raise ValueError("Endpoint and credential environment name are required")
+            parsed = urlsplit(base_url)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+            ):
+                raise ValueError("Proposer endpoint must be HTTP(S) without embedded credentials")
+            if parsed.query or parsed.fragment:
+                raise ValueError("Proposer endpoint must not contain query parameters or fragments")
+        if (
+            type(timeout_seconds) not in (int, float)
+            or not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0
+        ):
+            raise ValueError("Proposer timeout must be positive and finite")
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in {
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        }:
+            raise ValueError("Unsupported reasoning effort")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            raise ValueError("Proposer max_attempts must be a positive integer")
+        if attempt_timeout_seconds is not None and (
+            isinstance(attempt_timeout_seconds, bool)
+            or not isinstance(attempt_timeout_seconds, int | float)
+            or not math.isfinite(attempt_timeout_seconds)
+            or attempt_timeout_seconds <= 0
+        ):
+            raise ValueError("Proposer attempt_timeout_seconds must be positive and finite")
+
     def __init__(
         self,
         *,
@@ -124,41 +187,27 @@ class CodexProposer:
         max_attempts: int = 3,
         attempt_timeout_seconds: float | None = None,
     ):
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("Proposer model is required")
+        self.validate_options(
+            model=model,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            auth_file=auth_file,
+            proxy_env=proxy_env,
+            timeout_seconds=timeout_seconds,
+            reasoning_effort=reasoning_effort,
+            max_attempts=max_attempts,
+            attempt_timeout_seconds=attempt_timeout_seconds,
+        )
         self.auth_file = Path(auth_file).expanduser().resolve() if auth_file else None
-        if proxy_env and (not proxy_env.isidentifier() or not os.environ.get(proxy_env)):
+        if proxy_env and not os.environ.get(proxy_env):
             raise ValueError("Explicit proxy environment variable is unavailable")
         self.proxy_env = proxy_env
         if self.auth_file:
-            if base_url is not None or api_key_env is not None:
-                raise ValueError("Choose auth_file or explicit endpoint/key environment")
             auth = json.loads(self.auth_file.read_text())
             if auth.get("auth_mode") != "chatgpt" or not (auth.get("tokens") or {}).get(
                 "access_token"
             ):
                 raise ValueError("auth_file must contain an existing Codex ChatGPT login")
-        else:
-            if not isinstance(api_key_env, str) or not api_key_env.isidentifier() or not base_url:
-                raise ValueError("Endpoint and credential environment name are required")
-            parsed = urlsplit(base_url)
-            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username:
-                raise ValueError("Proposer endpoint must be HTTP(S) without embedded credentials")
-            if parsed.query or parsed.fragment:
-                raise ValueError("Proposer endpoint must not contain query parameters or fragments")
-        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
-            raise ValueError("Proposer timeout must be positive and finite")
-        if reasoning_effort not in {"minimal", "low", "medium", "high", "xhigh", "max"}:
-            raise ValueError("Unsupported reasoning effort")
-        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
-            raise ValueError("Proposer max_attempts must be a positive integer")
-        if attempt_timeout_seconds is not None and (
-            isinstance(attempt_timeout_seconds, bool)
-            or not isinstance(attempt_timeout_seconds, int | float)
-            or not math.isfinite(attempt_timeout_seconds)
-            or attempt_timeout_seconds <= 0
-        ):
-            raise ValueError("Proposer attempt_timeout_seconds must be positive and finite")
         codex, node, bwrap = (shutil.which(name) for name in ("codex", "node", "bwrap"))
         if not all((codex, node, bwrap)):
             raise RuntimeError("Codex proposer requires codex, node and bwrap")
@@ -294,6 +343,12 @@ class CodexProposer:
         return [*command, "-"]
 
     def propose(self, request: ProposalRequest) -> CodeProposal:
+        return self.propose_with_timeout(request, timeout_s=self.timeout)
+
+    def propose_with_timeout(self, request: ProposalRequest, *, timeout_s) -> CodeProposal:
+        from alphahebe._internal.deadline import Deadline
+
+        deadline = Deadline(min(self.timeout, Deadline(timeout_s).kwargs()["timeout_s"])).expires
         session = self.workspace / f"iteration-{request.iteration:06d}"
         session.mkdir(parents=True, exist_ok=False, mode=0o700)
         inputs, output = session / "input", session / "output"
@@ -337,7 +392,7 @@ class CodexProposer:
         proposal = None
         try:
             for attempt in range(1, self.max_attempts + 1):
-                remaining = self.timeout - (time.monotonic() - started)
+                remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Codex proposer exceeded its total timeout")
                 wait_seconds = min(remaining, self.attempt_timeout or remaining)
@@ -407,9 +462,7 @@ class CodexProposer:
                         raise ValueError("Codex proposal has unexpected fields")
                     proposal = candidate
                     break
-                if timed_out and (
-                    attempt == self.max_attempts or time.monotonic() - started >= self.timeout
-                ):
+                if timed_out and (attempt == self.max_attempts or time.monotonic() >= deadline):
                     raise timeout_error
             if proposal is None:
                 raise ValueError(

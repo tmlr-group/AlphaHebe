@@ -205,6 +205,7 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
         "benchmark_config": _benchmark_config(spec, authority),
         "scorer_config": _scorer_config(spec, authority),
         "num_samples": benchmark.num_samples,
+        **({"max_concurrent": benchmark.max_concurrent} if benchmark.max_concurrent != 1 else {}),
     }
     kwargs = {
         "configuration": configuration,
