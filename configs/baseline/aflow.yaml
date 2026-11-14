@@ -1,11 +1,41 @@
+# Template: requires a supported runtime and real ALE assets; not Mac acceptance.
 schema: alphahebe.baseline-unified.v1
 method: aflow
 mode: optimization
-target: {harness: pi, runtime: diana, model: {name: Qwen/Qwen3.6-35B-A3B}}
-artifact: {kind: workflow, agent: {name: pi, config: {}}}
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: qwen3.8-27b-fp8
+    api_base: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+  config:
+    pi_executable: /absolute/path/to/pi
+    process_root: /absolute/private/process-root
+    max_tokens: 256
+    timeout: 60
+    system_prompt: Solve the task.
+artifact:
+  kind: workflow
+internal_models:
+  reflection:
+    model: qwen3.8-27b-fp8
+    base_url: http://127.0.0.1:18952/v1
+    max_tokens: 512
+search:
+  iterations: 1
+  max_trials: 8
+measurement:
+  benchmark:
+    name: ale_bench
+    config:
+      problem_ids:
+      - ahc027
+    scorer_config:
+      public_num_seeds: 1
+      private_num_seeds: 1
 optimizer:
-  root: ./aflow-root
-  mutable_paths: [[config, system_prompt]]
-internal_models: {reflection: {name: Qwen/Qwen3.6-35B-A3B}}
-search: {iterations: 1, max_trials: 2}
-measurement: {search_samples: 1, promotion_samples: 3}
+  root: /absolute/pinned/aflow
+  mutable_paths:
+  - - config
+    - system_prompt

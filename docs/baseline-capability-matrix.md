@@ -1,21 +1,20 @@
-# Baseline capability matrix
+# Baseline route inventory
 
-The machine-readable source is [`baseline-capability-matrix.yaml`](baseline-capability-matrix.yaml).
-Every row is classified as `supported`, `experimental`, `unsupported`, or `blocked`.
+This is an engineering capability inventory, not a runtime certification. All new
+routes remain experimental until the real-target checks in #81 pass; #80 owns
+single-problem effect evidence. Linux and NVIDIA tests are excluded on this Mac.
 
-| Method | Artifact | Native owner | Current status |
-| --- | --- | --- | --- |
-| `none` | control arm | `alphahebe.control` | supported |
-| `agent_driven` | authorized agent recipe | `alphahebe.improver` | supported |
-| `gepa` | prompt/configuration | `alphahebe.methods.gepa` | supported |
-| `meta_harness` | pinned source file | `alphahebe.methods.meta_harness` | supported |
-| `textgrad` | prompt | `alphahebe.methods.textgrad` | experimental |
-| `skillopt` | prompt | `alphahebe.methods.skillopt` | experimental |
-| `aflow` | workflow | `alphahebe.methods.aflow` | experimental |
-| `sft` / `grpo` | checkpoint | Apollo trainer | supported |
-| `dpo` | checkpoint + preference data | offline DPO backend | blocked until backend/data/cache are prepared |
+| Method | Mode | Target/artifact | Execution owner | Remaining qualification |
+| --- | --- | --- | --- | --- |
+| none | baseline | Existing Diana harness/config | baseline runner | Target-specific runtime/assets |
+| GEPA | optimization | Pi, DeepSeek, OpenCode / prompt | native GEPA + Diana controller | Real target closure |
+| Meta-Harness | optimization | Pi, DeepSeek / one source entrypoint | native source search | Real target closure; OpenCode source unsupported |
+| TextGrad | optimization | Diana target / one prompt, one search problem | native TextGrad graph + Diana controller | Real target closure; no resume |
+| SkillOpt | optimization | Diana target / one prompt, one search problem | native ReflACT + Diana controller | Real target closure; no resume |
+| AFlow | optimization | Diana configuration / bounded selectors | official AFlow + Diana controller | Trusted upstream source and real closure |
+| agent_driven | agent | Existing pipeline recipe capabilities | existing fixed pipeline | Existing adapter constraints apply |
+| SFT / GRPO / CoDaPO | training | Existing model/data/harness contracts | existing baseline training runner | GPU excluded; existing evidence remains revision-bound |
+| DPO | training | Explicit paired parquet + reference cache | existing verl off-policy entry | #54 runtime/checkpoint acceptance; GPU excluded |
 
-The target harness, endpoint, model identity and artifact scope remain separate
-from the Hebe optimizer agent. TextGrad and SkillOpt require a real target
-harness bridge that supplies task sampling and scoring; the runner does not
-substitute a plain LLM question-answering loop.
+`validate` resolves the actual consumer contract. Unsupported supplied controls fail
+rather than being reported as supported. See [migration and budget units](baseline-migration.md).

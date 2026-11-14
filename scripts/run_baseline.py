@@ -25,9 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from alphahebe.experiments.dispatch import run_plan  # noqa: E402
+from alphahebe.experiments.config import merge_cli, read_yaml  # noqa: E402
+from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan  # noqa: E402
 from alphahebe.experiments.unified import (  # noqa: E402
-    CapabilityBlocked,
     UnifiedSpecificationError,
     compile_config,
     write_plan,
@@ -35,15 +35,7 @@ from alphahebe.experiments.unified import (  # noqa: E402
 
 
 def _load(path: Path) -> dict[str, Any]:
-    try:
-        value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise UnifiedSpecificationError(
-            f"cannot read configuration {path}: {exc}"
-        ) from exc
-    if not isinstance(value, dict):
-        raise UnifiedSpecificationError("configuration must be a YAML mapping")
-    return value
+    return read_yaml(path)
 
 
 def _overrides(values: list[str]) -> dict[str, Any]:
@@ -55,9 +47,7 @@ def _overrides(values: list[str]) -> dict[str, Any]:
         try:
             value = yaml.safe_load(raw)
         except yaml.YAMLError as exc:
-            raise UnifiedSpecificationError(
-                f"invalid --set value {item!r}: {exc}"
-            ) from exc
+            raise UnifiedSpecificationError(f"invalid --set value {item!r}: {exc}") from exc
         result[path] = value
     return result
 
@@ -65,9 +55,15 @@ def _overrides(values: list[str]) -> dict[str, Any]:
 def _compile(args: argparse.Namespace):
     config_path = Path(args.config).resolve()
     raw = _load(config_path)
-    return compile_config(
-        raw, base_dir=config_path.parent, overrides=_overrides(args.set_values)
-    )
+    if "algorithm" in raw:
+        raw = merge_cli(
+            raw, {key: getattr(args, key) for key in ("harness", "model", "algorithm", "benchmark")}
+        )
+    elif any(
+        getattr(args, key) is not None for key in ("harness", "model", "algorithm", "benchmark")
+    ):
+        raise UnifiedSpecificationError("use --set for unified configuration overrides")
+    return compile_config(raw, base_dir=config_path.parent, overrides=_overrides(args.set_values))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -79,33 +75,34 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--output", required=True, type=Path)
         command.add_argument("--set", dest="set_values", action="append", default=[])
         command.add_argument("--resume", action="store_true")
+        for key in ("harness", "model", "algorithm", "benchmark"):
+            command.add_argument("--" + key)
     report = sub.add_parser("report")
     report.add_argument("--output", required=True, type=Path)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0].startswith("--") and argv[0] not in {"--help", "-h"}:
+        argv.insert(0, "run")
     args = parser.parse_args(argv)
     try:
         if args.command == "report":
             report_path = args.output.resolve() / "experiment.json"
             if not report_path.is_file():
                 raise UnifiedSpecificationError(f"missing report: {report_path}")
-            print(
-                json.dumps(
-                    json.loads(report_path.read_text()), indent=2, sort_keys=True
-                )
-            )
+            print(json.dumps(json.loads(report_path.read_text()), indent=2, sort_keys=True))
             return 0
         plan = _compile(args)
         if args.command == "validate":
+            route, execution = prepare_plan(plan, args.output)
             path = write_plan(plan, args.output)
-            print(
-                json.dumps(
-                    {"status": "validated", "plan": str(path), "digest": plan.identity}
-                )
-            )
+            from alphahebe._internal.json_file import write_json
+
+            write_json(args.output / "execution-plan.json", effective_plan(route, execution))
+            print(json.dumps({"status": "validated", "plan": str(path), "digest": plan.identity}))
             return 0
         result = run_plan(plan, args.output, resume=args.resume)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
-    except (UnifiedSpecificationError, CapabilityBlocked) as exc:
+    except (ValueError, TypeError) as exc:
         print(f"baseline configuration error: {exc}", file=sys.stderr)
         return 2
 
