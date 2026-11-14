@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -243,6 +244,15 @@ def validate_dpo_launch(config):
     if (output.parent / "dpo-dispatch.json").exists():
         raise UnifiedSpecificationError(
             "DPO dispatch already recorded; reconcile instead of rerunning"
+        )
+
+
+def validate_dpo_runtime():
+    """Reject the pinned accelerator training route before recording dispatch on Mac."""
+    if sys.platform == "darwin":
+        raise UnifiedSpecificationError(
+            "Pinned verl DPO training requires an accelerator platform that is unavailable "
+            "on macOS. Use validate for configuration and the CPU reference-cache producer."
         )
 
 
