@@ -14,7 +14,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
+from alphahebe.integrations._chat_request import request_json
 from alphahebe.search.sampling import MessageLLMError, MessageLLMResult
+
+_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -69,14 +72,13 @@ class OpenAIMessageLLM:
         if reasoning_effort is not None:
             self.run_identity["reasoning_effort"] = reasoning_effort
         self._physical_attempts = 1 if client is None else "UNKNOWN"
+        self._base_url, self._api_key_env = base_url, api_key_env
         if client is None:
-            from openai import OpenAI
+            from openai.types.chat import ChatCompletion
 
-            client = OpenAI(
-                base_url=base_url,
-                api_key=os.environ.get(api_key_env) or "EMPTY",
-                max_retries=0,
-                timeout=self._timeout,
+            self._response_type = ChatCompletion
+            self.run_identity.update(
+                execution="owned-http-process-v1", max_response_bytes=_MAX_RESPONSE_BYTES
             )
         self._client = client
 
@@ -122,18 +124,30 @@ class OpenAIMessageLLM:
             remaining = deadline - started
             if remaining <= 0:
                 raise TimeoutError("Optimizer request expired while queued")
-            response = self._client.chat.completions.create(
-                model=self._model,
-                messages=message,
-                temperature=self._temperature,
-                max_tokens=self._max_tokens,
-                timeout=remaining,
-                **(
-                    {"reasoning_effort": self._reasoning_effort}
-                    if self._reasoning_effort is not None
-                    else {}
-                ),
-            )
+            payload = {
+                "model": self._model,
+                "messages": message,
+                "temperature": self._temperature,
+                "max_tokens": self._max_tokens,
+            }
+            if self._reasoning_effort is not None:
+                payload["reasoning_effort"] = self._reasoning_effort
+            if self._client is not None:
+                response = self._client.chat.completions.create(**payload, timeout=remaining)
+            else:
+                record = request_json(
+                    url=self._base_url.rstrip("/") + "/chat/completions",
+                    request=payload,
+                    credential=os.environ.get(self._api_key_env) or "EMPTY",
+                    timeout=remaining,
+                    max_bytes=_MAX_RESPONSE_BYTES,
+                    ambient_proxy=True,
+                )
+                if record["status"] == "interrupted":
+                    raise TimeoutError(record["message"])
+                if record["status"] != "complete":
+                    raise MessageLLMError(record["message"])
+                response = self._response_type.model_validate(record["result"])
             completed = time.monotonic()
             if completed > deadline:
                 raise TimeoutError("Optimizer request completed after its deadline")
@@ -177,4 +191,5 @@ class OpenAIMessageLLM:
         ]
 
     def close(self):
-        self._client.close()
+        if self._client is not None:
+            self._client.close()
