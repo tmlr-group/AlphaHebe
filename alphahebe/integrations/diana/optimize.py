@@ -14,6 +14,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
@@ -26,6 +27,7 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
+from alphahebe.integrations.diana.runtime_presets import load_optimizer_config
 from alphahebe.integrations.diana.search_feedback import (
     FEEDBACK_PROJECTION_VERSION,
     TrainingFeedback,
@@ -197,9 +199,15 @@ def validate_run_budget(config, envelopes=None):
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
-    optional = {"run_id", "run_budget"}
+    optional = {"run_id", "run_budget", "runtime_preset"}
     if set(config) - allowed - optional or not allowed <= set(config):
         raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
+    if "runtime_preset" in config and (
+        not isinstance(config["runtime_preset"], dict)
+        or set(config["runtime_preset"]) != {"settings", "digest"}
+        or digest(config["runtime_preset"]["settings"]) != config["runtime_preset"]["digest"]
+    ):
+        raise ValueError("Resolve runtime_preset with load_optimizer_config or run_file before run")
     if config["method"] not in OPTIMIZER_OPTION_FIELDS:
         raise ValueError("Expected a gepa, aflow or meta_harness method")
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
@@ -338,6 +346,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
                 raise FileNotFoundError(
                     "Resume requires the original output tree; rerun into a fresh output"
                 )
+    _validate_model_bindings(config, reflection=reflection)
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     lock_path = output / ".lock"
     if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
@@ -759,9 +768,101 @@ def _aflow_policy(paths):
     return StructuredMutationPolicy(frozenset(selectors))
 
 
-def run_file(config_path: Path, output: Path, *, resume=False):
+def _require_endpoint(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} is blank; bind the model endpoint before execution")
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"{field} must be an HTTP(S) endpoint without credentials or query")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{field} has an invalid port") from exc
+
+
+def _validate_model_bindings(config, *, reflection):
+    agent_config = config.get("artifact", {}).get("agent", {}).get("config", {})
+    if "api_base" in agent_config:
+        _require_endpoint(agent_config["api_base"], "artifact.agent.config.api_base")
+    if config["method"] == "meta_harness":
+        settings = config["optimizer"].get("proposer", {})
+        if settings.get("kind") == "pi":
+            _require_endpoint(
+                settings.get("runtime", {}).get("base_url"), "optimizer.proposer.runtime.base_url"
+            )
+        elif settings.get("kind") == "structured_chat":
+            _require_endpoint(settings.get("base_url"), "optimizer.proposer.base_url")
+    if config["method"] not in {"gepa", "aflow"}:
+        return
+    options = config["optimizer"]
+    settings = options.get("reflection", {})
+    if reflection is None:
+        _require_endpoint(settings.get("base_url"), "optimizer.reflection.base_url")
+    if config["method"] != "gepa":
+        return
+    strategy = options.get("engine", {}).get("reflection_strategy", "standard")
+    json_transport = settings.get("response_format") == "json_object"
+    if json_transport != (strategy == "json_prompt"):
+        raise ValueError(
+            "GEPA json_prompt strategy and json_object transport must be configured together"
+        )
+
+
+def bind_model_endpoints(
+    config, *, solver_api_base=None, reflection_base_url=None, proposer_base_url=None
+):
+    """Bind blank template endpoints without silently overriding a frozen value."""
+    bound = copy.deepcopy(config)
+    if solver_api_base is not None:
+        target = bound["artifact"]["agent"]["config"]
+        if target.get("api_base") not in (None, ""):
+            raise ValueError("--solver-api-base conflicts with artifact.agent.config.api_base")
+        _require_endpoint(solver_api_base, "--solver-api-base")
+        target["api_base"] = solver_api_base
+    if reflection_base_url is not None:
+        if bound["method"] not in {"gepa", "aflow"}:
+            raise ValueError("--reflection-base-url is supported only for GEPA and AFlow")
+        target = bound["optimizer"]["reflection"]
+        if target.get("base_url") not in (None, ""):
+            raise ValueError("--reflection-base-url conflicts with optimizer.reflection.base_url")
+        _require_endpoint(reflection_base_url, "--reflection-base-url")
+        target["base_url"] = reflection_base_url
+    if proposer_base_url is not None:
+        target = bound["optimizer"].get("proposer", {})
+        if bound["method"] != "meta_harness" or target.get("kind") not in {"structured_chat", "pi"}:
+            raise ValueError("--proposer-base-url requires Meta-Harness structured_chat or pi")
+        if target.get("kind") == "pi":
+            target = target["runtime"]
+        if target.get("base_url") not in (None, ""):
+            raise ValueError("--proposer-base-url conflicts with optimizer.proposer.base_url")
+        _require_endpoint(proposer_base_url, "--proposer-base-url")
+        target["base_url"] = proposer_base_url
+    return bound
+
+
+def run_file(
+    config_path: Path,
+    output: Path,
+    *,
+    resume=False,
+    solver_api_base=None,
+    reflection_base_url=None,
+    proposer_base_url=None,
+):
     """Resolve recipe-relative resources and execute the existing optimization."""
-    config = json.loads(config_path.read_text())
+    config = bind_model_endpoints(
+        load_optimizer_config(config_path),
+        solver_api_base=solver_api_base,
+        reflection_base_url=reflection_base_url,
+        proposer_base_url=proposer_base_url,
+    )
     if "workspace" in config.get("artifact", {}):
         config["artifact"]["workspace"] = str(
             (config_path.resolve().parent / config["artifact"]["workspace"]).resolve()
