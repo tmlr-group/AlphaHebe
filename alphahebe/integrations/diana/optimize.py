@@ -240,7 +240,6 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         if resume and config["optimizer"].get("execution_mode") == "steps":
             raise ValueError("AFlow component steps resume is unsupported before dispatch")
         _aflow_policy(config["optimizer"].get("mutable_paths"))
-    _validate_model_bindings(config, reflection=reflection)
     diagnosis = None
     if "diagnosis" in config["optimizer"]:
         from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
@@ -347,6 +346,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
                 raise FileNotFoundError(
                     "Resume requires the original output tree; rerun into a fresh output"
                 )
+    _validate_model_bindings(config, reflection=reflection)
     output.mkdir(parents=True, exist_ok=resume, mode=0o700)
     lock_path = output / ".lock"
     if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
