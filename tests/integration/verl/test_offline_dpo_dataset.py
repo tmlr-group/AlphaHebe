@@ -102,6 +102,15 @@ def _write_reference_metadata(
     )
 
 
+def test_dpo_token_ids_accept_transformers_batch_encoding():
+    from transformers.tokenization_utils_base import BatchEncoding
+
+    assert PairedPreferenceDataset._token_ids(BatchEncoding({"input_ids": [1, 2]})) == [1, 2]
+    assert PairedPreferenceDataset._token_ids(
+        BatchEncoding({"input_ids": torch.tensor([[1, 2]])})
+    ) == [1, 2]
+
+
 def test_tokenizer_fingerprint_ignores_load_path_but_tracks_semantics():
     tokenizer = SimpleNamespace(
         name_or_path="original/model",
