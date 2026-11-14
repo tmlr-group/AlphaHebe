@@ -211,3 +211,33 @@ Hebe #54 already has accepted Mac Metal DPO-to-HF-to-MPS-SFT evidence. That is
 historical evidence for its recorded implementation and profile. The current
 unified baseline's verl route has a separate runtime qualification boundary;
 its CPU configuration/consumer tests do not establish CUDA training execution.
+
+## Native Mac target execution
+
+`configs/baseline/smoke_opencode.yaml` and `smoke_deepseek.yaml` use the same
+public GEPA entrypoint with separate search/promotion arithmetic tasks and
+explicit bounded budgets. Replace executable/workspace placeholders with the
+pinned local installations, set `OPENAI_API_KEY` for the declared endpoint, and
+use a fresh output directory. These are engineering checks, not effectiveness
+experiments or a protected-data qualification for unrestricted host tools.
+
+Native macOS DeepSeek now requires `target.config.shell_mode: subprocess`.
+The pinned SDK's persistent shell invokes setuid `/bin/ps`, which cannot run
+inside the owned macOS execution boundary. The explicit profile uses the SDK's
+official subprocess shell plugins; shell state does not persist across tool
+calls. `request_retries: 0` disables request retries and `stream_idle_timeout`
+sets the stream idle limit in seconds. Omission preserves SDK defaults; the
+task deadline still bounds the entire invocation. These settings do not change
+Hebe reflection retries or replenish outer-run budgets.
+
+OpenCode sampling/output settings now reach its native model request options.
+`streaming: false`, a nonempty `variant`, and non-null `input_limit` are rejected
+because this CLI path does not enforce them. Agent Markdown cannot override
+model or request settings. Its selected agent must be enabled and have mode
+`primary` or `all`; frontmatter `name` and `prompt` are rejected because the CLI
+can otherwise fall back or ignore those values. Configure the name through
+`agent` and put agent instructions in the Markdown body. Path-backed Markdown
+is read, validated and frozen during setup. Use `steps` (or its native `maxSteps`
+alias) for the agent step bound, and configure tools through one permission
+authority. Existing host OpenCode `OPENCODE_*` overrides and host state are
+excluded from each owned invocation.
