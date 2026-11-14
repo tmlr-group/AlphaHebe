@@ -29,7 +29,7 @@ internal_models:
     base_url: http://127.0.0.1:18952/v1
     max_tokens: 2048
     request_timeout_s: 45
-    reasoning_effort: none
+    enable_thinking: false
 search:
   iterations: 1
   max_trials: 6
