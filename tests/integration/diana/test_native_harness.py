@@ -87,10 +87,8 @@ def test_source_binding_validates_the_selected_process_harness(tmp_path, name, e
             entrypoint="entry.ts",
         )
 
-    if sys.platform != "linux":
-        with pytest.raises(
-            ValueError, match="requires Linux for reliable detached-process cleanup"
-        ):
+    if sys.platform not in {"linux", "darwin"}:
+        with pytest.raises(ValueError, match="requires Linux or a qualified native macOS host"):
             create()
         return
     executor = create()
