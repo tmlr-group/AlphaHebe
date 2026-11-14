@@ -145,7 +145,7 @@
     sequences
 - key: training.seed
   default: 23
-  consumer: verl DPO trainer.seed
+  consumer: verl DPO trainer.seed + engine.seed; trainer RNG initialization and DistributedSampler
   applies_to: offline DPO; global batches count pairs, microbatches count flattened
     sequences
 - key: training.max_length
@@ -176,6 +176,11 @@
 - key: training.sample_id_key
   default: sample_id
   consumer: verl DPO data.sample_id_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.apply_chat_template_kwargs
+  default: {}
+  consumer: verl DPO data.apply_chat_template_kwargs
   applies_to: offline DPO; global batches count pairs, microbatches count flattened
     sequences
 - key: training.num_workers

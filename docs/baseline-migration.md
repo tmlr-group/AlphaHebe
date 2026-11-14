@@ -176,18 +176,33 @@ The old example's microbatch of one was accepted by the baseline parser but
 rejected by the actual DPO trainer. The example now requests one pair and two
 sequences explicitly. A dataset that cannot fill a global pair batch is rejected
 before dispatch, because the native loader drops incomplete batches.
+The epoch budget must provide at least `total_steps` complete pair batches:
+`total_epochs * floor(preference_rows / train_batch_size) >= total_steps`.
+Otherwise the native loop can finish without its required final checkpoint;
+preflight now rejects that configuration before training.
 
 The baseline now forwards `label_smoothing`, `reference_free`, `train_batch_size`,
 `total_epochs`, `max_length`, `truncation`, the four preference column keys,
 `num_workers`, `save_freq`, and `max_checkpoints` to the existing native recipe.
+`apply_chat_template_kwargs` is a declared mapping forwarded to the native data
+owner; reserved tokenizer arguments cannot be overridden. Its finite JSON values
+must match the prepared reference cache, including boolean versus numeric types.
 The option ledger names each consumer and default. `save_freq` accepts `-1`, a
 positive update interval or `after_each_epoch`; `max_checkpoints: null` retains
 all checkpoints. Output directories, required HF exports and no-resume behavior
 remain owned by the public baseline command.
 
+`training.seed` is an integer in `[0, 2**32)`. It binds both trainer and engine
+seeds, initializes Python, NumPy and Torch before native model construction, and
+sets the DPO distributed sampler seed. A seed recorded only in `trainer.seed`
+previously left the native sampler at its default and did not initialize model
+randomness. CPU regressions exercise equal/different seeds against actual native
+trainer setup and sampler ordering while replacing model allocation; they do not
+claim GPU numerical determinism.
+
 Cache row identity and reference identity remain mandatory, including when
 `reference_free: true` selects the native reference-free objective. Changing
-tokenization length, truncation or preference columns requires a matching
+tokenization length, truncation, template arguments or preference columns requires a matching
 prepared cache; validation does not silently reuse incompatible reference logps.
 These controls preserve the existing verl implementation and do not create a Mac
 Metal DPO backend.

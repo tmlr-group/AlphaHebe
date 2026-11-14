@@ -20,11 +20,15 @@ from alphahebe.experiments.offline import dpo_configuration
         ({"reference_free": "false"}, "boolean"),
         ({"max_length": 0}, "positive integer"),
         ({"num_workers": -1}, "non-negative"),
+        ({"seed": 2**32}, "smaller than"),
         ({"truncation": "truncate"}, "truncation"),
         ({"chosen_key": "prompt"}, "distinct"),
         ({"save_freq": 0}, "save_freq"),
         ({"max_checkpoints": 0}, "max_checkpoints"),
         ({"top_p": 0.8}, "Unsupported offline DPO"),
+        ({"apply_chat_template_kwargs": {"tokenize": False}}, "DPO owns tokenize"),
+        ({"apply_chat_template_kwargs": []}, "must be a mapping"),
+        ({"apply_chat_template_kwargs": {"temperature": float("nan")}}, "finite JSON"),
     ],
 )
 def test_invalid_controls_fail_before_opening_data(settings, message, tmp_path):
@@ -71,7 +75,7 @@ def cached_preferences(tmp_path):
         prompt_key="question",
         chosen_key="good",
         rejected_key="bad",
-        apply_chat_template_kwargs={},
+        apply_chat_template_kwargs={"enable_thinking": False},
     )
     reference_metadata_path(cache).write_text(json.dumps(metadata))
     return {
@@ -81,12 +85,14 @@ def cached_preferences(tmp_path):
         "reference_revision": "a" * 40,
         "checkpoint": str(tmp_path / "policy"),
         "train_batch_size": 2,
+        "total_epochs": 2,
         "micro_batch_size": 4,
         "max_length": 64,
         "truncation": "left",
         "prompt_key": "question",
         "chosen_key": "good",
         "rejected_key": "bad",
+        "apply_chat_template_kwargs": {"enable_thinking": False},
     }
 
 
@@ -104,6 +110,7 @@ def test_controls_reach_actual_native_config(cached_preferences, tmp_path):
             "num_workers": 2,
             "save_freq": "after_each_epoch",
             "max_checkpoints": 2,
+            "seed": 179,
         },
         target={},
     )
@@ -119,12 +126,14 @@ def test_controls_reach_actual_native_config(cached_preferences, tmp_path):
     assert config.data.prompt_key == "question"
     assert config.data.chosen_key == "good"
     assert config.data.rejected_key == "bad"
+    assert dict(config.data.apply_chat_template_kwargs) == {"enable_thinking": False}
     assert config.data.num_workers == 2
     assert config.trainer.total_training_steps == 3
     assert config.trainer.total_epochs == 4
     assert config.trainer.save_freq == "after_each_epoch"
     assert config.trainer.max_ckpt_to_keep == 2
     assert config.trainer.resume_mode == "disable"
+    assert config.trainer.seed == config.engine.seed == 179
     assert "hf_model" in config.checkpoint.save_contents
     assert not (tmp_path / "output").exists()
 
@@ -148,6 +157,20 @@ def test_odd_microbatch_template_is_not_reinterpreted(cached_preferences, tmp_pa
     cached_preferences["micro_batch_size"] = 1
     plan = SimpleNamespace(training=cached_preferences, target={})
     with pytest.raises(ValueError, match="flattened chosen/rejected sequences"):
+        dpo_configuration(plan, tmp_path / "output")
+
+
+def test_incomplete_epochs_cannot_silently_prevent_final_export(cached_preferences, tmp_path):
+    cached_preferences["total_epochs"] = 1
+    plan = SimpleNamespace(training=cached_preferences, target={})
+    with pytest.raises(ValueError, match="cannot supply training.total_steps"):
+        dpo_configuration(plan, tmp_path / "output")
+
+
+def test_template_cache_type_identity_is_not_coerced(cached_preferences, tmp_path):
+    cached_preferences["apply_chat_template_kwargs"] = {"enable_thinking": 0}
+    plan = SimpleNamespace(training=cached_preferences, target={})
+    with pytest.raises(ValueError, match="template arguments differ"):
         dpo_configuration(plan, tmp_path / "output")
 
 

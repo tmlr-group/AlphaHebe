@@ -1003,7 +1003,12 @@ def option_ledger() -> list[dict[str, Any]]:
         (
             f"training.{name}",
             default,
-            f"verl DPO {path}",
+            f"verl DPO {path}"
+            + (
+                " + engine.seed; trainer RNG initialization and DistributedSampler"
+                if name == "seed"
+                else ""
+            ),
             "offline DPO; global batches count pairs, microbatches count flattened sequences",
         )
         for name, (path, default) in DPO_CONTROL_BINDINGS.items()
