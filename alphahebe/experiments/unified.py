@@ -992,8 +992,32 @@ def option_ledger() -> list[dict[str, Any]]:
     rows.extend(
         [
             ("target.harness", "pi", "load_target", "native target selection"),
-            ("target.runtime", "diana", "runner._agent_material", "native process/container owner"),
+            (
+                "target.runtime",
+                "diana",
+                "dispatch._legacy_from_unified / runner._agent_material",
+                "Pi/DeepSeek native runtime; OpenCode process maps host, "
+                "docker/podman map controller_mode",
+            ),
+            (
+                "target.image",
+                None,
+                "runner._agent_material / runner._image_id",
+                "Pi/DeepSeek image; OpenCode controller_image, exclusive with prepared_runtime",
+            ),
             ("target.image_env", None, "runner._image_id", "container image binding"),
+            (
+                "target.config.controller_mode",
+                "host",
+                "Diana OpenCode public validate_config / OpenCodeAgent.setup",
+                "OpenCode only; host/docker/podman, must agree with target.runtime alias",
+            ),
+            (
+                "target.config.prepared_runtime",
+                None,
+                "Diana OpenCode public validate_config / OpenCodeAgent.setup",
+                "OpenCode Podman prepared receipt; excludes another image authority",
+            ),
             (
                 "measurement.concurrency",
                 1,
