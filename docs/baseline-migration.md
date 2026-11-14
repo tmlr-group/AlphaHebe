@@ -166,3 +166,33 @@ For OpenCode, `target.model.name` remains the literal serving model ID, includin
 any organization/name slash. Hebe binds its CLI selector as `custom/<model ID>`
 and fixes `model_name` to that ID, so an ambient `OPENAI_MODEL_NAME` cannot replace
 the experiment model. Explicit model aliases must agree.
+
+## Offline DPO batch and cache controls
+
+`training.train_batch_size` counts preference **pairs**. `training.micro_batch_size`
+counts the flattened chosen/rejected **sequences**, must be positive and even,
+and must divide twice the pair batch size in this single-rank baseline route.
+The old example's microbatch of one was accepted by the baseline parser but
+rejected by the actual DPO trainer. The example now requests one pair and two
+sequences explicitly. A dataset that cannot fill a global pair batch is rejected
+before dispatch, because the native loader drops incomplete batches.
+
+The baseline now forwards `label_smoothing`, `reference_free`, `train_batch_size`,
+`total_epochs`, `max_length`, `truncation`, the four preference column keys,
+`num_workers`, `save_freq`, and `max_checkpoints` to the existing native recipe.
+The option ledger names each consumer and default. `save_freq` accepts `-1`, a
+positive update interval or `after_each_epoch`; `max_checkpoints: null` retains
+all checkpoints. Output directories, required HF exports and no-resume behavior
+remain owned by the public baseline command.
+
+Cache row identity and reference identity remain mandatory, including when
+`reference_free: true` selects the native reference-free objective. Changing
+tokenization length, truncation or preference columns requires a matching
+prepared cache; validation does not silently reuse incompatible reference logps.
+These controls preserve the existing verl implementation and do not create a Mac
+Metal DPO backend.
+
+Hebe #54 already has accepted Mac Metal DPO-to-HF-to-MPS-SFT evidence. That is
+historical evidence for its recorded implementation and profile. The current
+unified baseline's verl route has a separate runtime qualification boundary;
+its CPU configuration/consumer tests do not establish CUDA training execution.

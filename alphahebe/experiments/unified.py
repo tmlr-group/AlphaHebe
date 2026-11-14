@@ -872,7 +872,14 @@ def capability_matrix() -> list[dict[str, Any]]:
             artifacts = ("model",)
         else:
             artifacts = ("prompt",)
-        for target in ("pi", "deepseek_harness", "opencode"):
+        targets = (
+            ("checkpoint",)
+            if method == "dpo"
+            else ("pipeline",)
+            if method == "agent_driven"
+            else ("pi", "deepseek_harness", "opencode")
+        )
+        for target in targets:
             for artifact in artifacts:
                 status = "experimental"
                 reason = None
@@ -883,11 +890,13 @@ def capability_matrix() -> list[dict[str, Any]]:
                         "blocked",
                         "requires the installed offline-DPO backend and explicit preference cache",
                     )
+                if method == "meta_harness" and target == "opencode":
+                    status, reason = "unsupported", "OpenCode source replacement is not implemented"
                 backend = (
-                    "apollo-offline"
+                    "verl-offline"
                     if method == "dpo"
-                    else "apollo"
-                    if method in {"sft", "grpo"}
+                    else "verl"
+                    if method in {"sft", "grpo", "codapo"}
                     else "improver"
                     if method == "agent_driven"
                     else "controller"
@@ -985,9 +994,20 @@ def option_ledger() -> list[dict[str, Any]]:
     from inspect import Parameter, signature
 
     from alphahebe.experiments.config import BenchmarkSpec, ModelSpec, TrainingSpec
+    from alphahebe.experiments.offline import DPO_CONTROL_BINDINGS
     from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
     from alphahebe.integrations.openai import OpenAIMessageLLM
     from alphahebe.integrations.pi import PiOptimizerConfig
+
+    rows.extend(
+        (
+            f"training.{name}",
+            default,
+            f"verl DPO {path}",
+            "offline DPO; global batches count pairs, microbatches count flattened sequences",
+        )
+        for name, (path, default) in DPO_CONTROL_BINDINGS.items()
+    )
 
     rows.extend(
         [
