@@ -133,6 +133,8 @@ def _workflow_optimizer(config, task, session, journal):
         termination_mode="controller",
         controller_session_rollover=search["controller_session_rollover"],
         session_retry_limit=search["session_retry_limit"],
+        skill_bindings=config.data.get("skill_bindings"),
+        artifact_kind=config.candidate["kind"],
     )
 
 

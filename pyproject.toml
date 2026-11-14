@@ -48,7 +48,7 @@ license-files = ["LICENSE", "third_party/licenses/*.txt"]
 "alphahebe.integrations.apollo.adapters" = ["json/*.json"]
 "alphahebe.backends.megatron.converters" = ["hf_models/*.py", "examples/*.json"]
 "alphahebe.integrations.pi" = ["bridge.mjs", "auth.mjs", "model_runtime.mjs", "codex_stream.mjs", "model_broker.mjs", "source_worker.mjs", "package.json", "pnpm-lock.yaml"]
-"alphahebe.skills" = ["*/SKILL.md", "*/evals/*.json"]
+"alphahebe.skills" = ["*/SKILL.md", "*/*/SKILL.md", "*/*/*/SKILL.md", "*/evals/*.json"]
 "alphahebe.integrations.improver_pi" = ["extension_template.ts"]
 
 [tool.pytest.ini_options]

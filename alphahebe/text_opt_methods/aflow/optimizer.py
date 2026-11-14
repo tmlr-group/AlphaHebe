@@ -25,9 +25,17 @@ CandidateT = TypeVar("CandidateT")
 
 
 def validate_options(
-    *, rounds=8, sample=4, validation_rounds=1, check_convergence=False, proposal_attempt_limit=10
+    *,
+    rounds=8,
+    sample=4,
+    validation_rounds=1,
+    check_convergence=False,
+    proposal_attempt_limit=10,
+    execution_mode="reference",
 ):
     """Validate the native search controls without importing an upstream checkout."""
+    if execution_mode not in ("reference", "steps"):
+        raise ValueError("AFlow execution_mode must be reference or steps")
     for name, value in (
         ("rounds", rounds),
         ("sample", sample),
@@ -59,7 +67,9 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
         proposal_attempt_limit: int = 10,
         journal: SearchJournal | None = None,
         source_digest: str | None = None,
+        execution_mode: str = "reference",
     ) -> None:
+        self._execution_mode = execution_mode
         self._artifact_adapter = artifact_adapter
         self._aflow_root = aflow_root
         self._optimizer_llm = optimizer_llm
@@ -90,6 +100,7 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
             validation_rounds=self._validation_rounds,
             check_convergence=self._check_convergence,
             proposal_attempt_limit=self._proposal_attempt_limit,
+            execution_mode=self._execution_mode,
         )
 
         remaining = budget.max_trials - run_trial.trials_used
@@ -144,6 +155,7 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
             validation_rounds=self._validation_rounds,
             check_convergence=self._check_convergence,
             proposal_attempt_limit=self._proposal_attempt_limit,
+            execution_mode=self._execution_mode,
             journal=self._journal,
             expected_source_digest=self._source_digest,
         )
@@ -190,6 +202,7 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
             candidate_config=search.best_candidate,
             mutation_record=mutation_record,
             search_record={
+                **({"execution_mode": "steps"} if self._execution_mode == "steps" else {}),
                 "rounds_requested": self._rounds,
                 "rounds_planned": rounds,
                 "rounds_run": rounds_run,

@@ -67,9 +67,19 @@ class _SkillOptBudgetAbort(BaseException):
         self.error = error
 
 
+class _SkillOptDispatchAbort(BaseException):
+    """Prevent upstream fallback from swallowing unknown component-mode effects."""
+
+    def __init__(self, error):
+        self.error = error
+        super().__init__(str(error))
+
+
 @contextmanager
 def _bridge_optimizer_model(
     reflection: MeteredLLM,
+    *,
+    guidance=None,
 ) -> Iterator[None]:
     """Route official SkillOpt analyst/merge calls through ``reflection``."""
     reflect_module = importlib.import_module("skillopt.gradient.reflect")
@@ -91,6 +101,12 @@ def _bridge_optimizer_model(
         **kwargs: Any,
     ) -> tuple[str, dict[str, Any]]:
         del kwargs
+        if guidance is not None:
+            system = (
+                guidance.instructions()
+                + "\n\nPreserve the following upstream output contract:\n"
+                + system
+            )
         try:
             response = reflection.propose(
                 [
@@ -104,6 +120,10 @@ def _bridge_optimizer_model(
             # an optimizer fallback, so carry it through a private BaseException
             # and translate it back at the adapter boundary.
             raise _SkillOptBudgetAbort(exc) from exc
+        except Exception as exc:
+            if guidance is not None:
+                raise _SkillOptDispatchAbort(exc) from exc
+            raise
         return response, {}
 
     def prompt_loader(original: Any) -> Any:
@@ -133,11 +153,15 @@ def _score_completion(
     meter: ComputeMeter,
     inst: PromptExample,
     completion: str,
+    *,
+    strict=False,
 ) -> tuple[float, str]:
     meter.charge("verify")
     try:
         score, feedback = score_fn(inst, completion)
-    except Exception as exc:  # noqa: BLE001 - isolate one bad example
+    except Exception as exc:  # noqa: BLE001 - reference mode retains its historical fallback
+        if strict:
+            raise
         score = 0.0
         feedback = f"SCORING-ERROR: {type(exc).__name__} (item skipped)"
     meter.check_wall_time()
@@ -243,6 +267,7 @@ def _run(
     budget: ComputeBudget,
     steps: int,
     batch_size: int,
+    execution_mode: str = "reference",
 ) -> tuple[str, dict[str, Any], ComputeMeter, str]:
     try:
         from skillopt.datasets.base import BaseDataLoader, BatchSpec
@@ -360,6 +385,8 @@ def _run(
                         str(inst["problem"]),
                     ).completion
                 except UnscorableTaskSample as exc:
+                    if execution_mode == "steps":
+                        raise
                     completion = ""
                     score = 0.0
                     feedback = f"SAMPLE-INVALID: {exc.reason} (item not scored)"
@@ -369,6 +396,7 @@ def _run(
                         meter,
                         inst,
                         completion,
+                        strict=execution_mode == "steps",
                     )
                 item_id = f"{split}-{index}"
                 prediction_dir = Path(out_dir) / "predictions" / item_id
@@ -456,11 +484,22 @@ def _run(
     summary: dict[str, Any] = {}
     stop_reason = "steps_exhausted"
     adapter = Adapter()
+    from alphahebe.text_opt_methods.skillopt.recipe import SkillOptGuidance, run_steps
+
+    guidance = SkillOptGuidance() if execution_mode == "steps" else None
     try:
-        with _BRIDGE_LOCK, _bridge_optimizer_model(reflection):
-            summary = ReflACTTrainer(cfg, adapter).train()
+        with _BRIDGE_LOCK, _bridge_optimizer_model(reflection, guidance=guidance):
+            summary = (
+                run_steps(cfg, adapter, guidance, steps=steps)
+                if guidance
+                else ReflACTTrainer(cfg, adapter).train()
+            )
+    except _SkillOptDispatchAbort as exc:
+        raise exc.error from exc
     except (_SkillOptBudgetAbort, ComputeBudgetExceeded) as exc:
         error = exc.error if isinstance(exc, _SkillOptBudgetAbort) else exc
+        if execution_mode == "steps":
+            raise error from exc
         stop_reason = f"budget_exceeded: {error}"
         _recover_interrupted_summary(out_root, summary)
 
@@ -499,13 +538,23 @@ def optimize_text(
     if optimizer_config is not None and not isinstance(optimizer_config, Mapping):
         raise TypeError("SkillOpt optimizer_config must be a mapping")
     options = dict(optimizer_config or {})
-    unknown = set(options) - {"resume", "run_dir"}
+    unknown = set(options) - {"resume", "run_dir", "execution_mode"}
     if unknown:
         raise ValueError(f"unknown SkillOpt optimizer_config fields: {sorted(unknown)}")
     if "resume" in options and not isinstance(options["resume"], bool):
         raise TypeError("SkillOpt optimizer_config.resume must be a boolean")
     if options.get("resume", False) and options.get("run_dir") is None:
         raise ValueError("SkillOpt optimizer_config.resume=true requires run_dir")
+    execution_mode = options.get("execution_mode", "reference")
+    if execution_mode not in {"reference", "steps"}:
+        raise ValueError("SkillOpt execution_mode must be reference or steps")
+    if execution_mode == "steps" and (options.get("resume", False) or not valset):
+        raise ValueError(
+            "SkillOpt component steps require nonempty selection data and do not support resume"
+        )
+    from alphahebe.text_opt_methods.skillopt.recipe import component_identity
+
+    component = component_identity() if execution_mode == "steps" else None
     budget = budget or ComputeBudget()
     configured_run_dir = options.get("run_dir")
     persisted_run_dir: str | None = None
@@ -531,9 +580,13 @@ def optimize_text(
             score_fn=score_fn,
             budget=budget,
             batch_size=batch_size,
-            optimizer_options={},
+            optimizer_options={"execution_mode": execution_mode, "component_identity": component}
+            if execution_mode != "reference"
+            else {},
             run_identity=run_identity,
         )
+        if component is not None:
+            manifest["component_identity"] = component
         prepare_run_directory(
             out_root,
             backend="SkillOpt",
@@ -554,6 +607,7 @@ def optimize_text(
             budget=budget,
             steps=steps,
             batch_size=batch_size,
+            execution_mode=execution_mode,
         )
     else:
         with tempfile.TemporaryDirectory(prefix="alphahebe-skillopt-") as tmp:
@@ -568,6 +622,7 @@ def optimize_text(
                 budget=budget,
                 steps=steps,
                 batch_size=batch_size,
+                execution_mode=execution_mode,
             )
 
     baseline = summary.get("baseline_selection_hard")
@@ -579,6 +634,7 @@ def optimize_text(
     ]
     return best_text, {
         "backend": "skillopt",
+        "execution_mode": execution_mode,
         "val_history": history,
         "best_val": best_val,
         "batch_size": batch_size,
