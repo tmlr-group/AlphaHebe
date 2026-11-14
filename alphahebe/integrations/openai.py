@@ -38,6 +38,7 @@ class OpenAIMessageLLM:
         max_concurrency: int = 1,
         api_key_env: str = "OPENAI_API_KEY",
         reasoning_effort: str | None = None,
+        enable_thinking: bool | None = None,
         client=None,
     ):
         for name, value in (("max_tokens", max_tokens), ("max_concurrency", max_concurrency)):
@@ -51,7 +52,12 @@ class OpenAIMessageLLM:
             not isinstance(reasoning_effort, str) or not reasoning_effort.strip()
         ):
             raise ValueError("reasoning_effort must be a nonempty string")
+        if enable_thinking is not None and type(enable_thinking) is not bool:
+            raise ValueError("enable_thinking must be a boolean or null")
+        if enable_thinking is not None and reasoning_effort is not None:
+            raise ValueError("Use enable_thinking or reasoning_effort, not both")
         self._reasoning_effort = reasoning_effort
+        self._enable_thinking = enable_thinking
         self._timeout = self._positive_timeout(request_timeout_s)
         self._model, self._temperature, self._max_tokens = model, temperature, max_tokens
         self.capabilities = TransportCapabilities(
@@ -71,6 +77,8 @@ class OpenAIMessageLLM:
         }
         if reasoning_effort is not None:
             self.run_identity["reasoning_effort"] = reasoning_effort
+        if enable_thinking is not None:
+            self.run_identity["enable_thinking"] = enable_thinking
         self._physical_attempts = 1 if client is None else "UNKNOWN"
         self._base_url, self._api_key_env = base_url, api_key_env
         if client is None:
@@ -132,6 +140,12 @@ class OpenAIMessageLLM:
             }
             if self._reasoning_effort is not None:
                 payload["reasoning_effort"] = self._reasoning_effort
+            if self._enable_thinking is not None:
+                template = {"chat_template_kwargs": {"enable_thinking": self._enable_thinking}}
+                if self._client is not None:
+                    payload["extra_body"] = template
+                else:
+                    payload.update(template)
             if self._client is not None:
                 response = self._client.chat.completions.create(**payload, timeout=remaining)
             else:
@@ -167,6 +181,11 @@ class OpenAIMessageLLM:
                 {
                     "physical_attempts": self._physical_attempts,
                     "batch_execution": self.capabilities.batch_execution,
+                    "provider_usage": (
+                        response.usage.model_dump(mode="json")
+                        if getattr(response, "usage", None) is not None
+                        else None
+                    ),
                     "request_timing": {
                         "dispatch_started_monotonic_s": started,
                         "completed_monotonic_s": completed,

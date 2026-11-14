@@ -241,3 +241,13 @@ is read, validated and frozen during setup. Use `steps` (or its native `maxSteps
 alias) for the agent step bound, and configure tools through one permission
 authority. Existing host OpenCode `OPENCODE_*` overrides and host state are
 excluded from each owned invocation.
+
+For Qwen-compatible reflection endpoints, use
+`internal_models.reflection.enable_thinking: false` to send the endpoint's
+`chat_template_kwargs.enable_thinking` control. This is mutually exclusive with
+`reasoning_effort`; omission preserves the provider default. The first real Mac
+qualification observed reasoning tokens even when the service received
+`reasoning_effort: none`, so those request fields are not interchangeable across
+providers. The chosen control is bound into run identity. Provider-reported
+usage, when present, is retained with each observed reflection response;
+missing usage remains unavailable rather than becoming a measured zero.

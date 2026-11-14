@@ -120,3 +120,33 @@ def test_reasoning_effort_is_optional_and_recorded(effort):
     else:
         assert calls[0]["reasoning_effort"] == effort
         assert model.run_identity["reasoning_effort"] == effort
+
+
+@pytest.mark.parametrize("thinking", [None, False, True])
+def test_template_thinking_uses_sdk_extra_body_and_binds_identity(thinking):
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return response()
+
+    model = llm(create, enable_thinking=thinking)
+    result = model.propose_observed_with_timeout([], timeout_s=2)
+    assert result.backend_metadata["provider_usage"] is None
+    if thinking is None:
+        assert "extra_body" not in calls[0]
+        assert "enable_thinking" not in model.run_identity
+    else:
+        assert calls[0]["extra_body"] == {"chat_template_kwargs": {"enable_thinking": thinking}}
+        assert model.run_identity["enable_thinking"] is thinking
+
+
+@pytest.mark.parametrize("thinking", [0, 1, "false", {}, []])
+def test_invalid_thinking_control_rejected_before_dispatch(thinking):
+    with pytest.raises(ValueError, match="enable_thinking"):
+        llm(lambda **_: pytest.fail("unexpected model call"), enable_thinking=thinking)
+
+
+def test_conflicting_thinking_owners_rejected():
+    with pytest.raises(ValueError, match="not both"):
+        llm(lambda **_: response(), enable_thinking=False, reasoning_effort="none")

@@ -975,6 +975,10 @@
   default: null
   consumer: OpenAIMessageLLM
   applies_to: native reflection; optimizer.reflection is an exclusive alternative
+- key: internal_models.reflection.enable_thinking
+  default: null
+  consumer: OpenAIMessageLLM
+  applies_to: native reflection; optimizer.reflection is an exclusive alternative
 - key: optimizer.engine.background
   default: null
   consumer: gepa.engine.validate_options / optimize_text
