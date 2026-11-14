@@ -14,6 +14,7 @@ target:
     max_tokens: 256
     max_turns: 3
     reasoning: 'off'
+    enable_thinking: false
     timeout: 60
     dsh_python: /absolute/pinned-sdk-env/bin/python
     shell_mode: subprocess

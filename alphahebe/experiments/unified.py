@@ -941,6 +941,13 @@ def option_ledger() -> list[dict[str, Any]]:
             "DeepSeek only; explicit seconds must be positive and within target timeout",
         ),
         (
+            "target.config.enable_thinking",
+            "endpoint default when omitted",
+            "Diana OpenCode model options / DeepSeek official SDK extension registry",
+            "explicit boolean chat_template_kwargs.enable_thinking; "
+            "DeepSeek rejects conflicting reasoning",
+        ),
+        (
             "artifact.prompt",
             None,
             "ConfigurationArtifactAdapter",
