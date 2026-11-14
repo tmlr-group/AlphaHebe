@@ -77,6 +77,8 @@ def test_source_binding_validates_the_selected_process_harness(tmp_path, name, e
             "api_base": "http://fixture.invalid/v1",
         },
     }
+    if name == "deepseek_harness":
+        material["config"]["shell_mode"] = "subprocess"
 
     def create():
         return HarnessSourceDianaExecutor(
