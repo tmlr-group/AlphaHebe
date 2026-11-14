@@ -207,10 +207,12 @@ prepared cache; validation does not silently reuse incompatible reference logps.
 These controls preserve the existing verl implementation and do not create a Mac
 Metal DPO backend.
 
-Hebe #54 already has accepted Mac Metal DPO-to-HF-to-MPS-SFT evidence. That is
-historical evidence for its recorded implementation and profile. The current
-unified baseline's verl route has a separate runtime qualification boundary;
-its CPU configuration/consumer tests do not establish CUDA training execution.
+Hebe #54 records accepted Mac Metal DPO-to-HF-to-MPS-SFT evidence for its
+recorded implementation. The unified baseline's pinned verl route requires an
+accelerator platform. On macOS, `validate` composes its configuration and the
+reference preparation command computes real CPU log probabilities. `run` stops
+before writing a dispatch receipt because the pinned runtime selects CUDA/NCCL
+when it finds no supported local accelerator.
 
 ## Native Mac target execution
 
