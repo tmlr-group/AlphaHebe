@@ -149,6 +149,7 @@ def _native_composition(plan):
 
     from alphahebe.experiments.config import load_spec
     from alphahebe.experiments.runner import _agent_material, _envelope_kwargs, _source_revision
+    from alphahebe.integrations.diana.native import validate_target_config
     from alphahebe.integrations.diana.optimize import (
         OPTIMIZER_OPTION_FIELDS,
         _aflow_policy,
@@ -368,6 +369,7 @@ def _native_composition(plan):
             raise UnifiedSpecificationError(
                 "Prompt bridge requires one frozen search problem and one sample"
             )
+    validate_target_config(agent)
     return config
 
 

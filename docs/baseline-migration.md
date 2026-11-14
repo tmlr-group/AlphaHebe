@@ -19,6 +19,14 @@ in environment references. Target model settings belong to `target.model`, nativ
 solver controls to `target.config`, and optimizer reflection to
 `internal_models.reflection`. The actual native target runs through Diana.
 
+For unified native optimization, Pi and DeepSeek configuration is checked by
+Diana's public validator after budget resolution and before run records or
+budget reservations are created. Unknown provider fields and unsupported settings
+are rejected. Process targets also require installed executables and a private
+process directory; on macOS this performs a bounded ownership capability probe
+without target or model work. OpenCode remains experimental because its provider
+does not yet expose equivalent strict configuration preflight.
+
 Native measurement accepts a benchmark or a pair of explicit search and
 promotion envelopes. Each envelope uses its explicit sample count when
 provided, and a benchmark's explicit count applies to both derived envelopes.
@@ -124,7 +132,9 @@ Native target settings in `target.config` are forwarded to Diana's public harnes
 configuration. Pi process execution uses `pi_bin` and `process_root`; its reasoning
 setting is `reasoning`. The independent optimizer Pi SDK uses `thinking_level`.
 Replace the templates' absolute executable/root placeholders with an installed
-executable and an owned directory with mode `0700`. Configuration compilation does
-not probe the host. Diana validates these paths and native platform capability at
-runtime setup before launching a target solve. Native macOS is supported; the ALE
+executable and an owned directory with mode `0700`. Pure configuration compilation
+does not probe the host. The public `validate` and `run` commands then preflight
+Pi/DeepSeek paths and native platform capability before creating run records;
+Diana repeats validation at runtime setup before launching a target solve.
+Native macOS is supported; the ALE
 templates still require the benchmark's real assets for acceptance.
