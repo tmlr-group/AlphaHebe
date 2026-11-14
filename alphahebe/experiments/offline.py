@@ -36,16 +36,18 @@ DPO_CONTROL_BINDINGS = {
 }
 
 
+DPO_TRAINING_KEYS = frozenset(DPO_CONTROL_BINDINGS) | {
+    "backend",
+    "preference_data",
+    "reference_cache",
+    "reference_model",
+    "reference_revision",
+    "checkpoint",
+}
+
+
 def _dpo_controls(training):
-    allowed = set(DPO_CONTROL_BINDINGS) | {
-        "backend",
-        "preference_data",
-        "reference_cache",
-        "reference_model",
-        "reference_revision",
-        "checkpoint",
-    }
-    unknown = set(training) - allowed
+    unknown = set(training) - DPO_TRAINING_KEYS
     if unknown:
         raise UnifiedSpecificationError(f"Unsupported offline DPO controls: {sorted(unknown)}")
     if training.get("backend", "verl") != "verl":

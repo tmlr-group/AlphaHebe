@@ -98,23 +98,31 @@ def cached_preferences(tmp_path):
 
 def test_controls_reach_actual_native_config(cached_preferences, tmp_path):
     from alphahebe.backends.verl.dpo import _validate_config_objective
+    from alphahebe.experiments.dispatch import prepare_plan
+    from alphahebe.experiments.unified import compile_config
 
-    plan = SimpleNamespace(
-        training={
-            **cached_preferences,
-            "label_smoothing": 0.25,
-            "reference_free": True,
-            "beta": 0.7,
-            "total_steps": 3,
-            "total_epochs": 4,
-            "num_workers": 2,
-            "save_freq": "after_each_epoch",
-            "max_checkpoints": 2,
-            "seed": 179,
-        },
-        target={},
+    plan = compile_config(
+        {
+            "schema": "alphahebe.baseline-unified.v1",
+            "method": "dpo",
+            "mode": "training",
+            "artifact": {"kind": "model"},
+            "training": {
+                **cached_preferences,
+                "label_smoothing": 0.25,
+                "reference_free": True,
+                "beta": 0.7,
+                "total_steps": 3,
+                "total_epochs": 4,
+                "num_workers": 2,
+                "save_freq": "after_each_epoch",
+                "max_checkpoints": 2,
+                "seed": 179,
+            },
+        }
     )
-    config = dpo_configuration(plan, tmp_path / "output")
+    route, config = prepare_plan(plan, tmp_path / "output")
+    assert route == "dpo"
     _validate_config_objective(config)
     assert config.alphahebe.dpo.label_smoothing == 0.25
     assert config.alphahebe.dpo.reference_free is True
