@@ -123,7 +123,12 @@ def _public_endpoint(value: str, label: str) -> str:
 def _agent_material(spec: BaselineSpec) -> dict:
     settings = dict(spec.harness.config)
     images = {}
+    model = spec.model.name
     if spec.harness.name == "opencode":
+        # OpenCode's `model` is a CLI provider/model selector, while the baseline
+        # model name is the literal serving ID (which may itself contain '/').
+        model = f"custom/{spec.model.name}"
+        settings.setdefault("model_name", spec.model.name)
         explicit_image = spec.harness.image is not None or spec.harness.image_env is not None
         container = settings.get("controller_mode", "host") in {"docker", "podman"}
         if explicit_image or (
@@ -141,7 +146,7 @@ def _agent_material(spec: BaselineSpec) -> dict:
         **settings,
         # Frozen specification inputs win over any passthrough harness settings.
         **images,
-        "model": spec.model.name,
+        "model": model,
         "api_base": _api_base(spec),
     }
     material = {"name": spec.harness.name, "version": spec.harness.version, "config": config}

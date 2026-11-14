@@ -67,3 +67,21 @@ def test_host_image_binding_is_rejected_not_ignored(tmp_path, no_run_effects):
     with pytest.raises(ValueError, match="controller_image.*require"):
         run_plan(compile_config(raw), output)
     assert not output.exists()
+
+
+def test_service_model_with_slash_reaches_actual_host_setup(no_run_effects, monkeypatch):
+    from alphadiana.harness.opencode.agent import OpenCodeAgent
+
+    raw = configuration("opencode")
+    raw["target"]["runtime"] = "process"
+    raw["target"].pop("image")
+    raw["target"]["model"]["name"] = "organization/served-model"
+    monkeypatch.setenv("OPENAI_MODEL_NAME", "unrelated-ambient-model")
+    _, resolved = prepare_plan(compile_config(raw))
+    material = resolved["artifact"]["agent"]["config"]
+    assert material["model"] == "custom/organization/served-model"
+    assert material["model_name"] == "organization/served-model"
+    agent = OpenCodeAgent()
+    agent.setup(material)
+    assert agent._api_model == "organization/served-model"
+    assert agent._model_name == "organization/served-model"
