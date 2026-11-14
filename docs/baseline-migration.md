@@ -161,3 +161,8 @@ model aliases, context/output limits, memory controls, markdown/proxy conflicts
 and prepared software receipts before run outputs, budget reservation or model
 work. This also applies to legacy control-arm validation. Pure configuration
 acceptance does not certify an OpenCode installation or execute a container.
+
+For OpenCode, `target.model.name` remains the literal serving model ID, including
+any organization/name slash. Hebe binds its CLI selector as `custom/<model ID>`
+and fixes `model_name` to that ID, so an ambient `OPENAI_MODEL_NAME` cannot replace
+the experiment model. Explicit model aliases must agree.
