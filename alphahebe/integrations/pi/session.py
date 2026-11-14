@@ -722,6 +722,15 @@ class PiOptimizerSession:
         dispatches = payload["model_calls_used"]
         messages: queue.Queue = queue.Queue()
 
+        def remaining_time():
+            if deadline is None:
+                return None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                record({"type": "session_failed", "error_type": "timeout"})
+                raise TimeoutError("Pi optimizer session exceeded its deadline")
+            return remaining
+
         def read_messages() -> None:
             for line in iter(process.stdout.readline, b""):
                 messages.put(line)
@@ -731,6 +740,7 @@ class PiOptimizerSession:
         started = False
 
         def send(message: Mapping) -> None:
+            remaining_time()
             try:
                 process.stdin.write((json.dumps(message, allow_nan=False) + "\n").encode())
                 process.stdin.flush()
@@ -745,12 +755,8 @@ class PiOptimizerSession:
         handlers = {tool.name: tool.handler for tool in tools}
         calls: set[str] = set()
         while True:
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                record({"type": "session_failed", "error_type": "timeout"})
-                raise TimeoutError("Pi optimizer session exceeded its deadline")
             try:
-                line = messages.get(timeout=remaining)
+                line = messages.get(timeout=remaining_time())
             except queue.Empty:
                 record({"type": "session_failed", "error_type": "timeout"})
                 raise TimeoutError("Pi optimizer session exceeded its deadline") from None
@@ -858,9 +864,11 @@ class PiOptimizerSession:
                 if not started:
                     raise PiSessionError("Pi returned a result before session initialization")
                 process.stdin.close()
-                process.wait(
-                    timeout=None if deadline is None else max(0.01, deadline - time.monotonic())
-                )
+                try:
+                    process.wait(timeout=remaining_time())
+                except subprocess.TimeoutExpired:
+                    record({"type": "session_failed", "error_type": "timeout"})
+                    raise TimeoutError("Pi optimizer session exceeded its deadline") from None
                 if process.returncode:
                     if process.returncode < 0:
                         raise PiSessionInterrupted(
