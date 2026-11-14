@@ -60,3 +60,20 @@ workspace remains clean, and no native invocation leases remain. A malformed,
 truncated or timed-out proposal is a failed attempt, not a valid measured zero.
 Linux, NVIDIA, other target backends and scientific improvement are outside this
 Mac verification profile.
+
+## Recorded Mac verification
+
+The [final witness](../validation/meta-harness-native-macos-witness.json) records
+this protocol on Hebe `e0d4683573690fdfc8da80741c7b1ec3e13f37cd`, installed wheel
+SHA256 `b3955b4d2a3126a4a19d6aa74023e76aed46b1bd4972b118778b9f42c8b556e6`,
+and Diana `f596cae192a86dcc288c785a6df2ddbf589e23d4`. A real structured proposal
+changed the extension; the target reported its changed source digest and actually
+executed `echo $((17 + 6))` through bash. The baseline did not call a tool.
+
+Two search measurements and one independent held-out measurement all returned 23
+with valid exact-match score 1.0. One proposer request consumed 626 input and 326
+output tokens. The unchanged winner was retained (`no_change`); this is not an
+improvement claim. Completed CLI replay preserved all journal, result and budget
+bytes, the original source workspace remained clean, and no leases remained.
+The initial run on the preceding provider combination is retained separately in
+local validation storage; it was not overwritten by this final-candidate run.
