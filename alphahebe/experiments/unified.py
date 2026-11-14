@@ -1,0 +1,1072 @@
+"""Unified, capability-checked baseline configuration.
+
+The repository historically had one configuration object for the Pi/DeepSeek
+baseline arms and separate method-specific entry points.  This module provides
+the single public compiler used by ``scripts/run_baseline.py``.  It deliberately
+keeps the existing :mod:`alphahebe.experiments.config` and Diana optimizer as
+the execution owners; the compiler only normalizes configuration, validates
+capabilities, and records a resolved identity.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from alphahebe._internal.json_file import digest, write_json
+
+UNIFIED_SCHEMA = "alphahebe.baseline-unified.v1"
+METHODS = (
+    "none",
+    "agent_driven",
+    "sft",
+    "grpo",
+    "codapo",
+    "dpo",
+    "gepa",
+    "meta_harness",
+    "textgrad",
+    "skillopt",
+    "aflow",
+)
+OPTIMIZATION_METHODS = frozenset({"gepa", "meta_harness", "textgrad", "skillopt", "aflow"})
+TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
+TARGETS = frozenset({"pi", "deepseek_harness", "opencode", "custom"})
+ARTIFACTS = frozenset({"prompt", "source", "workflow", "model", "none"})
+
+
+class UnifiedSpecificationError(ValueError):
+    """Raised before any model, evaluator, container, or trainer side effect."""
+
+
+class CapabilityBlocked(UnifiedSpecificationError):
+    """The requested route is known but its runtime prerequisite is unavailable."""
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetSpec:
+    """Independent limits owned by one experiment identity."""
+
+    solver_calls: int | None = None
+    improver_calls: int | None = None
+    diagnostics: int | None = None
+    reflection_calls: int | None = None
+    critic_calls: int | None = None
+    optimizer_calls: int | None = None
+    target_measurements: int | None = None
+    training_steps: int | None = None
+    wall_seconds: float | None = None
+    request_tokens: int | None = None
+    output_tokens: int | None = None
+
+    def as_dict(self) -> dict[str, int | float | None]:
+        return {
+            key: getattr(self, key)
+            for key in self.__dataclass_fields__
+            if getattr(self, key) is not None
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MethodCapability:
+    method: str
+    target: str
+    artifact: str
+    backend: str
+    status: str
+    owner: str
+    reason: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "method": self.method,
+            "target": self.target,
+            "artifact": self.artifact,
+            "backend": self.backend,
+            "status": self.status,
+            "owner": self.owner,
+            "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class UnifiedPlan:
+    """Immutable resolved plan handed to a method adapter."""
+
+    method: str
+    mode: str
+    target: dict[str, Any]
+    artifact: dict[str, Any]
+    optimizer: dict[str, Any]
+    internal_models: dict[str, Any]
+    search: dict[str, Any]
+    training: dict[str, Any]
+    measurement: dict[str, Any]
+    resume: dict[str, Any]
+    output: dict[str, Any]
+    budgets: BudgetSpec
+    requested: dict[str, Any]
+    base_dir: str = "."
+    declared: dict[str, Any] = field(default_factory=dict)
+    pipeline: dict[str, Any] = field(default_factory=dict)
+    legacy: dict[str, Any] | None = None
+    capabilities: tuple[MethodCapability, ...] = field(default_factory=tuple)
+
+    @property
+    def resolved(self) -> dict[str, Any]:
+        value = {
+            "schema": UNIFIED_SCHEMA,
+            "method": self.method,
+            "mode": self.mode,
+            "target": self.target,
+            "artifact": self.artifact,
+            "optimizer": self.optimizer,
+            "internal_models": self.internal_models,
+            "search": self.search,
+            "training": self.training,
+            "measurement": self.measurement,
+            "resume": self.resume,
+            "output": self.output,
+            "budgets": self.budgets.as_dict(),
+            "capabilities": [item.as_dict() for item in self.capabilities],
+            "pipeline": self.pipeline,
+        }
+        if self.legacy is not None:
+            value["legacy"] = self.legacy
+        return value
+
+    @property
+    def identity(self) -> str:
+        return digest(self.resolved)
+
+
+class MethodAdapter(Protocol):
+    """Native method adapter contract.
+
+    Adapters receive a resolved plan and a runtime context.  The context must
+    supply a real target-harness bridge for prompt methods; it is never replaced
+    by a plain LLM question-answering surrogate.
+    """
+
+    name: str
+
+    def run(
+        self, plan: UnifiedPlan, *, context: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]: ...
+
+
+def _copy_mapping(value: Any, label: str) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise UnifiedSpecificationError(f"{label} must be a mapping")
+    return copy.deepcopy(dict(value))
+
+
+def _nonempty(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise UnifiedSpecificationError(f"{label} must be a non-empty string")
+    return value.strip()
+
+
+def _positive(value: Any, label: str, *, allow_zero: bool = False) -> int:
+    if type(value) is not int or (value < 0 if allow_zero else value < 1):
+        bound = "non-negative" if allow_zero else "positive"
+        raise UnifiedSpecificationError(f"{label} must be a {bound} integer")
+    return value
+
+
+def _optional_positive(value: Any, label: str, *, float_value: bool = False) -> int | float | None:
+    if value is None:
+        return None
+    if float_value:
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise UnifiedSpecificationError(f"{label} must be positive or null")
+        return float(value)
+    return _positive(value, label, allow_zero=True)
+
+
+def _reject_unknown(value: Mapping[str, Any], allowed: set[str], label: str) -> None:
+    unknown = set(value) - allowed
+    if unknown:
+        raise UnifiedSpecificationError(f"unknown {label} keys: {sorted(unknown)}")
+
+
+def _reject_credentials(value: Any, label: str) -> None:
+    """Reject credential values before requested/resolved configs are persisted."""
+
+    if isinstance(value, Mapping):
+        for key, nested in value.items():
+            if key in {"credential_env", "scorer_credential_env"}:
+                if not isinstance(nested, Mapping) or any(
+                    name not in {"api_key", "token", "password", "authorization", "secret"}
+                    or not isinstance(reference, str)
+                    or not reference.isidentifier()
+                    for name, reference in nested.items()
+                ):
+                    raise UnifiedSpecificationError(
+                        "Credential mappings require environment references"
+                    )
+                continue
+            key_name = str(key).lower()
+            looks_like_credential = any(
+                token in key_name for token in ("password", "secret", "api_key")
+            ) or ("token" in key_name and not key_name.endswith(("tokens", "_budget")))
+            if looks_like_credential and not key_name.endswith("_env"):
+                raise UnifiedSpecificationError(
+                    f"{label}.{key} must be an environment-variable reference, "
+                    "not a credential value"
+                )
+            _reject_credentials(nested, f"{label}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            _reject_credentials(nested, f"{label}[{index}]")
+
+
+def _deep_merge(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
+    merged = copy.deepcopy(dict(left))
+    for key, value in right.items():
+        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
+def _resolve_relative_paths(
+    config: Mapping[str, Any], base_dir: str | Path | None
+) -> dict[str, Any]:
+    if base_dir is None:
+        return copy.deepcopy(dict(config))
+    root = Path(base_dir).resolve()
+    value = copy.deepcopy(dict(config))
+
+    def resolve(mapping: dict[str, Any], key: str) -> None:
+        path = mapping.get(key)
+        if isinstance(path, str) and path and not Path(path).is_absolute():
+            mapping[key] = str((root / path).resolve())
+
+    for section, keys in (
+        (
+            "training",
+            {
+                "preference_data",
+                "reference_cache",
+                "checkpoint",
+                "checkpoint_dir",
+                "python",
+                "library_path",
+            },
+        ),
+        ("output", {"root"}),
+        ("optimizer", {"root"}),
+    ):
+        mapping = value.get(section)
+        if isinstance(mapping, dict):
+            for key in keys:
+                resolve(mapping, key)
+    artifact = value.get("artifact")
+    if isinstance(artifact, dict):
+        resolve(artifact, "workspace")
+        source = artifact.get("source")
+        if isinstance(source, dict):
+            resolve(source, "workspace")
+    target = value.get("target")
+    if isinstance(target, dict):
+        model = target.get("model")
+        if isinstance(model, dict):
+            resolve(model, "checkpoint_path")
+    benchmark = value.get("measurement")
+    if isinstance(benchmark, dict):
+        for key in ("benchmark", "search", "promotion"):
+            nested = benchmark.get(key)
+            if isinstance(nested, dict):
+                resolve(nested, "repository_path")
+    legacy_harness = value.get("harness")
+    if isinstance(legacy_harness, dict):
+        source = legacy_harness.get("source")
+        if isinstance(source, dict):
+            resolve(source, "workspace")
+    legacy_model = value.get("model")
+    if isinstance(legacy_model, dict):
+        resolve(legacy_model, "checkpoint_path")
+    legacy_training = value.get("training")
+    if isinstance(legacy_training, dict):
+        for key in (
+            "preference_data",
+            "reference_cache",
+            "checkpoint_dir",
+            "python",
+            "library_path",
+        ):
+            resolve(legacy_training, key)
+    legacy_benchmark = value.get("benchmark")
+    if isinstance(legacy_benchmark, dict) and isinstance(legacy_benchmark.get("config"), dict):
+        resolve(legacy_benchmark["config"], "repository_path")
+    training = value.get("training", {})
+    reference = training.get("reference_model")
+    if isinstance(reference, str) and reference.startswith((".", "~", "/")):
+        training["reference_model"] = str((root / Path(reference).expanduser()).resolve())
+    measurement = value.get("measurement", {})
+    benchmark = measurement.get("benchmark", {})
+    if isinstance(benchmark, dict) and isinstance(benchmark.get("config"), dict):
+        resolve(benchmark["config"], "repository_path")
+    for authority in ("search", "promotion"):
+        envelope = measurement.get(authority, {})
+        if isinstance(envelope, dict):
+            cfg = envelope.get("configuration", {}).get("benchmark_config", {})
+            if isinstance(cfg, dict):
+                resolve(cfg, "repository_path")
+    return value
+
+
+def apply_overrides(
+    config: Mapping[str, Any], overrides: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """Apply explicit dotted-path CLI overrides after YAML values."""
+
+    result = copy.deepcopy(dict(config))
+    for path, value in (overrides or {}).items():
+        if not isinstance(path, str) or not path.strip():
+            raise UnifiedSpecificationError("CLI override paths must be non-empty strings")
+        cursor: dict[str, Any] = result
+        parts = path.split(".")
+        for part in parts[:-1]:
+            if not part or not isinstance(cursor.get(part), Mapping):
+                if part not in cursor:
+                    cursor[part] = {}
+                else:
+                    raise UnifiedSpecificationError(f"Cannot override through scalar path {path!r}")
+            cursor = cursor[part]
+        if not parts[-1]:
+            raise UnifiedSpecificationError(f"Invalid CLI override path {path!r}")
+        cursor[parts[-1]] = copy.deepcopy(value)
+    return result
+
+
+def _normalize_legacy(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Translate the shipped baseline YAML without changing its authority."""
+
+    algorithm = _copy_mapping(raw.get("algorithm"), "algorithm")
+    method = _nonempty(algorithm.get("name"), "algorithm.name")
+    harness = _copy_mapping(raw.get("harness"), "harness")
+    model = _copy_mapping(raw.get("model"), "model")
+    benchmark = _copy_mapping(raw.get("benchmark"), "benchmark")
+    proposer = _copy_mapping(raw.get("proposer"), "proposer")
+    training = _copy_mapping(raw.get("training"), "training")
+    artifact_kind = (
+        "source" if method == "meta_harness" else ("workflow" if method == "aflow" else "prompt")
+    )
+    source = _copy_mapping(harness.get("source"), "harness.source")
+    target = {
+        "harness": harness.get("name"),
+        "runtime": harness.get("config", {}).get("runtime", "diana"),
+        "version": harness.get("version"),
+        "model": model,
+        "endpoint": model.get("api_base") or model.get("api_base_env"),
+        "config": _copy_mapping(harness.get("config"), "harness.config"),
+    }
+    artifact = {
+        "kind": artifact_kind,
+        "source": source,
+        "prompt": target["config"].get("system_prompt"),
+        "workflow": target["config"].get("workflow"),
+    }
+    optimizer = algorithm.get("optimizer", {})
+    normalized = {
+        "schema": UNIFIED_SCHEMA,
+        "method": method,
+        "mode": "training"
+        if method in TRAINING_METHODS
+        else ("optimization" if method in OPTIMIZATION_METHODS else "baseline"),
+        "target": target,
+        "artifact": artifact,
+        "optimizer": optimizer,
+        "internal_models": {
+            "proposer": proposer,
+            "reflection": optimizer.get("reflection", {}),
+        },
+        "search": {"max_trials": raw.get("max_trials", 4)},
+        "training": training,
+        "measurement": {
+            "benchmark": benchmark,
+            "search_samples": benchmark.get("num_samples", 1),
+            "promotion_samples": benchmark.get("promotion_num_samples"),
+        },
+        "resume": {"enabled": False},
+        "output": {"run_id": raw.get("run_id")},
+        "budgets": {},  # The legacy runner consumes its canonical ComputeBudget unchanged.
+        "_legacy": copy.deepcopy(dict(raw)),
+    }
+    return normalized
+
+
+def _defaults() -> dict[str, Any]:
+    return {
+        "schema": UNIFIED_SCHEMA,
+        "mode": "baseline",
+        "target": {"harness": "pi", "runtime": "diana", "config": {}},
+        "artifact": {"kind": "prompt", "constraints": {}, "immutable": []},
+        "optimizer": {},
+        "internal_models": {},
+        "search": {"iterations": 1, "batch_size": 1, "max_trials": 1},
+        "training": {},
+        "measurement": {"search_samples": 1, "promotion_samples": 1, "repeats": 1},
+        "resume": {"enabled": False, "policy": "reject_identity_change"},
+        "output": {},
+        "budgets": {},
+    }
+
+
+def _validate_budget(raw: Mapping[str, Any]) -> BudgetSpec:
+    allowed = set(BudgetSpec.__dataclass_fields__)
+    unknown = set(raw) - allowed
+    if unknown:
+        raise UnifiedSpecificationError(f"Unknown budgets keys: {sorted(unknown)}")
+    values: dict[str, int | float | None] = {}
+    for name in allowed:
+        value = raw.get(name)
+        if value is None:
+            if name in raw:
+                raise UnifiedSpecificationError(f"budgets.{name} cannot disable its native limit")
+            values[name] = None
+        elif name == "wall_seconds":
+            values[name] = _optional_positive(value, f"budgets.{name}", float_value=True)
+        else:
+            values[name] = _optional_positive(value, f"budgets.{name}")
+    return BudgetSpec(**values)
+
+
+def _capabilities(
+    method: str,
+    target: Mapping[str, Any],
+    artifact: Mapping[str, Any],
+    training: Mapping[str, Any],
+) -> tuple[MethodCapability, ...]:
+    target_name = str(target.get("harness") or target.get("runtime") or "custom")
+    artifact_kind = str(artifact.get("kind") or "none")
+    backend = str(training.get("backend") or target.get("runtime") or "diana")
+    status = "experimental"
+    reason = None
+    if method in {"textgrad", "skillopt"} and artifact_kind != "prompt":
+        status, reason = "unsupported", "the native adapter edits a single text prompt"
+    if method == "aflow" and artifact_kind != "workflow":
+        status, reason = "unsupported", "AFlow requires a workflow artifact"
+    if method == "meta_harness" and artifact_kind != "source":
+        status, reason = "unsupported", "Meta-Harness requires a source artifact"
+    if method == "dpo" and not training.get("preference_data"):
+        status, reason = (
+            "blocked",
+            "offline DPO requires explicit preference_data and reference identity",
+        )
+    owner = {
+        "none": "alphahebe.control",
+        "agent_driven": "alphahebe.improver",
+        "sft": "alphahebe.model_opt_methods.sft",
+        "grpo": "alphahebe.model_opt_methods.grpo",
+        "codapo": "alphahebe.model_opt_methods.codapo",
+        "dpo": "alphahebe.backends.verl.off_policy",
+        "gepa": "alphahebe.text_opt_methods.gepa",
+        "meta_harness": "alphahebe.text_opt_methods.meta_harness",
+        "textgrad": "alphahebe.text_opt_methods.textgrad",
+        "skillopt": "alphahebe.text_opt_methods.skillopt",
+        "aflow": "alphahebe.text_opt_methods.aflow",
+    }[method]
+    return (MethodCapability(method, target_name, artifact_kind, backend, status, owner, reason),)
+
+
+def compile_config(
+    raw: Mapping[str, Any],
+    *,
+    base_dir: str | Path | None = None,
+    overrides: Mapping[str, Any] | None = None,
+) -> UnifiedPlan:
+    """Compile legacy or unified YAML into one immutable resolved plan."""
+
+    if not isinstance(raw, Mapping):
+        raise UnifiedSpecificationError("configuration must be a mapping")
+    source = apply_overrides(raw, overrides)
+    expected_schema = (
+        "alphahebe.baseline-experiment.v1" if "algorithm" in source else UNIFIED_SCHEMA
+    )
+    if source.get("schema", expected_schema) != expected_schema:
+        raise UnifiedSpecificationError("unsupported configuration schema")
+    source = _resolve_relative_paths(source, base_dir)
+    allowed_top = {
+        "schema",
+        "pipeline",
+        "method",
+        "mode",
+        "target",
+        "artifact",
+        "optimizer",
+        "internal_models",
+        "search",
+        "training",
+        "measurement",
+        "resume",
+        "output",
+        "budgets",
+        "algorithm",
+        "harness",
+        "model",
+        "benchmark",
+        "proposer",
+        "max_trials",
+        "run_id",
+    }
+    declared = copy.deepcopy(source)
+    unknown_top = set(source) - allowed_top
+    if unknown_top:
+        raise UnifiedSpecificationError(
+            f"unknown top-level configuration keys: {sorted(unknown_top)}"
+        )
+    if "method" in source and "algorithm" in source:
+        raise UnifiedSpecificationError("configuration cannot declare both method and algorithm")
+    if "method" in source:
+        legacy_only = set(source) & {"harness", "model", "benchmark", "proposer"}
+        if legacy_only:
+            raise UnifiedSpecificationError(
+                f"Legacy-only fields in unified schema: {sorted(legacy_only)}"
+            )
+        source = copy.deepcopy(source)
+        if "max_trials" in source:
+            search = dict(source.get("search") or {})
+            if "max_trials" in search and search["max_trials"] != source["max_trials"]:
+                raise UnifiedSpecificationError("max_trials conflicts with search.max_trials")
+            search["max_trials"] = source.pop("max_trials")
+            source["search"] = search
+        if "run_id" in source:
+            output = dict(source.get("output") or {})
+            if "run_id" in output and output["run_id"] != source["run_id"]:
+                raise UnifiedSpecificationError("run_id conflicts with output.run_id")
+            output["run_id"] = source.pop("run_id")
+            source["output"] = output
+    legacy = None
+    if "algorithm" in source and "method" not in source:
+        legacy = copy.deepcopy(dict(source))
+        source = _normalize_legacy(source)
+    if legacy is not None:
+        from alphahebe.experiments.config import load_spec
+
+        load_spec(legacy, base_dir=base_dir)
+    merged = _deep_merge(_defaults(), source)
+    method = _nonempty(merged.get("method"), "method")
+    if method not in METHODS:
+        raise UnifiedSpecificationError(
+            f"unsupported method {method!r}; choose from {list(METHODS)}"
+        )
+    mode = _nonempty(merged.get("mode"), "mode")
+    if mode not in {"baseline", "optimization", "training", "agent"}:
+        raise UnifiedSpecificationError("mode must be baseline, optimization, training or agent")
+
+    target = _copy_mapping(merged.get("target"), "target")
+    _reject_unknown(
+        target,
+        {
+            "harness",
+            "runtime",
+            "version",
+            "model",
+            "endpoint",
+            "config",
+            "image",
+            "source",
+            "search_envelope",
+            "promotion_envelope",
+        },
+        "target",
+    )
+    target_name = _nonempty(
+        target.get("harness", target.get("runtime", "custom")), "target.harness"
+    )
+    if target_name not in TARGETS and target.get("runtime") not in TARGETS:
+        raise UnifiedSpecificationError(f"unsupported target harness {target_name!r}")
+    artifact = _copy_mapping(merged.get("artifact"), "artifact")
+    _reject_unknown(
+        artifact,
+        {
+            "kind",
+            "source",
+            "prompt",
+            "workflow",
+            "workspace",
+            "revision",
+            "entrypoint",
+            "agent",
+            "constraints",
+            "immutable",
+        },
+        "artifact",
+    )
+    artifact_kind = _nonempty(artifact.get("kind"), "artifact.kind")
+    if artifact_kind not in ARTIFACTS:
+        raise UnifiedSpecificationError(f"unsupported artifact kind {artifact_kind!r}")
+    optimizer = _copy_mapping(merged.get("optimizer"), "optimizer")
+    _reject_unknown(
+        optimizer,
+        {
+            "iterations",
+            "steps",
+            "batch_size",
+            "max_trials",
+            "objective",
+            "proposer",
+            "reflection",
+            "diagnosis",
+            "budget",
+            "engine",
+            "root",
+            "mutable_paths",
+            "role_description",
+            "evaluation",
+            "combee",
+            "candidate_selection_strategy",
+            "feedback",
+            "rounds",
+            "sample",
+            "validation_rounds",
+            "check_convergence",
+            "proposal_attempt_limit",
+        },
+        "optimizer",
+    )
+    internal_models = _copy_mapping(merged.get("internal_models"), "internal_models")
+    _reject_unknown(
+        internal_models,
+        {"proposer", "reflection", "critic", "analyst"},
+        "internal_models",
+    )
+    search = _copy_mapping(merged.get("search"), "search")
+    _reject_unknown(
+        search,
+        {
+            "iterations",
+            "steps",
+            "batch_size",
+            "max_trials",
+            "parent",
+            "frontier",
+            "merge",
+            "repair",
+            "stopping",
+            "search",
+            "promotion",
+        },
+        "search",
+    )
+    training = _copy_mapping(merged.get("training"), "training")
+    _reject_unknown(
+        training,
+        {
+            "backend",
+            "preference_data",
+            "reference_model",
+            "reference_revision",
+            "reference_cache",
+            "checkpoint",
+            "python",
+            "gpu",
+            "harness",
+            "harness_config",
+            "timeout_seconds",
+            "library_path",
+            "allocator_strategy",
+            "total_steps",
+            "learning_rate",
+            "micro_batch_size",
+            "max_prompt_tokens",
+            "max_rollout_logprob_error",
+            "max_new_tokens",
+            "temperature",
+            "seed",
+            "group_size",
+            "device",
+            "selection",
+            "lora",
+            "beta",
+            "checkpoint_dir",
+            "replay_rollout_routes",
+            "codapo",
+        },
+        "training",
+    )
+    measurement = _copy_mapping(merged.get("measurement"), "measurement")
+    _reject_unknown(
+        measurement,
+        {
+            "search_samples",
+            "promotion_samples",
+            "repeats",
+            "concurrency",
+            "timeout_seconds",
+            "retention",
+            "benchmark",
+            "search",
+            "promotion",
+        },
+        "measurement",
+    )
+    resume = _copy_mapping(merged.get("resume"), "resume")
+    _reject_unknown(resume, {"enabled", "policy", "identity"}, "resume")
+    output = _copy_mapping(merged.get("output"), "output")
+    _reject_unknown(output, {"run_id", "root", "retention"}, "output")
+    budgets = _validate_budget(_copy_mapping(merged.get("budgets"), "budgets"))
+    if merged.get("pipeline"):
+        from alphahebe.workflows.fixed.config import parse_pipeline_config
+
+        parse_pipeline_config(merged["pipeline"], base_dir=Path(base_dir or "."))
+    for label, value in (
+        ("target", target),
+        ("artifact", artifact),
+        ("optimizer", optimizer),
+        ("internal_models", internal_models),
+        ("training", training),
+        ("measurement", measurement),
+    ):
+        _reject_credentials(value, label)
+
+    if method in OPTIMIZATION_METHODS and mode != "optimization":
+        raise UnifiedSpecificationError(f"method {method!r} requires mode=optimization")
+    if method in TRAINING_METHODS and mode != "training":
+        raise UnifiedSpecificationError(f"method {method!r} requires mode=training")
+    if method == "agent_driven" and mode != "agent":
+        raise UnifiedSpecificationError("agent_driven requires mode=agent")
+    if method == "meta_harness":
+        if artifact_kind != "source":
+            raise UnifiedSpecificationError("meta_harness requires artifact.kind=source")
+        source_spec = _copy_mapping(artifact.get("source"), "artifact.source")
+        _reject_unknown(source_spec, {"workspace", "entrypoint"}, "artifact.source")
+        if not source_spec.get("workspace") or not source_spec.get("entrypoint"):
+            raise UnifiedSpecificationError(
+                "meta_harness requires artifact.source.workspace and entrypoint"
+            )
+    if legacy is None and set(artifact) & {"workspace", "revision", "entrypoint"}:
+        raise UnifiedSpecificationError(
+            "Use artifact.source; revision is derived from the clean checkout"
+        )
+    if method == "aflow" and artifact_kind != "workflow":
+        raise UnifiedSpecificationError("aflow requires artifact.kind=workflow")
+    if method in {"textgrad", "skillopt"} and artifact_kind != "prompt":
+        raise UnifiedSpecificationError(f"{method} requires artifact.kind=prompt")
+    if method == "dpo" and (
+        not training.get("preference_data")
+        or not training.get("reference_model")
+        or not training.get("reference_cache")
+    ):
+        raise UnifiedSpecificationError(
+            "dpo requires training.preference_data, training.reference_model and "
+            "training.reference_cache; "
+            "no automatic preference sampler is provided"
+        )
+    if method in {"none", "agent_driven"} and optimizer:
+        raise UnifiedSpecificationError(f"{method} does not consume optimizer settings")
+    if (
+        legacy is None
+        and method in {"gepa", "aflow", "textgrad", "skillopt"}
+        and not internal_models.get("reflection")
+    ):
+        raise UnifiedSpecificationError(f"{method} requires internal_models.reflection")
+    if method == "meta_harness" and not (
+        internal_models.get("proposer") or optimizer.get("proposer")
+    ):
+        raise UnifiedSpecificationError("meta_harness requires an explicit proposer model")
+    if measurement.get("promotion_samples") is None:
+        measurement["promotion_samples"] = measurement.get("search_samples", 1)
+    for key in ("search_samples", "promotion_samples", "repeats"):
+        if key in measurement:
+            measurement[key] = _positive(measurement[key], f"measurement.{key}")
+    for key in ("iterations", "max_trials", "batch_size"):
+        if key in search:
+            search[key] = _positive(search[key], f"search.{key}")
+    if type(resume.get("enabled")) is not bool:
+        raise UnifiedSpecificationError("resume.enabled must be boolean")
+    if resume.get("enabled") and resume.get("policy") != "reject_identity_change":
+        raise UnifiedSpecificationError("resume.policy must be reject_identity_change")
+    capabilities = _capabilities(method, target, artifact, training)
+    if capabilities[0].status == "unsupported":
+        raise UnifiedSpecificationError(capabilities[0].reason or "unsupported capability")
+
+    return UnifiedPlan(
+        method=method,
+        mode=mode,
+        target=target,
+        artifact=artifact,
+        optimizer=optimizer,
+        internal_models=internal_models,
+        search=search,
+        training=training,
+        measurement=measurement,
+        resume=resume,
+        output=output,
+        budgets=budgets,
+        requested=copy.deepcopy(dict(raw)),
+        declared=declared,
+        base_dir=str(Path(base_dir or ".").resolve()),
+        pipeline=_copy_mapping(merged.get("pipeline"), "pipeline"),
+        legacy=legacy,
+        capabilities=capabilities,
+    )
+
+
+def capability_matrix() -> list[dict[str, Any]]:
+    """Return the checked-in method capability inventory."""
+
+    rows: list[dict[str, Any]] = []
+    for method in METHODS:
+        if method in {"none", "agent_driven"}:
+            artifacts = ("none",)
+        elif method == "meta_harness":
+            artifacts = ("source",)
+        elif method == "aflow":
+            artifacts = ("workflow",)
+        elif method in {"sft", "grpo", "codapo", "dpo"}:
+            artifacts = ("model",)
+        else:
+            artifacts = ("prompt",)
+        for target in ("pi", "deepseek_harness", "opencode"):
+            for artifact in artifacts:
+                status = "experimental"
+                reason = None
+                if method in {"textgrad", "skillopt", "aflow"}:
+                    status = "experimental"
+                if method == "dpo":
+                    status, reason = (
+                        "blocked",
+                        "requires the installed offline-DPO backend and explicit preference cache",
+                    )
+                backend = (
+                    "apollo-offline"
+                    if method == "dpo"
+                    else "apollo"
+                    if method in {"sft", "grpo"}
+                    else "improver"
+                    if method == "agent_driven"
+                    else "controller"
+                    if method == "none"
+                    else "diana"
+                )
+                rows.append(
+                    MethodCapability(
+                        method, target, artifact, backend, status, method, reason
+                    ).as_dict()
+                )
+    return rows
+
+
+def option_ledger() -> list[dict[str, Any]]:
+    """The implemented public controls and their existing enforcement owners."""
+    rows = [
+        ("target.model", None, "runner._agent_material / model worker", "all native targets"),
+        (
+            "target.config",
+            {},
+            "Diana target harness parser",
+            "solver controls, fixed across comparisons",
+        ),
+        (
+            "artifact.prompt",
+            None,
+            "ConfigurationArtifactAdapter",
+            "GEPA/TextGrad/SkillOpt prompt slot",
+        ),
+        (
+            "artifact.source",
+            None,
+            "SourceMutationPolicy",
+            "Meta-Harness single replace_file entrypoint",
+        ),
+        ("optimizer.mutable_paths", None, "optimize._aflow_policy", "AFlow bounded configuration"),
+        ("optimizer", {}, "native optimizer constructor", "selected native algorithm only"),
+        ("internal_models.reflection", None, "OpenAIMessageLLM", "GEPA/TextGrad/SkillOpt/AFlow"),
+        ("internal_models.proposer", None, "native source proposer", "Meta-Harness"),
+        ("search.iterations", 1, "steps/iterations/rounds of selected method", "native search"),
+        ("search.max_trials", 1, "TrialBudget", "complete public search envelopes"),
+        ("search.batch_size", 1, "TextGrad/SkillOpt minibatch", "prompt methods only"),
+        ("measurement.search_samples", 1, "EvaluationEnvelope.num_samples", "search"),
+        (
+            "measurement.promotion_samples",
+            1,
+            "EvaluationEnvelope.num_samples",
+            "independent promotion",
+        ),
+        ("measurement.search", None, "DianaExecutor", "public search authority"),
+        ("measurement.promotion", None, "DianaExecutor", "protected controller authority"),
+        ("budgets.solver_calls", 200, "ComputeBudget.task_calls", "method sampler invocations"),
+        ("budgets.target_measurements", 400, "ComputeBudget.verify_calls", "method verifier calls"),
+        ("budgets.reflection_calls", 40, "ComputeBudget.reflection_calls", "internal reflection"),
+        ("budgets.output_tokens", 2048, "ComputeBudget.max_tokens", "method completion token cap"),
+        (
+            "budgets.wall_seconds",
+            1800,
+            "ComputeBudget.wall_time_s",
+            "method deadline, not outer campaign",
+        ),
+        (
+            "training",
+            None,
+            "existing TrainingSpec / offline DPO recipe",
+            "method-specific supported controls",
+        ),
+        ("training.preference_data", None, "DPO row identity preflight", "offline DPO"),
+        (
+            "training.reference_cache",
+            None,
+            "PairedPreferenceDataset",
+            "cached parquet with refmeta sidecar",
+        ),
+        (
+            "pipeline",
+            None,
+            "parse_pipeline_config / run_pipeline",
+            "agent_driven canonical controls",
+        ),
+        (
+            "resume",
+            False,
+            "exact plan identity and native journals",
+            "GEPA/Meta-Harness/AFlow only",
+        ),
+    ]
+    return [
+        dict(key=key, default=default, consumer=owner, applies_to=scope)
+        for key, default, owner, scope in rows
+    ]
+
+
+def write_plan(plan: UnifiedPlan, output: str | Path) -> Path:
+    """Persist requested and resolved identities without starting execution."""
+
+    root = Path(output).resolve()
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    existing = root / "resolved-plan.json"
+    if existing.is_file():
+        previous = json.loads(existing.read_text())
+        if previous.get("schema") != UNIFIED_SCHEMA or digest(previous) != digest(plan.resolved):
+            raise UnifiedSpecificationError(
+                "output already belongs to a different resolved plan; use a new directory"
+            )
+    write_json(root / "requested-config.json", plan.requested)
+    write_json(root / "resolved-plan.json", plan.resolved)
+    write_json(root / "capability-matrix.json", capability_matrix())
+    write_json(root / "option-ledger.json", option_ledger())
+    return root / "resolved-plan.json"
+
+
+class BudgetLedger:
+    """Small persistent ledger used by adapters and resumable runs.
+
+    A completed or failed call is never silently converted into an available
+    slot. Unknown outcomes remain ``in_flight`` until an explicit reconciliation
+    record is written by the owning adapter.
+    """
+
+    def __init__(self, limits: BudgetSpec, *, path: str | Path | None = None) -> None:
+        self.limits = limits
+        self.path = Path(path) if path is not None else None
+        self.state = {
+            "limits": limits.as_dict(),
+            "reserved": {},
+            "completed": {},
+            "failed": {},
+            "in_flight": {},
+        }
+        if self.path and self.path.exists():
+            self.state = json.loads(self.path.read_text())
+            if self.state.get("limits") != limits.as_dict():
+                raise UnifiedSpecificationError("persisted budget limits changed")
+
+    def _limit(self, name: str) -> int | float | None:
+        return self.limits.as_dict().get(name)
+
+    def _used(self, name: str) -> int | float:
+        settled = sum(float(self.state[group].get(name, 0)) for group in ("completed", "failed"))
+        return settled + sum(
+            float(record["amount"])
+            for record in self.state["in_flight"].values()
+            if record["name"] == name
+        )
+
+    def reserve(self, name: str, amount: float = 1, *, call_id: str | None = None) -> str:
+        if name not in BudgetSpec.__dataclass_fields__:
+            raise UnifiedSpecificationError(f"unknown budget counter {name!r}")
+        if isinstance(amount, bool) or not math.isfinite(amount) or amount <= 0:
+            raise ValueError("reservation amount must be positive")
+        limit = self._limit(name)
+        if limit is not None and self._used(name) + amount > limit:
+            raise CapabilityBlocked(f"budget {name} exhausted before dispatch")
+        key = call_id or uuid.uuid4().hex
+        if key in self.state["in_flight"] or key in self.state.get("settled_calls", {}):
+            raise UnifiedSpecificationError(f"duplicate budget call {key!r}")
+        self.state["reserved"][name] = self.state["reserved"].get(name, 0) + amount
+        self.state["in_flight"][key] = {"name": name, "amount": amount}
+        self.flush()
+        return key
+
+    def settle(self, call_id: str, *, outcome: str) -> None:
+        if outcome not in {"complete", "failed", "unknown"}:
+            raise UnifiedSpecificationError("invalid budget outcome")
+        record = self.state["in_flight"].get(call_id)
+        if record is None:
+            raise UnifiedSpecificationError(f"unknown budget call {call_id!r}")
+        if outcome == "unknown":
+            self.flush()
+            return
+        del self.state["in_flight"][call_id]
+        self.state.setdefault("settled_calls", {})[call_id] = outcome
+        name, amount = record["name"], record["amount"]
+        self.state["reserved"][name] = self.state["reserved"].get(name, 0) - amount
+        bucket = "completed" if outcome == "complete" else "failed" if outcome == "failed" else None
+        if bucket is None:
+            # Unknown outcomes stay in the in-flight bucket and must be
+            # reconciled by an explicit result record.
+            self.state["in_flight"][call_id] = record
+            self.flush()
+            return
+        self.state[bucket][name] = self.state[bucket].get(name, 0) + amount
+        self.flush()
+
+    def flush(self) -> None:
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.path.write_text(json.dumps(self.state, sort_keys=True, indent=2) + "\n")
+
+
+def build_legacy_spec(plan: UnifiedPlan):
+    """Convert a unified plan to the existing BaselineSpec when possible."""
+
+    if plan.legacy is None:
+        raise UnifiedSpecificationError(
+            "plan did not originate from a shipped legacy baseline config"
+        )
+    from alphahebe.experiments.config import load_spec
+
+    return load_spec(plan.legacy)
+
+
+__all__ = [
+    "ARTIFACTS",
+    "METHODS",
+    "OPTIMIZATION_METHODS",
+    "TRAINING_METHODS",
+    "UNIFIED_SCHEMA",
+    "BudgetLedger",
+    "BudgetSpec",
+    "CapabilityBlocked",
+    "MethodAdapter",
+    "MethodCapability",
+    "UnifiedPlan",
+    "UnifiedSpecificationError",
+    "apply_overrides",
+    "build_legacy_spec",
+    "capability_matrix",
+    "compile_config",
+    "option_ledger",
+    "write_plan",
+]
