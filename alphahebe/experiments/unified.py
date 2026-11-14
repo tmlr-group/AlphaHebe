@@ -688,9 +688,12 @@ def compile_config(
         "search",
     )
     training = _copy_mapping(merged.get("training"), "training")
-    _reject_unknown(
-        training,
-        {
+    if method == "dpo":
+        from alphahebe.experiments.offline import DPO_TRAINING_KEYS
+
+        training_keys = DPO_TRAINING_KEYS
+    else:
+        training_keys = {
             "backend",
             "preference_data",
             "reference_model",
@@ -720,9 +723,8 @@ def compile_config(
             "checkpoint_dir",
             "replay_rollout_routes",
             "codapo",
-        },
-        "training",
-    )
+        }
+    _reject_unknown(training, training_keys, "training")
     measurement = _copy_mapping(merged.get("measurement"), "measurement")
     _reject_unknown(
         measurement,
