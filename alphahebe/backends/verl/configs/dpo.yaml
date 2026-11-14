@@ -43,6 +43,9 @@ data:
 model:
   path: null
 
+engine:
+  seed: ${trainer.seed}
+
 checkpoint:
   save_contents: [model, optimizer, extra, hf_model]
 

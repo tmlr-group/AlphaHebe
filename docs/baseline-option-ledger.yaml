@@ -6,6 +6,23 @@
   default: {}
   consumer: Diana target harness parser
   applies_to: solver controls, fixed across comparisons
+- key: target.config.shell_mode
+  default: persistent; explicit subprocess required for native macOS
+  consumer: Diana native validator / official DeepSeek SDK plugin composition
+  applies_to: DeepSeek only; fixed shell semantics, not optimizer configuration
+- key: target.config.request_retries
+  default: 'SDK default: 5 normal retries'
+  consumer: DeepSeek llm-deepseek.retryPolicy.maxRetries
+  applies_to: DeepSeek only; nonnegative integer; outer task deadline remains active
+- key: target.config.stream_idle_timeout
+  default: 'SDK default: 48 hours; bounded by the task deadline'
+  consumer: DeepSeek llm-deepseek.streamIdleTimeoutMs
+  applies_to: DeepSeek only; explicit seconds must be positive and within target timeout
+- key: target.config.enable_thinking
+  default: endpoint default when omitted
+  consumer: Diana OpenCode model options / DeepSeek official SDK extension registry
+  applies_to: explicit boolean chat_template_kwargs.enable_thinking; DeepSeek rejects
+    conflicting reasoning
 - key: artifact.prompt
   default: null
   consumer: ConfigurationArtifactAdapter
@@ -98,6 +115,106 @@
   default: false
   consumer: exact plan identity and native journals
   applies_to: GEPA/Meta-Harness/AFlow only
+- key: training.total_steps
+  default: 2
+  consumer: verl DPO trainer.total_training_steps
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.total_epochs
+  default: 1
+  consumer: verl DPO trainer.total_epochs
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.micro_batch_size
+  default: 2
+  consumer: verl DPO data.micro_batch_size_per_gpu
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.train_batch_size
+  default: 128
+  consumer: verl DPO data.train_batch_size
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.learning_rate
+  default: 1.0e-06
+  consumer: verl DPO optim.lr
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.beta
+  default: 0.1
+  consumer: verl DPO alphahebe.dpo.beta
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.label_smoothing
+  default: 0.0
+  consumer: verl DPO alphahebe.dpo.label_smoothing
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.reference_free
+  default: false
+  consumer: verl DPO alphahebe.dpo.reference_free
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.device
+  default: cuda
+  consumer: verl DPO trainer.device
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.seed
+  default: 23
+  consumer: verl DPO trainer.seed + engine.seed; trainer RNG initialization and DistributedSampler
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.max_length
+  default: 2048
+  consumer: verl DPO data.max_length
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.truncation
+  default: error
+  consumer: verl DPO data.truncation
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.prompt_key
+  default: prompt
+  consumer: verl DPO data.prompt_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.chosen_key
+  default: chosen
+  consumer: verl DPO data.chosen_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.rejected_key
+  default: rejected
+  consumer: verl DPO data.rejected_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.sample_id_key
+  default: sample_id
+  consumer: verl DPO data.sample_id_key
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.apply_chat_template_kwargs
+  default: {}
+  consumer: verl DPO data.apply_chat_template_kwargs
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.num_workers
+  default: 0
+  consumer: verl DPO data.num_workers
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.save_freq
+  default: -1
+  consumer: verl DPO trainer.save_freq
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
+- key: training.max_checkpoints
+  default: null
+  consumer: verl DPO trainer.max_ckpt_to_keep
+  applies_to: offline DPO; global batches count pairs, microbatches count flattened
+    sequences
 - key: target.harness
   default: pi
   consumer: load_target
@@ -863,6 +980,10 @@
   default: null
   consumer: OpenAIMessageLLM
   applies_to: native reflection; optimizer.reflection is an exclusive alternative
+- key: internal_models.reflection.enable_thinking
+  default: null
+  consumer: OpenAIMessageLLM
+  applies_to: native reflection; optimizer.reflection is an exclusive alternative
 - key: optimizer.engine.background
   default: null
   consumer: gepa.engine.validate_options / optimize_text
@@ -935,6 +1056,47 @@
   default: null
   consumer: textgrad.optimize_text
   applies_to: TextGrad; installed dependency-feedback binding
+- key: pipeline.skill_bindings.diagnosis
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.mutation
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.acceptance
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.search.parent_selection
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.search.task_selection
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.search.admission
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.search.continuation
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: pipeline.skill_bindings.max_sessions
+  default: explicit when enabled
+  consumer: skills.bindings.compile_bindings / optimizer.stages
+  applies_to: ordered fixed workflow phase mode; one frozen executable strategy
+- key: optimizer.execution_mode
+  default: reference
+  consumer: AFlowWorkflowOptimizer
+  applies_to: AFlow; reference scheduler with original or component round; steps reject
+    resume
+- key: optimizer.engine.execution_mode
+  default: reference
+  consumer: skillopt.optimize_text
+  applies_to: SkillOpt; reference trainer or component steps; steps reject resume
 - key: run_budget.search_measurements
   default: null
   consumer: RunBudgetLedger

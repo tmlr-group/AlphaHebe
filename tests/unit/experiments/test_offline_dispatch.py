@@ -76,3 +76,16 @@ def test_policy_checkpoint_has_one_authority_before_reading_cache(tmp_path):
     )
     with pytest.raises(ValueError, match="duplicates target.model"):
         dpo_configuration(plan, tmp_path)
+
+
+def test_mac_verl_dpo_refuses_before_writing_dispatch(tmp_path, monkeypatch):
+    from alphahebe.experiments import dispatch, offline
+
+    output = tmp_path / "output"
+    plan = SimpleNamespace(resume={}, legacy=None)
+    monkeypatch.setattr(dispatch, "prepare_plan", lambda *_: ("dpo", config(output)))
+    monkeypatch.setattr(offline.sys, "platform", "darwin")
+
+    with pytest.raises(ValueError, match="accelerator platform.*unavailable"):
+        dispatch.run_plan(plan, output)
+    assert not output.exists()

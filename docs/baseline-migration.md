@@ -166,3 +166,90 @@ For OpenCode, `target.model.name` remains the literal serving model ID, includin
 any organization/name slash. Hebe binds its CLI selector as `custom/<model ID>`
 and fixes `model_name` to that ID, so an ambient `OPENAI_MODEL_NAME` cannot replace
 the experiment model. Explicit model aliases must agree.
+
+## Offline DPO batch and cache controls
+
+`training.train_batch_size` counts preference **pairs**. `training.micro_batch_size`
+counts the flattened chosen/rejected **sequences**, must be positive and even,
+and must divide twice the pair batch size in this single-rank baseline route.
+The old example's microbatch of one was accepted by the baseline parser but
+rejected by the actual DPO trainer. The example now requests one pair and two
+sequences explicitly. A dataset that cannot fill a global pair batch is rejected
+before dispatch, because the native loader drops incomplete batches.
+The epoch budget must provide at least `total_steps` complete pair batches:
+`total_epochs * floor(preference_rows / train_batch_size) >= total_steps`.
+Otherwise the native loop can finish without its required final checkpoint;
+preflight now rejects that configuration before training.
+
+The baseline now forwards `label_smoothing`, `reference_free`, `train_batch_size`,
+`total_epochs`, `max_length`, `truncation`, the four preference column keys,
+`num_workers`, `save_freq`, and `max_checkpoints` to the existing native recipe.
+`apply_chat_template_kwargs` is a declared mapping forwarded to the native data
+owner; reserved tokenizer arguments cannot be overridden. Its finite JSON values
+must match the prepared reference cache, including boolean versus numeric types.
+The option ledger names each consumer and default. `save_freq` accepts `-1`, a
+positive update interval or `after_each_epoch`; `max_checkpoints: null` retains
+all checkpoints. Output directories, required HF exports and no-resume behavior
+remain owned by the public baseline command.
+
+`training.seed` is an integer in `[0, 2**32)`. It binds both trainer and engine
+seeds, initializes Python, NumPy and Torch before native model construction, and
+sets the DPO distributed sampler seed. A seed recorded only in `trainer.seed`
+previously left the native sampler at its default and did not initialize model
+randomness. CPU regressions exercise equal/different seeds against actual native
+trainer setup and sampler ordering while replacing model allocation; they do not
+claim GPU numerical determinism.
+
+Cache row identity and reference identity remain mandatory, including when
+`reference_free: true` selects the native reference-free objective. Changing
+tokenization length, truncation, template arguments or preference columns requires a matching
+prepared cache; validation does not silently reuse incompatible reference logps.
+These controls preserve the existing verl implementation and do not create a Mac
+Metal DPO backend.
+
+Hebe #54 records accepted Mac Metal DPO-to-HF-to-MPS-SFT evidence for its
+recorded implementation. The unified baseline's pinned verl route requires an
+accelerator platform. On macOS, `validate` composes its configuration and the
+reference preparation command computes real CPU log probabilities. `run` stops
+before writing a dispatch receipt because the pinned runtime selects CUDA/NCCL
+when it finds no supported local accelerator.
+
+## Native Mac target execution
+
+`configs/baseline/smoke_opencode.yaml` and `smoke_deepseek.yaml` use the same
+public GEPA entrypoint with separate search/promotion arithmetic tasks and
+explicit bounded budgets. Replace executable/workspace placeholders with the
+pinned local installations, set `OPENAI_API_KEY` for the declared endpoint, and
+use a fresh output directory. These are engineering checks, not effectiveness
+experiments or a protected-data qualification for unrestricted host tools.
+
+Native macOS DeepSeek now requires `target.config.shell_mode: subprocess`.
+The pinned SDK's persistent shell invokes setuid `/bin/ps`, which cannot run
+inside the owned macOS execution boundary. The explicit profile uses the SDK's
+official subprocess shell plugins; shell state does not persist across tool
+calls. `request_retries: 0` disables request retries and `stream_idle_timeout`
+sets the stream idle limit in seconds. Omission preserves SDK defaults; the
+task deadline still bounds the entire invocation. These settings do not change
+Hebe reflection retries or replenish outer-run budgets.
+
+OpenCode sampling/output settings now reach its native model request options.
+`streaming: false`, a nonempty `variant`, and non-null `input_limit` are rejected
+because this CLI path does not enforce them. Agent Markdown cannot override
+model or request settings. Its selected agent must be enabled and have mode
+`primary` or `all`; frontmatter `name` and `prompt` are rejected because the CLI
+can otherwise fall back or ignore those values. Configure the name through
+`agent` and put agent instructions in the Markdown body. Path-backed Markdown
+is read, validated and frozen during setup. Use `steps` (or its native `maxSteps`
+alias) for the agent step bound, and configure tools through one permission
+authority. Existing host OpenCode `OPENCODE_*` overrides and host state are
+excluded from each owned invocation.
+
+For Qwen-compatible reflection endpoints, use
+`internal_models.reflection.enable_thinking: false` to send the endpoint's
+`chat_template_kwargs.enable_thinking` control. This is mutually exclusive with
+`reasoning_effort`; omission preserves the provider default. The first real Mac
+qualification observed reasoning tokens even when the service received
+`reasoning_effort: none`, so those request fields are not interchangeable across
+providers. The chosen control is bound into run identity. Provider-reported
+usage, when present, is retained with each observed reflection response;
+missing usage remains unavailable rather than becoming a measured zero.

@@ -208,9 +208,15 @@ class OptimizerRecovery:
         # Other runtimes can still resume controller state. They must read the
         # explicit continuation prompt, not invent previous measurements.
         if self.checkpoint.operations:
+            readable_state = any(tool.name == "read_state" for tool in tools)
             prompt += (
-                "\nContinue from the committed controller state. Call read_state first; "
-                "resume pending work without repeating completed evaluations or proposals."
+                "\nContinue from the committed controller state. "
+                + (
+                    "Call read_state first; "
+                    if readable_state
+                    else "Use the supplied phase handoff; "
+                )
+                + "resume pending work without repeating completed evaluations or proposals."
             )
         return session.run(
             prompt, system_prompt=system_prompt, skills=skills, tools=tools, on_event=on_event

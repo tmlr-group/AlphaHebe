@@ -10,6 +10,7 @@ execution are the mocked boundaries; these tests do not certify GPU updates.
 from __future__ import annotations
 
 import json
+import random
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +19,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("verl")
 pytest.importorskip("hydra")
 pd = pytest.importorskip("pandas")
+np = pytest.importorskip("numpy")
 
 from hydra import compose, initialize_config_module
 from omegaconf import OmegaConf, open_dict
@@ -92,6 +94,7 @@ def mock_native_allocation(monkeypatch, tmp_path):
 
     observed = SimpleNamespace(distributed=[], workers=[], batches=[], saved=[], profiled=[])
     observed.admissions = []
+    observed.model_rng_samples = []
     # These are CPU native-loop contracts, not a claim that a wheel satisfies
     # the real clean-Git training guard. Its entry-point tests remain separate.
     monkeypatch.setattr(
@@ -118,6 +121,9 @@ def mock_native_allocation(monkeypatch, tmp_path):
     def model_config_boundary(config, *args, **kwargs):
         if config.get("_target_") == "verl.workers.config.HFModelConfig":
             observed.model_path = config.path
+            observed.model_rng_samples.append(
+                (random.random(), float(np.random.random()), torch.rand(4).tolist())
+            )
             return SimpleNamespace(tokenizer=TokenizerDouble(), processor=None)
         return convert(config, *args, **kwargs)
 
@@ -188,6 +194,45 @@ def mock_native_allocation(monkeypatch, tmp_path):
     monkeypatch.setattr(native.SFTTrainer, "_build_ckpt_handler", checkpoint_boundary)
     yield observed
     assert observed.admissions, "the CPU double must still enter native source admission"
+
+
+def test_dpo_seed_controls_model_initialization_and_actual_sampler(
+    tmp_path, mock_native_allocation
+):
+    from alphahebe.backends.verl.dpo import build_dpo_trainer
+
+    path = tmp_path / "seed-preferences.parquet"
+    pd.DataFrame(
+        {"prompt": [f"q{i}" for i in range(16)], "chosen": ["yes"] * 16, "rejected": ["no"] * 16}
+    ).to_parquet(path)
+    observed = mock_native_allocation
+    original_rng = (random.getstate(), np.random.get_state(), torch.get_rng_state())
+    snapshots = []
+    try:
+        for seed in (179, 179, 180):
+            # Perturb ambient RNGs to prove setup reinitializes each owner.
+            random.seed(998)
+            np.random.seed(998)
+            torch.manual_seed(998)
+            config = _recipe("dpo", path)
+            config.trainer.seed = seed
+            config.alphahebe.dpo.reference_free = True
+            trainer = build_dpo_trainer(config)
+            trainer.train_sampler.set_epoch(0)
+            first = list(trainer.train_sampler)
+            trainer.train_sampler.set_epoch(1)
+            second = list(trainer.train_sampler)
+            assert sorted(first) == sorted(second) == list(range(16))
+            assert first != second
+            assert observed.workers[-1].config.engine_config.seed == seed
+            snapshots.append((observed.model_rng_samples[-1], first, second))
+    finally:
+        random.setstate(original_rng[0])
+        np.random.set_state(original_rng[1])
+        torch.set_rng_state(original_rng[2])
+    assert snapshots[0] == snapshots[1]
+    assert all(a != b for a, b in zip(snapshots[0], snapshots[2], strict=True))
+    assert all(a != b for a, b in zip(snapshots[0][0], snapshots[2][0], strict=True))
 
 
 @pytest.mark.parametrize("entrypoint", ["hebe", "core"])
