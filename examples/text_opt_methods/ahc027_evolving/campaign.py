@@ -250,10 +250,11 @@ class Experiment:
         if remaining < 20:
             raise TimeoutError("Campaign wall budget exhausted before a new solver trial")
         agent = {"opencode": OpenCodeAgent, "pi": PiAgent}[arm]()
+        system_prompt = self.solver_system + "\n\n" + guidance
         agent.setup(
             self.agents[arm]
             | {
-                "system_prompt": self.solver_system + "\n\n" + guidance,
+                "system_prompt": system_prompt,
                 "timeout": min(TURN_TIMEOUT, remaining),
             }
         )
@@ -267,7 +268,7 @@ class Experiment:
                 agent,
                 self.problem,
                 self.judge,
-                self.solver_settings,
+                self.solver_settings | {"system_prompt": system_prompt},
                 rows,
                 directory,
                 self.scratch[arm],
