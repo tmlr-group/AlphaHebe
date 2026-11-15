@@ -283,9 +283,22 @@ def read_baselines(experiment, arms, baseline):
         return {}
     frozen = json.loads((baseline / "frozen.json").read_text())
     current = json.loads((experiment.root / "frozen.json").read_text())
-    for key in ("seed", "model", "sampling", "config_sha256", "thinking_budget", "output_tokens"):
+    for key in (
+        "seed",
+        "sampling",
+        "config_sha256",
+        "thinking_budget",
+        "output_tokens",
+        "judge_identity",
+        "diana",
+    ):
         if frozen[key] != current[key]:
             raise ValueError(f"Bound baseline changed: {key}")
+    # oMLX fills `created` at each /v1/models lookup.
+    frozen_model = {key: value for key, value in frozen["model"].items() if key != "created"}
+    live_model = {key: value for key, value in current["model"].items() if key != "created"}
+    if frozen_model != live_model:
+        raise ValueError("Bound baseline changed model identity")
     if frozen["source_sha256"]["solver.py"] != current["source_sha256"]["solver.py"]:
         raise ValueError("Bound baseline used a different solver transport")
     rows = {}
