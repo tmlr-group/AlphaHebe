@@ -211,8 +211,11 @@ class Experiment:
             self.solver_settings["fixtures"].extend(self.judge.search_fixtures())
             self.solver_system += (
                 " Run `python3 check_public.py solution.py` for per-seed and total scores on "
-                "the five public search inputs. Test an alternative filename before replacing "
-                "the accepted solution.py. Use lower total dirt at 5/5 acceptance."
+                "the five public search inputs. Write a possible improvement to candidate.py. "
+                "Use `python3 check_public.py candidate.py --adopt` to compare both programs "
+                "and keep the improved candidate only if it passes all five cases. "
+                "Preserve solution.py until that comparison. "
+                "Reply FILE_READY when the selected program is already in solution.py."
             )
         warm_code = Path(config["warm_start"]).read_text().strip()
         score = self.judge(warm_code)
