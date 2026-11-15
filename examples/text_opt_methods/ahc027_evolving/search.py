@@ -34,7 +34,9 @@ OBJECTIVE = (
     "Improve the natural-language instructions for a separate Python coding agent on ahc027. "
     "Optimize how it advances an inherited solution using tools, previous programs and public "
     "feedback. Aim for lower total dirt and preserve acceptance on all cases. Prioritize "
-    "general, transferable guidance for testing and improving solutions. Edit only instructions."
+    "general, transferable guidance for testing and improving solutions. Only total dirt is "
+    "optimized. A single case may have higher dirt if the aggregate is lower and all cases "
+    "remain accepted. Edit only instructions."
 )
 REFLECTION_LIMIT = 1024
 SOURCE_SYNTAX = re.compile(r"(?m)^\s*(?:import\s|from\s+\S+\s+import\s|def\s|class\s)")
@@ -185,18 +187,32 @@ class Reflection:
             "Never provide executable source, memorized routes, or runtime configuration. "
             + OBJECTIVE
         )
+        if self.experiment.config.get("public_check", False):
+            role += (
+                " The target can call `python3 check_public.py filename.py` in a sandbox shell. "
+                "That command measures all five public search inputs. Favor instructions that "
+                "fit three tool-enabled model steps. The inherited source is already staged."
+            )
+        else:
+            role += (
+                " The target receives per-seed scores after submission. During its turn the "
+                "workspace includes the statement sample and tester."
+            )
         if self.method == "gepa":
             role += " Return the replacement inside one plain triple-backtick block."
         else:
             role += " Output the three requested XML fields with the exact one-key JSON in graph."
-        history = [item for item in self.trials.attempts[-6:] if not item["reused"]]
+        last_by_artifact = {item["digest"]: item for item in self.trials.attempts}
+        history = list(last_by_artifact.values())[-6:]
         packet = [
             {"role": "system", "content": role},
             *messages,
             {
                 "role": "user",
                 "content": "Read prior public measurements as evidence. "
-                "Maintain validity and explore a distinct harness change.\n" + json.dumps(history),
+                "If the source stayed unchanged, propose a different strategy that reserves "
+                "enough tool steps to make and test a concrete revision. Maintain validity "
+                "and explore a distinct harness change.\n" + json.dumps(history),
             },
         ]
         log = self.trials.directory / "reflection"

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import http.client
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -87,6 +89,26 @@ class PublicJudge:
                 for seed, case in zip(seeds, cases, strict=True)
             ],
         }
+
+    def search_fixtures(self):
+        """Materialize only search-visible seeds before tools can run."""
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "seeds.txt").write_text("".join(f"{seed}\n" for seed in self.seeds))
+            subprocess.run(
+                [str(self.profile.tools["gen"]), "seeds.txt", "--dir", "inputs"],
+                cwd=root,
+                timeout=15,
+                check=True,
+                capture_output=True,
+            )
+            cases = sorted((root / "inputs").glob("*.txt"))
+            fixtures = [
+                (f"public-{seed}.in", case.read_bytes(), 0o400)
+                for seed, case in zip(self.seeds, cases, strict=True)
+            ]
+        tool = Path(__file__).with_name("check_public.py").read_bytes()
+        return [("check_public.py", tool, 0o400), *fixtures]
 
 
 class Experiment:
@@ -184,6 +206,14 @@ class Experiment:
                 ("tester", self.judge.profile.tools["tester"].read_bytes(), 0o500),
             ],
         }
+        self.solver_system = SYSTEM
+        if config.get("public_check", False):
+            self.solver_settings["fixtures"].extend(self.judge.search_fixtures())
+            self.solver_system += (
+                " Run `python3 check_public.py solution.py` for per-seed and total scores on "
+                "the five public search inputs. Test an alternative filename before replacing "
+                "the accepted solution.py. Use lower total dirt at 5/5 acceptance."
+            )
         warm_code = Path(config["warm_start"]).read_text().strip()
         score = self.judge(warm_code)
         if score["judge_result"] != "ACCEPTED":
@@ -219,7 +249,10 @@ class Experiment:
         agent = {"opencode": OpenCodeAgent, "pi": PiAgent}[arm]()
         agent.setup(
             self.agents[arm]
-            | {"system_prompt": SYSTEM + "\n\n" + guidance, "timeout": min(TURN_TIMEOUT, remaining)}
+            | {
+                "system_prompt": self.solver_system + "\n\n" + guidance,
+                "timeout": min(TURN_TIMEOUT, remaining),
+            }
         )
         directory.mkdir(exist_ok=True)
         number = len(rows)
@@ -293,6 +326,11 @@ def main():
                 "proposal_rounds": args.proposal_rounds,
                 "wall_seconds": args.wall_seconds,
                 "search_public_seeds": experiment.judge.seeds,
+                "public_check": config.get("public_check", False),
+                "workspace_fixtures": {
+                    name: hashlib.sha256(data).hexdigest()
+                    for name, data, _mode in experiment.solver_settings["fixtures"]
+                },
                 "private_cases_scored": 0,
                 "warm": experiment.warm,
                 "opencode_version": experiment.opencode_version,
