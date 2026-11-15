@@ -36,7 +36,9 @@ OBJECTIVE = (
     "feedback. Aim for lower total dirt and preserve acceptance on all cases. Prioritize "
     "general, transferable guidance for testing and improving solutions. Only total dirt is "
     "optimized. A single case may have higher dirt if the aggregate is lower and all cases "
-    "remain accepted. Edit only instructions."
+    "remain accepted. Have the agent try a concrete change even when the inherited source "
+    "passes. Use accepted tests as a guard before delivering the final file. "
+    "Edit only instructions."
 )
 REFLECTION_LIMIT = 1024
 SOURCE_SYNTAX = re.compile(r"(?m)^\s*(?:import\s|from\s+\S+\s+import\s|def\s|class\s)")
@@ -197,8 +199,9 @@ class Reflection:
         if self.experiment.config.get("public_check", False):
             role += (
                 " The target can call `python3 check_public.py filename.py` in a sandbox shell. "
-                "That command measures all five public search inputs. Favor instructions that "
-                "fit three tool-enabled model steps. The inherited source is already staged."
+                "It measures all five public search inputs. With --adopt it compares a separate "
+                "candidate to solution.py and stores it only if fully accepted and better. "
+                "Favor instructions that fit three tool-enabled steps. The original is staged."
             )
         else:
             role += (

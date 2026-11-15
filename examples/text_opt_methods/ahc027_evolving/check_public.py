@@ -1,5 +1,6 @@
 """Run a workspace candidate on the five search-visible public inputs."""
 
+import argparse
 import re
 import resource
 import subprocess
@@ -36,25 +37,55 @@ def check(candidate, case, output, error):
     return True, int(score[1])
 
 
-def main():
-    if len(sys.argv) > 2:
-        raise SystemExit("Usage: python3 check_public.py [candidate.py]")
-    candidate = Path(sys.argv[1]) if len(sys.argv) == 2 else Path("solution.py")
-    if not candidate.is_file() or candidate.name != str(candidate):
-        raise SystemExit("Pass a Python filename in the current workspace")
+def score_all(candidate, scratch):
     scores = []
-    with tempfile.TemporaryDirectory(dir=".") as scratch:
-        output = Path(scratch) / "output.txt"
-        error = Path(scratch) / "stderr.txt"
-        for seed in range(5):
-            accepted, result = check(candidate, Path(f"public-{seed}.in"), output, error)
-            print(f"seed {seed} | {'AC' if accepted else 'FAIL'} | {result}")
-            if accepted:
-                scores.append(result)
+    print(f"Checking {candidate.name}")
+    for seed in range(5):
+        accepted, result = check(
+            candidate, Path(f"public-{seed}.in"), scratch / "output.txt", scratch / "stderr.txt"
+        )
+        print(f"seed {seed} | {'AC' if accepted else 'FAIL'} | {result}")
+        if accepted:
+            scores.append(result)
     if len(scores) != 5:
-        raise SystemExit(1)
+        return None
     print(f"5/5 AC | total dirt {sum(scores)}")
+    return sum(scores)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("candidate", type=Path, nargs="?", default=Path("solution.py"))
+    parser.add_argument(
+        "--adopt",
+        action="store_true",
+        help="Replace solution.py only if the candidate improves and passes",
+    )
+    args = parser.parse_args()
+    candidate = args.candidate
+    incumbent = Path("solution.py")
+    if not candidate.is_file() or candidate.name != str(candidate):
+        parser.error("Pass a Python filename in the current workspace")
+    if args.adopt and candidate == incumbent:
+        parser.error("Use a separate filename for a proposed solution")
+    with tempfile.TemporaryDirectory(dir=".") as workspace:
+        scratch = Path(workspace)
+        source = candidate.read_bytes()
+        candidate_copy = scratch / "candidate.py"
+        candidate_copy.write_bytes(source)
+        new_score = score_all(candidate_copy, scratch)
+        if not args.adopt:
+            return 0 if new_score is not None else 1
+        old_score = score_all(incumbent, scratch) if incumbent.is_file() else None
+        if new_score is not None and (old_score is None or new_score < old_score):
+            replacement = scratch / "replacement.py"
+            replacement.write_bytes(source)
+            replacement.replace(incumbent)
+            print("Adopted candidate as solution.py")
+        else:
+            print("Kept solution.py")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
