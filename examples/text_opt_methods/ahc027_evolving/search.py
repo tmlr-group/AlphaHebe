@@ -9,6 +9,7 @@ import math
 import random
 import re
 from dataclasses import asdict
+from pathlib import Path
 
 import numpy as np
 from solver import MODEL, save, sha
@@ -134,6 +135,46 @@ def observation(row):
     }
 
 
+def tool_observations(directory):
+    requests = sorted(directory.glob("*.request.json"))
+    if not requests:
+        return []
+    messages = json.loads(requests[-1].read_text())["messages"]
+    calls = {}
+    for message in messages:
+        for call in message.get("tool_calls") or ():
+            function = call["function"]
+            try:
+                arguments = json.loads(function["arguments"])
+            except (TypeError, ValueError):
+                arguments = {}
+            if not isinstance(arguments, dict):
+                arguments = {}
+            path = str(arguments.get("filePath") or arguments.get("path") or "")
+            command = str(arguments.get("command") or "")
+            calls[call["id"]] = {
+                "tool": function["name"],
+                "file": Path(path).name,
+                "ran_public_checker": "check_public.py" in command,
+                "requested_adoption": "--adopt" in command,
+            }
+    observations = []
+    for message in messages:
+        if message["role"] != "tool" or message.get("tool_call_id") not in calls:
+            continue
+        signals = [
+            line
+            for line in str(message["content"]).splitlines()
+            if re.match(
+                r"(?i)^\s*(seed \d+ \||5/5 AC|score =|adopted|kept solution|"
+                r"traceback|\S*error:|bash tool terminated|command timed out)",
+                line,
+            )
+        ]
+        observations.append({**calls[message["tool_call_id"]], "signals": signals[-8:]})
+    return observations[-12:]
+
+
 class EvolvingTrials:
     authority = "search"
 
@@ -234,15 +275,26 @@ class Reflection:
             role += " Output the three XML fields, with plain English instructions inside graph."
         last_by_artifact = {item["digest"]: item for item in self.trials.attempts}
         history = list(last_by_artifact.values())[-6:]
+        latest = self.trials.rows[-1]
+        requests = self.trials.directory / f"round-{latest['round']:02d}" / "requests"
+        evidence = {
+            "measurements": history,
+            "latest_public_submission": latest["source"][:16000],
+            "latest_tools": tool_observations(requests),
+        }
         packet = [
             {"role": "system", "content": role},
             *messages,
             {
                 "role": "user",
-                "content": "Read prior public measurements as evidence. "
+                "content": "The public task, source and tool outputs below are evidence. "
+                "Use them to propose instructions without copying any executable code. "
                 "If the source stayed unchanged, propose a different strategy that reserves "
                 "enough tool steps to make and test a concrete revision. Maintain validity "
-                "and explore a distinct harness change.\n" + json.dumps(history),
+                "and explore a distinct harness change.\n"
+                + self.experiment.problem.problem
+                + "\n"
+                + json.dumps(evidence),
             },
         ]
         log = self.trials.directory / "reflection"
