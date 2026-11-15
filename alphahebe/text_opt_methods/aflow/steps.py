@@ -10,13 +10,16 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.skills import load_skill
 from alphahebe.text_opt_methods.aflow.upstream import AbortAFlowDispatch, AFlowAdapterError
+
+REJECTED_PROPOSAL_PREFIX = "AFlow proposal rejected: "
 
 
 def component_identity():
     return {
-        "recipe": "aflow-component-steps-v1",
+        "recipe": "aflow-component-steps-v2",
         "source": digest(Path(__file__).read_text()),
         "skills": {"mutation/workflow-edit": load_skill("mutation/workflow-edit").sha256},
         "resume_supported": False,
@@ -129,6 +132,10 @@ class AFlowSteps:
         )
         return self._bind(TreeExperience(parent, deepcopy(processed), request), "experience")
 
+    def _reject(self, reason):
+        self.events.append({"phase": "rejected", "reason": reason})
+        self.phase, self.pending = "select", None
+
     async def propose(self, experience):
         self._require(experience, "experience")
         owner, module = self.owner, self.upstream.optimizer_module
@@ -137,16 +144,19 @@ class AFlowSteps:
                 experience.prompt, module.XmlFormatter.from_model(module.GraphOptimize)
             )
         except self.upstream.format_error_type:
-            raw = await owner.optimize_llm(experience.prompt)
-            response = owner._extract_fields_from_response(raw)
-            if not response:
-                self.phase = "select"
-                return None
+            self._reject("response did not match the native proposal format")
+            return None
+        if any(
+            not isinstance(response.get(k), str) or not response[k].strip()
+            for k in ("modification", "graph")
+        ):
+            self._reject("proposal omitted a modification or a complete artifact")
+            return None
         accepted = owner.experience_utils.check_modification(
             experience.processed, response["modification"], experience.parent.sample["round"]
         )
         if not accepted:
-            self.phase = "select"
+            self._reject("modification was already tried for this parent")
             return None
         return self._bind(TreeProposal(experience, deepcopy(dict(response))), "proposal")
 
@@ -154,9 +164,13 @@ class AFlowSteps:
         self._require(proposal, "proposal")
         owner = self.owner
         directory = proposal.experience.parent.directory
-        owner.graph_utils.write_graph_files(
-            directory, proposal.response, owner.round + 1, owner.dataset
-        )
+        try:
+            owner.graph_utils.write_graph_files(
+                directory, proposal.response, owner.round + 1, owner.dataset
+            )
+        except CandidateValidationError as exc:
+            self._reject(str(exc))
+            return None
         experience = owner.experience_utils.create_experience_data(
             proposal.experience.parent.sample, proposal.response["modification"]
         )
@@ -195,8 +209,17 @@ async def run_round(optimizer, upstream, *, proposal_attempt_limit):
             experience = steps.assemble_experience(parent)
             proposal = await steps.propose(experience)
             if proposal is not None:
-                return steps.update_experience(await steps.execute(proposal))
-        raise AFlowAdapterError("AFlow component steps exhausted proposal attempts")
+                measurement = await steps.execute(proposal)
+                if measurement is not None:
+                    return steps.update_experience(measurement)
+        write_json(
+            Path(parent.directory) / "error.json",
+            {
+                "error": REJECTED_PROPOSAL_PREFIX + steps.events[-1]["reason"],
+                "events": steps.events,
+            },
+        )
+        return None
     except Exception as exc:
         # Upstream retries ordinary exceptions. A step with possibly committed
         # effects must instead stop; replay requires explicit reconciliation.
