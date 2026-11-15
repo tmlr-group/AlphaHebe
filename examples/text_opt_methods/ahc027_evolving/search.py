@@ -74,7 +74,8 @@ class PromptSlot(ConfigurationArtifactAdapter):
     def proposal_instructions(self):
         return (
             '<graph>{"system_prompt":"Complete replacement English instructions"}</graph>. '
-            "Use one JSON key and escape quotes. Include a short non-empty <modification> "
+            "A complete copy of the parent JSON with only config.system_prompt changed also works. "
+            "Escape quotes. Include a short non-empty <modification> "
             "and an empty <prompt></prompt>."
         )
 
@@ -83,9 +84,15 @@ class PromptSlot(ConfigurationArtifactAdapter):
             value = json.loads(serialized)
         except ValueError as exc:
             raise CandidateValidationError("AFlow graph must be a JSON object") from exc
-        if not isinstance(value, dict) or set(value) != {"system_prompt"}:
-            raise CandidateValidationError("Only system_prompt is mutable")
-        candidate = replace_prompt(parent, value["system_prompt"])
+        if isinstance(value, dict) and set(value) == {"system_prompt"}:
+            prompt = value["system_prompt"]
+        else:
+            try:
+                validate_configuration_candidate(parent, value, POLICY)
+                prompt = prompt_of(value)
+            except (KeyError, TypeError, ValueError, PermissionError) as exc:
+                raise CandidateValidationError("Only config.system_prompt may change") from exc
+        candidate = replace_prompt(parent, prompt)
         identity = digest(candidate)
         if identity in self.seen:
             raise CandidateValidationError("This harness instruction was already measured")
@@ -201,7 +208,7 @@ class Reflection:
         if self.method == "gepa":
             role += " Return the replacement inside one plain triple-backtick block."
         else:
-            role += " Output the three requested XML fields with the exact one-key JSON in graph."
+            role += " Output the three requested XML fields using the adapter's JSON format."
         last_by_artifact = {item["digest"]: item for item in self.trials.attempts}
         history = list(last_by_artifact.values())[-6:]
         packet = [
