@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import math
@@ -57,6 +58,13 @@ def replace_prompt(parent, prompt):
         raise CandidateValidationError("Propose one 32 to 3200 character harness instruction")
     if "```" in prompt or "data:" in prompt or SOURCE_SYNTAX.search(prompt):
         raise CandidateValidationError("Harness instructions may not carry an executable solver")
+    try:
+        parsed = ast.parse(prompt)
+    except SyntaxError:
+        pass
+    else:
+        if parsed.body:
+            raise CandidateValidationError("Harness instructions must be prose, not Python")
     updated = copy.deepcopy(parent)
     updated["config"]["system_prompt"] = prompt.strip()
     validate_configuration_candidate(parent, updated, POLICY)
@@ -75,25 +83,16 @@ class PromptSlot(ConfigurationArtifactAdapter):
 
     def proposal_instructions(self):
         return (
-            '<graph>{"system_prompt":"Complete replacement English instructions"}</graph>. '
-            "A complete copy of the parent JSON with only config.system_prompt changed also works. "
-            "Escape quotes. Include a short non-empty <modification> "
-            "and an empty <prompt></prompt>."
+            "Write the complete replacement English instruction as plain text inside <graph>. "
+            "Include a short non-empty <modification> and an empty <prompt></prompt>."
         )
 
     def parse_artifact(self, parent, serialized):
-        try:
-            value = json.loads(serialized)
-        except ValueError as exc:
-            raise CandidateValidationError("AFlow graph must be a JSON object") from exc
-        if isinstance(value, dict) and set(value) == {"system_prompt"}:
-            prompt = value["system_prompt"]
+        text = serialized.strip()
+        if text.startswith(("{", "[")):
+            prompt = self._prompt_from_json(parent, text)
         else:
-            try:
-                validate_configuration_candidate(parent, value, POLICY)
-                prompt = prompt_of(value)
-            except (KeyError, TypeError, ValueError, PermissionError) as exc:
-                raise CandidateValidationError("Only config.system_prompt may change") from exc
+            prompt = text
         candidate = replace_prompt(parent, prompt)
         identity = digest(candidate)
         if identity in self.seen:
@@ -101,6 +100,27 @@ class PromptSlot(ConfigurationArtifactAdapter):
         parsed = super().parse_artifact(parent, self.serialize_artifact(candidate))
         self.seen.add(identity)
         return parsed
+
+    def _prompt_from_json(self, parent, text):
+        try:
+            value = json.loads(text)
+        except ValueError as exc:
+            raise CandidateValidationError("AFlow graph contains malformed JSON") from exc
+        if isinstance(value, dict) and set(value) == {"system_prompt"}:
+            return value["system_prompt"]
+        if isinstance(value, dict) and set(value) == {"config"}:
+            config = value["config"]
+            if isinstance(config, dict) and set(config) == {"system_prompt", "name", "version"}:
+                value = {
+                    "name": config["name"],
+                    "version": config["version"],
+                    "config": {"system_prompt": config["system_prompt"]},
+                }
+        try:
+            validate_configuration_candidate(parent, value, POLICY)
+            return prompt_of(value)
+        except (KeyError, TypeError, ValueError, PermissionError) as exc:
+            raise CandidateValidationError("Only config.system_prompt may change") from exc
 
 
 def observation(row):
@@ -211,7 +231,7 @@ class Reflection:
         if self.method == "gepa":
             role += " Return the replacement inside one plain triple-backtick block."
         else:
-            role += " Output the three requested XML fields using the adapter's JSON format."
+            role += " Output the three XML fields, with plain English instructions inside graph."
         last_by_artifact = {item["digest"]: item for item in self.trials.attempts}
         history = list(last_by_artifact.values())[-6:]
         packet = [
@@ -329,7 +349,10 @@ def read_baselines(experiment, arms, baseline):
         raise ValueError("Bound baseline used a different solver transport")
     rows = {}
     for arm in arms:
-        warm, row = json.loads((baseline / "control" / arm / "rounds.json").read_text())
+        initial_dir = baseline / "baseline" / arm
+        if not initial_dir.is_dir():
+            initial_dir = baseline / "control" / arm
+        warm, row = json.loads((initial_dir / "rounds.json").read_text())[:2]
         if (
             warm != experiment.warm
             or row["round"] != 1
