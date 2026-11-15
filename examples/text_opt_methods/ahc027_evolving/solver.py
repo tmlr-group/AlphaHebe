@@ -56,9 +56,9 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def user_text_fields(payload):
+def message_text_fields(payload, roles):
     for message in payload["messages"]:
-        if message["role"] != "user":
+        if message["role"] not in roles:
             continue
         content = message["content"]
         if isinstance(content, str):
@@ -69,16 +69,16 @@ def user_text_fields(payload):
                     yield part, "text"
 
 
-def normalize_problem(payload, expected):
-    """Restore only the task prompt escaped by the OpenCode CLI."""
+def restore_bound_text(payload, expected, *, roles, label):
+    """Restore an exact bound text segment escaped by the OpenCode CLI."""
     escaped = expected.replace('"', '\\"')
-    for obj, field in user_text_fields(payload):
+    for obj, field in message_text_fields(payload, roles):
         if expected in obj[field]:
             return
         if escaped in obj[field]:
             obj[field] = obj[field].replace(escaped, expected, 1)
             return
-    raise ValueError("Exact task prompt missing from model request")
+    raise ValueError(f"Exact {label} missing from model request")
 
 
 def snapshot_workspace(state, index):
@@ -215,12 +215,18 @@ class Gateway(BaseHTTPRequestHandler):
             return
         save(directory / f"{index:02d}.native.json", payload)
         try:
-            normalize_problem(payload, state["prompt"])
+            restore_bound_text(payload, state["prompt"], roles={"user"}, label="task prompt")
+            restore_bound_text(
+                payload,
+                state["system_prompt"],
+                roles={"system", "developer", "user"},
+                label="harness instructions",
+            )
         except ValueError as error:
             save(
                 state["directory"] / "prompt-failure.json", {"error": str(error), "request": index}
             )
-            self.send_error(500, "Exact task prompt missing")
+            self.send_error(500, "Bound prompt or harness instructions missing")
             return
         kwargs = payload.setdefault("chat_template_kwargs", {})
         kwargs["enable_thinking"] = True
@@ -444,7 +450,7 @@ def request_evidence(directory, expected, sampling):
     payloads = [json.loads(path.read_text()) for path in paths]
     history = json.loads(expected.split(HISTORY_PREFIX, 1)[1])
     for item in payloads:
-        assert any(expected in obj[field] for obj, field in user_text_fields(item)), (
+        assert any(expected in obj[field] for obj, field in message_text_fields(item, {"user"})), (
             f"Complete task and history missing from a model request in {directory}"
         )
     tool_names = set()
