@@ -1,0 +1,330 @@
+"""Compare evolving harness guidance with fixed guidance on public ahc027."""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import http.client
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from contextlib import closing
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
+from alphadiana.benchmarks.ale_native import NativeALEProfile
+from alphadiana.harness.opencode.agent import OpenCodeAgent
+from alphadiana.harness.pi.agent import PiAgent
+from solver import (
+    MODEL,
+    OUTPUT,
+    STEPS,
+    SYSTEM,
+    THINKING,
+    TURN_TIMEOUT,
+    Gateway,
+    run_round,
+    save,
+    sha,
+    wrappers,
+)
+
+from alphahebe.integrations.diana.provenance import verify_runtime
+
+HARNESS_GUIDANCE = (
+    "Start by reading solution.py and checking it on the public sample. Keep a "
+    "runnable legal fallback. "
+    "Use the prior feedback and tool results to make a small measurable improvement. "
+    "Test the proposed route before deciding which complete implementation to submit."
+)
+ARMS = ("opencode", "pi")
+
+
+class PublicJudge:
+    def __init__(self, native, task):
+        self.profile = NativeALEProfile(native)
+        self.task = task
+        if task.metadata["native_profile_digest"] != self.profile.digest:
+            raise ValueError("Public task and judge have different native profiles")
+        data = json.loads(self.asset("data.json"))
+        self.seeds = data["seeds"]["public_lite"]
+        self.full_seeds = data["seeds"]["public"]
+        if self.seeds != [0, 1, 2, 3, 4] or not set(self.seeds) <= set(self.full_seeds):
+            raise ValueError("Public search seed set changed")
+
+    def asset(self, name):
+        with zipfile.ZipFile(self.profile.archive) as archive:
+            (member,) = (path for path in archive.namelist() if path.split("/")[-1] == name)
+            return archive.read(member)
+
+    def __call__(self, source, *, lite=True):
+        receipt = self.profile.invoke(
+            "score", lite_version=lite, code=source, evaluation_mode="public", timeout=160
+        )
+        if receipt["source_sha256"] != sha(source):
+            raise RuntimeError("The public judge did not score the bound source")
+        if lite and receipt["public_seeds_digest"] != self.task.metadata["public_seeds_digest"]:
+            raise RuntimeError("Official public search seeds changed")
+        cases = receipt["result"]["case_results"]
+        seeds = self.seeds if lite else self.full_seeds
+        return {
+            **receipt["metadata"],
+            "source_sha256": receipt["source_sha256"],
+            "reward": receipt["score"],
+            "evaluation_mode": "public",
+            "cases": [
+                {
+                    "seed": seed,
+                    "judge_result": case["judge_result"],
+                    "absolute_score": case["absolute_score"],
+                    "message": case["message"],
+                }
+                for seed, case in zip(seeds, cases, strict=True)
+            ],
+        }
+
+
+class Experiment:
+    def __init__(self, config, run, *, proposal_rounds, seed, deadline):
+        self.root = run
+        self.config = config
+        self.deadline = deadline
+        self.proposal_rounds = proposal_rounds
+        self.seed = seed
+        self.guidance = HARNESS_GUIDANCE
+        native = config["native"]
+        os.environ["PATH"] = (
+            f"{native['node_bin']}:{Path(sys.executable).parent}:/usr/bin:/bin:/usr/sbin:/sbin"
+        )
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+        os.environ["HEBE_AHC027_API_KEY"] = "keyless"
+        self.provenance = verify_runtime()
+        with closing(
+            http.client.HTTPConnection("127.0.0.1", config["model_port"], timeout=10)
+        ) as model_conn:
+            model_conn.request("GET", "/v1/models")
+            models = json.loads(model_conn.getresponse().read())["data"]
+        (model,) = (row for row in models if row["id"] == MODEL)
+        if model["max_model_len"] != 262144:
+            raise ValueError("Both harnesses require the main Qwen context of 262144")
+        self.model = model
+        benchmark = ALEBenchBenchmark()
+        evaluation = copy.deepcopy(config["evaluation"])
+        scorer_config = evaluation["scorer_config"]
+        benchmark_config = evaluation["benchmark_config"]
+        if scorer_config["evaluation_mode"] != "public" or benchmark_config["problem_ids"] != [
+            "ahc027"
+        ]:
+            raise ValueError("The campaign only admits public ahc027")
+        for section in (scorer_config, benchmark_config):
+            section["native"]["python"] = sys.executable
+        (task,) = benchmark.load_tasks(benchmark_config)
+        self.problem = benchmark.public_task(task)
+        self.judge = PublicJudge(scorer_config["native"], task)
+        self.swarm = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+        self.endpoint = f"http://127.0.0.1:{self.swarm.server_port}/v1"
+        wrapper, oc_root, pi_root, sandbox, self.opencode_version = wrappers(
+            run, self.endpoint, native
+        )
+        self.scratch = {"opencode": oc_root, "pi": pi_root}
+        common = {
+            "model": MODEL,
+            "api_base": self.endpoint,
+            "api_key": "keyless",
+            "max_tokens": OUTPUT,
+        }
+        context = model["max_model_len"]
+        self.agents = {
+            "opencode": common
+            | {
+                "controller_mode": "host",
+                "opencode_bin": str(wrapper),
+                "context_limit": context,
+                "enable_thinking": True,
+                "tool_call": True,
+                "output_limit": OUTPUT,
+                "temperature": config["sampling"]["temperature"],
+                "top_p": config["sampling"]["top_p"],
+                "agent_md_content": f"---\nmode: primary\nsteps: {STEPS}\n"
+                'permission:\n  "*": deny\n'
+                "  read: allow\n  write: allow\n  edit: allow\n  bash: allow\n"
+                "---\nUse the supplied scratch workspace for code and tests.\n",
+            },
+            "pi": common
+            | {
+                "runtime": "process",
+                "process_root": str(pi_root),
+                "pi_bin": native["pi"],
+                "disable_tools": False,
+                "context_window": context,
+                "max_turns": STEPS,
+                "reasoning": "medium",
+                "thinking_budget": THINKING,
+                "sampling_params": config["sampling"],
+                "macos_sandbox": sandbox,
+                "model_compat": {
+                    "thinkingFormat": "qwen-chat-template",
+                    "thinkingTokenBudgetField": "thinking_budget",
+                },
+            },
+        }
+        self.solver_settings = {
+            "rounds": proposal_rounds + 1,
+            "seed": seed,
+            "sampling": config["sampling"],
+            "deadline": deadline,
+            "model_port": config["model_port"],
+            "fixtures": [
+                ("sample.in", self.judge.asset("example_input.txt"), 0o400),
+                ("tester", self.judge.profile.tools["tester"].read_bytes(), 0o500),
+            ],
+        }
+        warm_code = Path(config["warm_start"]).read_text().strip()
+        score = self.judge(warm_code)
+        if score["judge_result"] != "ACCEPTED":
+            raise ValueError("Warm-start program did not pass all search seeds")
+        self.warm = {
+            "round": 0,
+            "source": warm_code,
+            "source_sha256": sha(warm_code),
+            "judge_result": score["judge_result"],
+            "absolute_score": score["absolute_score"],
+            "case_count": 5,
+            "public_case_costs": score["cases"],
+            "reward": score["reward"],
+            "seconds": 0.0,
+            "model_requests": 0,
+            "submission_origin": "common warm-start fixture",
+        }
+        self.thread = threading.Thread(target=self.swarm.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.swarm.shutdown()
+        self.thread.join()
+        self.swarm.server_close()
+
+    def remaining(self):
+        return self.deadline - time.monotonic()
+
+    def solve(self, arm, guidance, rows, directory):
+        remaining = int(self.remaining())
+        if remaining < 20:
+            raise TimeoutError("Campaign wall budget exhausted before a new solver trial")
+        agent = {"opencode": OpenCodeAgent, "pi": PiAgent}[arm]()
+        agent.setup(
+            self.agents[arm]
+            | {"system_prompt": SYSTEM + "\n\n" + guidance, "timeout": min(TURN_TIMEOUT, remaining)}
+        )
+        directory.mkdir(exist_ok=True)
+        number = len(rows)
+        (directory / f"harness-{number:02d}.txt").write_text(guidance + "\n")
+        try:
+            return run_round(
+                arm,
+                number,
+                agent,
+                self.problem,
+                self.judge,
+                self.solver_settings,
+                rows,
+                directory,
+                self.scratch[arm],
+            )
+        finally:
+            agent.teardown()
+
+
+def controls(experiment, arms, *, steps):
+    for arm in arms:
+        directory = experiment.root / "control" / arm
+        directory.mkdir(parents=True)
+        rows = [experiment.warm]
+        for _ in range(steps):
+            experiment.solve(arm, HARNESS_GUIDANCE, rows, directory)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--proposal-rounds", type=int, default=3)
+    parser.add_argument("--wall-seconds", type=int, required=True)
+    parser.add_argument("--arm", choices=("both", *ARMS), default="both")
+    parser.add_argument(
+        "--method", choices=("all", "gepa", "aflow", "control", "baseline"), default="all"
+    )
+    parser.add_argument(
+        "--baseline", type=Path, help="Use the measured first solver round of this run"
+    )
+    args = parser.parse_args()
+    if args.wall_seconds < 60 or args.proposal_rounds < 1:
+        parser.error("Require a positive search and wall budget")
+    deadline = time.monotonic() + args.wall_seconds
+    args.output.mkdir(parents=True, mode=0o700)
+    config = json.loads(args.config.read_text())
+    experiment = Experiment(
+        config,
+        args.output.resolve(),
+        proposal_rounds=args.proposal_rounds,
+        seed=args.seed,
+        deadline=deadline,
+    )
+    try:
+        save(
+            experiment.root / "frozen.json",
+            {
+                "schema": 1,
+                "model": experiment.model,
+                "sampling": config["sampling"],
+                "seed": args.seed,
+                "steps_per_solver": STEPS,
+                "output_tokens": OUTPUT,
+                "thinking_budget": THINKING,
+                "target_timeout": TURN_TIMEOUT,
+                "method": args.method,
+                "arm": args.arm,
+                "proposal_rounds": args.proposal_rounds,
+                "wall_seconds": args.wall_seconds,
+                "search_public_seeds": experiment.judge.seeds,
+                "private_cases_scored": 0,
+                "warm": experiment.warm,
+                "opencode_version": experiment.opencode_version,
+                "diana": experiment.provenance,
+                "judge_identity": experiment.judge.profile.identity,
+                "config_sha256": sha(args.config.read_text()),
+                "source_sha256": {
+                    p.name: sha(p.read_text()) for p in Path(__file__).parent.glob("*.py")
+                },
+                "git_sha": subprocess.check_output(
+                    ["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"], text=True
+                ).strip(),
+                "adoption": (
+                    "Each solver round inherits the latest accepted program "
+                    "and all prior public verdicts."
+                ),
+            },
+        )
+        arms = ARMS if args.arm == "both" else (args.arm,)
+        if args.method == "baseline":
+            controls(experiment, arms, steps=1)
+        else:
+            from search import run_campaign
+
+            run_campaign(experiment, arms, args.method, args.baseline)
+        save(experiment.root / "complete.json", {"status": "complete"})
+    except BaseException as exc:
+        save(experiment.root / "failure.json", {"error": f"{type(exc).__name__}: {exc}"})
+        raise
+    finally:
+        experiment.close()
+
+
+if __name__ == "__main__":
+    main()
