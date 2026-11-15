@@ -10,9 +10,6 @@ from pathlib import Path
 
 
 def check(candidate, case, output, error):
-    def limit_output():
-        resource.setrlimit(resource.RLIMIT_FSIZE, (1_048_576, 1_048_576))
-
     try:
         with case.open("rb") as source, output.open("wb") as result, error.open("wb") as stderr:
             process = subprocess.run(
@@ -21,7 +18,7 @@ def check(candidate, case, output, error):
                 stdout=result,
                 stderr=stderr,
                 timeout=2,
-                preexec_fn=limit_output,
+                close_fds=False,
             )
     except subprocess.TimeoutExpired:
         return False, "time limit exceeded"
@@ -29,7 +26,11 @@ def check(candidate, case, output, error):
         with error.open(encoding="utf-8", errors="replace") as stderr:
             return False, stderr.read(512).strip() or f"exit {process.returncode}"
     result = subprocess.run(
-        ["./tester", str(case), str(output)], text=True, capture_output=True, timeout=3
+        ["./tester", str(case), str(output)],
+        text=True,
+        capture_output=True,
+        timeout=3,
+        close_fds=False,
     )
     score = re.fullmatch(r"Score = (\d+)\s*", result.stderr)
     if result.returncode or not score:
@@ -68,6 +69,11 @@ def main():
         parser.error("Pass a Python filename in the current workspace")
     if args.adopt and candidate == incumbent:
         parser.error("Use a separate filename for a proposed solution")
+    # OpenCode's macOS shell stalls on Python's fork path. Establish the inherited
+    # size limit here so child launches can use posix_spawn without pre-exec work.
+    _, hard_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+    limit = min(1_048_576, hard_limit) if hard_limit != resource.RLIM_INFINITY else 1_048_576
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
     with tempfile.TemporaryDirectory(dir=".") as workspace:
         scratch = Path(workspace)
         source = candidate.read_bytes()
