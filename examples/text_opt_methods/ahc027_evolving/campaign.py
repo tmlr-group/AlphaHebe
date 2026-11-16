@@ -27,6 +27,7 @@ from solver import (
     MAX_CANDIDATE_CHECKS,
     MODEL,
     OUTPUT,
+    ROUTE_SEARCH_SYSTEM,
     STEPS,
     SYSTEM,
     THINKING,
@@ -36,6 +37,7 @@ from solver import (
     run_round,
     save,
     sha,
+    validate_route_source,
     wrappers,
 )
 
@@ -125,7 +127,17 @@ class PublicJudge:
 
 
 class Experiment:
-    def __init__(self, config, run, *, proposal_rounds, seed, deadline, from_incumbent=False):
+    def __init__(
+        self,
+        config,
+        run,
+        *,
+        proposal_rounds,
+        seed,
+        deadline,
+        from_incumbent=False,
+        search_routes=False,
+    ):
         self.root = run
         self.config = config
         self.deadline = deadline
@@ -242,14 +254,31 @@ class Experiment:
                 "Preserve solution.py until that comparison. "
                 "Reply FILE_READY when the selected program is already in solution.py."
             )
+        self.reference = None
         warm_code = Path(config["warm_start"]).read_text().strip()
-        score = self.judge(warm_code)
+        if search_routes:
+            template = Path(__file__).with_name("route_portfolio.py").read_text().strip()
+            validate_route_source(template, template)
+            self.reference = self.measure_warm(warm_code, "original verified DFS")
+            warm_code = template
+            self.solver_settings["route_template"] = template
+            self.solver_system = ROUTE_SEARCH_SYSTEM
+            self.guidance = (
+                "The existing DFS order already covers all cells. Vary the rooted traversal and "
+                "legal shortcuts. Compare exact scores and keep a measured improvement."
+            )
+        self.warm = self.measure_warm(warm_code, "common warm-start fixture")
+        self.thread = threading.Thread(target=self.swarm.serve_forever, daemon=True)
+        self.thread.start()
+
+    def measure_warm(self, source, origin):
+        score = self.judge(source)
         if score["judge_result"] != "ACCEPTED":
             raise ValueError("Warm-start program did not pass all search seeds")
-        self.warm = {
+        return {
             "round": 0,
-            "source": warm_code,
-            "source_sha256": sha(warm_code),
+            "source": source,
+            "source_sha256": sha(source),
             "judge_result": score["judge_result"],
             "absolute_score": score["absolute_score"],
             "case_count": 5,
@@ -257,10 +286,8 @@ class Experiment:
             "reward": score["reward"],
             "seconds": 0.0,
             "model_requests": 0,
-            "submission_origin": "common warm-start fixture",
+            "submission_origin": origin,
         }
-        self.thread = threading.Thread(target=self.swarm.serve_forever, daemon=True)
-        self.thread.start()
 
     def close(self):
         self.swarm.shutdown()
@@ -339,11 +366,18 @@ def main():
         action="store_true",
         help="Start evolving from a shared verified program and keep the best accepted parent",
     )
+    parser.add_argument(
+        "--search-routes",
+        action="store_true",
+        help="Tune the fixed ahc027 route portfolio from its deterministic DFS scaffold",
+    )
     args = parser.parse_args()
     if args.wall_seconds < 60 or args.proposal_rounds < 1:
         parser.error("Require a positive search and wall budget")
     if args.from_incumbent and args.method != "evolving":
         parser.error("--from-incumbent applies to the evolving method")
+    if args.search_routes and not args.from_incumbent:
+        parser.error("--search-routes requires --from-incumbent")
     deadline = time.monotonic() + args.wall_seconds
     args.output.mkdir(parents=True, mode=0o700)
     config = json.loads(args.config.read_text())
@@ -354,6 +388,7 @@ def main():
         seed=args.seed,
         deadline=deadline,
         from_incumbent=args.from_incumbent,
+        search_routes=args.search_routes,
     )
     try:
         save(
@@ -381,6 +416,8 @@ def main():
                 },
                 "private_cases_scored": 0,
                 "warm": experiment.warm,
+                "route_search": args.search_routes,
+                "reference": experiment.reference,
                 "opencode_version": experiment.opencode_version,
                 "diana": experiment.provenance,
                 "judge_identity": experiment.judge.profile.identity,
@@ -426,6 +463,8 @@ def main():
                     row["source_sha256"]: row["source"]
                     for row in (experiment.warm, *finalists.values())
                 }
+                if experiment.reference:
+                    unique[experiment.reference["source_sha256"]] = experiment.reference["source"]
                 scores = {
                     digest: experiment.judge.heldout(source) for digest, source in unique.items()
                 }
@@ -433,6 +472,11 @@ def main():
                     experiment.root / "heldout.json",
                     {
                         "baseline": scores[experiment.warm["source_sha256"]],
+                        **(
+                            {"reference": scores[experiment.reference["source_sha256"]]}
+                            if experiment.reference
+                            else {}
+                        ),
                         "finalists": {
                             arm: {
                                 "round": row["round"],
