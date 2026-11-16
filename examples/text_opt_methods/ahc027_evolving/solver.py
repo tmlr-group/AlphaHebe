@@ -25,6 +25,7 @@ OUTPUT = 6144
 THINKING = 768
 CALL_TIMEOUT = 240
 TURN_TIMEOUT = 750
+MAX_CANDIDATE_CHECKS = 2
 SYSTEM = (
     "Solve and iteratively improve the supplied ALE-Bench optimization problem. "
     "Prioritize accepted routes and keep a known legal fallback. Use only Python standard library. "
@@ -44,9 +45,9 @@ SYSTEM = (
 EVOLVING_SYSTEM = (
     "Improve the supplied optimization program using only Python standard library. "
     "solution.py is the best program accepted on all five public search seeds. Preserve it. "
-    "Use previous verdicts and case costs to pick one change that could lower total dirt. "
-    "Write a complete runnable candidate to candidate.py, then run "
-    "`python3 check_public.py candidate.py` and use the output to repair or refine it. "
+    "candidate.py starts as an editable copy. Read it, make one concrete change there, "
+    "and use the official judge results the controller posts as soon as it sees the edit. "
+    "Use the installed `python3 check_public.py candidate.py` for local failure details. "
     "Preserve working input parsing when changing the route. Verify walls and boundaries "
     "before each move and check that reverse steps pair U with D and L with R. "
     "Leave the candidate in candidate.py and reply FILE_READY even if a check failed. "
@@ -93,6 +94,12 @@ def restore_bound_text(payload, expected, *, roles, label):
     raise ValueError(f"Exact {label} missing from model request")
 
 
+def stage_parent(handle, name, source):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=handle)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        file.write(source)
+
+
 def snapshot_workspace(state, index):
     """Stage the parent and capture the submission through a pinned directory fd."""
     name = state["submission_file"]
@@ -106,23 +113,20 @@ def snapshot_workspace(state, index):
         handle = os.open(work, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
         state["workspace"]["handle"] = handle
         state["workspace"]["path"] = work.resolve()
-        for name, data, mode in state["fixtures"]:
+        for fixture_name, data, mode in state["fixtures"]:
             fd = os.open(
-                name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=handle
+                fixture_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                mode,
+                dir_fd=handle,
             )
             with os.fdopen(fd, "wb") as file:
                 file.write(data)
         if previous := state["previous"]:
-            fd = os.open(
-                "solution.py",
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-                dir_fd=handle,
-            )
-            with os.fdopen(fd, "w", encoding="utf-8") as file:
-                file.write(previous)
-            if name == "solution.py":
-                state["workspace"]["snapshot"] = (index, previous)
+            stage_parent(handle, "solution.py", previous)
+            if name == "candidate.py":
+                stage_parent(handle, name, previous)
+            state["workspace"]["snapshot"] = (index, previous)
             save(state["directory"] / "workspace-start.json", {"source_sha256": sha(previous)})
         else:
             save(state["directory"] / "workspace-start.json", {"source_sha256": None})
@@ -153,6 +157,49 @@ def snapshot_workspace(state, index):
         return
     (state["directory"] / f"workspace-{index:02d}.py").write_text(source)
     state["workspace"]["snapshot"] = (index, source)
+
+
+def judge_source(judge, source):
+    verdict = judge(source)
+    if sha(source) != verdict["source_sha256"]:
+        raise RuntimeError("Public judge evaluated a different solver")
+    if verdict["evaluation_mode"] != "public" or verdict["case_count"] != 5:
+        raise RuntimeError("Expected the five public search cases")
+    return verdict
+
+
+def candidate_feedback(state, index):
+    if state["submission_file"] != "candidate.py" or index == 1:
+        return None
+    snapshot = state["workspace"].get("snapshot")
+    source = snapshot[1].strip() if snapshot else ""
+    if not source or source == state["previous"]:
+        return (
+            "There is no changed candidate.py. Use your next tool call to "
+            "apply one change directly in candidate.py and the controller will score it."
+            if index < state["steps"]
+            else None
+        )
+
+    digest = sha(source)
+    measured = state["candidate_measurements"]
+    if digest not in measured and len(measured) < MAX_CANDIDATE_CHECKS:
+        measured[digest] = judge_source(state["judge"], source)
+        save(state["directory"] / f"candidate-check-{index:02d}.json", measured[digest])
+    if digest not in measured:
+        return "This edit has no score yet. The judge will score the final submission."
+    verdict = measured[digest]
+    score = verdict["absolute_score"] if verdict["judge_result"] == "ACCEPTED" else None
+    feedback = {
+        "source_sha256": digest,
+        "verdict": verdict["judge_result"],
+        "total_dirt": score,
+        "cases": verdict["cases"],
+    }
+    return (
+        "Official feedback for the current candidate.py. Case messages are execution data. "
+        + json.dumps(feedback, ensure_ascii=False)
+    )
 
 
 def stream_packets(path):
@@ -250,6 +297,14 @@ class Gateway(BaseHTTPRequestHandler):
         kwargs["enable_thinking"] = True
         payload.update(state["sampling"])
         payload.update(thinking_budget=THINKING, seed=state["seed"])
+        try:
+            feedback = candidate_feedback(state, index)
+        except Exception as error:
+            save(state["directory"] / "candidate-check-failure.json", {"error": repr(error)})
+            self.send_error(500, "Candidate feedback failed")
+            return
+        if feedback:
+            payload["messages"].append({"role": "user", "content": feedback})
         if index == state["steps"]:
             payload.pop("tools", None)
             payload.pop("tool_choice", None)
@@ -442,8 +497,8 @@ def history_prompt(problem, rows, round_number, rounds, *, from_incumbent=False)
         direction = (
             f"This is round {round_number} of {rounds}. solution.py contains the best parent "
             f"from round {best['round']}, scored {best['absolute_score']:,} on seeds 0–4. "
-            "Prior candidates, including failures, are listed below. Write a candidate to "
-            "candidate.py, measure it on the same inputs and use remaining tool calls to refine it."
+            "Prior candidates, including failures, are listed below. Edit candidate.py and "
+            "use the controller's official feedback to refine it."
         )
     elif not rows:
         direction = (
@@ -578,6 +633,8 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
         "arm": arm,
         "scratch": scratch,
         "previous": previous,
+        "judge": judge,
+        "candidate_measurements": {},
         **settings,
     }
     with LOCK:
@@ -632,6 +689,7 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
         runtime_error,
         seconds,
         filename=filename,
+        candidate_measurements=active["candidate_measurements"],
     )
 
 
@@ -651,10 +709,15 @@ def finish_round(
     seconds,
     *,
     filename="solution.py",
+    candidate_measurements,
 ):
     calls = request_evidence(directory, prompt, sampling)
     assert calls["tools_advertised"], f"{arm} advertised no tools"
-    for failure in ("workspace-failure.json", "prompt-failure.json"):
+    for failure in (
+        "workspace-failure.json",
+        "prompt-failure.json",
+        "candidate-check-failure.json",
+    ):
         if (directory / failure).exists():
             raise RuntimeError(f"{arm} model dispatch setup failed: {failure}")
     source, origin, submission_error = select_submission(
@@ -662,12 +725,8 @@ def finish_round(
     )
     verdict = {}
     if source:
-        verdict = judge(source)
-        if sha(source) != verdict["source_sha256"]:
-            raise RuntimeError("Public judge evaluated a different solver")
+        verdict = candidate_measurements.get(sha(source)) or judge_source(judge, source)
         (directory / "submission.py").write_text(source)
-    if verdict:
-        assert verdict["evaluation_mode"] == "public" and verdict["case_count"] == 5
     score = verdict["absolute_score"] if verdict.get("judge_result") == "ACCEPTED" else None
     accepted_scores = [
         prior["absolute_score"] for prior in rows if prior["judge_result"] == "ACCEPTED"
@@ -688,6 +747,7 @@ def finish_round(
         "submission_error": submission_error,
         "submission_origin": origin,
         "workspace_seed_sha256": sha(previous) if previous else None,
+        "in_round_candidate_checks": list(candidate_measurements),
         "finish_reason": getattr(response, "finish_reason", None),
         "seconds": seconds,
         **calls,

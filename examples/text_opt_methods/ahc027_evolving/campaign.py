@@ -24,6 +24,7 @@ from alphadiana.harness.opencode.agent import OpenCodeAgent
 from alphadiana.harness.pi.agent import PiAgent
 from solver import (
     EVOLVING_SYSTEM,
+    MAX_CANDIDATE_CHECKS,
     MODEL,
     OUTPUT,
     STEPS,
@@ -373,6 +374,7 @@ def main():
                 "search_public_seeds": experiment.judge.seeds,
                 "public_check": experiment.public_check,
                 "submission_file": experiment.solver_settings["submission_file"],
+                "max_in_round_candidate_checks": MAX_CANDIDATE_CHECKS if args.from_incumbent else 0,
                 "workspace_fixtures": {
                     name: hashlib.sha256(data).hexdigest()
                     for name, data, _mode in experiment.solver_settings["fixtures"]
