@@ -38,3 +38,18 @@ def test_final_submission_is_bound_to_one_explicit_source(
     source, origin, error = select_submission(tmp_path, 4, snapshot)
     assert source == expected_source
     assert (origin is not None, error is None) == (bool(expected_source),) * 2
+
+
+def test_best_accepted_does_not_adopt_failures_or_ties():
+    pytest.importorskip("psutil")
+    from examples.text_opt_methods.ahc027_evolving.solver import best_accepted
+
+    parent = {"judge_result": "ACCEPTED", "absolute_score": 100}
+    failed = {"judge_result": "WRONG_ANSWER", "absolute_score": None}
+    worse = {"judge_result": "ACCEPTED", "absolute_score": 101}
+    tied = {"judge_result": "ACCEPTED", "absolute_score": 100}
+    better = {"judge_result": "ACCEPTED", "absolute_score": 99}
+
+    assert best_accepted([failed]) is None
+    assert best_accepted([parent, failed, worse, tied]) is parent
+    assert best_accepted([parent, failed, worse, better, tied]) is better

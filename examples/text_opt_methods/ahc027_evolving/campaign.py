@@ -23,6 +23,7 @@ from alphadiana.benchmarks.ale_native import NativeALEProfile
 from alphadiana.harness.opencode.agent import OpenCodeAgent
 from alphadiana.harness.pi.agent import PiAgent
 from solver import (
+    EVOLVING_SYSTEM,
     MODEL,
     OUTPUT,
     STEPS,
@@ -30,6 +31,7 @@ from solver import (
     THINKING,
     TURN_TIMEOUT,
     Gateway,
+    best_accepted,
     run_round,
     save,
     sha,
@@ -90,6 +92,16 @@ class PublicJudge:
             ],
         }
 
+    def heldout(self, source):
+        result = self(source, lite=False)
+        cases = [case for case in result["cases"] if case["seed"] not in self.seeds]
+        accepted = [case["absolute_score"] for case in cases if case["judge_result"] == "ACCEPTED"]
+        return {
+            "case_count": len(cases),
+            "accepted": len(accepted),
+            "absolute_score": sum(accepted) if len(accepted) == len(cases) else None,
+        }
+
     def search_fixtures(self):
         """Materialize only search-visible seeds before tools can run."""
         with tempfile.TemporaryDirectory() as scratch:
@@ -112,13 +124,21 @@ class PublicJudge:
 
 
 class Experiment:
-    def __init__(self, config, run, *, proposal_rounds, seed, deadline):
+    def __init__(self, config, run, *, proposal_rounds, seed, deadline, from_incumbent=False):
         self.root = run
         self.config = config
         self.deadline = deadline
         self.proposal_rounds = proposal_rounds
         self.seed = seed
-        self.guidance = HARNESS_GUIDANCE
+        self.from_incumbent = from_incumbent
+        self.steps = 7 if from_incumbent else STEPS
+        self.turn_timeout = TURN_TIMEOUT * self.steps // STEPS
+        self.guidance = (
+            "Compare the candidate's total dirt with the parent score in the prompt. "
+            "Use the remaining tool calls to debug a failed validation or refine the candidate."
+            if from_incumbent
+            else HARNESS_GUIDANCE
+        )
         native = config["native"]
         os.environ["PATH"] = (
             f"{native['node_bin']}:{Path(sys.executable).parent}:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -172,7 +192,7 @@ class Experiment:
                 "output_limit": OUTPUT,
                 "temperature": config["sampling"]["temperature"],
                 "top_p": config["sampling"]["top_p"],
-                "agent_md_content": f"---\nmode: primary\nsteps: {STEPS}\n"
+                "agent_md_content": f"---\nmode: primary\nsteps: {self.steps}\n"
                 'permission:\n  "*": deny\n'
                 "  read: allow\n  write: allow\n  edit: allow\n  bash: allow\n"
                 "---\nUse the supplied scratch workspace for code and tests.\n",
@@ -184,7 +204,7 @@ class Experiment:
                 "pi_bin": native["pi"],
                 "disable_tools": False,
                 "context_window": context,
-                "max_turns": STEPS,
+                "max_turns": self.steps,
                 "reasoning": "medium",
                 "thinking_budget": THINKING,
                 "sampling_params": config["sampling"],
@@ -197,6 +217,8 @@ class Experiment:
         }
         self.solver_settings = {
             "rounds": proposal_rounds + 1,
+            "steps": self.steps,
+            "submission_file": "candidate.py" if from_incumbent else "solution.py",
             "seed": seed,
             "sampling": config["sampling"],
             "deadline": deadline,
@@ -206,9 +228,11 @@ class Experiment:
                 ("tester", self.judge.profile.tools["tester"].read_bytes(), 0o500),
             ],
         }
-        self.solver_system = SYSTEM
-        if config.get("public_check", False):
+        self.solver_system = EVOLVING_SYSTEM if from_incumbent else SYSTEM
+        self.public_check = from_incumbent or config.get("public_check", False)
+        if self.public_check:
             self.solver_settings["fixtures"].extend(self.judge.search_fixtures())
+        if self.public_check and not from_incumbent:
             self.solver_system += (
                 " Run `python3 check_public.py solution.py` for per-seed and total scores on "
                 "the five public search inputs. Write a possible improvement to candidate.py. "
@@ -255,7 +279,7 @@ class Experiment:
             self.agents[arm]
             | {
                 "system_prompt": system_prompt,
-                "timeout": min(TURN_TIMEOUT, remaining),
+                "timeout": min(self.turn_timeout, remaining),
             }
         )
         directory.mkdir(exist_ok=True)
@@ -280,11 +304,15 @@ class Experiment:
 def controls(experiment, arms, *, steps, cold_start=False):
     receipts = {}
     for arm in arms:
-        directory = experiment.root / ("evolving" if cold_start else "control") / arm
+        directory = (
+            experiment.root
+            / ("evolving" if cold_start or experiment.from_incumbent else "control")
+            / arm
+        )
         directory.mkdir(parents=True)
         rows = [] if cold_start else [experiment.warm]
         for _ in range(steps):
-            experiment.solve(arm, HARNESS_GUIDANCE, rows, directory)
+            experiment.solve(arm, experiment.guidance, rows, directory)
         receipts[arm] = rows
     return receipts
 
@@ -305,9 +333,16 @@ def main():
     parser.add_argument(
         "--baseline", type=Path, help="Use the measured first solver round of this run"
     )
+    parser.add_argument(
+        "--from-incumbent",
+        action="store_true",
+        help="Start evolving from a shared verified program and keep the best accepted parent",
+    )
     args = parser.parse_args()
     if args.wall_seconds < 60 or args.proposal_rounds < 1:
         parser.error("Require a positive search and wall budget")
+    if args.from_incumbent and args.method != "evolving":
+        parser.error("--from-incumbent applies to the evolving method")
     deadline = time.monotonic() + args.wall_seconds
     args.output.mkdir(parents=True, mode=0o700)
     config = json.loads(args.config.read_text())
@@ -317,6 +352,7 @@ def main():
         proposal_rounds=args.proposal_rounds,
         seed=args.seed,
         deadline=deadline,
+        from_incumbent=args.from_incumbent,
     )
     try:
         save(
@@ -326,16 +362,17 @@ def main():
                 "model": experiment.model,
                 "sampling": config["sampling"],
                 "seed": args.seed,
-                "steps_per_solver": STEPS,
+                "steps_per_solver": experiment.steps,
                 "output_tokens": OUTPUT,
                 "thinking_budget": THINKING,
-                "target_timeout": TURN_TIMEOUT,
+                "target_timeout": experiment.turn_timeout,
                 "method": args.method,
                 "arm": args.arm,
                 "proposal_rounds": args.proposal_rounds,
                 "wall_seconds": args.wall_seconds,
                 "search_public_seeds": experiment.judge.seeds,
-                "public_check": config.get("public_check", False),
+                "public_check": experiment.public_check,
+                "submission_file": experiment.solver_settings["submission_file"],
                 "workspace_fixtures": {
                     name: hashlib.sha256(data).hexdigest()
                     for name, data, _mode in experiment.solver_settings["fixtures"]
@@ -353,7 +390,9 @@ def main():
                     ["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"], text=True
                 ).strip(),
                 "adoption": (
-                    "Each solver round inherits the latest accepted program "
+                    "Each round inherits the best accepted program, keeping the earlier on ties."
+                    if args.from_incumbent
+                    else "Each solver round inherits the latest accepted program "
                     "and all prior public verdicts. Before the first acceptance, the latest "
                     "submitted source, if available, is staged for repair."
                 ),
@@ -363,19 +402,45 @@ def main():
         if args.method == "baseline":
             controls(experiment, arms, steps=1)
         elif args.method == "evolving":
-            rows = controls(experiment, arms, steps=args.proposal_rounds + 1, cold_start=True)
-            save(
-                experiment.root / "summary.json",
-                {
-                    arm: {
-                        "rounds": len(results),
-                        "judged_rounds": sum(row["case_count"] is not None for row in results),
-                        "best_score": results[-1]["best_score_so_far"],
-                        "model_requests": sum(row["model_requests"] for row in results),
-                    }
-                    for arm, results in rows.items()
-                },
+            rows = controls(
+                experiment,
+                arms,
+                steps=args.proposal_rounds + 1,
+                cold_start=not args.from_incumbent,
             )
+            summary = {}
+            for arm, history in rows.items():
+                measured = [row for row in history if row["round"] > 0]
+                summary[arm] = {
+                    "rounds": len(measured),
+                    "judged_rounds": sum(row["case_count"] is not None for row in measured),
+                    "best_score": measured[-1]["best_score_so_far"],
+                    "model_requests": sum(row["model_requests"] for row in measured),
+                }
+            save(experiment.root / "summary.json", summary)
+            if args.from_incumbent:
+                finalists = {arm: best_accepted(results) for arm, results in rows.items()}
+                unique = {
+                    row["source_sha256"]: row["source"]
+                    for row in (experiment.warm, *finalists.values())
+                }
+                scores = {
+                    digest: experiment.judge.heldout(source) for digest, source in unique.items()
+                }
+                save(
+                    experiment.root / "heldout.json",
+                    {
+                        "baseline": scores[experiment.warm["source_sha256"]],
+                        "finalists": {
+                            arm: {
+                                "round": row["round"],
+                                "source_sha256": row["source_sha256"],
+                                **scores[row["source_sha256"]],
+                            }
+                            for arm, row in finalists.items()
+                        },
+                    },
+                )
         else:
             from search import run_campaign
 

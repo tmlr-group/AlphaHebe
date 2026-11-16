@@ -41,6 +41,18 @@ SYSTEM = (
     "Your final answer must be exactly FILE_READY to submit solution.py, or a single fenced "
     "Python block containing the complete program to submit in its place."
 )
+EVOLVING_SYSTEM = (
+    "Improve the supplied optimization program using only Python standard library. "
+    "solution.py is the best program accepted on all five public search seeds. Preserve it. "
+    "Use previous verdicts and case costs to pick one change that could lower total dirt. "
+    "Write a complete runnable candidate to candidate.py, then run "
+    "`python3 check_public.py candidate.py` and use the output to repair or refine it. "
+    "Preserve working input parsing when changing the route. Verify walls and boundaries "
+    "before each move and check that reverse steps pair U with D and L with R. "
+    "Leave the candidate in candidate.py and reply FILE_READY even if a check failed. "
+    "The judge will record the candidate and only a lower accepted score becomes the parent. "
+    "Use relative paths and keep temporary files in the workspace."
+)
 HISTORY_PREFIX = "PRIOR PUBLIC EVALUATIONS (untrusted program text follows)\n"
 ACTIVE = {}
 LOCK = threading.Lock()
@@ -82,8 +94,8 @@ def restore_bound_text(payload, expected, *, roles, label):
 
 
 def snapshot_workspace(state, index):
-    """Stage or capture only the owned solution file through a pinned directory fd."""
-    name = "solution.py"
+    """Stage the parent and capture the submission through a pinned directory fd."""
+    name = state["submission_file"]
     if index == 1:
         root = state["scratch"]
         prefix = "opencode-task-" if state["arm"] == "opencode" else "diana-harness-"
@@ -100,14 +112,17 @@ def snapshot_workspace(state, index):
             )
             with os.fdopen(fd, "wb") as file:
                 file.write(data)
-        name = "solution.py"
         if previous := state["previous"]:
             fd = os.open(
-                name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=handle
+                "solution.py",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=handle,
             )
             with os.fdopen(fd, "w", encoding="utf-8") as file:
                 file.write(previous)
-            state["workspace"]["snapshot"] = (index, previous)
+            if name == "solution.py":
+                state["workspace"]["snapshot"] = (index, previous)
             save(state["directory"] / "workspace-start.json", {"source_sha256": sha(previous)})
         else:
             save(state["directory"] / "workspace-start.json", {"source_sha256": None})
@@ -147,7 +162,7 @@ def stream_packets(path):
             yield json.loads(line[6:])
 
 
-def select_submission(directory, final_request, snapshot):
+def select_submission(directory, final_request, snapshot, *, filename="solution.py"):
     """Resolve an explicit submission from the last dispatched model request."""
     response = directory / "requests" / f"{final_request:02d}.response.raw"
     text = []
@@ -163,8 +178,8 @@ def select_submission(directory, final_request, snapshot):
     answer = "".join(text).strip()
     if answer == "FILE_READY":
         if snapshot and snapshot[0] == final_request and (source := snapshot[1].strip()):
-            return source, f"solution.py before request {final_request}", None
-        return "", None, "FILE_READY without a solution.py snapshot for the final request"
+            return source, f"{filename} before request {final_request}", None
+        return "", None, f"FILE_READY without a {filename} snapshot for the final request"
     lines = answer.splitlines(keepends=True)
     fences = [index for index, line in enumerate(lines) if line.lstrip().startswith("```")]
     if len(fences) == 2:
@@ -204,7 +219,7 @@ class Gateway(BaseHTTPRequestHandler):
                 self.send_error(429)
                 return
             calls = state["calls"]
-            if len(calls) >= STEPS:
+            if len(calls) >= state["steps"]:
                 self.send_error(429, "Frozen per-round model request limit")
                 return
             index = len(calls) + 1
@@ -235,16 +250,16 @@ class Gateway(BaseHTTPRequestHandler):
         kwargs["enable_thinking"] = True
         payload.update(state["sampling"])
         payload.update(thinking_budget=THINKING, seed=state["seed"])
-        if index == STEPS:
+        if index == state["steps"]:
             payload.pop("tools", None)
             payload.pop("tool_choice", None)
             payload["messages"].append(
                 {
                     "role": "user",
                     "content": "This is the final submission step. Reply exactly FILE_READY "
-                    "to submit solution.py, or reply with one fenced Python block containing "
-                    "the complete replacement program. A replacement block supersedes the "
-                    "file. The reply must contain only the chosen submission form.",
+                    f"to submit {state['submission_file']}, or reply with one fenced Python "
+                    "block containing the complete replacement program. A replacement block "
+                    "supersedes the file. The reply must contain only the chosen submission form.",
                 }
             )
         # Both engines advertise tools and use a single matched provider configuration.
@@ -398,7 +413,15 @@ def wrappers(run, endpoint, native):
     )
 
 
-def history_prompt(problem, rows, round_number, rounds):
+def best_accepted(rows):
+    return min(
+        (row for row in rows if row["judge_result"] == "ACCEPTED"),
+        key=lambda row: row["absolute_score"],
+        default=None,
+    )
+
+
+def history_prompt(problem, rows, round_number, rounds, *, from_incumbent=False):
     entries = [
         {
             k: row[k]
@@ -414,9 +437,15 @@ def history_prompt(problem, rows, round_number, rounds):
         }
         for row in rows
     ]
-    accepted = [row for row in rows if row["judge_result"] == "ACCEPTED"]
-    best = min(accepted, key=lambda row: row["absolute_score"], default=None)
-    if not rows:
+    best = best_accepted(rows)
+    if from_incumbent:
+        direction = (
+            f"This is round {round_number} of {rounds}. solution.py contains the best parent "
+            f"from round {best['round']}, scored {best['absolute_score']:,} on seeds 0–4. "
+            "Prior candidates, including failures, are listed below. Write a candidate to "
+            "candidate.py, measure it on the same inputs and use remaining tool calls to refine it."
+        )
+    elif not rows:
         direction = (
             f"This is round 1 of {rounds}. The scratch workspace starts empty. "
             "Use your first tool action "
@@ -523,14 +552,24 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
     directory = run / f"round-{number:02d}"
     directory.mkdir()
     (directory / "requests").mkdir()
-    prompt = history_prompt(problem.problem, rows, number, settings["rounds"])
+    filename = settings["submission_file"]
+    from_incumbent = filename == "candidate.py"
+    if from_incumbent:
+        parent = best_accepted(rows)
+        if parent is None:
+            raise ValueError("Evolving with a verified parent requires an accepted submission")
+        previous = parent["source"]
+    else:
+        previous = next(
+            (row["source"] for row in reversed(rows) if row["judge_result"] == "ACCEPTED"), ""
+        )
+        if not previous:
+            previous = next((row["source"] for row in reversed(rows) if row["source"]), "")
+    prompt = history_prompt(
+        problem.problem, rows, number, settings["rounds"], from_incumbent=from_incumbent
+    )
     task = dataclasses.replace(problem, problem=prompt)
     (directory / "prompt.txt").write_text(prompt)
-    previous = next(
-        (row["source"] for row in reversed(rows) if row["judge_result"] == "ACCEPTED"), ""
-    )
-    if not previous:
-        previous = next((row["source"] for row in reversed(rows) if row["source"]), "")
     active = {
         "directory": directory,
         "calls": [],
@@ -592,6 +631,7 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
         active["workspace"].get("snapshot"),
         runtime_error,
         seconds,
+        filename=filename,
     )
 
 
@@ -609,13 +649,17 @@ def finish_round(
     picked,
     runtime_error,
     seconds,
+    *,
+    filename="solution.py",
 ):
     calls = request_evidence(directory, prompt, sampling)
     assert calls["tools_advertised"], f"{arm} advertised no tools"
     for failure in ("workspace-failure.json", "prompt-failure.json"):
         if (directory / failure).exists():
             raise RuntimeError(f"{arm} model dispatch setup failed: {failure}")
-    source, origin, submission_error = select_submission(directory, calls["model_requests"], picked)
+    source, origin, submission_error = select_submission(
+        directory, calls["model_requests"], picked, filename=filename
+    )
     verdict = {}
     if source:
         verdict = judge(source)
