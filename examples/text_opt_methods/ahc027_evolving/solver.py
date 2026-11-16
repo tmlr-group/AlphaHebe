@@ -17,6 +17,9 @@ import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+import psutil
+from alphacore.process import stop_process
+
 MODEL = "qwen3.8-27b-fp8"
 _FENCE_RE = re.compile(r"```([A-Za-z0-9_+.-]*)[ \t]*\n(.*?)```", re.DOTALL)
 STEPS = 4
@@ -93,6 +96,7 @@ def snapshot_workspace(state, index):
         work = workspaces[0] if state["arm"] == "opencode" else workspaces[0] / "work"
         handle = os.open(work, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
         state["workspace"]["handle"] = handle
+        state["workspace"]["path"] = work.resolve()
         for name, data, mode in state["fixtures"]:
             fd = os.open(
                 name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=handle
@@ -492,6 +496,30 @@ def request_evidence(directory, expected, sampling):
     }
 
 
+def stop_workspace_processes(workspace):
+    """Reconcile OpenCode tool processes still in this round's private workspace."""
+    stopped = set()
+    deadline = time.monotonic() + 10
+    while True:
+        found = []
+        for pid in psutil.pids():
+            try:
+                process = psutil.Process(pid)
+                if process.uids().real == os.getuid() and Path(process.cwd()).is_relative_to(
+                    workspace
+                ):
+                    found.append(process)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        if not found:
+            return sorted(stopped)
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"OpenCode workspace still has running processes: {workspace}")
+        for process in found:
+            stop_process(process)
+            stopped.add(process.pid)
+
+
 def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
     directory = run / f"round-{number:02d}"
     directory.mkdir()
@@ -519,6 +547,7 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
     start = time.monotonic()
     response = None
     runtime_error = None
+    stopped = []
     old_temp = tempfile.tempdir
     try:
         if arm == "opencode":
@@ -539,10 +568,15 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
             ACTIVE.clear()
         if handle := active["workspace"].get("handle"):
             os.close(handle)
+        if arm == "opencode" and (workspace := active["workspace"].get("path")) is not None:
+            stopped = stop_workspace_processes(workspace)
     transcript = dataclasses.asdict(response) if response is not None else {}
     save(directory / "agent-response.json", transcript)
     seconds = time.monotonic() - start
-    save(directory / "agent-run.json", {"seconds": seconds, "runtime_error": runtime_error})
+    save(
+        directory / "agent-run.json",
+        {"seconds": seconds, "runtime_error": runtime_error, "stopped_workspace_pids": stopped},
+    )
     if not active["calls"]:
         raise RuntimeError(f"{arm} infrastructure failed before model dispatch: {runtime_error}")
     return finish_round(
