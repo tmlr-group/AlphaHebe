@@ -9,23 +9,13 @@ they are not evidence of available registry artifacts. With the required
 `--bundle` input, `scripts/fetch_artifacts.py` copies and validates the selected
 local wheels before exposing installation constraints. It does not install packages.
 
-The structural-refactor release combination is `652-139-69-structure-mac`, staged
-by the operator at a location such as `/approved/652-139-69-structure-mac`.
-Use it only after its reviewed manifest is promoted to `artifacts/combination.json`
-and its matching validation identity is recorded in `artifacts/registry.json`.
-A directory name does not authorize different wheel bytes. This combination's
-Mac qualification does not establish Linux/NVIDIA, container, live model,
-native training or deferred acceptance results.
-
-CI uses `artifacts/ci-combination.json` and `artifacts/ci-registry.json` for the
-`quality-20261112-hebe-ci` offline profile. The core, Pi and optional-method jobs
-select `alphacore,alphacore-cli`. The Diana integration job additionally selects
-the Diana wheel that matches the packaged trust anchor. The original artifact
-manifest and registry configuration remain the historical publication inputs. Each job installs and tests
-its own Hebe checkout or newly built Hebe wheel. Apollo and GUI remain blocked in
-these profiles; the Diana integration retains its installed-provider provenance
-check outside the source checkout. Diana's packaged pin and trusted file anchor
-are governed independently of the transport configuration.
+The checked-in publication artifacts identify a historical release. The
+current checkout uses `artifacts/ci-combination.json` and
+`artifacts/ci-registry.json` for CI provider preparation. The core, Pi and
+optional-method jobs select `alphacore,alphacore-cli`. The Diana integration job
+adds the exact Diana wheel named by this manifest. Use the matching offline
+bundle supplied by your operator. The packaged Diana pin and trusted file
+anchor govern evaluator admission independently of transport.
 
 ## Offline GitHub Actions inputs
 
@@ -60,27 +50,44 @@ combination; it does not publish a GHCR image or grant Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
-A trusted operator can provide a previously verified bundle with
-`manifest.json`, `package_combination.py` and a `wheels/` directory. This removes
-registry access from the fetch operation without adding provider source or wheels
-to the Hebe repository:
+Obtain the approved `shared-runtime-20261114-hebe-ci` bundle. Its
+`manifest.json` must match `artifacts/ci-combination.json`, and
+`package_combination.py` must match the validator hash in `artifacts/ci-registry.json`.
+For the core profile, the `wheels/` directory only needs the Core and CLI wheels
+selected by that manifest.
+
+From the Hebe checkout, set `ALPHAHEBE_ARTIFACT_BUNDLE` to the absolute path
+of that pre-provisioned bundle. With Python 3.10+ and uv available, run:
 
 ```sh
+quick_root="$(mktemp -d)"
+python3 -m venv "$quick_root/env"
+. "$quick_root/env/bin/activate"
+
 python scripts/fetch_artifacts.py \
-  --manifest artifacts/combination.json \
-  --registry artifacts/registry.json \
-  --bundle /approved/652-139-69-structure-mac \
-  --output /new/alpha-providers \
+  --manifest artifacts/ci-combination.json \
+  --registry artifacts/ci-registry.json \
+  --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
+  --output "$quick_root/providers" \
   --packages alphacore,alphacore-cli --candidate alphahebe
-python -m pip install -c /new/alpha-providers/constraints.txt -e '.[dev]'
+uv pip install --python "$VIRTUAL_ENV/bin/python" \
+  --constraint "$quick_root/providers/constraints.txt" -e '.[dev]'
+python -m pip check
 ```
+
+Check that `providers/receipt.json` says `status: prepared` and
+`transport: offline` with `alphacore` and `alphacore-cli` selected. The
+dependency check should report `No broken requirements found.` uv can resolve
+the ordinary dependencies from a populated cache with `UV_OFFLINE=1`.
 
 Add `alphadiana` to `--packages` and select the relevant Hebe extras for the Diana
 profile. The bundle must contain every requested wheel and must match the
 repository's approved manifest and validation-tool identity. An earlier fetch
 output is also a valid bundle, but only for its available provider subset.
 Use a new output directory for every fetch. Constraints contain absolute local
-wheel URLs and must be regenerated after moving a bundle.
+wheel URLs and must be regenerated after moving a bundle. The
+[offline evaluator runbook](../guides/native-diana-evaluator.md) gives the exact
+three-provider install, scoring and sampling commands.
 
 The candidate exemption removes only Hebe's released-wheel constraint so CI can
 test the current source. Every other Alpha package remains bound to an exact
@@ -91,9 +98,8 @@ integrity checks do not establish GPU, native training, simulator or model
 acceptance.
 
 The checked-in workflow uses this explicit `--bundle` route. Its selected bundle
-must match the checked-in approved manifest exactly. During promotion, an older
-manifest and the structural-refactor bundle are not interchangeable. Staging only
-loose wheels is insufficient; retain the manifest, validator and fetch receipt.
+must match `artifacts/ci-combination.json` exactly. Keep the manifest, validator
+and fetch receipt with the wheels.
 
 ## Local consumer validation
 
@@ -101,7 +107,7 @@ Set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to an approved bundle to run the offline
 consumer tests with actual selected wheels:
 
 ```sh
-ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/652-139-69-structure-mac \
+ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/shared-runtime-20261114-hebe-ci \
   python -m pytest tests/contracts/test_ci_dependencies.py -q -rs
 ```
 
