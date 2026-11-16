@@ -259,7 +259,7 @@ class Experiment:
             }
         )
         directory.mkdir(exist_ok=True)
-        number = len(rows)
+        number = rows[-1]["round"] + 1 if rows else 1
         (directory / f"harness-{number:02d}.txt").write_text(guidance + "\n")
         try:
             return run_round(
@@ -277,13 +277,16 @@ class Experiment:
             agent.teardown()
 
 
-def controls(experiment, arms, *, steps):
+def controls(experiment, arms, *, steps, cold_start=False):
+    receipts = {}
     for arm in arms:
-        directory = experiment.root / "control" / arm
+        directory = experiment.root / ("evolving" if cold_start else "control") / arm
         directory.mkdir(parents=True)
-        rows = [experiment.warm]
+        rows = [] if cold_start else [experiment.warm]
         for _ in range(steps):
             experiment.solve(arm, HARNESS_GUIDANCE, rows, directory)
+        receipts[arm] = rows
+    return receipts
 
 
 def main():
@@ -295,7 +298,9 @@ def main():
     parser.add_argument("--wall-seconds", type=int, required=True)
     parser.add_argument("--arm", choices=("both", *ARMS), default="both")
     parser.add_argument(
-        "--method", choices=("all", "gepa", "aflow", "control", "baseline"), default="all"
+        "--method",
+        choices=("all", "gepa", "aflow", "control", "baseline", "evolving"),
+        default="all",
     )
     parser.add_argument(
         "--baseline", type=Path, help="Use the measured first solver round of this run"
@@ -349,13 +354,28 @@ def main():
                 ).strip(),
                 "adoption": (
                     "Each solver round inherits the latest accepted program "
-                    "and all prior public verdicts."
+                    "and all prior public verdicts. Before the first acceptance, the latest "
+                    "submitted source, if available, is staged for repair."
                 ),
             },
         )
         arms = ARMS if args.arm == "both" else (args.arm,)
         if args.method == "baseline":
             controls(experiment, arms, steps=1)
+        elif args.method == "evolving":
+            rows = controls(experiment, arms, steps=args.proposal_rounds + 1, cold_start=True)
+            save(
+                experiment.root / "summary.json",
+                {
+                    arm: {
+                        "rounds": len(results),
+                        "judged_rounds": sum(row["case_count"] is not None for row in results),
+                        "best_score": results[-1]["best_score_so_far"],
+                        "model_requests": sum(row["model_requests"] for row in results),
+                    }
+                    for arm, results in rows.items()
+                },
+            )
         else:
             from search import run_campaign
 

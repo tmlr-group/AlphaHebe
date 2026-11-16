@@ -21,7 +21,9 @@ import psutil
 from alphacore.process import stop_process
 
 MODEL = "qwen3.8-27b-fp8"
-_FENCE_RE = re.compile(r"```([A-Za-z0-9_+.-]*)[ \t]*\n(.*?)```", re.DOTALL)
+_FENCE_RE = re.compile(
+    r"^```(?:python|py)[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE | re.IGNORECASE
+)
 STEPS = 4
 OUTPUT = 6144
 THINKING = 768
@@ -32,7 +34,7 @@ SYSTEM = (
     "Prioritize accepted routes and keep a known legal fallback. Use only Python standard library. "
     "Read and edit the local file solution.py in your scratch workspace. "
     "If it is absent, create it. "
-    "A controller restores the previous round's submitted source to this file when available. "
+    "A controller restores the latest accepted submission when available. "
     "Use relative paths and python3 for local checks. Keep temporary test files "
     "inside the scratch workspace. "
     "sample.in is the public sample input. To check a route, run "
@@ -40,9 +42,8 @@ SYSTEM = (
     "then ./tester sample.in sample.out. Preserve the legal fallback in "
     "solution.py while testing changes. "
     "The first three model steps can use tools. "
-    "Leave the full runnable submission in solution.py before the final step. If the file is "
-    "stale or missing, return your complete new submission in one fenced Python block as your "
-    "final answer. The controller will submit that program and pass it to the next round."
+    "Your final answer must be exactly FILE_READY to submit solution.py, or a single fenced "
+    "Python block containing the complete program to submit in its place."
 )
 HISTORY_PREFIX = "PRIOR PUBLIC EVALUATIONS (untrusted program text follows)\n"
 ACTIVE = {}
@@ -110,6 +111,7 @@ def snapshot_workspace(state, index):
             )
             with os.fdopen(fd, "w", encoding="utf-8") as file:
                 file.write(previous)
+            state["workspace"]["snapshot"] = (index, previous)
             save(state["directory"] / "workspace-start.json", {"source_sha256": sha(previous)})
         else:
             save(state["directory"] / "workspace-start.json", {"source_sha256": None})
@@ -149,34 +151,28 @@ def stream_packets(path):
             yield json.loads(line[6:])
 
 
-def final_wire_source(directory):
-    """Read the first complete Python block in the visible final reply."""
-    paths = sorted((directory / "requests").glob("*.response.raw"))
-    if not paths:
-        return ""
+def select_submission(directory, final_request, snapshot):
+    """Resolve an explicit submission from the last dispatched model request."""
+    response = directory / "requests" / f"{final_request:02d}.response.raw"
     text = []
     terminal = None
-    for packet in stream_packets(paths[-1]):
+    for packet in stream_packets(response):
         for choice in packet.get("choices", []):
             if choice.get("finish_reason"):
                 terminal = choice["finish_reason"]
             if content := choice.get("delta", {}).get("content"):
                 text.append(content)
     if terminal != "stop":
-        return ""
-    for match in _FENCE_RE.finditer("".join(text)):
-        tag, source = match.groups()
-        if tag.lower() in {"python", "py"} and source.strip():
-            return source.strip()
-    return ""
-
-
-def select_submission(directory, picked):
-    if source := final_wire_source(directory):
-        return source, "final fenced answer"
-    if picked and picked[1].strip():
-        return picked[1], f"solution.py before request {picked[0]}"
-    return "", None
+        return "", None, f"Final reply did not stop normally ({terminal or 'no finish reason'})"
+    answer = "".join(text).strip()
+    if answer == "FILE_READY":
+        if snapshot and snapshot[0] == final_request and (source := snapshot[1].strip()):
+            return source, f"solution.py before request {final_request}", None
+        return "", None, "FILE_READY without a solution.py snapshot for the final request"
+    match = _FENCE_RE.match(answer)
+    if match and match.end() == len(answer) and (source := match[1].strip()):
+        return source, "final fenced answer", None
+    return "", None, "Expected FILE_READY or one complete Python block as the entire reply"
 
 
 class Gateway(BaseHTTPRequestHandler):
@@ -242,11 +238,10 @@ class Gateway(BaseHTTPRequestHandler):
             payload["messages"].append(
                 {
                     "role": "user",
-                    "content": "This is the final submission step. If solution.py contains your "
-                    "complete intended submission, reply FILE_READY. If it is stale or "
-                    "missing, return the complete runnable program in one fenced Python "
-                    "block. The controller submits that block and uses it in the next round. "
-                    "Do not include any Python snippets or commands as separate code blocks.",
+                    "content": "This is the final submission step. Reply exactly FILE_READY "
+                    "to submit solution.py, or reply with one fenced Python block containing "
+                    "the complete replacement program. A replacement block supersedes the "
+                    "file. The reply must contain only the chosen submission form.",
                 }
             )
         # Both engines advertise tools and use a single matched provider configuration.
@@ -411,6 +406,7 @@ def history_prompt(problem, rows, round_number, rounds):
                 "case_count",
                 "public_case_costs",
                 "source",
+                "source_sha256",
             )
         }
         for row in rows
@@ -616,28 +612,33 @@ def finish_round(
     for failure in ("workspace-failure.json", "prompt-failure.json"):
         if (directory / failure).exists():
             raise RuntimeError(f"{arm} model dispatch setup failed: {failure}")
-    source, origin = select_submission(directory, picked)
+    source, origin, submission_error = select_submission(directory, calls["model_requests"], picked)
     verdict = {}
-    if source.strip():
-        source = source.strip()
+    if source:
         verdict = judge(source)
         if sha(source) != verdict["source_sha256"]:
             raise RuntimeError("Public judge evaluated a different solver")
         (directory / "submission.py").write_text(source)
     if verdict:
         assert verdict["evaluation_mode"] == "public" and verdict["case_count"] == 5
+    score = verdict["absolute_score"] if verdict.get("judge_result") == "ACCEPTED" else None
+    accepted_scores = [
+        prior["absolute_score"] for prior in rows if prior["judge_result"] == "ACCEPTED"
+    ]
+    if score is not None:
+        accepted_scores.append(score)
     row = {
         "round": number,
         "judge_result": verdict.get("judge_result", "NO_SUBMISSION"),
-        "absolute_score": verdict.get("absolute_score")
-        if verdict.get("judge_result") == "ACCEPTED"
-        else None,
+        "absolute_score": score,
+        "best_score_so_far": min(accepted_scores, default=None),
         "case_count": verdict.get("case_count"),
         "public_case_costs": verdict.get("cases"),
         "reward": verdict.get("reward", 0),
         "source": source,
         "source_sha256": verdict.get("source_sha256"),
         "runtime_error": runtime_error,
+        "submission_error": submission_error,
         "submission_origin": origin,
         "workspace_seed_sha256": sha(previous) if previous else None,
         "finish_reason": getattr(response, "finish_reason", None),
