@@ -196,6 +196,9 @@ class Experiment:
             "max_tokens": OUTPUT,
         }
         context = model["max_model_len"]
+        # The gateway owns the request cap. OpenCode's own last step inserts a
+        # recap instruction that conflicts with the route submission protocol.
+        self.opencode_steps = self.steps + 1 if search_routes else self.steps
         self.agents = {
             "opencode": common
             | {
@@ -207,7 +210,7 @@ class Experiment:
                 "output_limit": OUTPUT,
                 "temperature": config["sampling"]["temperature"],
                 "top_p": config["sampling"]["top_p"],
-                "agent_md_content": f"---\nmode: primary\nsteps: {self.steps}\n"
+                "agent_md_content": f"---\nmode: primary\nsteps: {self.opencode_steps}\n"
                 'permission:\n  "*": deny\n'
                 "  read: allow\n  write: allow\n  edit: allow\n  bash: allow\n"
                 "---\nUse the supplied scratch workspace for code and tests.\n",
@@ -412,6 +415,7 @@ def main():
                 "sampling": config["sampling"],
                 "seed": args.seed,
                 "steps_per_solver": experiment.steps,
+                "opencode_native_steps": experiment.opencode_steps,
                 "output_tokens": OUTPUT,
                 "thinking_budget": THINKING,
                 "target_timeout": experiment.turn_timeout,
