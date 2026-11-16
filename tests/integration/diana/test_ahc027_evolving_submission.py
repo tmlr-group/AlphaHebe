@@ -7,12 +7,14 @@ import pytest
     ("reply", "terminal", "snapshot_index", "expected_source"),
     [
         ("```python\nprint('new')\n```", "stop", 4, "print('new')"),
+        ("Steps reached.\n\n```python\nprint('new')\n```\n", "stop", 4, "print('new')"),
         ("FILE_READY\n", "stop", 4, "print('old')"),
         ("FILE_READY", "stop", 3, ""),
         ("FILE_READY", "stop", None, ""),
         ("```python\nprint('new')\n```", "length", 4, ""),
         ("```python\nprint('new')", "stop", 4, ""),
         ("```python\nprint('new')\n```\n```python\nprint('other')\n```", "stop", 4, ""),
+        ("```bash\ncheck\n```\n```python\nprint('new')\n```", "stop", 4, ""),
         ("Done", "stop", 4, ""),
     ],
 )

@@ -7,7 +7,6 @@ import hashlib
 import http.client
 import json
 import os
-import re
 import shlex
 import stat
 import subprocess
@@ -21,9 +20,6 @@ import psutil
 from alphacore.process import stop_process
 
 MODEL = "qwen3.8-27b-fp8"
-_FENCE_RE = re.compile(
-    r"^```(?:python|py)[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE | re.IGNORECASE
-)
 STEPS = 4
 OUTPUT = 6144
 THINKING = 768
@@ -169,10 +165,17 @@ def select_submission(directory, final_request, snapshot):
         if snapshot and snapshot[0] == final_request and (source := snapshot[1].strip()):
             return source, f"solution.py before request {final_request}", None
         return "", None, "FILE_READY without a solution.py snapshot for the final request"
-    match = _FENCE_RE.match(answer)
-    if match and match.end() == len(answer) and (source := match[1].strip()):
-        return source, "final fenced answer", None
-    return "", None, "Expected FILE_READY or one complete Python block as the entire reply"
+    lines = answer.splitlines(keepends=True)
+    fences = [index for index, line in enumerate(lines) if line.lstrip().startswith("```")]
+    if len(fences) == 2:
+        opening, closing = fences
+        if (
+            lines[opening].strip().lower() in {"```python", "```py"}
+            and lines[closing].strip() == "```"
+        ):
+            if source := "".join(lines[opening + 1 : closing]).strip():
+                return source, "final fenced answer", None
+    return "", None, "Expected FILE_READY or a single complete fenced Python program"
 
 
 class Gateway(BaseHTTPRequestHandler):
