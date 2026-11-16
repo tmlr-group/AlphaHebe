@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import hashlib
 import http.client
@@ -53,6 +54,20 @@ EVOLVING_SYSTEM = (
     "Leave the candidate in candidate.py and reply FILE_READY even if a check failed. "
     "The judge will record the candidate and only a lower accepted score becomes the parent. "
     "Use relative paths and keep temporary files in the workspace."
+)
+ROUTE_SEARCH_SYSTEM = (
+    "Tune the ahc027 route portfolio by editing only the single ROUTE_POLICY assignment "
+    "near the top of candidate.py. Read the first 25 lines and edit that line directly. "
+    "solution.py is the current accepted policy. The fixed implementation always compares "
+    "24 DFS direction orders using exact cyclic dirt. Choose extra variants to expand its "
+    "search, then refine your policy using the official five-seed feedback after each edit. "
+    "The policy has exactly two keys. variants is a list of up to 32 distinct four-item lists "
+    "[tree, root, order, priority]. tree is dfs or bfs. root is origin, center, far_corner, "
+    "top_right, bottom_left, dirtiest or cleanest. order is any permutation of RDLU. "
+    "priority is fixed, dirt_asc, dirt_desc, degree_asc or degree_desc. shortcut_windows "
+    "is a list of distinct integers from 3 to 9. It tries legal shortcuts on the best walk. "
+    "Spend the next tool call on one policy edit so you have time to compare a second policy. "
+    "Leave your measured policy in candidate.py and reply exactly FILE_READY."
 )
 HISTORY_PREFIX = "PRIOR PUBLIC EVALUATIONS (untrusted program text follows)\n"
 ACTIVE = {}
@@ -168,6 +183,49 @@ def judge_source(judge, source):
     return verdict
 
 
+def validate_route_source(source, template):
+    """Permit a bounded literal policy edit and preserve the route implementation."""
+    marker = "\nROUTE_POLICY = "
+    prefix, found, rest = source.partition(marker)
+    template_prefix, _, template_rest = template.partition(marker)
+    literal, _, body = rest.partition("\n")
+    if not found or prefix != template_prefix or body != template_rest.partition("\n")[2]:
+        raise ValueError("Edit only the single ROUTE_POLICY assignment line")
+    try:
+        policy = ast.literal_eval(literal)
+    except (ValueError, SyntaxError, RecursionError) as error:
+        raise ValueError("Use a literal Python dictionary on the ROUTE_POLICY line") from error
+    if not isinstance(policy, dict) or set(policy) != {"variants", "shortcut_windows"}:
+        raise ValueError("The policy needs variants and shortcut_windows")
+    variants = policy["variants"]
+    if not isinstance(variants, list) or len(variants) > 32:
+        raise ValueError("Use a list of up to 32 variants")
+    seen = set()
+    roots = {"origin", "center", "far_corner", "top_right", "bottom_left", "dirtiest", "cleanest"}
+    priorities = {"fixed", "dirt_asc", "dirt_desc", "degree_asc", "degree_desc"}
+    for variant in variants:
+        if (
+            not isinstance(variant, (list, tuple))
+            or len(variant) != 4
+            or any(not isinstance(value, str) for value in variant)
+        ):
+            raise ValueError("Each variant must be [tree, root, order, priority]")
+        tree, root, order, priority = variant
+        if tree not in {"dfs", "bfs"} or root not in roots or priority not in priorities:
+            raise ValueError("Unknown tree, root or priority")
+        if sorted(order) != list("DLRU") or tuple(variant) in seen:
+            raise ValueError("Use distinct variants with four distinct direction letters")
+        seen.add(tuple(variant))
+    windows = policy["shortcut_windows"]
+    if (
+        not isinstance(windows, list)
+        or any(type(window) is not int or window not in range(3, 10) for window in windows)
+        or len(set(windows)) != len(windows)
+    ):
+        raise ValueError("Use distinct shortcut windows from 3 to 9")
+    return policy
+
+
 def candidate_feedback(state, index):
     if state["submission_file"] != "candidate.py" or index == 1:
         return None
@@ -180,6 +238,12 @@ def candidate_feedback(state, index):
             if index < state["steps"]
             else None
         )
+
+    if template := state.get("route_template"):
+        try:
+            validate_route_source(source, template)
+        except ValueError as error:
+            return f"Candidate policy rejected before execution. {error}"
 
     digest = sha(source)
     measured = state["candidate_measurements"]
@@ -690,6 +754,7 @@ def run_round(arm, number, agent, problem, judge, settings, rows, run, scratch):
         seconds,
         filename=filename,
         candidate_measurements=active["candidate_measurements"],
+        route_template=settings.get("route_template"),
     )
 
 
@@ -710,6 +775,7 @@ def finish_round(
     *,
     filename="solution.py",
     candidate_measurements,
+    route_template=None,
 ):
     calls = request_evidence(directory, prompt, sampling)
     assert calls["tools_advertised"], f"{arm} advertised no tools"
@@ -724,6 +790,12 @@ def finish_round(
         directory, calls["model_requests"], picked, filename=filename
     )
     verdict = {}
+    if source and route_template:
+        try:
+            validate_route_source(source, route_template)
+        except ValueError as error:
+            (directory / "rejected-submission.py").write_text(source)
+            source, origin, submission_error = "", None, f"Candidate policy rejected. {error}"
     if source:
         verdict = candidate_measurements.get(sha(source)) or judge_source(judge, source)
         (directory / "submission.py").write_text(source)
