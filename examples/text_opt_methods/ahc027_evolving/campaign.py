@@ -137,14 +137,17 @@ class Experiment:
         deadline,
         from_incumbent=False,
         search_routes=False,
+        solver_steps=None,
+        confirmation_reserve=0,
     ):
         self.root = run
         self.config = config
-        self.deadline = deadline
+        self.deadline = deadline - confirmation_reserve
+        self.confirmation_deadline = deadline
         self.proposal_rounds = proposal_rounds
         self.seed = seed
         self.from_incumbent = from_incumbent
-        self.steps = 7 if from_incumbent else STEPS
+        self.steps = solver_steps or (7 if from_incumbent else STEPS)
         self.turn_timeout = TURN_TIMEOUT * self.steps // STEPS
         self.guidance = (
             "Compare the candidate's total dirt with the parent score in the prompt. "
@@ -153,9 +156,8 @@ class Experiment:
             else HARNESS_GUIDANCE
         )
         native = config["native"]
-        os.environ["PATH"] = (
-            f"{native['node_bin']}:{Path(sys.executable).parent}:/usr/bin:/bin:/usr/sbin:/sbin"
-        )
+        tool_bin = Path(native["python"] if search_routes else sys.executable).parent
+        os.environ["PATH"] = f"{native['node_bin']}:{tool_bin}:/usr/bin:/bin:/usr/sbin:/sbin"
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
         os.environ["HEBE_AHC027_API_KEY"] = "keyless"
         self.provenance = verify_runtime()
@@ -234,7 +236,7 @@ class Experiment:
             "submission_file": "candidate.py" if from_incumbent else "solution.py",
             "seed": seed,
             "sampling": config["sampling"],
-            "deadline": deadline,
+            "deadline": self.deadline,
             "model_port": config["model_port"],
             "fixtures": [
                 ("sample.in", self.judge.asset("example_input.txt"), 0o400),
@@ -361,6 +363,7 @@ def main():
     parser.add_argument(
         "--baseline", type=Path, help="Use the measured first solver round of this run"
     )
+    parser.add_argument("--baseline-seed", type=int, help="Seed of the shared measured ancestor")
     parser.add_argument(
         "--from-incumbent",
         action="store_true",
@@ -371,13 +374,21 @@ def main():
         action="store_true",
         help="Tune the fixed ahc027 route portfolio from its deterministic DFS scaffold",
     )
+    parser.add_argument("--solver-steps", type=int, choices=range(3, 8))
+    parser.add_argument("--confirmation-reserve", type=int, default=0)
     args = parser.parse_args()
     if args.wall_seconds < 60 or args.proposal_rounds < 1:
         parser.error("Require a positive search and wall budget")
-    if args.from_incumbent and args.method != "evolving":
-        parser.error("--from-incumbent applies to the evolving method")
+    if not 0 <= args.confirmation_reserve <= args.wall_seconds - 60:
+        parser.error("Confirmation reserve must leave at least 60 seconds for search")
+    if args.from_incumbent and args.method != "evolving" and not args.search_routes:
+        parser.error("An optimizer campaign with --from-incumbent requires --search-routes")
     if args.search_routes and not args.from_incumbent:
         parser.error("--search-routes requires --from-incumbent")
+    if args.solver_steps is not None and not args.from_incumbent:
+        parser.error("--solver-steps requires --from-incumbent")
+    if args.baseline_seed is not None and not (args.baseline and args.search_routes):
+        parser.error("--baseline-seed requires a saved route baseline")
     deadline = time.monotonic() + args.wall_seconds
     args.output.mkdir(parents=True, mode=0o700)
     config = json.loads(args.config.read_text())
@@ -389,6 +400,8 @@ def main():
         deadline=deadline,
         from_incumbent=args.from_incumbent,
         search_routes=args.search_routes,
+        solver_steps=args.solver_steps,
+        confirmation_reserve=args.confirmation_reserve,
     )
     try:
         save(
@@ -406,6 +419,7 @@ def main():
                 "arm": args.arm,
                 "proposal_rounds": args.proposal_rounds,
                 "wall_seconds": args.wall_seconds,
+                "confirmation_reserve": args.confirmation_reserve,
                 "search_public_seeds": experiment.judge.seeds,
                 "public_check": experiment.public_check,
                 "submission_file": experiment.solver_settings["submission_file"],
@@ -417,6 +431,8 @@ def main():
                 "private_cases_scored": 0,
                 "warm": experiment.warm,
                 "route_search": args.search_routes,
+                "baseline": str(args.baseline.resolve()) if args.baseline else None,
+                "baseline_seed": args.seed if args.baseline_seed is None else args.baseline_seed,
                 "reference": experiment.reference,
                 "opencode_version": experiment.opencode_version,
                 "diana": experiment.provenance,
