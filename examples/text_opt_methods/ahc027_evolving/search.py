@@ -5,9 +5,9 @@ from __future__ import annotations
 import ast
 import copy
 import json
-import math
 import random
 import re
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -131,6 +131,7 @@ def observation(row):
         "absolute_score": row["absolute_score"],
         "public_cases": row["public_case_costs"],
         "submission_origin": row["submission_origin"],
+        "submission_error": row.get("submission_error"),
         "source_changed": row["source_sha256"] != row.get("workspace_seed_sha256"),
     }
 
@@ -178,11 +179,12 @@ def tool_observations(directory):
 class EvolvingTrials:
     authority = "search"
 
-    def __init__(self, experiment, arm, directory, baseline, incumbent):
+    def __init__(self, experiment, arm, directory, baseline, incumbent, baseline_round):
         self.experiment = experiment
         self.arm = arm
         self.directory = directory
         self.rows = [experiment.warm, baseline]
+        self.baseline_round = baseline_round
         self.incumbent = incumbent
         self.measured = {digest(incumbent): baseline}
         self.attempts = []
@@ -257,12 +259,22 @@ class Reflection:
             "Never provide executable source, memorized routes, or runtime configuration. "
             + OBJECTIVE
         )
-        if self.experiment.config.get("public_check", False):
+        tool_steps = self.experiment.steps - 1
+        if self.experiment.from_incumbent:
+            role += (
+                " The agent edits the route policy in candidate.py. solution.py preserves the "
+                "best accepted parent. The official judge scores up to two distinct changed "
+                "candidates during the turn, and the final FILE_READY submits candidate.py. "
+                f"Give concrete guidance that fits {tool_steps} tool-enabled steps. Prefer "
+                "experiments that differ from the inherited policy and compare their feedback."
+            )
+        elif self.experiment.config.get("public_check", False):
             role += (
                 " The target can call `python3 check_public.py filename.py` in a sandbox shell. "
                 "It measures all five public search inputs. With --adopt it compares a separate "
                 "candidate to solution.py and stores it only if fully accepted and better. "
-                "Favor instructions that fit three tool-enabled steps. The original is staged."
+                f"Favor instructions that fit {tool_steps} tool-enabled steps. "
+                "The original is staged."
             )
         else:
             role += (
@@ -272,16 +284,39 @@ class Reflection:
         if self.method == "gepa":
             role += " Return the replacement inside one plain triple-backtick block."
         else:
-            role += " Output the three XML fields, with plain English instructions inside graph."
+            role += (
+                " Output the three XML fields, with plain English instructions inside graph. "
+                "Describe the specific edit in modification so it differs from prior attempts."
+            )
         last_by_artifact = {item["digest"]: item for item in self.trials.attempts}
         history = list(last_by_artifact.values())[-6:]
         latest = self.trials.rows[-1]
-        requests = self.trials.directory / f"round-{latest['round']:02d}" / "requests"
+        latest_round = (
+            self.trials.baseline_round
+            if latest["round"] == 1
+            else self.trials.directory / f"round-{latest['round']:02d}"
+        )
         evidence = {
             "measurements": history,
             "latest_public_submission": latest["source"][:16000],
-            "latest_tools": tool_observations(requests),
+            "latest_tools": tool_observations(latest_round / "requests"),
         }
+        if self.experiment.from_incumbent:
+            evidence["best_parent"] = observation(
+                min(
+                    (row for row in self.trials.rows if row["judge_result"] == "ACCEPTED"),
+                    key=lambda row: row["absolute_score"],
+                )
+            )
+            evidence["candidate_checks"] = [
+                {
+                    "source_sha256": check["source_sha256"],
+                    "judge_result": check["judge_result"],
+                    "absolute_score": check["absolute_score"],
+                }
+                for file in sorted(latest_round.glob("candidate-check-*.json"))
+                for check in (json.loads(file.read_text()),)
+            ]
         packet = [
             {"role": "system", "content": role},
             *messages,
@@ -307,12 +342,12 @@ class Reflection:
         return response
 
 
-def optimize(experiment, arm, method, baseline):
+def optimize(experiment, arm, method, baseline, baseline_round):
     path = experiment.root / method / arm
     path.mkdir(parents=True)
     trials_count = experiment.proposal_rounds
     incumbent = {"name": arm, "version": "1", "config": {"system_prompt": experiment.guidance}}
-    trials = EvolvingTrials(experiment, arm, path, baseline, incumbent)
+    trials = EvolvingTrials(experiment, arm, path, baseline, incumbent, baseline_round)
     reflection = Reflection(experiment, method, trials)
     random.seed(experiment.seed)
     np.random.seed(experiment.seed)
@@ -376,20 +411,41 @@ def optimize(experiment, arm, method, baseline):
     )
 
 
+def baseline_directory(baseline, arm, *, from_incumbent):
+    if from_incumbent and (baseline / "evolving" / arm).is_dir():
+        return baseline / "evolving" / arm
+    if (baseline / "baseline" / arm).is_dir():
+        return baseline / "baseline" / arm
+    return baseline / "control" / arm
+
+
+def judge_identity(profile):
+    """Compare measured worker and library bytes across isolated environments."""
+    core = profile["core_component"]
+    return profile | {"core_component": {k: v for k, v in core.items() if k != "package_origin"}}
+
+
 def read_baselines(experiment, arms, baseline):
     if baseline is None:
         return {}
     frozen = json.loads((baseline / "frozen.json").read_text())
     current = json.loads((experiment.root / "frozen.json").read_text())
-    for key in (
-        "seed",
+    if frozen["seed"] != current.get("baseline_seed", current["seed"]):
+        raise ValueError("Bound baseline used a different ancestor seed")
+    required = (
         "sampling",
         "config_sha256",
         "thinking_budget",
         "output_tokens",
-        "judge_identity",
         "diana",
-    ):
+    )
+    if experiment.from_incumbent:
+        required += ("route_search", "submission_file", "search_public_seeds", "workspace_fixtures")
+        if judge_identity(frozen["judge_identity"]) != judge_identity(current["judge_identity"]):
+            raise ValueError("Bound baseline changed judged worker identity")
+    else:
+        required += ("judge_identity",)
+    for key in required:
         if frozen[key] != current[key]:
             raise ValueError(f"Bound baseline changed: {key}")
     # oMLX fills `created` at each /v1/models lookup.
@@ -401,9 +457,7 @@ def read_baselines(experiment, arms, baseline):
         raise ValueError("Bound baseline used a different solver transport")
     rows = {}
     for arm in arms:
-        initial_dir = baseline / "baseline" / arm
-        if not initial_dir.is_dir():
-            initial_dir = baseline / "control" / arm
+        initial_dir = baseline_directory(baseline, arm, from_incumbent=experiment.from_incumbent)
         warm, row = json.loads((initial_dir / "rounds.json").read_text())[:2]
         if (
             warm != experiment.warm
@@ -411,6 +465,8 @@ def read_baselines(experiment, arms, baseline):
             or row["source_sha256"] != sha(row["source"])
         ):
             raise ValueError(f"Bound baseline used a different warm source or payload: {arm}")
+        if row != json.loads((initial_dir / "round-01" / "result.json").read_text()):
+            raise ValueError(f"Bound baseline round receipt changed: {arm}")
         rows[arm] = row
     return rows
 
@@ -441,31 +497,19 @@ def summarize(experiment, arms):
             rows = json.loads(ledger.read_text())
             measured = [row for row in rows if row["round"] > 0]
             accepted = [row for row in measured if row["judge_result"] == "ACCEPTED"]
+            if experiment.from_incumbent:
+                accepted.insert(0, experiment.warm)
             best = min(accepted, key=lambda row: row["absolute_score"], default=None)
             entry = {
                 "rounds": [observation(row) for row in measured],
                 "best_public": observation(best) if best else None,
             }
             summary[arm][method] = entry
-            if best and experiment.remaining() > 170:
+            if best and best["source_sha256"] in confirmation:
+                entry["heldout_public"] = confirmation[best["source_sha256"]]
+            elif best and experiment.confirmation_deadline - time.monotonic() > 170:
                 key = best["source_sha256"]
-                if key not in confirmation:
-                    public = experiment.judge(best["source"], lite=False)
-                    holdout = [
-                        case
-                        for case in public["cases"]
-                        if case["seed"] not in experiment.judge.seeds
-                    ]
-                    accepted_cases = [
-                        case for case in holdout if case["judge_result"] == "ACCEPTED"
-                    ]
-                    confirmation[key] = {
-                        "case_count": len(holdout),
-                        "accepted": len(accepted_cases),
-                        "absolute_score": math.fsum(c["absolute_score"] for c in holdout)
-                        if len(accepted_cases) == len(holdout)
-                        else None,
-                    }
+                confirmation[key] = experiment.judge.heldout(best["source"])
                 entry["heldout_public"] = confirmation[key]
             save(experiment.root / "summary.json", summary)
 
@@ -478,21 +522,28 @@ def run_campaign(experiment, arms, method, baseline):
             path.mkdir(parents=True)
             baselines[arm] = experiment.solve(arm, experiment.guidance, [experiment.warm], path)
     failures = []
+    baseline_root = baseline if baseline is not None else experiment.root
     try:
         schedules = [("gepa", "opencode"), ("aflow", "pi"), ("aflow", "opencode"), ("gepa", "pi")]
+        if experiment.from_incumbent and method in ("all", "control"):
+            validate_controls(experiment, arms, baselines)
         for name, arm in schedules:
             if arm not in arms or method not in (name, "all"):
                 continue
             print(json.dumps({"event": "method_started", "method": name, "agent": arm}), flush=True)
             try:
-                optimize(experiment, arm, name, baselines[arm])
+                baseline_round = (
+                    baseline_directory(baseline_root, arm, from_incumbent=experiment.from_incumbent)
+                    / "round-01"
+                )
+                optimize(experiment, arm, name, baselines[arm], baseline_round)
             except Exception as exc:
                 failures.append(
                     {"method": name, "agent": arm, "error": f"{type(exc).__name__}: {exc}"}
                 )
                 save(experiment.root / "method-errors.json", failures)
                 print(json.dumps(failures[-1]), flush=True)
-        if method in ("all", "control"):
+        if not experiment.from_incumbent and method in ("all", "control"):
             validate_controls(experiment, arms, baselines)
     finally:
         summarize(experiment, arms)
