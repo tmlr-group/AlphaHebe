@@ -81,9 +81,9 @@ The Meta-Harness source proposer receives the hook contract for its target.
 For Pi this means returning `systemPrompt` from `before_agent_start`, not
 assigning it on the `session_start` event.
 
-Native Podman Pi candidates for the official ALE public evaluation have a
+Native Podman and process Pi candidates for the official ALE public evaluation have a
 preflight before scoring. Hebe loads parent and candidate in the same pinned
-image, using a fresh synthetic task and a loopback mock provider instead of the
+image or process runtime, using a fresh synthetic task and a loopback mock provider instead of the
 serving endpoint. The fixture exercises initial instructions, tool definitions
 and successful/failing shell results. Identical model-visible requests yield an
 unscored rejection with a reason for the next round. A probe failure is not a
@@ -98,6 +98,9 @@ one tracked UTF-8 `.txt` file (for example `solver.txt`); set
 `artifact.source.entrypoint` to that file. The existing Meta-Harness file
 proposal carries only the replacement text. Do not also set `artifact.prompt`.
 The text is limited to 64 KiB; an empty file contributes no extra guidance.
+Structured-chat and Pi proposers validate this slot as UTF-8 text rather than
+JavaScript/TypeScript. Invalid text is rejected without candidate scoring, and
+the next proposal receives that failure. JS/TS candidates retain their syntax checks.
 
 Hebe retains both artifact versions and packages the text as a fixed
 `before_agent_start` extension for Pi or as native primary-agent Markdown for
@@ -116,5 +119,5 @@ pin update are needed.
 The text route checks the solver's actual system messages against a mock
 provider before scoring; formatting-only edits that normalize to the same
 prompt are unscored rejections fed to the next round. A failed probe is an
-execution error, not evidence of a no-op. The first version uses Pi Podman
+execution error, not evidence of a no-op. The supported paths use Pi Podman/process
 or a fresh OpenCode host CLI session.

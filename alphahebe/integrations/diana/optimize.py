@@ -474,7 +474,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         search = envelopes[0].configuration
         if prompt_mutation or (
             target["name"] == "pi"
-            and target["config"].get("runtime", "podman") == "podman"
+            and target["config"].get("runtime", "podman") in {"podman", "process"}
             and search["benchmark_name"] == search["scorer_name"] == "ale_bench"
             and search.get("scorer_config", {}).get("evaluation_mode") == "public"
         ):
@@ -507,7 +507,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         identity["diagnosis"] = diagnosis[2]
     if candidate_check is not None:
         identity["candidate_effect_preflight"] = (
-            "packaged-system-prompt-mock-v1" if prompt_mutation else "pi-public-ale-mock-v1"
+            "packaged-system-prompt-mock-v2" if prompt_mutation else "pi-public-ale-mock-v2"
         )
     if source_objective is not None and source_objective != options["objective"]:
         identity["source_objective_digest"] = digest(source_objective)

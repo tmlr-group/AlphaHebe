@@ -31,7 +31,7 @@ def validate_prompt_target(agent):
     settings = agent["config"]
     if _OWNED_TARGET_FIELDS & settings.keys():
         raise ValueError("Prompt harness owns candidate files, credentials and execution bindings")
-    if agent["name"] == "pi" and settings.get("runtime", "podman") == "podman":
+    if agent["name"] == "pi" and settings.get("runtime", "podman") in {"podman", "process"}:
         validate_target_config(agent)
     elif (
         agent["name"] == "opencode"
@@ -45,7 +45,7 @@ def validate_prompt_target(agent):
             raise ValueError("The prompt bundle owns OpenCode's agent and requires fresh sessions")
         validate_target_config(agent)
     else:
-        raise ValueError("Packaged prompts require Pi Podman or OpenCode host CLI")
+        raise ValueError("Packaged prompts require Pi Podman/process or OpenCode host CLI")
 
 
 def _native_prompt(target, text):
