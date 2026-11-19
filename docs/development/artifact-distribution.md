@@ -50,7 +50,7 @@ combination; it does not publish a GHCR image or grant Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
-Obtain the approved `shared-runtime-20261114-hebe-ci` bundle. Its
+Obtain the matching `pi-top-k-20261119-hebe-ci` bundle. Its
 `manifest.json` must match `artifacts/ci-combination.json`, and
 `package_combination.py` must match the validator hash in `artifacts/ci-registry.json`.
 For the core profile, the `wheels/` directory only needs the Core and CLI wheels
@@ -107,7 +107,7 @@ Set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to an approved bundle to run the offline
 consumer tests with actual selected wheels:
 
 ```sh
-ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/shared-runtime-20261114-hebe-ci \
+ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/pi-top-k-20261119-hebe-ci \
   python -m pytest tests/contracts/test_ci_dependencies.py -q -rs
 ```
 
