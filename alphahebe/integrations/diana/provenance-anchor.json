@@ -1,5 +1,5 @@
 {
-  "commit": "b4d56a53f4a7a0ae025c9728d74dd746e35cfa2c",
+  "commit": "c88ea9e101759dcd1242e71bf4c5bfef80b1ef89",
   "package": "alphadiana",
   "schema": "alphahebe.diana-provenance.v1",
   "source_files": {
@@ -238,7 +238,7 @@
     "harness/README.md": "692df34073a1221df457ee7e7705b3e25b266740e887cc35dfc25312ed66d8ee",
     "harness/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "harness/_native/__init__.py": "53df3ce75f10dc278d645b7cd81ccff661471b8ff36bc3f3efb619af0ef901e4",
-    "harness/_native/configuration.py": "762fe079baf9be25cc7baa39acd1d91f5e9a465d0fdf9e6ec6a2294fde809d6c",
+    "harness/_native/configuration.py": "7f31015d5abbcff904da2b4c02c9f3ccbbabcf0d4ded87e3e0a9ceb9d123f26f",
     "harness/_native/container_runtime.py": "1b25cfb4b73f8f593c2b37fc4799c4e86dd7956f77c9258d3edc11e8b2189dd4",
     "harness/_native/delivery.py": "0aa1bb91ea9fbdafc86e47d2b0e9fa3566b4445cc7688c696c45e8d8c28d799e",
     "harness/_native/deploy/Containerfile": "8a56e663214fc505670a81bd3db2915909449f15e0b78fe2e52ef79f2288992e",
