@@ -89,9 +89,11 @@ earlier Diana pin.
 ## Verify the installed provider
 
 Run the evaluator from a fresh working directory with the same interpreter
-that will launch its workers.
+that will launch its workers. Keep this Bash session for scoring and sampling
+so `pipefail` preserves validation failures when `tee` saves the logs.
 
 ```bash
+set -o pipefail
 mkdir "$run_root/work"
 cd "$run_root/work"
 
@@ -118,6 +120,7 @@ evidence with the results.
 
 Run the existing source-submission test for scoring and the model sampling
 example for native token capture.
+Check each command's exit status before continuing.
 
 ```bash
 "$python" -I -m pytest --import-mode=importlib -q -ra \
