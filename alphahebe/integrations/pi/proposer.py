@@ -29,7 +29,9 @@ Test one falsifiable mechanism. Preserve model, tools, task bindings and the exa
 parent file set. Never embed task answers or private information. There is no
 shell, benchmark access or filesystem tool. Submit complete changed files through
 submit_proposal with a rationale grounded in observed evidence. The controller
-checks syntax; you must not claim to have executed other checks. Correct rejected
+checks JS/TS syntax or validates a .txt slot as plain UTF-8 guidance (at most
+65536 bytes, without NUL). Do not write code for a text slot. You must not claim
+to have executed other checks. Correct rejected
 submissions using their feedback. After acceptance finish briefly. Your Pi session
 may compact old context; original documents remain available through read_history.
 """
@@ -88,6 +90,7 @@ class PiCodeProposer:
             "delivery_retries": delivery_retries,
             "delivery_policy": "checked-receipt-first-bounded-continuation-v1",
             "syntax_check_digest": digest(NATIVE_SYNTAX_CHECK),
+            "prompt_check": "utf8-single-text-64k-v1",
             "page_characters": 16000,
         }
 

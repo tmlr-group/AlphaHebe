@@ -78,6 +78,13 @@ class SourceFileAdapter:
         return candidate
 
 
+def validate_prompt_text(text: str) -> str:
+    """Validate the shared text-slot contract and return its effective guidance."""
+    if not isinstance(text, str) or "\0" in text or len(text.encode("utf-8")) > 65536:
+        raise ValueError("Prompt candidate requires at most 65536 bytes of UTF-8 text without NUL")
+    return text.strip()
+
+
 class PromptSourceMutation(SourceFileAdapter):
     """A text-only prompt slot, backed by the standard source allowlist and CAS."""
 
@@ -95,9 +102,9 @@ class PromptSourceMutation(SourceFileAdapter):
 
     def read_prompt(self, tree):
         raw = tree.files[self.slot.path]
-        if set(tree.files) != {self.slot.path} or len(raw) > 65536 or b"\0" in raw:
+        if set(tree.files) != {self.slot.path}:
             raise ValueError("Prompt candidate must be one UTF-8 text file of at most 65536 bytes")
-        return raw.decode("utf-8").strip()
+        return validate_prompt_text(raw.decode("utf-8"))
 
     def apply_mutations(self, parent, edits):
         """Apply the same allowlisted text edit regardless of the target harness."""

@@ -143,7 +143,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
             )
 
     def candidate_effect(self, parent, candidate):
-        """Exercise the actual evaluation image, with a synthetic task and local provider."""
+        """Exercise the bound runtime with a synthetic task and local provider."""
         from alphadiana.benchmarks.base import BenchmarkTask
         from alphadiana.harness.pi.agent import PiAgent
 
@@ -175,7 +175,8 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 if target == "opencode":
                     settings.update(api_base=f"http://127.0.0.1:{port}/v1", capture_logprobs=False)
                 else:
-                    settings.update(api_base=f"http://10.0.2.2:{port}/v1", max_turns=4)
+                    host = "127.0.0.1" if settings.get("runtime") == "process" else "10.0.2.2"
+                    settings.update(api_base=f"http://{host}:{port}/v1", max_turns=4)
                     for field in ("training", "tool_session"):
                         settings.pop(field, None)
                     if "bash_timeout" in settings:

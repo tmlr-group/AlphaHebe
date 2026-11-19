@@ -18,6 +18,9 @@ _PI_REMAINING_TIME = re.compile(
     r"^(\[Diana runtime budget\] Remaining assistant turns: \d+ "
     r"\(including this response\)\. Remaining task time: )\d+( seconds at request start\.)"
 )
+_PI_PROCESS_CWD = re.compile(
+    r"(?m)^(Current working directory: /[^\n]*/diana-harness-)[\w-]+(/work)$"
+)
 
 
 def _user_content(content):
@@ -40,6 +43,10 @@ def request_surface(request):
     for message in request["messages"]:
         role = message["role"]
         content = message.get("content")
+        if role == "system" and isinstance(content, str):
+            # Each process solve owns a fresh directory. Its random suffix is
+            # runtime noise, not evidence that an extension changed the prompt.
+            content = _PI_PROCESS_CWD.sub(r"\1<owned-task>\2", content)
         view = {"role": role, "content": _user_content(content) if role == "user" else content}
         for key in ("name", "reasoning_content"):
             if message.get(key) is not None:

@@ -24,7 +24,6 @@ from alphahebe.integrations.source import (
 from alphahebe.integrations.source_search import PromptSourceMutation
 from alphahebe.search import TrialBudget
 from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
-from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 from tests.integration.diana.test_native_harness import (
     IMAGE,
     agent,
@@ -86,7 +85,115 @@ def test_request_surface_preserves_tool_arguments_but_not_transport_ids():
     assert surfaced("a", "first") != surfaced("b", "second")
 
 
-@pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE to the exact Pi image")
+def test_process_directory_normalization_preserves_actual_guidance():
+    def surfaced(suffix, guidance=""):
+        return request_surface(
+            {
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            f"Current working directory: /tmp/owned/diana-harness-{suffix}/work\n"
+                            f"{guidance}"
+                        ),
+                    }
+                ]
+            }
+        )
+
+    assert surfaced("first") == surfaced("second")
+    assert surfaced("first") != surfaced("second", "Check the answer")
+
+
+@pytest.mark.parametrize("entry", ["candidate.ts", "solver.txt"])
+def test_process_public_ale_entrypoint_installs_effect_check(tmp_path, monkeypatch, entry):
+    import sys
+    from types import SimpleNamespace
+
+    from alphahebe.integrations.diana.optimize import run
+    from tests.integration.diana.test_optimizer_entrypoint import configuration
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / entry).write_text("seed" if entry.endswith(".txt") else "export default () => {}")
+    for args in (
+        ["init", "-q"],
+        ["add", entry],
+        [
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    ):
+        subprocess.run(["git", "-C", str(source), *args], check=True)
+    process = tmp_path / "processes"
+    process.mkdir(mode=0o700)
+    config = configuration()
+    config.update(
+        method="meta_harness",
+        max_trials=2,
+        artifact={
+            "kind": "source",
+            "workspace": str(source),
+            "entrypoint": entry,
+            "revision": subprocess.check_output(
+                ["git", "-C", str(source), "rev-parse", "HEAD"],
+                text=True,
+            ).strip(),
+            "agent": {
+                "name": "pi",
+                "version": "fixture",
+                "config": {
+                    "runtime": "process",
+                    "pi_bin": sys.executable,
+                    "process_root": str(process),
+                    "model": "fixture",
+                    "api_base": "http://fixture.invalid/v1",
+                },
+            },
+        },
+        optimizer={"iterations": 1, "objective": "Improve general guidance"},
+    )
+
+    class CheckedBeforeEvaluation(Exception):
+        pass
+
+    def inspect(**kwargs):
+        assert callable(kwargs["candidate_check"])
+        assert kwargs["candidate_check"].__self__.agent["config"]["runtime"] == "process"
+        expected = "Only replace solver.txt" if entry.endswith(".txt") else "before_agent_start"
+        assert expected in kwargs["objective"]
+        raise CheckedBeforeEvaluation
+
+    monkeypatch.setattr("alphahebe.text_opt_methods.meta_harness.MetaHarnessOptimizer", inspect)
+    with pytest.raises(CheckedBeforeEvaluation):
+        run(config, tmp_path / "run", proposer=SimpleNamespace(identity={"fixture": "probe"}))
+
+
+def pi_binding(tmp_path, runtime):
+    target = agent()
+    if runtime == "podman":
+        if not IMAGE:
+            pytest.skip("Set ALPHADIANA_NATIVE_IMAGE to the exact Pi image")
+        target["config"]["image"] = IMAGE
+    else:
+        executable = os.environ.get("ALPHAHEBE_TEST_PI_BIN")
+        if not executable:
+            pytest.skip("Set ALPHAHEBE_TEST_PI_BIN to the pinned Pi CLI")
+        root = tmp_path / "processes"
+        root.mkdir(mode=0o700)
+        target["config"].pop("image")
+        target["config"].update(runtime="process", pi_bin=executable, process_root=str(root))
+    return target
+
+
+@pytest.mark.parametrize("runtime", ["podman", "process"])
 @pytest.mark.parametrize(
     ("source", "changes_behavior"),
     [
@@ -102,12 +209,11 @@ def test_request_surface_preserves_tool_arguments_but_not_transport_ids():
         ),
     ],
 )
-def test_pi_image_candidate_effect(tmp_path, source, changes_behavior):
+def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime):
     port = adapter()
     parent = SourceTree("a" * 40, {"candidate.ts": b"export default function () {}"})
     child = port.rebuild(parent, {"candidate.ts": source})
-    target = agent()
-    target["config"]["image"] = IMAGE
+    target = pi_binding(tmp_path, runtime)
     executor = HarnessSourceDianaExecutor(
         tmp_path,
         envelope(),
@@ -199,13 +305,11 @@ def test_opencode_plugin_with_mock_provider(tmp_path):
     )
 
 
-@pytest.mark.parametrize("target", ["pi", "opencode"])
+@pytest.mark.parametrize("target", ["pi", "pi-process", "opencode"])
 def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, monkeypatch, target):
-    if target == "pi":
-        if not IMAGE:
-            pytest.skip("Set ALPHADIANA_NATIVE_IMAGE to a pinned Pi image")
-        binding = agent()
-        binding["config"]["image"] = IMAGE
+    if target.startswith("pi"):
+        binding = pi_binding(tmp_path, "process" if target == "pi-process" else "podman")
+        target = "pi"
     else:
         executable = os.environ.get("ALPHAHEBE_TEST_OPENCODE_BIN")
         if not executable:
@@ -245,22 +349,56 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
 
     monkeypatch.setattr("alphahebe.integrations.mock_harness_provider.request_surface", capture)
 
-    class Proposer:
-        identity = {"provider": "fixture"}
+    from types import SimpleNamespace
 
-        def propose(self, request):
-            if request.iteration == 1:
-                return CodeProposal("baseline", {slot: "Hebe baseline directive\n"}, "inert", {})
-            assert set(request.population) == {"baseline"}
-            rejected = request.observations[-1]
+    from openai.types.chat import ChatCompletion
+
+    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+
+    def create(**kwargs):
+        request = json.loads(kwargs["messages"][1]["content"])
+        if request["iteration"] == 1:
+            text = "Hebe baseline directive\n"
+        else:
+            text = guidance
+            assert set(request["population"]) == {"baseline"}
+            rejected = request["observations"][-1]
             assert rejected["status"] == "rejected" and "score" not in rejected
             assert "no ALE trial" in rejected["rejection_reason"]
-            return CodeProposal("baseline", {slot: guidance}, "real change", {})
+        return ChatCompletion(
+            id="fixture",
+            created=0,
+            model="fixture",
+            object="chat.completion",
+            choices=[
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "parent": "baseline",
+                                "files": {slot: text},
+                                "rationale": "Test prompt effect",
+                            }
+                        ),
+                    },
+                }
+            ],
+        )
+
+    proposer = StructuredChatCodeProposer(
+        workspace=tmp_path / "proposer",
+        model="fixture",
+        base_url="http://fixture.invalid/v1",
+        client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
 
     trials = Trials(mutation)
     MetaHarnessOptimizer(
         artifact_adapter=mutation,
-        proposer=Proposer(),
+        proposer=proposer,
         objective="Test the prompt mutation against the real CLI",
         iterations=2,
         candidate_check=executor.candidate_effect,
@@ -283,7 +421,11 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
 
     changed = mutation.apply_mutations(baseline, {slot: guidance})
     with harness_mock_provider(exercise_tools=False) as (port, requests):
-        host = "10.0.2.2" if target == "pi" else "127.0.0.1"
+        host = (
+            "10.0.2.2"
+            if target == "pi" and binding["config"].get("runtime") != "process"
+            else "127.0.0.1"
+        )
         binding["config"]["api_base"] = f"http://{host}:{port}/v1"
         monkeypatch.setenv("HEBE_PROMPT_MOCK_KEY", "fixture-only")
         synthetic = replace(
