@@ -43,7 +43,7 @@ def request_surface(request):
     for message in request["messages"]:
         role = message["role"]
         content = message.get("content")
-        if role == "system" and isinstance(content, str):
+        if role in {"system", "developer"} and isinstance(content, str):
             # Each process solve owns a fresh directory. Its random suffix is
             # runtime noise, not evidence that an extension changed the prompt.
             content = _PI_PROCESS_CWD.sub(r"\1<owned-task>\2", content)
