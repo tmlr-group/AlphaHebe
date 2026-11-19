@@ -74,3 +74,47 @@ Promotion remains independent and protected. Changed preset/provider/executable
 or source identities require a new run or supported explicit continuation, not
 relabeling old evidence. An invalid proposal can consume one authorized round
 without completing a new-candidate end-to-end acceptance.
+
+## Pi source-candidate activation
+
+The Meta-Harness source proposer receives the hook contract for its target.
+For Pi this means returning `systemPrompt` from `before_agent_start`, not
+assigning it on the `session_start` event.
+
+Native Podman Pi candidates for the official ALE public evaluation have a
+preflight before scoring. Hebe loads parent and candidate in the same pinned
+image, using a fresh synthetic task and a loopback mock provider instead of the
+serving endpoint. The fixture exercises initial instructions, tool definitions
+and successful/failing shell results. Identical model-visible requests yield an
+unscored rejection with a reason for the next round. A probe failure is not a
+score. No private evaluator data or model credentials go to the probe. Passing
+only means the fixture saw an effect; it does not prove improvement.
+
+## Text-only prompt mutation for Pi and OpenCode
+
+For either harness, set `artifact.kind: source` and bind
+`artifact.source.workspace` to a clean standalone Git workspace containing
+one tracked UTF-8 `.txt` file (for example `solver.txt`); set
+`artifact.source.entrypoint` to that file. The existing Meta-Harness file
+proposal carries only the replacement text. Do not also set `artifact.prompt`.
+The text is limited to 64 KiB; an empty file contributes no extra guidance.
+
+Hebe retains both artifact versions and packages the text as a fixed
+`before_agent_start` extension for Pi or as native primary-agent Markdown for
+OpenCode. Pi appends guidance; OpenCode selects the bundled primary agent
+prompt rather than appending through a plugin. An empty slot keeps the
+runtime's default prompt. Text is data, not executable code. Candidates
+cannot change dependencies, tool grants, serving, or scoring.
+
+Hebe registers the packaged harness through Diana's existing external
+`AgentRegistry` port. The registered adapter loads only the digest-bound
+package and delegates native execution; the pinned Diana runtime retains its
+public-task projection, trajectory collection and independent scoring.
+OpenCode still rejects executable source proposals. No Diana changes or
+pin update are needed.
+
+The text route checks the solver's actual system messages against a mock
+provider before scoring; formatting-only edits that normalize to the same
+prompt are unscored rejections fed to the next round. A failed probe is an
+execution error, not evidence of a no-op. The first version uses Pi Podman
+or a fresh OpenCode host CLI session.
