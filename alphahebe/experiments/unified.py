@@ -210,6 +210,9 @@ def _reject_credentials(value: Any, label: str) -> None:
 
     if isinstance(value, Mapping):
         for key, nested in value.items():
+            if key == "thinkingTokenBudgetField":
+                # This is a model compatibility field name, not a credential.
+                continue
             if key in {"credential_env", "scorer_credential_env"}:
                 if not isinstance(nested, Mapping) or any(
                     name not in {"api_key", "token", "password", "authorization", "secret"}
@@ -234,7 +237,6 @@ def _reject_credentials(value: Any, label: str) -> None:
     elif isinstance(value, (list, tuple)):
         for index, nested in enumerate(value):
             _reject_credentials(nested, f"{label}[{index}]")
-
 
 def _deep_merge(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(dict(left))
@@ -544,6 +546,7 @@ def compile_config(
         "proposer",
         "max_trials",
         "run_id",
+        "acceptance",
     }
     declared = copy.deepcopy(source)
     unknown_top = set(source) - allowed_top

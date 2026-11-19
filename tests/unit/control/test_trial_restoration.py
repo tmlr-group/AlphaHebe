@@ -14,6 +14,7 @@ from alphahebe.control.controller import TrialBudgetExceeded, _MeteredSearchTria
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import ExecutionCost, SearchTrialFeedback
+from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.runs import RepositoryError
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
@@ -66,7 +67,9 @@ def lifecycle(tmp_path):
 
     leaf = Leaf()
 
-    def trials(*, resume=False, runtime="fixture-runtime-v1", max_trials=3):
+    def trials(
+        *, resume=False, runtime="fixture-runtime-v1", max_trials=3, allow_failed_candidates=False
+    ):
         recorded = RepositoryEvidenceCollector(
             leaf,
             repository,
@@ -85,6 +88,7 @@ def lifecycle(tmp_path):
             search_collector=collector,
             budget=TrialBudget(max_trials=max_trials),
             mutation_policy=policy,
+            allow_failed_candidates=allow_failed_candidates,
         )
         return runner, collector
 
@@ -96,6 +100,17 @@ def lifecycle(tmp_path):
         trials=trials,
         receipt_dir=tmp_path / "calls-receipts",
     )
+
+
+def test_public_failed_candidate_becomes_no_submission(lifecycle):
+    runner, _ = lifecycle.trials(allow_failed_candidates=True)
+    runner.run(lifecycle.config, candidate_id="baseline")
+    lifecycle.leaf.failed = True
+
+    with pytest.raises(SearchNoSubmission, match="no official score"):
+        runner.run(_candidate(lifecycle, "failed candidate"), candidate_id="candidate")
+
+    assert lifecycle.repository.list_executions("restore-fixture")[-1].status == "failed"
 
 
 def _candidate(lifecycle, prompt):
