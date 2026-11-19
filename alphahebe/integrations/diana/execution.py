@@ -413,6 +413,12 @@ class DianaExecutor:
         if not _EXECUTION_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe label")
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
+        if material["name"] in {"pi", "deepseek_harness"}:
+            native_settings = material["config"]
+        elif material["name"] == "hebe_prompt_harness" and material["config"]["target"] == "pi":
+            native_settings = material["config"]["settings"]
+        else:
+            native_settings = None
         execution_id = uuid.uuid4().hex
         destination = self.root / execution_id
         destination.mkdir(mode=0o700)
@@ -509,12 +515,12 @@ class DianaExecutor:
                             )
 
                             cleanup_source_processes(destination / "source-processes")
-                    if material["name"] in {"pi", "deepseek_harness"}:
+                    if native_settings is not None:
                         from alphahebe.integrations.diana.native import native_harness
 
-                        if material["config"].get("runtime") == "process":
+                        if native_settings.get("runtime") == "process":
                             native_harness().cleanup_process_execution(
-                                execution_id, material["config"]["process_root"]
+                                execution_id, native_settings["process_root"]
                             )
                         else:
                             native_harness().cleanup_podman_execution(execution_id)

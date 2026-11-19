@@ -76,3 +76,32 @@ class SourceFileAdapter:
             except (ValueError, TypeError, KeyError) as exc:
                 raise CandidateValidationError(str(exc)) from exc
         return candidate
+
+
+class PromptSourceMutation(SourceFileAdapter):
+    """A text-only prompt slot, backed by the standard source allowlist and CAS."""
+
+    def __init__(self, materializer):
+        super().__init__(materializer, validate_candidate=self.read_prompt)
+        selectors = materializer.policy.allowed_selectors
+        if len(selectors) != 1:
+            raise ValueError("Prompt mutation requires exactly one allowlisted text file")
+        self.slot = next(iter(selectors))
+        if not self.slot.path.endswith(".txt"):
+            raise ValueError("Prompt mutation requires a .txt file")
+
+    def describe_mutations(self):
+        return {"kind": "prompt", "selector": self.slot.path, "operation": "replace_file"}
+
+    def read_prompt(self, tree):
+        raw = tree.files[self.slot.path]
+        if set(tree.files) != {self.slot.path} or len(raw) > 65536 or b"\0" in raw:
+            raise ValueError("Prompt candidate must be one UTF-8 text file of at most 65536 bytes")
+        return raw.decode("utf-8").strip()
+
+    def apply_mutations(self, parent, edits):
+        """Apply the same allowlisted text edit regardless of the target harness."""
+        return super().rebuild(parent, edits)
+
+    def rebuild(self, parent, files):
+        return self.apply_mutations(parent, files)

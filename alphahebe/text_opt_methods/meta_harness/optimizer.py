@@ -33,6 +33,7 @@ class MetaHarnessOptimizer:
         iterations: int = 1,
         journal: SearchJournal | None = None,
         feedback=None,
+        candidate_check=None,
     ):
         if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
             raise ValueError("iterations must be a positive integer")
@@ -41,6 +42,7 @@ class MetaHarnessOptimizer:
         self.adapter, self.proposer = artifact_adapter, proposer
         self.objective, self.iterations = objective, iterations
         self.journal, self.feedback = journal, feedback
+        self.candidate_check = candidate_check
 
     def optimize(self, incumbent, *, budget, run_trial):
         if budget.max_trials - run_trial.trials_used < self.iterations + 1:
@@ -88,6 +90,8 @@ class MetaHarnessOptimizer:
             proposal = CodeProposal(**raw)
             try:
                 candidate = archive.rebuild(proposal)
+                if self.candidate_check is not None:
+                    self._check_candidate_effect(archive.candidates[proposal.parent], candidate)
             except CandidateValidationError as exc:
                 observations.append(
                     {
@@ -135,3 +139,22 @@ class MetaHarnessOptimizer:
                 "proposer": self.proposer.identity,
             },
         )
+
+    def _check_candidate_effect(self, parent, candidate):
+        def check():
+            return {"reason": self.candidate_check(parent, candidate)}
+
+        receipt = (
+            self.journal.call(
+                {
+                    "kind": "candidate_effect",
+                    "parent": self.adapter.candidate_digest(parent),
+                    "candidate": self.adapter.candidate_digest(candidate),
+                },
+                check,
+            )
+            if self.journal
+            else check()
+        )
+        if receipt["reason"] is not None:
+            raise CandidateValidationError(receipt["reason"])

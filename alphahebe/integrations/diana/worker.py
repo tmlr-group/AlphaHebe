@@ -108,6 +108,13 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
     material = request["agent"]
     if material["name"] in {"pi", "deepseek_harness", "hebe_pi", "hebe_deepseek"}:
         material["config"]["_execution_id"] = request["execution_id"]
+    if material["name"] == "hebe_prompt_harness":
+        from alphahebe.integrations.diana.prompt_harness import PackagedPromptAgent
+
+        if AgentRegistry.get(material["name"]) is not PackagedPromptAgent:
+            raise ValueError("hebe_prompt_harness must resolve the installed Hebe plugin")
+        if material["config"]["target"] == "pi":
+            material["config"]["_execution_id"] = request["execution_id"]
     if material["name"] == "hebe_opencode":
         from alphahebe.integrations.diana.opencode_worker import record_worker
 

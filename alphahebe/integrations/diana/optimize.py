@@ -362,6 +362,9 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
 
 
 def _run_locked(config, output, envelopes, budget, resume, reflection, proposer, diagnosis):
+    candidate_check = None
+    prompt_mutation = None
+    source_objective = None
     private = output / "private"
     private.mkdir(exist_ok=True, mode=0o700)
     access_path = private / "history-access"
@@ -429,6 +432,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     else:
         from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.source import SourceArtifactAdapter
+        from alphahebe.integrations.harness_hooks import harness_proposal_objective
 
         if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
@@ -454,6 +458,27 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                     entrypoint=artifact["entrypoint"],
                 )
             )
+        target = artifact["agent"]
+        prompt_mutation = executors[0].prompt_mutation
+        objective = options["objective"]
+        if not isinstance(objective, str) or not objective.strip():
+            raise ValueError("objective must be nonempty")
+        if prompt_mutation:
+            slot = prompt_mutation.describe_mutations()["selector"]
+            source_objective = (
+                f"{objective}\n\nOnly replace {slot} with plain solver system-prompt "
+                "guidance. Do not write code: an owned harness hook loads the text."
+            )
+        else:
+            source_objective = harness_proposal_objective(objective, target["name"])
+        search = envelopes[0].configuration
+        if prompt_mutation or (
+            target["name"] == "pi"
+            and target["config"].get("runtime", "podman") == "podman"
+            and search["benchmark_name"] == search["scorer_name"] == "ale_bench"
+            and search.get("scorer_config", {}).get("evaluation_mode") == "public"
+        ):
+            candidate_check = executors[0].candidate_effect
         if proposer is None:
             from alphahebe.integrations.codex import CodexProposer
             from alphahebe.integrations.pi.proposer import PiCodeProposer
@@ -480,6 +505,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     }
     if diagnosis is not None:
         identity["diagnosis"] = diagnosis[2]
+    if candidate_check is not None:
+        identity["candidate_effect_preflight"] = (
+            "packaged-system-prompt-mock-v1" if prompt_mutation else "pi-public-ale-mock-v1"
+        )
+    if source_objective is not None and source_objective != options["objective"]:
+        identity["source_objective_digest"] = digest(source_objective)
     if config["method"] == "aflow":
         identity["aflow"] = aflow_identity
     # Run creation is idempotent only for an exactly matching immutable manifest.
@@ -502,7 +533,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
             if set(source.files) != {artifact["entrypoint"]}:
-                raise ValueError("Pi optimization requires a single self-contained extension tree")
+                raise ValueError("Meta-Harness requires a single-file workspace")
+            if prompt_mutation:
+                prompt_mutation.read_prompt(source)
         baseline = adapter.seed(
             artifact["agent"]
             if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}
@@ -659,12 +692,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
-            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            artifact_adapter=prompt_mutation or SourceFileAdapter(adapter.materializer),
             proposer=proposer,
-            objective=options["objective"],
+            objective=source_objective,
             iterations=options.get("iterations", 1),
             journal=method_journal,
             feedback=feedback,
+            candidate_check=candidate_check,
         )
     result = WorkflowOptimizationController(
         method,
