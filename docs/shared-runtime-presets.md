@@ -121,3 +121,5 @@ provider before scoring; formatting-only edits that normalize to the same
 prompt are unscored rejections fed to the next round. A failed probe is an
 execution error, not evidence of a no-op. The supported paths use Pi Podman/process
 or a fresh OpenCode host CLI session.
+Instruction messages may use either the `system` or `developer` role. Process
+probes ignore only the generated work-directory suffix, retaining guidance changes.

@@ -236,7 +236,9 @@ def _solver_system_messages(requests, harness):
         user = [message["content"] for message in request["messages"] if message["role"] == "user"]
         if harness == "pi" or any(_is_solver_task(value) for value in user):
             system = [
-                message["content"] for message in request["messages"] if message["role"] == "system"
+                message["content"]
+                for message in request["messages"]
+                if message["role"] in {"system", "developer"}
             ]
             if system and all(isinstance(value, str) for value in system):
                 if harness == "opencode":

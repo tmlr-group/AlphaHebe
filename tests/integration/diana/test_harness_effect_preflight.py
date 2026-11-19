@@ -85,13 +85,14 @@ def test_request_surface_preserves_tool_arguments_but_not_transport_ids():
     assert surfaced("a", "first") != surfaced("b", "second")
 
 
-def test_process_directory_normalization_preserves_actual_guidance():
+@pytest.mark.parametrize("role", ["system", "developer"])
+def test_process_directory_normalization_preserves_actual_guidance(role):
     def surfaced(suffix, guidance=""):
         return request_surface(
             {
                 "messages": [
                     {
-                        "role": "system",
+                        "role": role,
                         "content": (
                             f"Current working directory: /tmp/owned/diana-harness-{suffix}/work\n"
                             f"{guidance}"
@@ -103,6 +104,14 @@ def test_process_directory_normalization_preserves_actual_guidance():
 
     assert surfaced("first") == surfaced("second")
     assert surfaced("first") != surfaced("second", "Check the answer")
+
+
+@pytest.mark.parametrize("role", ["system", "developer"])
+def test_prompt_effect_capture_accepts_both_instruction_roles(role):
+    from alphahebe.integrations.diana.harness_source import _solver_system_messages
+
+    messages = [{"role": role, "content": "Updated guidance"}, {"role": "user", "content": "Task"}]
+    assert _solver_system_messages([{"messages": messages}], "pi") == ["Updated guidance"]
 
 
 @pytest.mark.parametrize("entry", ["candidate.ts", "solver.txt"])
@@ -189,7 +198,9 @@ def pi_binding(tmp_path, runtime):
         root = tmp_path / "processes"
         root.mkdir(mode=0o700)
         target["config"].pop("image")
-        target["config"].update(runtime="process", pi_bin=executable, process_root=str(root))
+        target["config"].update(
+            runtime="process", pi_bin=executable, process_root=str(root), reasoning="medium"
+        )
     return target
 
 
@@ -409,7 +420,7 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
         message["content"]
         for req in surfaced
         for message in req["messages"]
-        if message["role"] == "system"
+        if message["role"] in {"system", "developer"}
     ]
     assert any(guidance in str(text) for text in system_texts)
     assert any("Hebe baseline directive" in str(text) for text in system_texts)
@@ -455,7 +466,7 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
             guidance in str(msg["content"])
             for req in requests
             for msg in req["messages"]
-            if msg["role"] == "system"
+            if msg["role"] in {"system", "developer"}
         )
         assert not list((tmp_path / "worker").glob("*/request.json"))
         with worker._staged_candidate(changed) as material:
