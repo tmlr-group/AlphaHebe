@@ -22,6 +22,7 @@ from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.benchmarks.ale_submission import bind_pi_ale_workspace
 from alphahebe.integrations.diana.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
@@ -42,7 +43,19 @@ from alphahebe.search.compute import ComputeBudget
 
 
 def _envelopes(config):
-    envelopes = [EvaluationEnvelope(**config[name]) for name in ("search", "promotion")]
+    artifact = config.get("artifact")
+    agent = artifact.get("agent") if isinstance(artifact, Mapping) else None
+    envelopes = []
+    for name in ("search", "promotion"):
+        envelope = config[name]
+        if isinstance(agent, Mapping) and isinstance(agent.get("config"), Mapping):
+            configuration = bind_pi_ale_workspace(
+                envelope["configuration"],
+                agent_name=agent.get("name"),
+                agent_config=agent["config"],
+            )
+            envelope = {**envelope, "configuration": configuration}
+        envelopes.append(EvaluationEnvelope(**envelope))
     search, promotion = envelopes
     if promotion.provenance_mode != "verified":
         raise ValueError("Protected promotion requires verified provenance")
