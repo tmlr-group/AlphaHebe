@@ -1,7 +1,10 @@
 """Project Diana's revision history into a public-only, per-harness search result."""
 
+import hashlib
+import json
 import math
 import re
+from pathlib import Path
 
 
 def public_rounds(row, count):
@@ -81,9 +84,6 @@ def public_rounds(row, count):
 
 def revision_report(observations, evidence, directory, selected_label):
     """Join frozen public decisions to their records, then summarize protected outcomes."""
-    import json
-    from pathlib import Path
-
     from alphahebe._internal.json_file import write_json
 
     directory = Path(directory)
@@ -112,6 +112,10 @@ def revision_report(observations, evidence, directory, selected_label):
             )
             if k in observation
         }
+        if observation["status"] == "no_submission":
+            row["reason"] = observation.get("feedback", {}).get("reason")
+        if observation["status"] == "proposal_failed":
+            row["reason"] = observation.get("feedback", {}).get("kind")
         folder = runs.get(label)
         if folder and (folder / "result.json").is_file():
             (public,) = json.loads((folder / "result.json").read_text())["records"]
@@ -152,6 +156,18 @@ def revision_report(observations, evidence, directory, selected_label):
                         },
                     }
         entry = directory / "proposer" / label
+        submitted = entry / "proposal.json"
+        if submitted.exists():
+            proposal = json.loads(submitted.read_text())
+            request = json.loads((entry / "request.json").read_text())
+            (filename,) = proposal["files"]
+            parent = request["population"][proposal["parent"]][filename]
+            before = hashlib.sha256(parent.encode()).hexdigest()
+            after = hashlib.sha256(proposal["files"][filename].encode()).hexdigest()
+            effect_path = directory / "search" / f"effect-{before}-{after}.json"
+            row.update(parent_source_sha256=before, candidate_source_sha256=after)
+            if effect_path.exists():
+                row["effect_check"] = json.loads(effect_path.read_text())
         checkpoint = entry / "checkpoint.json"
         if checkpoint.exists():
             from alphahebe.integrations.pi.checkpoint import checkpoint_usage
