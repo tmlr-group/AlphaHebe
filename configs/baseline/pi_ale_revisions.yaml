@@ -1,3 +1,17 @@
+# Issue 142 uses one output directory and one explicit problem ID per run.
+# Prepare the unchanged baseline once in a standalone single-file Git repository:
+#   mkdir -p .runtime/baseline
+#   cp examples/text_opt_methods/harness_optimization/pi_extension_baseline/candidate.ts .runtime/baseline/
+#   git -C .runtime/baseline init
+#   git -C .runtime/baseline add candidate.ts
+#   git -C .runtime/baseline commit -m "Unchanged Hebe Pi baseline extension"
+# Set PI_HARNESS_IMAGE to the immutable image ID, DOCKER_HOST to the judge socket,
+# ALE_BENCH_DATA to the pinned full snapshot and tmlr_api_key to the gateway credential.
+# For example, run on the A800 server from this checkout:
+#   python scripts/run_baseline.py run --config configs/baseline/pi_ale_revisions.yaml \
+#     --set 'benchmark.config.problem_ids=[ahc026]' --set run_id=issue142-jiang-ahc026 \
+#     --output "$HOME/experiments/issue142/issue142-jiang-ahc026"
+# Override the SDK and lock paths under algorithm.optimizer.proposer.runtime on other hosts.
 schema: alphahebe.baseline-experiment.v1
 harness:
   name: pi
