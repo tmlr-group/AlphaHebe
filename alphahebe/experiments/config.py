@@ -56,6 +56,7 @@ _BENCHMARK_KEYS = {
     "name",
     "config",
     "scorer_config",
+    "ale_feedback",
     "timeout_seconds",
     "num_samples",
     "max_concurrent",
@@ -144,11 +145,12 @@ class BenchmarkSpec:
     name: str
     config: dict[str, Any] = field(default_factory=dict)
     scorer_config: dict[str, Any] = field(default_factory=dict)
-    timeout_seconds: float = 7200.0
+    timeout_seconds: float | None = 7200.0
     num_samples: int = 1
     train_problem_ids: tuple[str, ...] = ()
     heldout_problem_ids: tuple[str, ...] = ()
     max_concurrent: int = 1
+    ale_feedback: dict[str, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,7 +456,10 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         name=_identifier(benchmark_raw.get("name"), "benchmark.name"),
         config=_mapping(benchmark_raw.get("config", {}), "benchmark.config"),
         scorer_config=_mapping(benchmark_raw.get("scorer_config", {}), "benchmark.scorer_config"),
-        timeout_seconds=_positive_float(
+        ale_feedback=benchmark_raw.get("ale_feedback"),
+        timeout_seconds=None
+        if benchmark_raw.get("timeout_seconds", 7200) is None
+        else _positive_float(
             benchmark_raw.get("timeout_seconds", 7200), "benchmark.timeout_seconds"
         ),
         num_samples=_positive_int(benchmark_raw.get("num_samples", 1), "benchmark.num_samples"),
@@ -468,6 +473,21 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         raise SpecificationError(
             f"benchmark.name {benchmark.name!r} is unsupported; choose one of {list(BENCHMARKS)}"
         )
+    if benchmark.ale_feedback is not None:
+        if (
+            not isinstance(benchmark.ale_feedback, dict)
+            or set(benchmark.ale_feedback) != {"rounds", "parallel_judges"}
+            or type(benchmark.ale_feedback["rounds"]) is not int
+            or benchmark.ale_feedback["rounds"] != 5
+            or type(benchmark.ale_feedback["parallel_judges"]) is not int
+            or benchmark.ale_feedback["parallel_judges"] < 1
+            or acceptance.promotion != "disabled"
+            or benchmark.num_samples != 1
+            or benchmark.config.get("lite_version") is not False
+        ):
+            raise SpecificationError(
+                "ALE revision search requires five sequential full-split rounds"
+            )
     _validate_benchmark_config(benchmark)
 
     algorithm_raw = _section(config, "algorithm", _ALGORITHM_KEYS)

@@ -43,6 +43,8 @@ const transientProviderError = (message) => {
 };
 try {
   const config = await initialized;
+  const headerTimeoutMs = config.sdk_version === "1.5.0" && config.request_timeout_ms === 0
+    ? 2147483647 : config.request_timeout_ms;
   const {
     createAgentSession, createExtensionRuntime, SessionManager, SettingsManager,
   } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")).href);
@@ -137,7 +139,7 @@ try {
       httpIdleTimeoutMs: config.request_timeout_ms,
       retry: { enabled: (config.max_transient_retries ?? 0) > 0,
         maxRetries: config.max_transient_retries ?? 0, baseDelayMs: 1000,
-        provider: { maxRetries: 0, timeoutMs: config.request_timeout_ms } },
+        provider: { maxRetries: 0, timeoutMs: headerTimeoutMs } },
       transport: "sse",
     }),
   }));
@@ -183,7 +185,8 @@ try {
   if (config.generation_seed != null) sampling.seed = config.generation_seed;
   session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
     ...options,
-    ...(config.request_timeout_ms === 0 ? {
+    ...(config.sdk_version === "1.5.0" ? { timeoutMs: headerTimeoutMs } : {}),
+    ...(config.request_timeout_ms === 0 && config.sdk_version !== "1.5.0" ? {
       // Node OpenAI treats timeout=0 as immediate, unlike Pi's idle setting.
       // Separate caller cancellation from the SDK-created deadline signal.
       // The isolated child still exits on explicit abort or parent teardown.
@@ -200,6 +203,7 @@ try {
       checkCallBudget();
       const replacement = await options?.onPayload?.(payload, selectedModel);
       const effective = replacement ?? payload;
+      if (config.top_k != null) effective.top_k = config.top_k;
       // Verify actual serialization rather than claiming that an accepted local
       // option was honored by this provider adapter. Remote support is separate.
       const expectedSampling = {
@@ -221,7 +225,11 @@ try {
         delete effective.reasoning_effort;
       }
       if (config.verify_context_tokens) {
-        const body = { model: selectedModel.id, messages: effective.messages,
+        const messages = config.sdk_version === "1.5.0" && config.thinking_format === "chat-template"
+          ? effective.messages.map(({ reasoning_content, ...message }) =>
+              reasoning_content == null ? message : { ...message, reasoning: reasoning_content })
+          : effective.messages;
+        const body = { model: selectedModel.id, messages,
           add_generation_prompt: true };
         for (const key of ["tools", "tool_choice", "chat_template_kwargs", "thinking_token_budget", "reasoning_effort"]) {
           if (effective[key] != null) body[key] = effective[key];

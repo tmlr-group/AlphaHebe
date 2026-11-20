@@ -180,7 +180,7 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
         agent_config=material["config"],
         output_dir=request["output_dir"],
         run_id=request["execution_id"],
-        redo_all=True,
+        redo_all=native.get("ale_feedback") is None,
     )
     runner = Runner(config)
     try:
@@ -275,9 +275,23 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
         runner.agent = PublicBoundary(runner.agent)
         summary = runner.run()
         records = runner.result_store.load()
+        summary = asdict(summary)
+        if config.ale_feedback is not None:
+            from alphahebe.integrations.diana.benchmarks.ale_rounds import public_rounds
+
+            records = [public_rounds(row, config.ale_feedback["rounds"]) for row in records]
+            if len(records) != 1:
+                raise ValueError("ALE revision search requires one problem and one sample")
+            # Complete raw Diana records stay under the protected traces directory.
+            summary = {
+                "mean_score": records[0]["score"],
+                "completed": 1,
+                "failed": 0,
+                "total_tokens": summary["total_tokens"],
+            }
         return {
             "runtime": runtime,
-            "summary": asdict(summary),
+            "summary": summary,
             "records": records,
             "manifest": runner.result_store.load_manifest(),
             "dataset_digest": dataset_digest,

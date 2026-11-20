@@ -571,6 +571,10 @@ class DianaExecutor:
                 or set(actual) != expected
             ):
                 raise RuntimeError("AlphaDiana task/sample identity or cardinality mismatch")
+            if self.envelope.configuration.get("ale_feedback") and rows[0]["score"] is None:
+                from alphahebe.evidence.search import SearchNoSubmission
+
+                raise SearchNoSubmission("No eligible public round")
             rewards = tuple(float(row["score"]) for row in rows)
             if not all(math.isfinite(reward) for reward in rewards):
                 raise ValueError("AlphaDiana returned non-finite rewards")

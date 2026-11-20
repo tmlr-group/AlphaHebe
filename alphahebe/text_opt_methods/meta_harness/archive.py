@@ -28,7 +28,7 @@ class SourceArchive:
         self._receipt_ids: set[str] = set()
 
     def request(self, iteration: int, objective: str) -> ProposalRequest:
-        if self.best is None:
+        if not self.candidates:
             raise ValueError("Source proposal requires a measured baseline")
         return ProposalRequest(
             iteration,
