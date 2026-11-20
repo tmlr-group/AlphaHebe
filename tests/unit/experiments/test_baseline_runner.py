@@ -35,6 +35,32 @@ def resolved_none_config() -> dict:
     return config
 
 
+def test_baseline_binds_pi_ale_workspace_before_recording_evaluator_identity() -> None:
+    recipe = resolved_none_config()
+    response = EvaluationEnvelope(
+        **_envelope_kwargs(load_spec(recipe), "promotion", credentials=False)
+    )
+    assert "submission_source" not in response.configuration["scorer_config"]
+
+    recipe["harness"]["config"]["workspace_output_file"] = "solution.cpp"
+    for authority, mode in (("search", "public"), ("promotion", "private")):
+        workspace = EvaluationEnvelope(
+            **_envelope_kwargs(load_spec(recipe), authority, credentials=False)
+        )
+        assert workspace.configuration["scorer_config"] == {
+            **response.configuration["scorer_config"],
+            "evaluation_mode": mode,
+            "submission_source": "workspace",
+        }
+        if authority == "promotion":
+            assert workspace.public_identity() != response.public_identity()
+    assert "submission_source" not in recipe["benchmark"].get("scorer_config", {})
+
+    recipe["benchmark"]["scorer_config"] = {"submission_source": "response"}
+    with pytest.raises(ValueError, match="scorer_config.submission_source: workspace"):
+        _envelope_kwargs(load_spec(recipe), "promotion", credentials=False)
+
+
 def test_agent_material_requires_resolved_inputs(monkeypatch) -> None:
     monkeypatch.delenv("PI_HARNESS_IMAGE", raising=False)
     spec = load_spec(resolved_none_config())

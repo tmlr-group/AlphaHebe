@@ -400,6 +400,32 @@ def test_ale_bench_split_accepts_public_search_and_private_promotion():
     assert promotion.configuration["scorer_config"]["evaluation_mode"] == "private"
 
 
+@pytest.mark.parametrize("artifact_kind", ["configuration", "source"])
+def test_pi_ale_optimization_envelopes_bind_workspace_without_changing_split(artifact_kind):
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    recipe = ale_configuration("public", "private")
+    recipe["artifact"] = {
+        "kind": artifact_kind,
+        "agent": {"name": "pi", "config": {"workspace_output_file": "solution.cpp"}},
+    }
+    bound = _envelopes(recipe)
+    for key, mode, envelope in zip(
+        ("search", "promotion"), ("public", "private"), bound, strict=True
+    ):
+        settings = recipe[key]["configuration"]["scorer_config"]
+        assert "submission_source" not in settings
+        assert envelope.configuration["scorer_config"] == {
+            **settings,
+            "evaluation_mode": mode,
+            "submission_source": "workspace",
+        }
+        settings["submission_source"] = "workspace"
+    assert [envelope.public_identity() for envelope in bound] == [
+        envelope.public_identity() for envelope in _envelopes(recipe)
+    ]
+
+
 def test_ale_bench_split_rejects_matching_modes_and_problem_drift():
     from alphahebe.integrations.diana.optimize import _envelopes
 

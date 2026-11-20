@@ -12,6 +12,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from alphahebe.integrations.diana.artifacts import canonical_bytes
+from alphahebe.integrations.diana.benchmarks.ale_submission import require_bound_pi_ale_workspace
 from alphahebe.integrations.diana.provenance import (
     implementation_identity,
     plugin_identity,
@@ -106,6 +107,19 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
     if is_evox:
         _bind_evox_evaluator(native, request["output_dir"])
     material = request["agent"]
+    if require_bound_pi_ale_workspace(native, material):
+        from alphadiana.benchmarks.ale_bench import ALEBenchScorer
+
+        from alphahebe.integrations.diana.native import validate_target_config
+
+        # Older Diana releases silently ignored submission_source. Verify both
+        # sides of the opt-in in the interpreter that will execute it.
+        if not callable(getattr(ALEBenchScorer, "score_source", None)):
+            raise RuntimeError(
+                "This AlphaDiana runtime does not support ALE workspace submission; "
+                "use an approved release containing Diana PR #327"
+            )
+        validate_target_config(material)
     if material["name"] in {"pi", "deepseek_harness", "hebe_pi", "hebe_deepseek"}:
         material["config"]["_execution_id"] = request["execution_id"]
     if material["name"] == "hebe_opencode":
