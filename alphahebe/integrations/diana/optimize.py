@@ -413,11 +413,18 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
     ):
         raise ValueError("public-only protocol is fixed to ALE-Bench")
     benchmark = configuration.get("benchmark_config", {})
-    if tuple(benchmark.get("problem_ids", ())) != ("ahc008",):
+    revision_search = configuration.get("ale_feedback") is not None
+    if revision_search and (
+        len(benchmark.get("problem_ids", ())) != 1 or benchmark.get("lite_version") is not False
+    ):
+        raise ValueError("ALE revision search requires one full-split problem")
+    if not revision_search and tuple(benchmark.get("problem_ids", ())) != ("ahc008",):
         raise ValueError("public-only protocol is fixed to the AHC008 problem")
     if benchmark.get("code_language") != "cpp20" or str(benchmark.get("judge_version")) != "202301":
         raise ValueError("public-only protocol requires C++20 and judge_version 202301")
-    if configuration.get("scorer_config", {}).get("evaluation_mode") != "public":
+    if configuration.get("scorer_config", {}).get("evaluation_mode") != (
+        "private" if revision_search else "public"
+    ):
         raise ValueError("public-only protocol requires ALE-Bench public scoring")
     if configuration.get("num_samples", 1) != 1:
         raise ValueError("public-only protocol requires one sample per public evaluation")
@@ -534,11 +541,15 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
         )
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
+        from alphahebe.integrations.diana.benchmarks.ale_feedback import (
+            PiALEMetaHarnessFeedback,
+            RevisionSearchFeedback,
+        )
         from alphahebe.integrations.source_search import SourceFileAdapter
         from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
-        feedback = PiALEMetaHarnessFeedback(collector, executor)
+        feedback_type = RevisionSearchFeedback if revision_search else PiALEMetaHarnessFeedback
+        feedback = feedback_type(collector, executor)
         method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
         method = MetaHarnessOptimizer(
             artifact_adapter=SourceFileAdapter(adapter.materializer),
@@ -547,6 +558,8 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             iterations=options.get("iterations", 1),
             journal=method_journal,
             feedback=feedback,
+            candidate_check=executor.candidate_effect if revision_search else None,
+            allow_unscored_seed=revision_search,
         )
         result = WorkflowOptimizationController(
             method,
@@ -556,6 +569,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             search_collector=collector,
             promotion_collector=None,
             public_only=True,
+            allow_unscored_seed=revision_search,
             repository=repository,
             run_id=run_id,
         ).run(baseline)
@@ -583,6 +597,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         selected_path = output / "selected"
         if not selected_path.exists():
             export_artifact(repository, result.selected_version.version_id, selected_path)
+
         def complete_execution_id(label):
             evidence = collector.evidence.get(label)
             if evidence is None or evidence.status != "complete":
@@ -623,7 +638,9 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             "evaluation_mode": "public",
             "promotion": "disabled",
             "public_seed_count": public_seed_count,
-            "best_public_version": result.selected_version.version_id,
+            "best_public_version": result.selected_version.version_id
+            if selected_execution
+            else None,
             "selected_version": result.selected_version.version_id,
             "selected_execution": selected_execution,
             "execution_statuses": execution_statuses,
@@ -638,6 +655,15 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
                 "public_envelope": str(envelope_path),
             },
         }
+        if revision_search:
+            from alphahebe.integrations.diana.benchmarks.ale_rounds import revision_report
+
+            search = result.proposal.search_record if result.proposal else {}
+            summary["public_seeds"] = list(range(public_seed_count))
+            summary["attempts"] = revision_report(
+                search.get("observations", ()), collector.evidence, private, search.get("best")
+            )
+            summary["artifacts"]["private_aggregates"] = str(private / "private-aggregates.json")
         write_json(output / "summary.json", summary)
         return summary
 

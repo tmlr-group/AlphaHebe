@@ -1,0 +1,77 @@
+schema: alphahebe.baseline-experiment.v1
+harness:
+  name: pi
+  version: "1.5.0"
+  image_env: PI_HARNESS_IMAGE
+  source:
+    workspace: ../../.runtime/baseline
+    entrypoint: candidate.ts
+  config:
+    runtime: podman
+    context_window: 131072
+    reasoning: medium
+    max_turns: 128
+    timeout: null
+    bash_timeout: 600
+    runtime_settings:
+      context_window: 131072
+      output_budget: remaining_context
+      reasoning: medium
+      sampling: {temperature: 1, top_p: 0.95, top_k: 20, seed: 0}
+      compaction: {enabled: true, reserve_tokens: 16384, keep_recent_tokens: 20000}
+      transient_retries: 0
+model:
+  name: qwen3.8-27b-fp8
+  api_base: http://10.0.2.2:19400/v1
+  api_key_env: tmlr_api_key
+proposer:
+  model: qwen3.8-27b-fp8
+max_trials: 3
+acceptance: {promotion: disabled}
+benchmark:
+  name: ale_bench
+  timeout_seconds: null
+  num_samples: 1
+  ale_feedback: {rounds: 5, parallel_judges: 1}
+  config:
+    problem_ids: [ahc015]
+    lite_version: false
+    code_language: cpp20
+    judge_version: "202301"
+  scorer_config:
+    submission_source: workspace
+    record_case_results: true
+    num_workers: 8
+    reuse_containers: true
+    session_duration_seconds: 86400
+algorithm:
+  name: meta_harness
+  optimizer:
+    iterations: 2
+    objective: Improve the harness using the official public ALE results.
+    proposer:
+      kind: pi
+      delivery_retries: 1
+      runtime:
+        provider: a800
+        model: qwen3.8-27b-fp8
+        base_url: http://127.0.0.1:19400/v1
+        api_key_env: tmlr_api_key
+        sdk_version: "1.5.0"
+        sdk_path: /path/to/release-input
+        sdk_lock_path: /path/to/release-input
+        thinking_level: medium
+        thinking_format: chat-template
+        temperature: 1
+        top_p: 0.95
+        top_k: 20
+        generation_seed: 0
+        context_window: 131072
+        auto_compaction: true
+        compaction_reserve_tokens: 16384
+        compaction_keep_recent_tokens: 20000
+        verify_context_tokens: true
+        output_budget: remaining_context
+        max_model_calls: 20
+        timeout_seconds: null
+        request_timeout_seconds: null
