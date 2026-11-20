@@ -87,12 +87,12 @@ identity. Response-based recipes are unchanged. If you construct an
 `EvaluationEnvelope` yourself, set the workspace source explicitly; a frozen
 envelope is never rewritten at dispatch.
 
-This opt-in requires an approved Diana release containing
-[AlphaDiana PR #327](https://example.invalid/private-reference)
-and its matching Pi image. The currently pinned Diana release does not support
-this path; the private worker refuses it before starting the solver or judge.
-Enabling the path in a released installation requires a separate reviewed
-provider pin and trust-anchor update; this change leaves both untouched.
+The current Diana pin includes the file-capable scorer from
+[AlphaDiana PR #327](https://example.invalid/private-reference).
+Use a matching Pi image and explicitly instruct the solver to write
+`solution.cpp`: file capture in this Diana version does not change the solver
+prompt. Before official measurements, verify that the exact configuration
+writes that file. The pin update does not publish or qualify a Pi image.
 
 ### Explicit untimed diagnostic runs
 
