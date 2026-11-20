@@ -48,6 +48,7 @@ _TOP_LEVEL_KEYS = {
     "proposer",
     "training",
     "max_trials",
+    "acceptance",
 }
 _HARNESS_KEYS = {"name", "version", "image", "image_env", "config", "source"}
 _MODEL_KEYS = {"name", "api_base", "api_base_env", "api_key_env", "checkpoint_path"}
@@ -99,6 +100,7 @@ _SELECTION_KEYS = {item.name for item in fields(SFTSelection)}
 # Frozen per-arm inputs owned by the specification, not by harness.config.
 _HARNESS_RESERVED_CONFIG_KEYS = frozenset({"image", "model", "api_base", "api_key"})
 _SOURCE_KEYS = {"workspace", "entrypoint"}
+_ACCEPTANCE_KEYS = {"promotion"}
 
 
 class SpecificationError(ValueError):
@@ -181,6 +183,13 @@ class TrainingSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class AcceptanceSpec:
+    """Controls whether an arm may enter protected promotion evaluation."""
+
+    promotion: str = "enabled"
+
+
+@dataclass(frozen=True, slots=True)
 class BaselineSpec:
     harness: HarnessSpec
     model: ModelSpec
@@ -190,6 +199,7 @@ class BaselineSpec:
     training: TrainingSpec | None = None
     max_trials: int = 4
     run_id: str | None = None
+    acceptance: AcceptanceSpec = field(default_factory=AcceptanceSpec)
 
     @property
     def default_run_id(self) -> str:
@@ -206,6 +216,9 @@ class BaselineSpec:
 
     def resolved(self) -> dict:
         value = asdict(self)
+        if self.acceptance.promotion == "enabled":
+            # Keep the historical resolved shape and digest for ordinary arms.
+            value.pop("acceptance")
         if self.benchmark.max_concurrent == 1:
             # Historical envelopes already default to one worker; preserve
             # their configuration/resume identity when no new control is used.
@@ -420,6 +433,12 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     harness_raw = config.get("harness", {})
     model_raw = config.get("model", {})
 
+    acceptance_raw = _section(config, "acceptance", _ACCEPTANCE_KEYS)
+    promotion_mode = acceptance_raw.get("promotion", "enabled")
+    if promotion_mode not in {"enabled", "disabled"}:
+        raise SpecificationError("acceptance.promotion must be enabled or disabled")
+    acceptance = AcceptanceSpec(promotion=promotion_mode)
+
     benchmark_raw = _section(config, "benchmark", _BENCHMARK_KEYS)
     split_fields = {}
     for name in ("train_problem_ids", "heldout_problem_ids"):
@@ -624,6 +643,15 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         raise SpecificationError(
             "harness.source applies to meta_harness only; remove it from this arm"
         )
+    if acceptance.promotion == "disabled":
+        if algorithm.name != "meta_harness":
+            raise SpecificationError(
+                "acceptance.promotion=disabled is supported only for meta_harness"
+            )
+        if benchmark.name != "ale_bench" or harness.name != "pi":
+            raise SpecificationError(
+                "public-only acceptance requires the Pi meta_harness on ALE-Bench"
+            )
     if proposer is not None:
         proposer_only_keys = set(proposer_raw)
         if algorithm.name in ("gepa", "meta_harness"):
@@ -676,6 +704,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         training=training,
         max_trials=_positive_int(config.get("max_trials", 4), "max_trials"),
         run_id=config.get("run_id"),
+        acceptance=acceptance,
     )
     if spec.run_id is not None:
         spec = replace(spec, run_id=_identifier(spec.run_id, "run_id"))

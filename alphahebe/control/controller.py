@@ -25,6 +25,7 @@ from alphahebe.control.contracts import (
 )
 from alphahebe.control.promotion import gate_decision
 from alphahebe.evidence import ExecutionEvidence, SearchTrialFeedback
+from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.runs import RunPersistenceError, RunRepository
 from alphahebe.search import TrialBudget
 
@@ -42,6 +43,7 @@ class PromptOptimizationController:
         promotion_collector: EvidenceCollector,
         repository: RunRepository | None = None,
         run_id: str | None = None,
+        allow_failed_candidates: bool = False,
     ) -> None:
         self._method = method
         self._adapter = adapter
@@ -162,6 +164,7 @@ class _MeteredSearchTrials:
         mutation_policy: object,
         repository: RunRepository | None = None,
         run_id: str | None = None,
+        allow_failed_candidates: bool = False,
     ) -> None:
         self._incumbent_version = incumbent_version
         self._incumbent_config = incumbent_config
@@ -170,6 +173,7 @@ class _MeteredSearchTrials:
         self._budget = budget
         self._mutation_policy = mutation_policy
         self._trials_used = 0
+        self._allow_failed_candidates = allow_failed_candidates
         self._parents: dict[str, ArtifactVersion] = {}
         self._ambiguous_parents: set[str] = set()
         self._history = (
@@ -197,6 +201,12 @@ class _MeteredSearchTrials:
     @property
     def trials_used(self) -> int:
         return self._trials_used
+
+    def version_for(self, candidate_id: str):
+        """Return the canonical version for a measured search label."""
+        if candidate_id == "baseline":
+            return self._incumbent_version
+        return self._parents.get(candidate_id)
 
     def run(
         self,
@@ -231,7 +241,7 @@ class _MeteredSearchTrials:
                 or evidence.candidate_id != execution_id
             ):
                 raise ValueError("Batch evidence identity mismatch")
-        feedback = self._trial_feedback(evidence, batch)
+        feedback = self._trial_feedback(evidence, batch, candidate_id=candidate_id)
         self._remember_parent(candidate_id, version)
         return feedback
 
@@ -292,8 +302,19 @@ class _MeteredSearchTrials:
         else:
             self._parents[candidate_id] = version
 
-    @staticmethod
-    def _trial_feedback(evidence, batch):
+    def _trial_feedback(self, evidence, batch, *, candidate_id):
+        if (
+            self._allow_failed_candidates
+            and candidate_id != "baseline"
+            and evidence.status == "failed"
+        ):
+            error = str(evidence.error or "")
+            match = re.search(r"execution failed \(([^)]+)\)", error)
+            failure_type = match.group(1) if match else "candidate_execution_failed"
+            raise SearchNoSubmission(
+                f"Diana candidate execution failed ({failure_type}); "
+                f"execution={evidence.candidate_id}; no official score"
+            )
         feedback = SearchTrialFeedback.from_execution(evidence)
         if batch is not None:
             if len(evidence.rewards) != len(batch.example_ids):
@@ -338,9 +359,16 @@ class _MeteredSearchTrials:
         reconcile = getattr(self._search_collector, "reconcile", None)
         if reconcile is not None:
             evidence = reconcile(version, execution_id, batch=batch, consume=False)
-            if evidence is None or digest(asdict(self._trial_feedback(evidence, batch))) != digest(
-                asdict(feedback)
-            ):
+            equivalent = (
+                None
+                if evidence is None
+                else digest(
+                    asdict(
+                        self._trial_feedback(evidence, batch, candidate_id=candidate_id)
+                    )
+                )
+            )
+            if equivalent is None or equivalent != digest(asdict(feedback)):
                 raise ValueError("Trial receipt differs from its persisted execution evidence")
             reconcile(version, execution_id, batch=batch)
         self._trials_used += 1
@@ -371,7 +399,11 @@ class _MeteredSearchTrials:
             artifact_candidate_id=artifact_candidate_id,
         )
         evidence = reconcile(version, execution_id, batch=batch, consume=False)
-        return self._trial_feedback(evidence, batch) if evidence is not None else None
+        return (
+            self._trial_feedback(evidence, batch, candidate_id=candidate_id)
+            if evidence is not None
+            else None
+        )
 
 
 class WorkflowOptimizationController:
@@ -385,7 +417,8 @@ class WorkflowOptimizationController:
         budget: TrialBudget,
         mutation_policy: object,
         search_collector: EvidenceCollector,
-        promotion_collector: EvidenceCollector,
+        promotion_collector: EvidenceCollector | None = None,
+        public_only: bool = False,
         repository: RunRepository | None = None,
         run_id: str | None = None,
     ) -> None:
@@ -397,6 +430,11 @@ class WorkflowOptimizationController:
         self._adapter = adapter
         self._search_collector = search_collector
         self._promotion_collector = promotion_collector
+        self._public_only = public_only
+        if public_only and promotion_collector is not None:
+            raise ValueError("public-only controller must not receive a promotion collector")
+        if not public_only and promotion_collector is None:
+            raise ValueError("promotion collector is required for protected optimization")
         self._budget = budget
         self._mutation_policy = mutation_policy
         _validate_history_binding(repository, run_id)
@@ -420,6 +458,7 @@ class WorkflowOptimizationController:
             mutation_policy=self._mutation_policy,
             repository=self._repository,
             run_id=self._run_id,
+            allow_failed_candidates=self._public_only,
         )
         try:
             proposal = self._method.optimize(
@@ -466,6 +505,25 @@ class WorkflowOptimizationController:
                 trial_count=trials.trials_used,
             )
         if candidate_digest == incumbent_version.artifact_digest:
+            if self._public_only:
+                _record_selected_version(
+                    self._repository,
+                    self._run_id,
+                    incumbent_version,
+                    previous_selected=previous_selected,
+                    reason="no_change_public",
+                    decision_candidate=incumbent_version.version_id,
+                    controller="public",
+                )
+                return WorkflowOptimizationResult(
+                    selected="public_best",
+                    selected_version=incumbent_version,
+                    reason="no_change_public",
+                    method_id=self._method_id,
+                    proposal=proposal,
+                    incumbent_version=incumbent_version,
+                    trial_count=trials.trials_used,
+                )
             return self._rejected(
                 incumbent_version,
                 reason="no_change",
@@ -497,6 +555,33 @@ class WorkflowOptimizationController:
                 artifact_digest=candidate_digest,
                 trial_count=trials.trials_used,
             )
+        if self._public_only:
+            best_label = proposal.search_record.get("best")
+            selected_version = trials.registered_version(proposal.candidate_config, best_label)
+            if selected_version is None:
+                selected_version = trials.version_for(best_label)
+            if selected_version is None:
+                raise ValueError("public best candidate has no canonical measured version")
+            _record_selected_version(
+                self._repository,
+                self._run_id,
+                selected_version,
+                previous_selected=previous_selected,
+                reason="best_public",
+                decision_candidate=selected_version.version_id,
+                controller="public",
+            )
+            return WorkflowOptimizationResult(
+                selected="public_best",
+                selected_version=selected_version,
+                reason="best_public",
+                method_id=self._method_id,
+                proposal=proposal,
+                incumbent_version=incumbent_version,
+                candidate_version=candidate_version,
+                trial_count=trials.trials_used,
+            )
+
         incumbent = _collect_promotion_evidence(
             self._promotion_collector, incumbent_version, "incumbent"
         )
