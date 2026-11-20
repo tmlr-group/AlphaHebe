@@ -34,6 +34,9 @@ checks JS/TS syntax or validates a .txt slot as plain UTF-8 guidance (at most
 to have executed other checks. Correct rejected
 submissions using their feedback. After acceptance finish briefly. Your Pi session
 may compact old context; original documents remain available through read_history.
+For Pi extensions, use the installed extension API: modify the system prompt only
+through a before_agent_start handler that returns systemPrompt or systemPromptAppend.
+Do not call pi.setSystemPrompt or invent APIs that are absent from the runtime.
 """
 
 

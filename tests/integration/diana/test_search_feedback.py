@@ -97,6 +97,20 @@ def test_pi_ale_feedback_only_skips_unscored_turn_cap(projected_feedback, varian
         assert projector(evidence)["per_task"] == {"task-0": 0}
 
 
+def test_pi_ale_feedback_converts_failed_candidate_to_no_submission(projected_feedback):
+    feedback, evidence, _ = projected_feedback
+    evidence.status = "failed"
+    evidence.error = "AlphaDiana execution failed (PodmanError); private run secret"
+    feedback.collector.execution_id_for = lambda candidate_id: "c" * 32
+    projector = PiALEMetaHarnessFeedback(feedback.collector, feedback.executor)
+
+    with pytest.raises(SearchNoSubmission, match="PodmanError") as raised:
+        projector(evidence)
+
+    assert "secret" not in str(raised.value)
+    assert "execution=" + ("c" * 32) in str(raised.value)
+
+
 def test_full_trace_preserves_long_task_tools_and_late_events(projected_feedback):
     feedback, evidence, rows = projected_feedback
     reflection = feedback(evidence)
