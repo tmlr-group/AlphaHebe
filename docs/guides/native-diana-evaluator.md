@@ -27,20 +27,16 @@ manifest for the example and test files. Set `run_root="$quick_root"`,
 disconnected installation, provision the ordinary Python dependencies in the
 uv cache ahead of time.
 
-## Prepare the earlier CI bundle
+## Prepare the current CI bundle
 
-The [earlier validation record](../validation/2026-11-15-native-diana-evaluator.md)
-records the missing archive for this separate profile. Use these steps to
-reproduce that exact manifest when its archived artifacts are available.
-
-Obtain the complete `shared-runtime-20261114-hebe-ci` bundle. It contains
-`manifest.json`, `package_combination.py`, and the six wheel files listed in
-[the CI manifest](../../artifacts/ci-combination.json). The local
-[registry descriptor](../../artifacts/ci-registry.json) pins the bundle manifest
-and validator bytes. For the Diana wheel, check the `packages.alphadiana` entry.
-The recorded revision is `b4d56a53f4a7a0ae025c9728d74dd746e35cfa2c` and the archive
-SHA-256 is
-`9efde59a6683b235e3e996e057722b9a4463d52ea240692220c8824a20dbb5fd`.
+Obtain the `shared-runtime-20261120-hebe-ci` offline bundle. For this profile it
+needs `manifest.json`, `package_combination.py`, and the Core, CLI, and Diana
+wheels listed in [the CI manifest](../../artifacts/ci-combination.json). The
+[registry descriptor](../../artifacts/ci-registry.json) pins the manifest and
+validator bytes. The active Diana revision is
+`e4ff4dca1a751bac801e1f873f5b56464e02204f` and needs Core 0.1.4. Do not use
+these instructions to relabel the
+[earlier validation record](../validation/2026-11-15-native-diana-evaluator.md).
 
 Use Bash, uv, Python 3.13 with venv support on macOS arm64, and a uv cache already
 populated for that interpreter and platform. The commands use the bundle for the
@@ -61,12 +57,7 @@ export UV_OFFLINE=1 HF_HUB_OFFLINE=1
 
 python3 scripts/fetch_artifacts.py \
   --manifest artifacts/ci-combination.json --registry artifacts/ci-registry.json \
-  --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" --output "$run_root/full-bundle" \
-  --packages alphacore,alphacore-cli,alphacore-gui,alphaapollo,alphadiana,alphahebe
-
-python3 scripts/fetch_artifacts.py \
-  --manifest artifacts/ci-combination.json --registry artifacts/ci-registry.json \
-  --bundle "$run_root/full-bundle" --output "$run_root/providers" \
+  --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" --output "$run_root/providers" \
   --packages alphacore,alphacore-cli,alphadiana --candidate alphahebe
 
 python3 -m venv "$run_root/env"
@@ -77,14 +68,12 @@ uv pip install --python "$python" --constraint "$run_root/providers/constraints.
 "$python" -m pip list --format=json > "$run_root/packages.json"
 ```
 
-The first fetch checks the entire bundle and writes `full-bundle/receipt.json`.
-The second writes `providers/receipt.json` and absolute local constraints for
-the three selected providers. Both receipts must report `status: prepared` and
-`transport: offline`. Check that the second receipt records
-`candidate_override: alphahebe` and that `pip check` reports
-`No broken requirements found.` The candidate checkout supplies Hebe's current
-pin and trust anchor. The Hebe wheel listed in this combination carries an
-earlier Diana pin.
+The fetch writes `providers/receipt.json` and absolute local constraints for
+the three selected providers. The receipt must report `status: prepared`,
+`transport: offline` and `candidate_override: alphahebe`. Check that
+`pip check` reports `No broken requirements found.` The candidate checkout
+supplies Hebe's current pin and trust anchor. The historic Hebe wheel listed
+in the manifest has an earlier Diana pin; this profile does not install it.
 
 ## Verify the installed provider
 
