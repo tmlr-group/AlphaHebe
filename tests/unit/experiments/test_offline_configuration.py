@@ -195,4 +195,5 @@ def test_capability_inventory_names_actual_training_and_artifact_owners():
     opencode_source = next(
         row for row in rows if row["method"] == "meta_harness" and row["target"] == "opencode"
     )
-    assert opencode_source["status"] == "unsupported"
+    assert opencode_source["status"] == "experimental"
+    assert "Text-only" in opencode_source["reason"]

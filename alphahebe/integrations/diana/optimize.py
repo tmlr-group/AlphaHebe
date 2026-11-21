@@ -42,6 +42,15 @@ from alphahebe.search import TrialBudget
 from alphahebe.search.compute import ComputeBudget
 
 
+def _plain_mapping(value):
+    """Convert persisted immutable mappings to ordinary JSON-shaped values."""
+    if isinstance(value, Mapping):
+        return {key: _plain_mapping(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_mapping(item) for item in value]
+    return value
+
+
 def _envelopes(config):
     artifact = config.get("artifact")
     agent = artifact.get("agent") if isinstance(artifact, Mapping) else None
@@ -211,10 +220,11 @@ def validate_run_budget(config, envelopes=None):
 
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
-    allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials"}
+    allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials", "acceptance"}
     optional = {"run_id", "run_budget", "runtime_preset"}
-    if set(config) - allowed - optional or not allowed <= set(config):
-        raise ValueError("Expected method, artifact, search, promotion, optimizer and max_trials")
+    required = {"method", "artifact", "search", "optimizer", "max_trials"}
+    if set(config) - allowed - optional or not required <= set(config):
+        raise ValueError("Expected method, artifact, search, optimizer and max_trials")
     if "runtime_preset" in config and (
         not isinstance(config["runtime_preset"], dict)
         or set(config["runtime_preset"]) != {"settings", "digest"}
@@ -223,6 +233,15 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         raise ValueError("Resolve runtime_preset with load_optimizer_config or run_file before run")
     if config["method"] not in OPTIMIZER_OPTION_FIELDS:
         raise ValueError("Expected a gepa, aflow or meta_harness method")
+    acceptance = config.get("acceptance", {"promotion": "enabled"})
+    if (
+        not isinstance(acceptance, dict)
+        or set(acceptance) != {"promotion"}
+        or acceptance["promotion"] not in {"enabled", "disabled"}
+    ):
+        raise ValueError("acceptance must contain promotion=enabled or promotion=disabled")
+    if acceptance["promotion"] == "disabled":
+        return _run_public(config, output, resume=resume, proposer=proposer)
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
         raise ValueError("Optional run_id must be a non-empty string")
     option_fields = OPTIMIZER_OPTION_FIELDS[config["method"]]
@@ -374,7 +393,285 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
 
 
+def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=None):
+    """Run a public-only Meta-Harness arm without constructing promotion state."""
+    if config["method"] != "meta_harness":
+        raise ValueError("public-only evaluation supports only meta_harness")
+    if config.get("acceptance", {}).get("promotion") != "disabled":
+        raise ValueError("public-only runner requires acceptance.promotion=disabled")
+    if "promotion" in config:
+        raise ValueError("public-only config must not contain a promotion envelope")
+    if "run_budget" in config:
+        raise ValueError("public-only evaluation does not support a promotion run budget")
+    if not isinstance(config.get("optimizer"), dict):
+        raise ValueError("public-only optimizer settings must be a mapping")
+    envelope = EvaluationEnvelope(**config["search"])
+    configuration = envelope.configuration
+    if (
+        configuration.get("benchmark_name") != "ale_bench"
+        or configuration.get("scorer_name") != "ale_bench"
+    ):
+        raise ValueError("public-only protocol is fixed to ALE-Bench")
+    benchmark = configuration.get("benchmark_config", {})
+    revision_search = configuration.get("ale_feedback") is not None
+    if revision_search and (
+        len(benchmark.get("problem_ids", ())) != 1 or benchmark.get("lite_version") is not False
+    ):
+        raise ValueError("ALE revision search requires one full-split problem")
+    if not revision_search and tuple(benchmark.get("problem_ids", ())) != ("ahc008",):
+        raise ValueError("public-only protocol is fixed to the AHC008 problem")
+    if benchmark.get("code_language") != "cpp20" or str(benchmark.get("judge_version")) != "202301":
+        raise ValueError("public-only protocol requires C++20 and judge_version 202301")
+    if configuration.get("scorer_config", {}).get("evaluation_mode") != (
+        "private" if revision_search else "public"
+    ):
+        raise ValueError("public-only protocol requires ALE-Bench public scoring")
+    if configuration.get("num_samples", 1) != 1:
+        raise ValueError("public-only protocol requires one sample per public evaluation")
+    public_seed_count = 5 if bool(benchmark.get("lite_version", True)) else 50
+    _validate_model_bindings(config, reflection=None)
+    options = config["optimizer"]
+    proposer_settings = options.get("proposer", {})
+    if proposer_settings.get("kind", "codex") != "pi":
+        raise ValueError("public-only AHC008 protocol requires the Pi proposer")
+    budget = TrialBudget(config["max_trials"])
+    output = Path(output).resolve()
+    if resume and not output.is_dir():
+        raise FileNotFoundError("Resume output is missing")
+    if not resume and output.exists():
+        raise FileExistsError("Output already exists; use a fresh public-only run directory")
+    output.mkdir(parents=True, exist_ok=resume, mode=0o700)
+    lock_path = output / ".lock"
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("Optimization run is already owned by another process") from exc
+        private = output / "private"
+        private.mkdir(exist_ok=True, mode=0o700)
+        access_path = private / "history-access"
+        if not resume:
+            with access_path.open("x") as stream:
+                access_path.chmod(0o600)
+                stream.write(secrets.token_hex(32))
+        elif not access_path.is_file():
+            raise FileNotFoundError("Resume requires the original public history access token")
+        access_token = access_path.read_text()
+        repository = RunRepository(output / "history", protected_access_token=access_token)
+        run_id = config.get("run_id") or config["method"]
+        artifact = config["artifact"]
+        if (
+            set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}
+            or artifact["kind"] != "source"
+        ):
+            raise ValueError("Public Meta-Harness requires a single source artifact")
+        from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
+        from alphahebe.integrations.diana.source import SourceArtifactAdapter
+
+        policy = SourceMutationPolicy(
+            frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
+        )
+        adapter = SourceArtifactAdapter(
+            repository,
+            run_id,
+            revision=artifact["revision"],
+            policy=policy,
+            method_id=config["method"],
+        )
+        executor = HarnessSourceDianaExecutor(
+            private / "search",
+            envelope,
+            materializer=adapter.materializer,
+            agent=artifact["agent"],
+            entrypoint=artifact["entrypoint"],
+        )
+        if proposer is None:
+            from alphahebe.integrations.pi.proposer import PiCodeProposer
+
+            proposer = PiCodeProposer(
+                workspace=private / "proposer",
+                **{key: value for key, value in proposer_settings.items() if key != "kind"},
+            )
+        identity = {
+            "config_digest": digest(config),
+            "method": config["method"],
+            "search": executor.identity,
+            "proposer": proposer.identity,
+            "acceptance": {"promotion": "disabled"},
+            "search_feedback_projection_version": FEEDBACK_PROJECTION_VERSION,
+        }
+        if resume:
+            from alphahebe.runs import UnknownRecordError
+
+            try:
+                saved_run = repository.get_run(run_id)
+            except UnknownRecordError as exc:
+                raise ValueError(f"Resume target run {run_id!r} not found") from exc
+            if _plain_mapping(saved_run.manifest) != identity:
+                raise ValueError("Public-only resume identity changed")
+        repository.create_run(run_id, identity)
+        if resume:
+            baseline_id = json.loads((private / "baseline.json").read_text())["version"]
+            baseline = repository.get_version(baseline_id)
+        else:
+            source = adapter.materializer.load(artifact["workspace"])
+            if set(source.files) != {artifact["entrypoint"]}:
+                raise ValueError("Pi optimization requires a single self-contained extension tree")
+            baseline = adapter.seed(artifact["workspace"])
+            write_json(private / "baseline.json", {"version": baseline.version_id})
+        envelope_path = private / "search.json"
+        if envelope_path.exists() and json.loads(envelope_path.read_text()) != json.loads(
+            json.dumps(asdict(envelope))
+        ):
+            raise ValueError("Persisted public evaluation envelope changed")
+        write_json(envelope_path, asdict(envelope))
+        journal = SearchJournal(private / "search-calls.json", identity, resume=resume)
+        collector = JournalEvidenceCollector(
+            RepositoryEvidenceCollector(
+                DianaEvidenceCollector(repository, executor),
+                repository,
+                run_id=run_id,
+                authority="search",
+                envelope=executor.identity,
+            ),
+            journal,
+            repository,
+            run_id,
+            "search",
+            access_token=None,
+            attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
+        )
+        from alphahebe.integrations.diana.benchmarks.ale_feedback import (
+            PiALEMetaHarnessFeedback,
+            RevisionSearchFeedback,
+        )
+        from alphahebe.integrations.source_search import SourceFileAdapter
+        from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+
+        feedback_type = RevisionSearchFeedback if revision_search else PiALEMetaHarnessFeedback
+        feedback = feedback_type(collector, executor)
+        method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
+        method = MetaHarnessOptimizer(
+            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            proposer=proposer,
+            objective=options["objective"],
+            iterations=options.get("iterations", 1),
+            journal=method_journal,
+            feedback=feedback,
+            candidate_check=executor.candidate_effect if revision_search else None,
+            allow_unscored_seed=revision_search,
+        )
+        result = WorkflowOptimizationController(
+            method,
+            adapter,
+            budget=budget,
+            mutation_policy=policy,
+            search_collector=collector,
+            promotion_collector=None,
+            public_only=True,
+            allow_unscored_seed=revision_search,
+            repository=repository,
+            run_id=run_id,
+        ).run(baseline)
+        journal.finish()
+        snapshot = {
+            "method": config["method"],
+            "run_id": run_id,
+            "evaluation_mode": "public",
+            "promotion": "disabled",
+            "search_record": dict(result.proposal.search_record) if result.proposal else {},
+            "mutation_record": dict(result.proposal.mutation_record) if result.proposal else {},
+            "call_journals": {
+                journal.path.name: digest(journal.state),
+                method_journal.path.name: digest(method_journal.state),
+            },
+        }
+        write_json(private / "search-result.json", snapshot)
+        repository.link_method_checkpoint(
+            run_id=run_id,
+            method_id=config["method"],
+            checkpoint_ref="private/search-result.json",
+            checkpoint_digest=digest(snapshot),
+            repository_high_water_mark=repository.high_water_mark(run_id),
+        )
+        selected_path = output / "selected"
+        if not selected_path.exists():
+            export_artifact(repository, result.selected_version.version_id, selected_path)
+
+        def complete_execution_id(label):
+            evidence = collector.evidence.get(label)
+            if evidence is None or evidence.status != "complete":
+                return None
+            try:
+                return collector.execution_id_for(label)
+            except ValueError:
+                return None
+
+        selected_matches = [
+            (label, evidence)
+            for label, evidence in collector.evidence.items()
+            if evidence.artifact_digest == result.selected_version.artifact_digest
+        ]
+        selected_complete = [
+            (label, evidence)
+            for label, evidence in selected_matches
+            if evidence.status == "complete"
+        ]
+        selected_execution = None
+        if len(selected_complete) == 1:
+            selected_execution = complete_execution_id(selected_complete[0][0])
+        selected_execution_status = (
+            "complete"
+            if selected_execution is not None
+            else "ambiguous"
+            if len(selected_complete) > 1
+            else "missing"
+            if not selected_matches
+            else "failed"
+        )
+        execution_statuses = {
+            label: evidence.status for label, evidence in collector.evidence.items()
+        }
+        summary = {
+            "run_id": run_id,
+            "algorithm": config["method"],
+            "evaluation_mode": "public",
+            "promotion": "disabled",
+            "public_seed_count": public_seed_count,
+            "best_public_version": result.selected_version.version_id
+            if selected_execution
+            else None,
+            "selected_version": result.selected_version.version_id,
+            "selected_execution": selected_execution,
+            "execution_statuses": execution_statuses,
+            "selected_execution_status": selected_execution_status,
+            "baseline_version": baseline.version_id,
+            "reason": result.reason,
+            "trial_count": result.trial_count,
+            "artifacts": {
+                "selected": str(selected_path),
+                "history": str(output / "history"),
+                "search": str(private / "search"),
+                "public_envelope": str(envelope_path),
+            },
+        }
+        if revision_search:
+            from alphahebe.integrations.diana.benchmarks.ale_rounds import revision_report
+
+            search = result.proposal.search_record if result.proposal else {}
+            summary["public_seeds"] = list(range(public_seed_count))
+            summary["attempts"] = revision_report(
+                search.get("observations", ()), collector.evidence, private, search.get("best")
+            )
+            summary["artifacts"]["private_aggregates"] = str(private / "private-aggregates.json")
+        write_json(output / "summary.json", summary)
+        return summary
+
+
 def _run_locked(config, output, envelopes, budget, resume, reflection, proposer, diagnosis):
+    candidate_check = None
+    prompt_mutation = None
+    source_objective = None
     private = output / "private"
     private.mkdir(exist_ok=True, mode=0o700)
     access_path = private / "history-access"
@@ -442,11 +739,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     else:
         from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.source import SourceArtifactAdapter
+        from alphahebe.integrations.harness_hooks import harness_proposal_objective
 
         if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
         if artifact["kind"] != "source":
             raise ValueError("Meta-Harness CLI requires a source artifact")
+
         policy = SourceMutationPolicy(
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
@@ -467,6 +766,27 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                     entrypoint=artifact["entrypoint"],
                 )
             )
+        target = artifact["agent"]
+        prompt_mutation = executors[0].prompt_mutation
+        objective = options["objective"]
+        if not isinstance(objective, str) or not objective.strip():
+            raise ValueError("objective must be nonempty")
+        if prompt_mutation:
+            slot = prompt_mutation.describe_mutations()["selector"]
+            source_objective = (
+                f"{objective}\n\nOnly replace {slot} with plain solver system-prompt "
+                "guidance. Do not write code: an owned harness hook loads the text."
+            )
+        else:
+            source_objective = harness_proposal_objective(objective, target["name"])
+        search = envelopes[0].configuration
+        if prompt_mutation or (
+            target["name"] == "pi"
+            and target["config"].get("runtime", "podman") in {"podman", "process"}
+            and search["benchmark_name"] == search["scorer_name"] == "ale_bench"
+            and search.get("scorer_config", {}).get("evaluation_mode") == "public"
+        ):
+            candidate_check = executors[0].candidate_effect
         if proposer is None:
             from alphahebe.integrations.codex import CodexProposer
             from alphahebe.integrations.pi.proposer import PiCodeProposer
@@ -493,6 +813,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     }
     if diagnosis is not None:
         identity["diagnosis"] = diagnosis[2]
+    if candidate_check is not None:
+        identity["candidate_effect_preflight"] = (
+            "packaged-system-prompt-mock-v2" if prompt_mutation else "pi-public-ale-mock-v2"
+        )
+    if source_objective is not None and source_objective != options["objective"]:
+        identity["source_objective_digest"] = digest(source_objective)
     if config["method"] == "aflow":
         identity["aflow"] = aflow_identity
     # Run creation is idempotent only for an exactly matching immutable manifest.
@@ -515,7 +841,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
             if set(source.files) != {artifact["entrypoint"]}:
-                raise ValueError("Pi optimization requires a single self-contained extension tree")
+                raise ValueError("Meta-Harness requires a single-file workspace")
+            if prompt_mutation:
+                prompt_mutation.read_prompt(source)
         baseline = adapter.seed(
             artifact["agent"]
             if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}
@@ -672,12 +1000,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
-            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            artifact_adapter=prompt_mutation or SourceFileAdapter(adapter.materializer),
             proposer=proposer,
-            objective=options["objective"],
+            objective=source_objective,
             iterations=options.get("iterations", 1),
             journal=method_journal,
             feedback=feedback,
+            candidate_check=candidate_check,
         )
     result = WorkflowOptimizationController(
         method,

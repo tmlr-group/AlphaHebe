@@ -1,6 +1,7 @@
 """Hebe-owned public ALE optimization feedback projections."""
 
 import json
+import re
 
 from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.integrations.diana.search_feedback import TrainingFeedback
@@ -10,6 +11,25 @@ class PiALEMetaHarnessFeedback(TrainingFeedback):
     """Exclude verified Pi turn-cap misses from public ALE search scores."""
 
     def _result(self, feedback):
+        evidence = self.collector.evidence.get(feedback.candidate_id)
+        if evidence is None:
+            raise ValueError("Diana feedback has no recorded evidence")
+        if getattr(evidence, "status", None) == "failed":
+            # A candidate can fail after its source has been materialized (for
+            # example, when the extension calls an unsupported Pi API). This
+            # is an unscored submission, not a fatal search failure. Keep the
+            # durable failed execution and let Meta-Harness continue.
+            error = str(getattr(evidence, "error", "") or "")
+            match = re.search(r"execution failed \(([^)]+)\)", error)
+            failure_type = match.group(1) if match else "candidate_execution_failed"
+            try:
+                execution_id = self.collector.execution_id_for(feedback.candidate_id)
+            except (AttributeError, ValueError):
+                execution_id = "unavailable"
+            raise SearchNoSubmission(
+                f"Diana candidate execution failed ({failure_type}); "
+                f"execution={execution_id}; no official score"
+            )
         result = super()._result(feedback)
         cap = self.executor.agent["config"].get("max_turns")
         rows = result["records"]
@@ -86,4 +106,19 @@ class ALEBenchTrainingFeedback(TrainingFeedback):
             "per_task": projected["per_task"],
             "examples": examples,
             "evidence_ids": evidence_ids,
+        }
+
+
+class RevisionSearchFeedback(TrainingFeedback):
+    def __call__(self, feedback):
+        evidence = self.collector.evidence[feedback.candidate_id]
+        if evidence.status == "failed":
+            if "execution failed (SearchNoSubmission)" in evidence.error:
+                raise SearchNoSubmission("Five rounds yielded no eligible public source")
+            raise RuntimeError(evidence.error)
+        (row,) = self._result(feedback)["records"]
+        return {
+            "per_task": {row["task_id"]: row["score"]},
+            "rounds": row["rounds"],
+            "selected_round": row["selected_round"],
         }

@@ -415,6 +415,12 @@ class DianaExecutor:
             raise ValueError("candidate_id must be a safe label")
         require_bound_pi_ale_workspace(self.envelope.configuration, material)
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
+        if material["name"] in {"pi", "deepseek_harness"}:
+            native_settings = material["config"]
+        elif material["name"] == "hebe_prompt_harness" and material["config"]["target"] == "pi":
+            native_settings = material["config"]["settings"]
+        else:
+            native_settings = None
         execution_id = uuid.uuid4().hex
         destination = self.root / execution_id
         destination.mkdir(mode=0o700)
@@ -511,12 +517,12 @@ class DianaExecutor:
                             )
 
                             cleanup_source_processes(destination / "source-processes")
-                    if material["name"] in {"pi", "deepseek_harness"}:
+                    if native_settings is not None:
                         from alphahebe.integrations.diana.native import native_harness
 
-                        if material["config"].get("runtime") == "process":
+                        if native_settings.get("runtime") == "process":
                             native_harness().cleanup_process_execution(
-                                execution_id, material["config"]["process_root"]
+                                execution_id, native_settings["process_root"]
                             )
                         else:
                             native_harness().cleanup_podman_execution(execution_id)
@@ -565,6 +571,10 @@ class DianaExecutor:
                 or set(actual) != expected
             ):
                 raise RuntimeError("AlphaDiana task/sample identity or cardinality mismatch")
+            if self.envelope.configuration.get("ale_feedback") and rows[0]["score"] is None:
+                from alphahebe.evidence.search import SearchNoSubmission
+
+                raise SearchNoSubmission("No eligible public round")
             rewards = tuple(float(row["score"]) for row in rows)
             if not all(math.isfinite(reward) for reward in rewards):
                 raise ValueError("AlphaDiana returned non-finite rewards")
