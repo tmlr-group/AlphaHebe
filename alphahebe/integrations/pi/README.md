@@ -287,7 +287,7 @@ Candidate pools, RNG state, admission decisions, measurements and experiment
 budgets remain AlphaHebe controller state, not Pi session state. Keep both stores
 in the authorized run location; neither is GitHub material.
 
-This capability uses the existing `pi-coding-agent@0.85.1` dependency. It does not
+This capability uses the pinned `pi-coding-agent@1.5.0` dependency. It does not
 adopt the separate experimental `pi-durable` runtime or upgrade the SDK.
 
 Automatic Pi retries are disabled by default. Explicit `max_transient_retries`

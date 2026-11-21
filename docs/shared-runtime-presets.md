@@ -14,7 +14,7 @@ Absent this declaration, existing recipes keep their settings.
 {
   "schema": "alphahebe.runtime-preset.v1",
   "model": "qwen3.8-27b-fp8",
-  "pi_version": "0.85.1",
+  "pi_version": "1.5.0",
   "context_window": 262144,
   "output_budget": "remaining_context",
   "reasoning": "xhigh",

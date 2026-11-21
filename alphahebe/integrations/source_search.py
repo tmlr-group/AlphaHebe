@@ -76,3 +76,10 @@ class SourceFileAdapter:
             except (ValueError, TypeError, KeyError) as exc:
                 raise CandidateValidationError(str(exc)) from exc
         return candidate
+
+
+def validate_prompt_text(text: str) -> str:
+    """Validate the shared text-slot contract and return its effective guidance."""
+    if not isinstance(text, str) or "\0" in text or len(text.encode("utf-8")) > 65536:
+        raise ValueError("Prompt candidate requires at most 65536 bytes of UTF-8 text without NUL")
+    return text.strip()
