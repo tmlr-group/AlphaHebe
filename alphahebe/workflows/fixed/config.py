@@ -194,7 +194,7 @@ def _pi_model(value, label, base):
             _text(value[name], f"{label}.{name}")
     if value.get("base_url") is not None:
         _endpoint(value["base_url"], f"{label}.base_url")
-    for name in ("sdk_path", "codex_auth_file"):
+    for name in ("sdk_path", "sdk_lock_path", "codex_auth_file"):
         if value.get(name) is not None:
             value[name] = Path(_path(value[name], f"{label}.{name}", base))
     if "node" in value and "/" in value["node"]:
@@ -364,7 +364,7 @@ class PipelineConfig:
         value = self.models["optimizer"]
         if value.get("runtime") == "bounded-chat":
             return ChatOptimizerConfig(**value)
-        for key in ("sdk_path", "codex_auth_file"):
+        for key in ("sdk_path", "sdk_lock_path", "codex_auth_file"):
             if value[key] is not None:
                 value[key] = Path(value[key])
         return PiOptimizerConfig(**value)

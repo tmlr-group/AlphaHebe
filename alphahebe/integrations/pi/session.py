@@ -37,7 +37,7 @@ from alphahebe.skills import SkillBundle
 from .checkpoint import checkpoint_usage, same_json, session_checkpoint
 
 _PACKAGE = "@earendil-works/pi-coding-agent"
-_VERSION = "0.85.1"
+_VERSION = "1.5.0"
 _MODULE_DIR = Path(__file__).parent
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _RESERVED_TOOLS = {"read", "bash", "edit", "write", "grep", "find", "ls", "powershell"}
@@ -103,7 +103,20 @@ class PiOptimizerConfig:
     thinking_level_map: dict | None = None
     max_transient_retries: int = 0
 
+    top_k: int | None = None
+    sdk_version: str = _VERSION
+    sdk_lock_path: Path | None = None
+
     def __post_init__(self) -> None:
+        if self.sdk_version != _VERSION:
+            raise ValueError(f"Pi SDK must be exactly {_PACKAGE}@{_VERSION}")
+        if self.top_k is not None and (
+            type(self.top_k) is not int
+            or not 1 <= self.top_k <= 1000
+            or not self.base_url
+            or self.api != "openai-completions"
+        ):
+            raise ValueError("top_k requires a custom chat endpoint and integer in [1, 1000]")
         if self.output_budget not in {"fixed", "remaining_context"}:
             raise ValueError("Unsupported output_budget")
         if self.output_budget == "remaining_context" and (
@@ -309,7 +322,7 @@ class PiOptimizerSession:
         return {
             "backend": "pi-sdk",
             "package": _PACKAGE,
-            "version": _VERSION,
+            "version": self.config.sdk_version,
             "bridge_sha256": hashlib.sha256((_MODULE_DIR / "bridge.mjs").read_bytes()).hexdigest(),
             "auth_bridge_sha256": hashlib.sha256(
                 (_MODULE_DIR / "auth.mjs").read_bytes()
@@ -321,7 +334,7 @@ class PiOptimizerSession:
                 (_MODULE_DIR / "codex_stream.mjs").read_bytes()
             ).hexdigest(),
             "runtime_lock_sha256": hashlib.sha256(
-                (_MODULE_DIR / "pnpm-lock.yaml").read_bytes()
+                Path(self.config.sdk_lock_path or _MODULE_DIR / "pnpm-lock.yaml").read_bytes()
             ).hexdigest(),
             "provider": self.config.provider,
             "model": self.config.model,
@@ -351,6 +364,7 @@ class PiOptimizerSession:
             else None,
             "temperature": self.config.temperature,
             "top_p": self.config.top_p,
+            **({"top_k": self.config.top_k} if self.config.top_k is not None else {}),
             "generation_seed": self.config.generation_seed,
             "thinking_token_budget": self.config.thinking_token_budget,
             "compaction_reserve_tokens": self.config.compaction_reserve_tokens,
@@ -466,6 +480,18 @@ class PiOptimizerSession:
                 "skills": [{"name": s.name, "sha256": s.sha256} for s in skills],
                 "tools": [_tool_contract(t) for t in tools],
             }
+            preamble = "\n".join(
+                [
+                    system_prompt,
+                    *[
+                        f"\n<alphahebe-skill name={json.dumps(s.name, ensure_ascii=False)} "
+                        f'sha256="{s.sha256}">\n'
+                        f"{s.instructions}\n</alphahebe-skill>"
+                        for s in skills
+                    ],
+                ]
+            )
+            binding["sdk_preamble_sha256"] = hashlib.sha256(preamble.encode()).hexdigest()
             state = session_checkpoint(checkpoint, binding)
             if state["phase"] == "completed" and follow_up is None:
                 result = state["result"]
@@ -557,6 +583,8 @@ class PiOptimizerSession:
                 "top_p": self.config.top_p,
                 "generation_seed": self.config.generation_seed,
                 "sdk_path": str(sdk),
+                "sdk_version": self.config.sdk_version,
+                "top_k": self.config.top_k,
                 "workspace": workspace,
                 "durable": state is not None,
                 "session_id": state["session_id"] if state is not None else None,
@@ -671,8 +699,29 @@ class PiOptimizerSession:
             raise PiSessionError(
                 "Pi SDK is not installed; install the pinned runtime package"
             ) from None
-        if manifest.get("name") != _PACKAGE or manifest.get("version") != _VERSION:
-            raise PiSessionError(f"Pi SDK must be exactly {_PACKAGE}@{_VERSION}")
+        version = self.config.sdk_version
+        if manifest.get("name") != _PACKAGE or manifest.get("version") != version:
+            raise PiSessionError(f"Pi SDK must be exactly {_PACKAGE}@{version}")
+        if self.config.sdk_lock_path:
+            lock = Path(self.config.sdk_lock_path).resolve()
+            key = f"node_modules/{_PACKAGE}"
+            if path != (lock.parent / key).resolve():
+                raise PiSessionError("Pi SDK and lock must name the same installation")
+            try:
+                packages = json.loads(lock.read_bytes())["packages"]
+                installed = json.loads(
+                    (lock.parent / "node_modules/.package-lock.json").read_bytes()
+                )["packages"]
+                entry = installed[key]
+                valid = (
+                    entry["version"] == version
+                    and entry["integrity"]
+                    and all(packages.get(name) == item for name, item in installed.items())
+                )
+            except (OSError, KeyError, ValueError, TypeError, AttributeError) as exc:
+                raise PiSessionError("Cannot verify the external Pi SDK lock") from exc
+            if not valid:
+                raise PiSessionError("Installed Pi SDK differs from the selected lock")
         return path
 
     def _credential(self) -> str:

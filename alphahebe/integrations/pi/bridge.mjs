@@ -120,6 +120,8 @@ try {
       !(message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)))
     : restored;
   for (const message of tailMessages) sessionManager.appendMessage(message);
+  const headerTimeout = config.request_timeout_ms === 0
+    ? 2147483647 : config.request_timeout_ms;
   ({ session } = await createAgentSession({
     cwd: contextCwd,
     agentDir: config.workspace,
@@ -137,7 +139,7 @@ try {
       httpIdleTimeoutMs: config.request_timeout_ms,
       retry: { enabled: (config.max_transient_retries ?? 0) > 0,
         maxRetries: config.max_transient_retries ?? 0, baseDelayMs: 1000,
-        provider: { maxRetries: 0, timeoutMs: config.request_timeout_ms } },
+        provider: { maxRetries: 0, timeoutMs: headerTimeout } },
       transport: "sse",
     }),
   }));
@@ -183,14 +185,6 @@ try {
   if (config.generation_seed != null) sampling.seed = config.generation_seed;
   session.agent.streamFunction = (requestModel, context, options) => stream(requestModel, context, {
     ...options,
-    ...(config.request_timeout_ms === 0 ? {
-      // Node OpenAI treats timeout=0 as immediate, unlike Pi's idle setting.
-      // Separate caller cancellation from the SDK-created deadline signal.
-      // The isolated child still exits on explicit abort or parent teardown.
-      fetch: (url, init) => (options?.fetch ?? globalThis.fetch)(url, {
-        ...init, signal: options?.signal,
-      }),
-    } : {}),
     ...(config.temperature != null ? { temperature: config.temperature } : {}),
     ...(Object.keys(sampling).length ? {
       samplingParams: { ...options?.samplingParams, ...sampling },
@@ -200,6 +194,7 @@ try {
       checkCallBudget();
       const replacement = await options?.onPayload?.(payload, selectedModel);
       const effective = replacement ?? payload;
+      if (config.top_k != null) effective.top_k = config.top_k;
       // Verify actual serialization rather than claiming that an accepted local
       // option was honored by this provider adapter. Remote support is separate.
       const expectedSampling = {

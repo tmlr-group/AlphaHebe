@@ -368,7 +368,7 @@ def test_preflight_checks_runtime_and_auth_without_sdk_launch_or_secret_return(
     from alphahebe.integrations.pi import session as module
 
     (tmp_path / "package.json").write_text(
-        json.dumps({"name": "@earendil-works/pi-coding-agent", "version": "0.85.1"})
+        json.dumps({"name": "@earendil-works/pi-coding-agent", "version": "1.5.0"})
     )
     monkeypatch.setenv("PREFLIGHT_KEY", "synthetic-preflight-secret")
     session = PiOptimizerSession(
@@ -614,7 +614,14 @@ def codex_transport(real_pi, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "thinking,effort",
-    [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh")],
+    [
+        ("off", "none"),
+        ("minimal", "low"),
+        ("low", "low"),
+        ("medium", "medium"),
+        ("high", "high"),
+        ("xhigh", "xhigh"),
+    ],
 )
 def test_codex_luna_uses_exact_model_oauth_tools_and_durable_history(
     codex_transport, thinking, effort
@@ -641,12 +648,15 @@ def test_codex_luna_uses_exact_model_oauth_tools_and_durable_history(
     assert all(call["oauth"] and call["account"] == "synthetic-account" for call in calls)
     assert all(call["body"]["model"] == "gpt-6-luna" for call in calls)
     assert all(call["body"]["reasoning"]["effort"] == effort for call in calls)
-    assert [tool["name"] for tool in calls[0]["body"]["tools"]] == ["read_evidence"]
+    declarations = [
+        item for item in calls[0]["body"]["input"] if item.get("type") == "additional_tools"
+    ]
+    assert [tool["name"] for item in declarations for tool in item["tools"]] == ["read_evidence"]
     assert effects == [{"candidate": "c0"}]
     assert result.text == "Synthetic completed answer."
     assert result.identity["model"] == "gpt-6-luna"
-    assert result.usage["reported_cost"] is None
-    assert result.usage["cost_basis"] == "unconfigured"
+    assert result.usage["reported_cost"] >= 0
+    assert result.usage["cost_basis"] == "sdk_catalog_estimate"
     assert auth.read_bytes() == original_auth
     token = json.loads(original_auth)["tokens"]["access_token"]
     assert token not in json.dumps(snapshots)
@@ -666,10 +676,8 @@ def test_codex_luna_uses_exact_model_oauth_tools_and_durable_history(
     assert effects == [{"candidate": "c0"}]
 
 
-@pytest.mark.parametrize("model,thinking", [("gpt-6-luan", "medium"), ("gpt-6-luna", "minimal")])
-def test_codex_unknown_model_and_unsupported_effort_fail_without_transport(
-    codex_transport, model, thinking
-):
+def test_codex_unknown_model_fails_without_transport(codex_transport):
+    model, thinking = "gpt-6-luan", "medium"
     make_session, auth, requests, _ = codex_transport
     original_auth = auth.read_bytes()
     events = []
@@ -1102,7 +1110,7 @@ def test_real_pi_runs_only_controller_tools_and_loads_exact_skills(
         assert skill.instructions in requests[0]["messages"][0]["content"]
     started = next(event for event in events if event["type"] == "session_started")
     assert started["tools"] == ["read_evidence"]
-    assert started["sdk"] == "0.85.1"
+    assert started["sdk"] == "1.5.0"
     assert "synthetic-secret-never-log" not in json.dumps(events)
 
 

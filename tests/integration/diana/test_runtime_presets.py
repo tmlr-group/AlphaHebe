@@ -13,7 +13,7 @@ from alphahebe.integrations.pi import PiOptimizerConfig
 def preset():
     return {
         "schema": "alphahebe.runtime-preset.v1",
-        "pi_version": "0.85.1",
+        "pi_version": "1.5.0",
         "model": "fixture",
         "context_window": 262144,
         "output_budget": "remaining_context",
