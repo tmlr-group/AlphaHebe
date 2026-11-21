@@ -28,7 +28,7 @@ class SourceArchive:
         self._receipt_ids: set[str] = set()
 
     def request(self, iteration: int, objective: str) -> ProposalRequest:
-        if self.best is None:
+        if not self.candidates:
             raise ValueError("Source proposal requires a measured baseline")
         return ProposalRequest(
             iteration,
@@ -36,6 +36,21 @@ class SourceArchive:
             {name: self.adapter.files(candidate) for name, candidate in self.candidates.items()},
             tuple(copy.deepcopy(self.observations)),
             {"per_task": copy.deepcopy(self.frontier), "best": self.best},
+        )
+
+    def seed_unscored(self, candidate: Any, reason: str) -> None:
+        """Keep the initial source editable without inventing a score or winner."""
+        if self.candidates or self.observations:
+            raise ValueError("An unscored seed must be the first observation")
+        self.candidates["baseline"] = candidate
+        self.observations.append(
+            {
+                "candidate": "baseline",
+                "parent": None,
+                "status": "unscored",
+                "artifact_digest": self.adapter.candidate_digest(candidate),
+                "feedback": {"reason": reason},
+            }
         )
 
     def rebuild(self, proposal: CodeProposal) -> Any:
