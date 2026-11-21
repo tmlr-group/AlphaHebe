@@ -198,6 +198,48 @@ def test_proposer_unknown_parent_is_rejected_before_candidate_evaluation():
     assert "unknown parent" in result.search_record["observations"][-1]["rejection_reason"]
 
 
+def test_mock_no_effect_is_unscored_feedback_and_does_not_replay(tmp_path):
+    port = adapter()
+    baseline = SourceTree("a" * 40, {"candidate.ts": b"seed"})
+    checked = []
+
+    class RepairingProposer:
+        identity = {"provider": "fixture"}
+
+        def propose(self, request):
+            if request.iteration == 1:
+                return CodeProposal("baseline", {"candidate.ts": "inert"}, "Try hook", {})
+            assert set(request.population) == {"baseline"}
+            row = request.observations[-1]
+            assert row["status"] == "rejected" and "score" not in row
+            assert row["rejection_reason"] == "Mock request unchanged"
+            return CodeProposal("baseline", {"candidate.ts": "active"}, "Repair hook", {})
+
+    def check(parent, candidate):
+        assert parent == baseline
+        checked.append(candidate.files["candidate.ts"])
+        return "Mock request unchanged" if checked[-1] == b"inert" else None
+
+    path = tmp_path / "journal.json"
+    previous = None
+    for resume in (False, True):
+        trials = Trials(port)
+        result = MetaHarnessOptimizer(
+            artifact_adapter=port,
+            proposer=RepairingProposer(),
+            objective="improve",
+            iterations=2,
+            candidate_check=check,
+            journal=SearchJournal(path, {}, resume=resume),
+        ).optimize(baseline, budget=TrialBudget(3), run_trial=trials)
+        assert trials.trials_used == 2
+        assert trials.parents == [None, "baseline"]
+        if resume:
+            assert result == previous
+        previous = result
+    assert checked == [b"inert", b"active"]
+
+
 @pytest.mark.parametrize(
     "invalid_files,reason",
     [
@@ -298,3 +340,40 @@ def test_materializer_io_failure_is_not_candidate_validation(monkeypatch):
     monkeypatch.setattr(port.materializer, "materialize", broken)
     with pytest.raises(OSError, match="source storage unavailable"):
         port.rebuild(SourceTree("a" * 40, {"candidate.ts": b"seed"}), {"candidate.ts": "new"})
+
+
+@pytest.mark.parametrize("second_scores", [False, True])
+def test_revision_search_uses_unscored_baseline_as_edit_origin(second_scores):
+    port = adapter()
+
+    class FromSeed(Proposer):
+        def propose(self, request):
+            self.requests.append(asdict(request))
+            return CodeProposal(
+                "baseline",
+                {"candidate.ts": f"export const n={request.iteration};"},
+                "Try another edit",
+                {},
+            )
+
+    def feedback(trial):
+        if not second_scores or trial.candidate_id != "iteration-000002":
+            raise SearchNoSubmission("No eligible public round")
+        return {}
+
+    proposer = FromSeed()
+    trials = Trials(port)
+    seed = SourceTree("a" * 40, {"candidate.ts": b"export const n=0;"})
+    proposal = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=2,
+        feedback=feedback,
+        allow_unscored_seed=True,
+    ).optimize(seed, budget=TrialBudget(3), run_trial=trials)
+    assert trials.trials_used == 3
+    assert proposer.requests[1]["frontier"]["best"] is None
+    assert set(proposer.requests[1]["population"]) == {"baseline"}
+    assert proposal.search_record["best"] == ("iteration-000002" if second_scores else None)
+    assert "score" not in proposal.search_record["observations"][0]

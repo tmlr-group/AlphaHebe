@@ -323,6 +323,18 @@ def _native_composition(plan):
         if plan.search["max_trials"] < options["iterations"] + 1:
             raise UnifiedSpecificationError("Meta-Harness requires baseline plus iteration trials")
         source = artifact["source"]
+        if source["entrypoint"].endswith(".txt"):
+            from alphahebe.integrations.diana.prompt_harness import validate_prompt_target
+
+            if "prompt" in artifact:
+                raise UnifiedSpecificationError(
+                    "Use the text entrypoint, not a second artifact.prompt"
+                )
+            validate_prompt_target(agent)
+        elif agent["name"] == "opencode":
+            raise UnifiedSpecificationError(
+                "OpenCode source edits are unsupported; use a .txt prompt"
+            )
         material = {
             "kind": "source",
             "agent": agent,
@@ -418,8 +430,6 @@ def prepare_plan(plan, output=None):
     if plan.method in OPTIMIZATION_METHODS:
         if plan.training:
             raise UnifiedSpecificationError("Harness optimization cannot consume training settings")
-        if plan.method == "meta_harness" and plan.target["harness"] == "opencode":
-            raise UnifiedSpecificationError("OpenCode source edits are unsupported")
         return "native", _native_composition(plan)
     if plan.method == "agent_driven":
         from alphahebe.workflows.fixed.config import parse_pipeline_config
