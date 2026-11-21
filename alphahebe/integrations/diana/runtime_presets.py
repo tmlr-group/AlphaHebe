@@ -40,7 +40,7 @@ def apply_runtime_preset(config, preset):
         or set(preset) - required - optional
     ):
         raise ValueError("Invalid shared runtime preset fields")
-    if preset["schema"] != "alphahebe.runtime-preset.v1" or preset["pi_version"] != "0.85.1":
+    if preset["schema"] != "alphahebe.runtime-preset.v1" or preset["pi_version"] != "1.5.0":
         raise ValueError("Unsupported runtime preset schema or Pi version")
     if not isinstance(preset["model"], str) or not preset["model"]:
         raise ValueError("Runtime preset model must be explicit")
@@ -146,6 +146,7 @@ def apply_runtime_preset(config, preset):
                 "model": preset["model"],
                 "temperature": sampling["temperature"],
                 "top_p": sampling["top_p"],
+                **({"top_k": sampling["top_k"]} if "top_k" in sampling else {}),
                 "generation_seed": sampling["seed"],
                 "thinking_level": preset["reasoning"],
                 "thinking_format": "chat-template",
