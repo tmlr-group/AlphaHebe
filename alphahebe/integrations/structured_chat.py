@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
 from alphahebe.integrations._chat_request import request_json
+from alphahebe.integrations.source_search import validate_prompt_text
 from alphahebe.text_opt_methods.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
@@ -33,6 +34,8 @@ bindings and change only the objective's allowed surface. Return a single JSON
 object, without markdown: {"parent": "population key", "files": {"relative/path":
 "complete file text"}, "rationale": "evidence, hypothesis, mechanism, expected effect"}.
 Keep exactly the parent's file set. There are no tools: do not claim to run checks.
+For a .txt slot, return plain UTF-8 guidance, at most 65536 bytes, without NUL;
+do not wrap it in executable code. The controller owns the runtime hook.
 The controller checks submitted bytes and evaluates candidates independently.
 """
 
@@ -78,6 +81,32 @@ def check_proposal_source(
 ) -> list[dict]:
     source = session / "source"
     source.mkdir()
+    if len(files) == 1 and PurePosixPath(next(iter(files))).suffix == ".txt":
+        name, content = next(iter(files.items()))
+        if deadline is not None and deadline <= time.monotonic():
+            raise TimeoutError("Proposer deadline expired before text checks")
+        error = ""
+        try:
+            validate_prompt_text(content)
+        except ValueError as exc:
+            error = str(exc)
+        checks = [
+            {
+                "file": name,
+                "digest": digest(content),
+                "returncode": 1 if error else 0,
+                "stdout": "",
+                "stderr": error,
+                "scope": "prompt-text",
+            }
+        ]
+        write_json(session / "checks.json", checks)
+        if error:
+            raise ProposalRejected("invalid_schema", {"session": str(session), "reason": error})
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return checks
     helper = session / "check.mjs"
     helper.write_text(NATIVE_SYNTAX_CHECK)
     for name, content in files.items():
@@ -214,6 +243,7 @@ class StructuredChatCodeProposer:
             "max_attempts": 2,
             "instructions_digest": digest(_INSTRUCTIONS),
             "syntax_check_digest": digest(NATIVE_SYNTAX_CHECK),
+            "prompt_check": "utf8-single-text-64k-v1",
             "node_version": subprocess.check_output(
                 [str(self.node), "--version"], text=True
             ).strip(),
@@ -233,6 +263,8 @@ class StructuredChatCodeProposer:
         try:
             return check_proposal_source(files, session, self.node, deadline)
         except ProposalRejected as exc:
+            if exc.kind != "syntax":
+                raise
             raise ValueError("Candidate syntax check failed; see private checks.json") from exc
 
     def propose(self, request: ProposalRequest) -> CodeProposal:

@@ -637,9 +637,9 @@ def validate_pi_runtime(inputs):
     package = json.loads((sdk / "package.json").read_text())
     if (package.get("name"), package.get("version")) != (
         "@earendil-works/pi-coding-agent",
-        "0.85.1",
+        "1.5.0",
     ):
-        raise ValueError("This profile requires Pi SDK 0.85.1")
+        raise ValueError("This profile requires Pi SDK 1.5.0")
     if sdk_inventory(root) != inputs["sdk_files"] or not inputs["sdk_files"]:
         raise ValueError("Pi runtime file inventory changed")
     return node, sdk
