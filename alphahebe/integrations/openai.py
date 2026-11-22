@@ -20,6 +20,8 @@ from alphahebe.integrations._chat_request import request_json
 from alphahebe.search.sampling import MessageLLMError, MessageLLMResult
 
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+_TOKENIZE_RETRIES = 2
+_TRANSIENT_TOKENIZE_STATUS = {408, 429, 500, 502, 503, 504}
 
 
 class _OwnedChatClient:
@@ -107,12 +109,7 @@ def check_request_context(
     }
     if reasoning_effort is not None:
         body["reasoning_effort"] = reasoning_effort
-    counted = client.post(
-        str(client.base_url.copy_with(path="/tokenize")),
-        cast_to=dict,
-        body=body,
-        options={"timeout": timeout},
-    )
+    counted = _count_request_tokens(client, body, timeout)
     count = counted.get("count")
     if type(count) is not int or count < 0:
         raise ValueError("Provider /tokenize must return a non-negative integer count")
@@ -127,6 +124,36 @@ def check_request_context(
             f"context_window={context_window}; input was not truncated"
         )
     return max_tokens
+
+
+def _count_request_tokens(client, body, timeout):
+    url = str(client.base_url.copy_with(path="/tokenize"))
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    for retry in range(_TOKENIZE_RETRIES + 1):
+        remaining = deadline - time.monotonic() if deadline is not None else None
+        if remaining is not None and remaining <= 0:
+            raise TimeoutError("Optimizer deadline expired before tokenization")
+        try:
+            return client.post(url, cast_to=dict, body=body, options={"timeout": remaining})
+        except Exception as exc:
+            # /tokenize is read-only; no chat generation is repeated by this loop.
+            if (
+                getattr(exc, "status_code", None) not in _TRANSIENT_TOKENIZE_STATUS
+                or retry == _TOKENIZE_RETRIES
+            ):
+                raise
+            delay = 2**retry
+            headers = getattr(getattr(exc, "response", None), "headers", {})
+            retry_after = headers.get("retry-after")
+            if isinstance(retry_after, str) and retry_after.isdigit():
+                delay = max(delay, int(retry_after))
+            if delay > 60:
+                raise
+            if deadline is not None and time.monotonic() + delay >= deadline:
+                raise TimeoutError(
+                    "Optimizer deadline would expire during tokenization retry"
+                ) from exc
+            time.sleep(delay)
 
 
 class OpenAIMessageLLM:

@@ -29,12 +29,12 @@ uv cache ahead of time.
 
 ## Prepare the current CI bundle
 
-Obtain the `shared-runtime-20261120-hebe-ci` offline bundle. For this profile it
+Obtain the `shared-runtime-20261122-ale-recovery-ci` offline bundle. For this profile it
 needs `manifest.json`, `package_combination.py`, and the Core, CLI, and Diana
 wheels listed in [the CI manifest](../../artifacts/ci-combination.json). The
 [registry descriptor](../../artifacts/ci-registry.json) pins the manifest and
 validator bytes. The active Diana revision is
-`e4ff4dca1a751bac801e1f873f5b56464e02204f` and needs Core 0.1.4. Do not use
+`33aee23c550f69a93404c1b5c377be151f2aa1af` and needs Core 0.1.4. Do not use
 these instructions to relabel the
 [earlier validation record](../validation/2026-11-15-native-diana-evaluator.md).
 
