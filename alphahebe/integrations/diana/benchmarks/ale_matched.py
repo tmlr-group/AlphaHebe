@@ -156,15 +156,17 @@ def run_search(*, output, identity, method, prompt, settings, model, measure, op
         details = _meta_search(prompt, measurements, model, settings["objective"])
     eligible = [row for row in measurements.receipts.values() if row["search_reward"] is not None]
     winner = max(eligible, key=lambda row: row["search_reward"], default=None)
+    completed_rounds = sum(len(row["rounds"]) for row in measurements.receipts.values())
+    reused_rounds = identity.get("baseline_recovery", {}).get("reused_rounds", 0)
     result = {
         "task": identity["task"],
         "method": method,
         "outer_round_budget": OUTER_ROUNDS,
         "solver_rounds_per_measurement": SOLVER_ROUNDS,
         "solver_measurements": len(measurements.receipts),
-        "solver_rounds_completed": sum(
-            len(row["rounds"]) for row in measurements.receipts.values()
-        ),
+        "solver_rounds_completed": completed_rounds,
+        "reused_solver_rounds": reused_rounds,
+        "new_solver_rounds": completed_rounds - reused_rounds,
         "measurement_requests": measurements.requests,
         "baseline": baseline["measurement_id"],
         "public_selected": winner["measurement_id"] if winner else None,
@@ -177,7 +179,7 @@ def run_search(*, output, identity, method, prompt, settings, model, measure, op
     return result
 
 
-def _experiment_config(recipe, task, solver, output):
+def _experiment_config(recipe, task, solver, output, *, resume_prefix=None):
     from alphadiana.workflows.config.experiment_config import ExperimentConfig
 
     # Use typed construction so model-produced prompts are never expanded as
@@ -195,11 +197,12 @@ def _experiment_config(recipe, task, solver, output):
         max_concurrent=1,
         redo_all=False,
         task_retries=0,
-        ale_feedback=recipe["ale_feedback"],
+        ale_feedback=recipe["ale_feedback"]
+        | ({"resume_prefix": resume_prefix} if resume_prefix is not None else {}),
     )
 
 
-def _measure(recipe, task, solver, prompt, extension, root):
+def _measure(recipe, task, solver, prompt, extension, root, *, resume_prefix=None):
     from alphahebe.integrations.diana.native import native_harness
 
     with TemporaryDirectory(prefix="hebe-ale-extension-") as directory:
@@ -215,7 +218,7 @@ def _measure(recipe, task, solver, prompt, extension, root):
                 candidate_digest=native_harness().tree_digest(path),
             )
         return measure_harness(
-            _experiment_config(recipe, task, agent, root / "diana"),
+            _experiment_config(recipe, task, agent, root / "diana", resume_prefix=resume_prefix),
             audit_path=root / "private-audit.json",
         )
 
@@ -291,7 +294,11 @@ def main():
     parser.add_argument("--proposer-base-url")
     parser.add_argument("--sdk-path", type=Path)
     parser.add_argument("--sdk-lock-path", type=Path)
+    parser.add_argument("--resume-baseline-from", type=Path, metavar="FAILED_OUTPUT")
+    parser.add_argument("--resume-baseline-receipt-sha256")
     args = parser.parse_args()
+    if bool(args.resume_baseline_from) != bool(args.resume_baseline_receipt_sha256):
+        parser.error("Provide both --resume-baseline-from and --resume-baseline-receipt-sha256")
 
     from alphahebe.integrations.diana.native import native_harness
     from alphahebe.integrations.diana.provenance import verify_runtime
@@ -318,7 +325,23 @@ def main():
         "scorer": recipe["scorer"],
         "ale_feedback": recipe["ale_feedback"],
         "runtime": provenance,
+        "recipe_sha256": digest(recipe),
     }
+    recovery = None
+    if args.resume_baseline_from is not None:
+        from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
+
+        from alphahebe.integrations.diana.benchmarks.ale_recovery import load_baseline_recovery
+
+        (task,) = ALEBenchBenchmark().load_tasks(recipe["benchmark"] | {"problem_ids": [args.task]})
+        recovery = load_baseline_recovery(
+            args.resume_baseline_from,
+            identity=identity,
+            method=args.method,
+            task=task,
+            receipt_sha256=args.resume_baseline_receipt_sha256,
+        )
+        identity["baseline_recovery"] = recovery.origin
     settings = recipe[args.method]
     if args.method == "gepa":
         from alphahebe.integrations.openai import OpenAIMessageLLM
@@ -344,18 +367,20 @@ def main():
         )
         model = PiCodeProposer(workspace=args.output / "proposer", **proposer)
         optimizer_identity = model.identity
-    identity_for_run = identity | {"recipe_sha256": digest(recipe)}
+
+    def measure(prompt, extension, root):
+        prefix = recovery.prefix if recovery and root.name == "measurement-00" else None
+        return _measure(recipe, args.task, solver, prompt, extension, root, resume_prefix=prefix)
+
     result = run_search(
         output=args.output,
-        identity=identity_for_run,
+        identity=identity,
         method=args.method,
         prompt=solver["system_prompt"],
         settings=settings,
         model=model,
         optimizer=optimizer_identity,
-        measure=lambda prompt, extension, root: _measure(
-            recipe, args.task, solver, prompt, extension, root
-        ),
+        measure=measure,
     )
     print(json.dumps(result, indent=2))
 
