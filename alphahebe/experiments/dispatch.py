@@ -163,7 +163,7 @@ def _native_composition(plan):
         _aflow_policy,
         _envelopes,
     )
-    from alphahebe.integrations.diana.pi_workflow import PI_WORKFLOW_KEY, validate_pi_workflow
+    from alphahebe.integrations.diana.pi_workflow import PI_WORKFLOW_KEY, split_pi_workflow_agent
 
     artifact = plan.artifact
     workflow = artifact.get("workflow")
@@ -214,15 +214,6 @@ def _native_composition(plan):
     agent = _agent_material(baseline)
     if PI_WORKFLOW_KEY in agent["config"]:
         raise UnifiedSpecificationError("Declare the Pi workflow through artifact.workflow")
-    if workflow is not None:
-        if agent["name"] != "pi":
-            raise UnifiedSpecificationError("artifact.workflow requires the Pi target")
-        max_turns = agent["config"].get("max_turns")
-        if type(max_turns) is not int or max_turns < 1:
-            raise UnifiedSpecificationError(
-                "artifact.workflow requires a positive target max_turns"
-            )
-        validate_pi_workflow(workflow)
     if not isinstance(search, Mapping) or not isinstance(promotion, Mapping):
         raise UnifiedSpecificationError(
             "Provide both measurement.search and measurement.promotion, or a benchmark"
@@ -352,6 +343,7 @@ def _native_composition(plan):
             **agent,
             "config": {**agent["config"], PI_WORKFLOW_KEY: workflow},
         }
+        split_pi_workflow_agent(material["agent"])
         options.setdefault("mutable_paths", [["config", PI_WORKFLOW_KEY]])
     config = {
         "method": plan.method,
