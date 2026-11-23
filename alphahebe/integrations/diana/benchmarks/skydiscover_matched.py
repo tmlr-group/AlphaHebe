@@ -151,7 +151,15 @@ def _gepa(start, measurements, reflection, seed, root):
                 block["key"],
                 _fitness(block),
                 diagnostics={
-                    "rounds": block["traces"],
+                    "rounds": [
+                        {
+                            "round": trace["round"],
+                            "verdict": trace["verdict"],
+                            "finish_reason": trace["finish_reason"],
+                            "source_excerpt": (trace["source"] or "")[:4096],
+                        }
+                        for trace in block["traces"]
+                    ],
                 },
             )
 
