@@ -129,7 +129,7 @@ class AFlowSteps:
         )
         return self._bind(TreeExperience(parent, deepcopy(processed), request), "experience")
 
-    async def propose(self, experience):
+    async def propose(self, experience, *, format_fallback=True):
         self._require(experience, "experience")
         owner, module = self.owner, self.upstream.optimizer_module
         try:
@@ -137,11 +137,20 @@ class AFlowSteps:
                 experience.prompt, module.XmlFormatter.from_model(module.GraphOptimize)
             )
         except self.upstream.format_error_type:
+            if not format_fallback:
+                self.phase = "select"
+                return None
             raw = await owner.optimize_llm(experience.prompt)
             response = owner._extract_fields_from_response(raw)
             if not response:
                 self.phase = "select"
                 return None
+        if not all(
+            isinstance(response.get(key), str) and response[key].strip()
+            for key in ("modification", "graph")
+        ):
+            self.phase = "select"
+            return None
         accepted = owner.experience_utils.check_modification(
             experience.processed, response["modification"], experience.parent.sample["round"]
         )
@@ -201,3 +210,36 @@ async def run_round(optimizer, upstream, *, proposal_attempt_limit):
         # Upstream retries ordinary exceptions. A step with possibly committed
         # effects must instead stop; replay requires explicit reconciliation.
         raise AbortAFlowDispatch from exc
+
+
+async def run_single_proposal_round(optimizer, upstream, *, accept):
+    """Use the official parent and experience steps with one generation per round."""
+    steps = AFlowSteps(optimizer, upstream)
+    try:
+        await steps.bootstrap()
+        parent = steps.select_parent()
+        experience = steps.assemble_experience(parent)
+        proposal = await steps.propose(experience, format_fallback=False)
+        if proposal is None:
+            raise RejectedWorkflow("empty, malformed or repeated modification")
+        graph = proposal.response["graph"]
+        parent_artifact = optimizer.graph_utils.load_graph(parent.sample["round"], steps.graph_path)
+        try:
+            candidate, _ = accept(parent_artifact, graph)
+        except (TypeError, ValueError, PermissionError) as exc:
+            raise RejectedWorkflow(str(exc)) from exc
+        if candidate is None:
+            raise RejectedWorkflow("duplicate workflow")
+        return steps.update_experience(await steps.execute(proposal))
+    except RejectedWorkflow as exc:
+        write_json(
+            Path(optimizer.root_path) / "workflows" / f"round_{optimizer.round + 1}" / "error.json",
+            {"round": optimizer.round + 1, "error": str(exc)},
+        )
+        return None
+    except Exception as exc:
+        raise AbortAFlowDispatch from exc
+
+
+class RejectedWorkflow(ValueError):
+    """One consumed proposal without a new workflow measurement."""
