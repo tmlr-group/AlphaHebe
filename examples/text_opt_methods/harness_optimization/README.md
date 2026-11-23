@@ -17,9 +17,15 @@ It uses SkyDiscover's original task definition, seed, and evaluator at
 | `sums_diffs_finite_sets` | Raw C₆ ↑ | C₆ / reference ↑ |
 
 SkillOpt receives a bounded, order-preserving reward for valid scores.
-Diana evidence retains the unmodified judge score and raw metric. The
-optimizers search a prompt (GEPA, SkillOpt, TextGrad), a whitelisted
-configuration field (AFlow), or the allowed Pi extension (Meta-Harness).
+Diana evidence retains the unmodified judge score and raw metric. GEPA,
+SkillOpt, and TextGrad search a prompt. Meta-Harness edits the allowed Pi
+extension. AFlow searches a workflow that Pi runs through a trusted extension.
+It can change draft guidance and add, remove, reorder, or condition up to two
+review or revision steps. Each step can run unconditionally or depend on
+whether the latest reply contains a fenced Python program. The initial
+workflow has no added steps. Follow-ups use the same Pi session and its turn
+budget. AFlow samples one parent from a pool of up to four scored workflows.
+
 The final evaluation reruns the same task separately. All three evaluator
 scripts ignore the train/test mode argument, so the result measures a fresh
 sample on the same objective. Keep the judge evidence separate from the
@@ -66,9 +72,10 @@ Use the same command with each of the three task IDs and the method IDs
 matrix. Each cell writes its frozen plan, `experiment.json`, and native
 history under `$RESULTS/<task>/<method>`. Use a separate validation output.
 `--resume` applies to the previously recorded GEPA, Meta-Harness, and AFlow
-cells with the identical command and output. Use a fresh run for TextGrad
-and SkillOpt. The CLI defaults bound the engineering run and are not a
-matched research comparison budget.
+cells with the identical command, output, and effective plan. Start a fresh
+AFlow run when migrating from a prompt-only plan. Use a fresh run for TextGrad
+and SkillOpt. The CLI defaults bound the engineering run and are not a matched
+research comparison budget.
 
 
 ## Matched ALE-Bench Lite comparison (#142)

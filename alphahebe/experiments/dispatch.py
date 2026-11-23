@@ -163,13 +163,17 @@ def _native_composition(plan):
         _aflow_policy,
         _envelopes,
     )
+    from alphahebe.integrations.diana.pi_workflow import PI_WORKFLOW_KEY, validate_pi_workflow
 
     artifact = plan.artifact
-    if artifact.get("constraints") or artifact.get("immutable") or artifact.get("workflow"):
+    workflow = artifact.get("workflow")
+    if artifact.get("constraints") or artifact.get("immutable"):
         raise UnifiedSpecificationError(
             "Use fixed prompt/source scope or AFlow mutable_paths; "
-            "arbitrary artifact constraints/topology are unsupported"
+            "arbitrary artifact constraints are unsupported"
         )
+    if workflow is not None and plan.method != "aflow":
+        raise UnifiedSpecificationError("artifact.workflow is supported only for AFlow on Pi")
     legacy = _legacy_from_unified(plan)
     if plan.target.get("source") or (plan.method != "meta_harness" and artifact.get("source")):
         raise UnifiedSpecificationError("Only Meta-Harness consumes artifact.source")
@@ -208,6 +212,17 @@ def _native_composition(plan):
             AlgorithmSpec("none"),
         )
     agent = _agent_material(baseline)
+    if PI_WORKFLOW_KEY in agent["config"]:
+        raise UnifiedSpecificationError("Declare the Pi workflow through artifact.workflow")
+    if workflow is not None:
+        if agent["name"] != "pi":
+            raise UnifiedSpecificationError("artifact.workflow requires the Pi target")
+        max_turns = agent["config"].get("max_turns")
+        if type(max_turns) is not int or max_turns < 1:
+            raise UnifiedSpecificationError(
+                "artifact.workflow requires a positive target max_turns"
+            )
+        validate_pi_workflow(workflow)
     if not isinstance(search, Mapping) or not isinstance(promotion, Mapping):
         raise UnifiedSpecificationError(
             "Provide both measurement.search and measurement.promotion, or a benchmark"
@@ -332,6 +347,12 @@ def _native_composition(plan):
         }
     else:
         material = {"kind": "configuration", "agent": agent}
+    if workflow is not None:
+        material["agent"] = {
+            **agent,
+            "config": {**agent["config"], PI_WORKFLOW_KEY: workflow},
+        }
+        options.setdefault("mutable_paths", [["config", PI_WORKFLOW_KEY]])
     config = {
         "method": plan.method,
         "artifact": material,
@@ -360,7 +381,7 @@ def _native_composition(plan):
                 if key not in {"root", "reflection", "mutable_paths"}
             }
         )
-        _aflow_policy(options.get("mutable_paths"))
+        _aflow_policy(options.get("mutable_paths"), pi_workflow=workflow is not None)
         if not options.get("root"):
             raise UnifiedSpecificationError("AFlow requires its pinned upstream root")
         if plan.search["max_trials"] < 2 * options.get("validation_rounds", 1):

@@ -8,6 +8,7 @@ import pytest
 
 from alphahebe.experiments.dispatch import prepare_plan
 from alphahebe.experiments.unified import compile_config
+from alphahebe.integrations.diana.pi_workflow import INITIAL_PI_WORKFLOW
 from examples.text_opt_methods.harness_optimization import sky_discover_matrix
 
 TASKS = ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets")
@@ -84,7 +85,9 @@ def test_matrix_cell_resolves_native_method_and_original_verifier(matrix_args, t
         assert optimizer["proposer"]["kind"] == "structured_chat"
     if method == "aflow":
         assert optimizer["root"] == str(matrix_args.aflow_root.resolve())
-        assert optimizer["mutable_paths"] == [["config", "system_prompt"]]
+        assert optimizer["mutable_paths"] == [["config", "pi_workflow"]]
+        assert optimizer["sample"] == 4
+        assert optimizer["validation_rounds"] == 1
 
     agent = artifact["agent"]
     assert agent["name"] == "pi"
@@ -93,6 +96,10 @@ def test_matrix_cell_resolves_native_method_and_original_verifier(matrix_args, t
     assert agent["config"]["model"] == matrix_args.model
     assert agent["config"]["api_base"] == matrix_args.solver_api_base
     assert agent["config"]["max_tokens"] == matrix_args.solver_tokens
+    if method == "aflow":
+        assert agent["config"]["pi_workflow"] == INITIAL_PI_WORKFLOW
+    else:
+        assert "pi_workflow" not in agent["config"]
     if task == "third_autocorr_ineq":
         prompt = agent["config"]["system_prompt"]
         assert "Minimize raw C3" in prompt
@@ -159,6 +166,30 @@ def test_matrix_cli_rejects_unverified_aflow_before_output(
     diagnostic = "has no scripts directory" if unverified_source == "missing" else "pinned official"
     assert diagnostic in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_matrix_cli_freezes_executable_aflow_workflow_for_resume(matrix_cli, monkeypatch, capsys):
+    from alphahebe.text_opt_methods.aflow import upstream
+
+    output, call = matrix_cli
+    monkeypatch.setattr(
+        upstream, "aflow_source_digest", lambda _: sky_discover_matrix.AFLOW_SOURCE_DIGEST
+    )
+    assert call("validate", "aflow") == 0
+    plan_path = output / "circle_packing" / "aflow" / "execution-plan.json"
+    recorded = json.loads(plan_path.read_bytes())
+    config = recorded["configuration"]
+    assert config["artifact"]["agent"]["config"]["pi_workflow"] == INITIAL_PI_WORKFLOW
+
+    # A prompt-only result uses a different mutation surface and cannot be resumed.
+    config["artifact"]["agent"]["config"].pop("pi_workflow")
+    config["optimizer"]["mutable_paths"] = [["config", "system_prompt"]]
+    plan_path.write_text(json.dumps(recorded))
+    monkeypatch.setattr(sky_discover_matrix, "run_plan", lambda *a, **k: pytest.fail("dispatched"))
+    with pytest.raises(SystemExit) as error:
+        call("run", "aflow", "--resume")
+    assert error.value.code == 2
+    assert "Effective plan changed" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", ["validate", "run"])
