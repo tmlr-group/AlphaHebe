@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -233,3 +234,44 @@ def test_replayed_proposal_transport_failure_does_not_publish_public_score(tmp_p
     assert _read(output / "measurement-00" / "public.json")["search_reward"] == 0.25
     assert not (output / "measurement-01" / "public.json").exists()
     assert not (output / "summary.json").exists()
+
+
+@pytest.mark.parametrize("via_symlink", [False, True])
+def test_cli_rejects_output_inside_archive(tmp_path, monkeypatch, capsys, via_symlink):
+    archive = tmp_path / "old"
+    archive.mkdir()
+    parent = archive
+    if via_symlink:
+        parent = tmp_path / "alias"
+        parent.symlink_to(archive, target_is_directory=True)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "ale_matched",
+            str(RECIPE),
+            "--task",
+            "ahc008",
+            "--method",
+            "gepa",
+            "--output",
+            str(parent / "measurement-02"),
+            "--solver-image",
+            "unused",
+            "--solver-api-base",
+            "unused",
+            "--resume-gepa-from",
+            str(archive),
+            "--resume-gepa-baseline-sha256",
+            "unused",
+            "--resume-gepa-proposal-sha256",
+            "unused",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        ale_matched.main()
+
+    assert exc.value.code == 2
+    assert "Recovery output must be outside the original archive" in capsys.readouterr().err
+    assert not list(archive.iterdir())

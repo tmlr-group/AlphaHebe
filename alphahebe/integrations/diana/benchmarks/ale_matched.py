@@ -355,6 +355,11 @@ def main():
         not all(gepa_flags) or args.method != "gepa" or args.resume_baseline_from is not None
     ):
         parser.error("GEPA recovery needs all three --resume-gepa-* flags and no baseline recovery")
+    if any(
+        archive is not None and args.output.resolve().is_relative_to(archive.resolve())
+        for archive in (args.resume_gepa_from, args.resume_baseline_from)
+    ):
+        parser.error("Recovery output must be outside the original archive")
 
     from alphahebe.integrations.diana.native import native_harness
     from alphahebe.integrations.diana.provenance import verify_runtime
