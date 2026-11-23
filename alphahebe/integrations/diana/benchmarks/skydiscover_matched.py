@@ -134,7 +134,7 @@ def _fitness(block, *, combined=False):
     return verdict["feedback"]["metrics"]["combined_score"] if combined else verdict["reward"]
 
 
-def _gepa(start, measurements, reflection, seed, root):
+def _gepa(start, measurements, reflection, seed, root, *, replay_original_feedback=False):
     from alphahebe.search.compute import ComputeBudget
     from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 
@@ -146,21 +146,23 @@ def _gepa(start, measurements, reflection, seed, root):
             if not candidate.strip():
                 return SearchTrialFeedback(candidate_id, digest(candidate), NO_SCORE)
             block = measurements.read(candidate)
+            # An arm that already paid for original-format reflections must replay
+            # the same requests. New experiments use bounded verifier feedback.
+            rounds = (
+                block["traces"]
+                if replay_original_feedback
+                else [
+                    {
+                        "round": trace["round"],
+                        "verdict": trace["verdict"],
+                        "finish_reason": trace["finish_reason"],
+                        "source_excerpt": (trace["source"] or "")[:4096],
+                    }
+                    for trace in block["traces"]
+                ]
+            )
             return SearchTrialFeedback(
-                candidate_id,
-                block["key"],
-                _fitness(block),
-                diagnostics={
-                    "rounds": [
-                        {
-                            "round": trace["round"],
-                            "verdict": trace["verdict"],
-                            "finish_reason": trace["finish_reason"],
-                            "source_excerpt": (trace["source"] or "")[:4096],
-                        }
-                        for trace in block["traces"]
-                    ],
-                },
+                candidate_id, block["key"], _fitness(block), diagnostics={"rounds": rounds}
             )
 
     workflow = GEPAWorkflowOptimizer(
@@ -293,7 +295,14 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
         reflection = OpenAIMessageLLM(**settings["reflection"])
         start = solver["system_prompt"]
         if method == "gepa":
-            details = _gepa(start, measurements, reflection, settings["seed"], output)
+            details = _gepa(
+                start,
+                measurements,
+                reflection,
+                settings["seed"],
+                output,
+                replay_original_feedback=settings.get("gepa_feedback_projection") == "original",
+            )
         elif method == "meta_harness":
             details = _meta(
                 "export default function (_pi: unknown) {}\n",
