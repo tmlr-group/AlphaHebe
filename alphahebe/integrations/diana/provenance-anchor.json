@@ -1,5 +1,5 @@
 {
-  "commit": "1d357b204c065d4c0bba4ff1bfae759afc03f766",
+  "commit": "a17cafdd8ecb62e6ca173336d05aefbfe3d12421",
   "package": "alphadiana",
   "schema": "alphahebe.diana-provenance.v1",
   "source_files": {
@@ -353,7 +353,7 @@
     "harness/_native/deploy/package-lock.json": "2a3a2494ab1ea693f5b353bf9b70de0d6f7ddd043592b62ddea305ec39313eef",
     "harness/_native/deploy/package.json": "9596d30937507a6a2da029a0c80ef0c427870e1470c9b67984691098c5920fb5",
     "harness/_native/deploy/pi_progress.py": "692db1c2fe23f63a540a4dce4a237049d67789ed72c787f87d8da711cd837f4e",
-    "harness/_native/deploy/pi_runtime.mjs": "ad5e23ca979755b8a699047523a9d20ee7c50a3f22c9bf53205314572c161acd",
+    "harness/_native/deploy/pi_runtime.mjs": "a233fa4dbf37993b207a32cc8e900f4f9ef3ad7595be4447e2004fa069a42578",
     "harness/_native/deploy/requirements.in": "8f14f44e4c74d7e696e6b33f6b05f0bc9cdb9d86ed3004a0cb061a72a9d5367d",
     "harness/_native/deploy/requirements.txt": "9fecd3dd75c2be694f6a3fc1324781565f4588e8b9007ca953a0ba5bded399eb",
     "harness/_native/evidence.py": "6d5332d73ff5e1ba7dffb5dbe94431384d553ce775a75cbdd8a8f248cbafaf10",
@@ -1407,7 +1407,7 @@
     "harness/_native/deploy/package-lock.json": "2a3a2494ab1ea693f5b353bf9b70de0d6f7ddd043592b62ddea305ec39313eef",
     "harness/_native/deploy/package.json": "9596d30937507a6a2da029a0c80ef0c427870e1470c9b67984691098c5920fb5",
     "harness/_native/deploy/pi_progress.py": "692db1c2fe23f63a540a4dce4a237049d67789ed72c787f87d8da711cd837f4e",
-    "harness/_native/deploy/pi_runtime.mjs": "ad5e23ca979755b8a699047523a9d20ee7c50a3f22c9bf53205314572c161acd",
+    "harness/_native/deploy/pi_runtime.mjs": "a233fa4dbf37993b207a32cc8e900f4f9ef3ad7595be4447e2004fa069a42578",
     "harness/_native/deploy/requirements.in": "8f14f44e4c74d7e696e6b33f6b05f0bc9cdb9d86ed3004a0cb061a72a9d5367d",
     "harness/_native/deploy/requirements.txt": "9fecd3dd75c2be694f6a3fc1324781565f4588e8b9007ca953a0ba5bded399eb",
     "harness/_native/evidence.py": "6d5332d73ff5e1ba7dffb5dbe94431384d553ce775a75cbdd8a8f248cbafaf10",
