@@ -121,7 +121,11 @@ def run_aflow_search(
     optimizer.graph_utils = graph_utils
     if journal is not None:
         optimizer.data_utils = JournaledAFlowData(optimizer.data_utils, journal)
-    optimizer.evaluation_utils = AFlowTrialUtils(evaluator, bind_lineage=journal is not None)
+    optimizer.evaluation_utils = AFlowTrialUtils(
+        evaluator,
+        bind_lineage=journal is not None,
+        threaded_evaluation=execution_mode == "single_proposal",
+    )
     if execution_mode != "single_proposal":
         optimizer.experience_utils = BoundedExperienceUtils(
             optimizer.experience_utils,
