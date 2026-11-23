@@ -249,6 +249,11 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
             spec.model.api_key_env
         )
         kwargs["scorer_credential_env"] = {"api_key": key_env}
+    elif benchmark.name == "evox_problems" and benchmark.scorer_config.keys() & {
+        "sky_festival",
+        "hotpot_qa",
+    }:
+        kwargs["scorer_credential_env"] = {"api_key": "SKYDISCOVER_SCORER_API_KEY"}
     return kwargs
 
 

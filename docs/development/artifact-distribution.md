@@ -17,7 +17,7 @@ adds the exact Diana wheel named by this manifest. Use the matching offline
 bundle supplied by your operator. The packaged Diana pin and trusted file
 anchor govern evaluator admission independently of transport.
 
-The active `shared-runtime-20261120-hebe-ci` profile pairs Diana 0.2.3 with
+The active `skydiscover-task-adapters-20261123` profile pairs Diana 0.2.3 with
 Core 0.1.4; a Diana-only replacement in the previous bundle is incompatible.
 The active registry tags reserve locations for this combination, not evidence
 of publication.
@@ -55,7 +55,7 @@ combination; it does not publish a GHCR image or grant Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
-Obtain the matching `shared-runtime-20261120-hebe-ci` offline bundle. Its
+Obtain the matching `skydiscover-task-adapters-20261123` offline bundle. Its
 `manifest.json` must match `artifacts/ci-combination.json`, and
 `package_combination.py` must match the validator hash in `artifacts/ci-registry.json`.
 For the core profile, the `wheels/` directory only needs the Core and CLI wheels
@@ -112,7 +112,7 @@ Set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to an approved bundle to run the offline
 consumer tests with actual selected wheels:
 
 ```sh
-ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/shared-runtime-20261120-hebe-ci \
+ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/skydiscover-task-adapters-20261123 \
   python -m pytest tests/contracts/test_ci_dependencies.py -q -rs
 ```
 
