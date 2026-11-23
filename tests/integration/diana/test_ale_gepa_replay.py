@@ -5,11 +5,14 @@ import json
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.benchmarks import ale_matched, ale_rounds
+from alphahebe.integrations import openai
+from alphahebe.integrations.diana import native, provenance
+from alphahebe.integrations.diana.benchmarks import ale_gepa_recovery, ale_matched, ale_rounds
 from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import GepaRecovery
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.gepa.provenance import backend_identity
@@ -234,6 +237,91 @@ def test_replayed_proposal_transport_failure_does_not_publish_public_score(tmp_p
     assert _read(output / "measurement-00" / "public.json")["search_reward"] == 0.25
     assert not (output / "measurement-01" / "public.json").exists()
     assert not (output / "summary.json").exists()
+
+
+def test_cli_restores_only_first_candidates_solver_rounds(tmp_path, monkeypatch, gepa_settings):
+    pytest.importorskip("alphadiana")
+    from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
+
+    recipe = _read(RECIPE)
+    baseline = recipe["solver"]["system_prompt"]
+    prior_candidate = PROMPTS[1]
+    later_candidate = PROMPTS[2]
+    prefix = {"task_id": "ale_bench_ahc008", "rounds": [{"round": n} for n in range(1, 5)]}
+    old = tmp_path / "old"
+    checkpoint = tmp_path / "checkpoint"
+    output = tmp_path / "fresh"
+    pub = _public_receipt(baseline, 0.25)
+    recovery = GepaRecovery(pub, _private_audit(pub), prior_candidate, {}, candidate_prefix=prefix)
+    effects = []
+    model = _Reflection((later_candidate,))
+    model.run_identity = {}
+    checkpoint_task = object()
+
+    def load_recovery(path, **kwargs):
+        assert path == old
+        assert kwargs["candidate_checkpoint"] == checkpoint
+        assert kwargs["candidate_receipt_sha256"] == "f" * 64
+        assert kwargs["task"] is checkpoint_task
+        return recovery
+
+    def live_measure(_recipe, task, _solver, prompt, extension, root, *, resume_prefix):
+        assert task == "ahc008" and extension is None
+        effects.append((root.name, prompt, resume_prefix))
+        if prompt == prior_candidate:
+            return _public_receipt(prompt, 0.55)
+        return _public_receipt(prompt, 0.75)
+
+    monkeypatch.setenv("ALE_SOLVER_API_KEY", "solver-fixture-token")
+    monkeypatch.setenv("OPENAI_API_KEY", "reflection-fixture-token")
+    monkeypatch.setattr(provenance, "verify_runtime", lambda: {})
+    monkeypatch.setattr(
+        native, "native_harness", lambda: SimpleNamespace(validate_config=lambda *_a, **_k: None)
+    )
+    monkeypatch.setattr(openai, "OpenAIMessageLLM", lambda **_kw: model)
+    monkeypatch.setattr(ALEBenchBenchmark, "load_tasks", lambda *_a, **_kw: (checkpoint_task,))
+    monkeypatch.setattr(ale_gepa_recovery, "load_gepa_recovery", load_recovery)
+    monkeypatch.setattr(ale_matched, "_measure", live_measure)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "ale_matched",
+            str(RECIPE),
+            "--task",
+            "ahc008",
+            "--method",
+            "gepa",
+            "--output",
+            str(output),
+            "--solver-image",
+            "mock",
+            "--solver-api-base",
+            "http://10.0.2.2:8000/v1",
+            "--reflection-base-url",
+            "http://127.0.0.1:8000/v1",
+            "--resume-gepa-from",
+            str(old),
+            "--resume-gepa-baseline-sha256",
+            "a" * 64,
+            "--resume-gepa-proposal-sha256",
+            "b" * 64,
+            "--resume-gepa-candidate-from",
+            str(checkpoint),
+            "--resume-gepa-candidate-receipt-sha256",
+            "f" * 64,
+        ],
+    )
+
+    ale_matched.main()
+
+    assert effects == [
+        ("measurement-01", prior_candidate, prefix),
+        ("measurement-02", later_candidate, None),
+    ]
+    assert len(model.requests) == 1
+    report = _read(output / "summary.json")
+    assert (report["reused_solver_rounds"], report["new_solver_rounds"]) == (9, 6)
 
 
 @pytest.mark.parametrize("via_symlink", [False, True])

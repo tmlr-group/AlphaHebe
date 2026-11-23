@@ -1,7 +1,9 @@
 """Read-only recovery of matched GEPA evidence, without a model or judge."""
 
+import fcntl
 import hashlib
 import json
+import shutil
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -225,7 +227,7 @@ def archive(tmp_path):
     )
 
 
-def resume(archive, *, baseline_sha256=None, proposal_sha256=None):
+def resume(archive, *, baseline_sha256=None, proposal_sha256=None, **kwargs):
     return load_gepa_recovery(
         archive.previous,
         identity=archive.identity,
@@ -234,6 +236,7 @@ def resume(archive, *, baseline_sha256=None, proposal_sha256=None):
         baseline_sha256=baseline_sha256
         or hashlib.sha256(archive.baseline["record"].read_bytes()).hexdigest(),
         proposal_sha256=proposal_sha256 or sha(archive.prompt),
+        **kwargs,
     )
 
 
@@ -249,6 +252,7 @@ def test_recovers_public_baseline_and_exact_proposal_without_private_feedback(ar
     assert recovery.private_audit["aggregate"]["absolute_score"] == 99.0
     assert recovery.origin["reused_rounds"] == 5
     assert recovery.origin["proposal_ordinal"] == 1
+    assert recovery.candidate_prefix is None
     visible = json.dumps([recovery.public, recovery.origin])
     assert not any(label in visible for label in ("PRIVATE", "NATIVE_TRACE", "99.0"))
     assert "PRIVATE_CASE" not in json.dumps(recovery.private_audit)
@@ -327,3 +331,197 @@ def test_recovery_requires_supplied_authoritative_hashes(archive):
         resume(archive, baseline_sha256="0" * 64)
     with pytest.raises(ValueError, match="canonical prompt"):
         resume(archive, proposal_sha256="1" * 64)
+
+
+@pytest.fixture
+def checkpoint(archive, tmp_path):
+    recovery = resume(archive)
+    checkpoint_root = tmp_path / "checkpoint"
+    previous = checkpoint_root / "run"
+    checkpoint_identity = deepcopy(archive.identity)
+    checkpoint_identity["solver"]["api_base"] = "http://10.0.2.2:20002/v1"
+    checkpoint_identity["gepa_recovery"] = recovery.origin
+    optimizer = deepcopy(archive.optimizer)
+    optimizer["reflection"]["endpoint_digest"] = sha("http://127.0.0.1:20002/v1")
+    manifest = checkpoint_identity | {"method": "gepa", "optimizer": optimizer}
+    write(previous / "manifest.json", manifest)
+    for idx in (0, 1):
+        base = previous / f"measurement-{idx:02d}"
+        prompt = archive.prompt if idx else checkpoint_identity["solver"]["system_prompt"]
+        version = {"system_prompt": prompt, "extension": None}
+        key = digest({"measurement": checkpoint_identity, "version": version})
+        write(base / "harness.json", version | {"measurement_id": key})
+        if idx == 0:
+            write(
+                base / "public.json", recovery.public | {"measurement_id": key, "path": base.name}
+            )
+            write(base / "private-audit.json", recovery.private_audit)
+    candidate = previous / "measurement-01"
+    shutil.copytree(archive.candidate["path"] / "diana", candidate / "diana")
+    run = candidate / "diana" / archive.candidate["run"].name
+    record = run.with_suffix(".jsonl")
+    run_manifest = json.loads((run / "run_manifest.json").read_text())
+    run_manifest["agent_identity"]["settings"]["api_base"] = checkpoint_identity["solver"][
+        "api_base"
+    ]
+    write(run / "run_manifest.json", run_manifest)
+    row = json.loads(record.read_text())
+    row["attempt_id"] = "2" * 32
+    rounds = []
+    paths = []
+    for idx in range(1, 5):
+        source = f"// public round {idx}\nint main() {{}}"
+        path = (
+            run / "artifacts" / archive.task.task_id / "workspace" / f"round-{idx}" / "solution.cpp"
+        )
+        path.parent.mkdir(parents=True)
+        path.write_text(source)
+        paths.append(path)
+        verdict = "RUNTIME_ERROR" if idx == 2 else "ACCEPTED"
+        rounds.append(
+            {
+                "round": idx,
+                "finish_reason": "length" if idx == 2 else "stop",
+                "token_usage": {"prompt_tokens": 5, "PRIVATE_COST": "PRIVATE"},
+                "wall_time_sec": 6.0,
+                "source_sha256": sha(source),
+                "native": {"trace": "PRIVATE_TRACE"},
+                "public": {
+                    "evaluation_mode": "public",
+                    "source_sha256": sha(source),
+                    "submission_source": "workspace",
+                    "submission_path": "solution.cpp",
+                    "allow_score_non_ac": False,
+                    "score_type": "maximize",
+                    "public_seed_count": 50,
+                    "reported_case_count": 50,
+                    "absolute_score": idx * 20,
+                    "judge_result": verdict,
+                    "case_results": [
+                        {
+                            "verdict": verdict,
+                            "absolute_score": 2,
+                            "message": "ok",
+                            "extra": "PRIVATE_CASE",
+                        }
+                    ]
+                    * 50,
+                },
+            }
+        )
+    row["metadata"]["ale_feedback"] = {"rounds": rounds}
+    write(record, row)
+    log = checkpoint_root / archive.log.relative_to(tmp_path)
+    log.parent.mkdir(parents=True)
+    shutil.copyfile(archive.log, log)
+    return SimpleNamespace(
+        previous=previous,
+        manifest=manifest,
+        log=log,
+        candidate=candidate,
+        record=record,
+        row=row,
+        sources=paths,
+        run=run,
+    )
+
+
+def resume_checkpoint(archive, checkpoint, *, receipt=None):
+    return resume(
+        archive,
+        candidate_checkpoint=checkpoint.previous,
+        candidate_receipt_sha256=receipt
+        or hashlib.sha256(checkpoint.record.read_bytes()).hexdigest(),
+    )
+
+
+def test_reuses_four_candidate_rounds_with_only_the_fifth_pending(archive, checkpoint):
+    stable = [archive.baseline["record"], checkpoint.record, *checkpoint.sources]
+    before = [path.read_bytes() for path in stable]
+    result = resume_checkpoint(archive, checkpoint)
+    assert [path.read_bytes() for path in stable] == before
+    assert result.proposal == archive.prompt
+    assert result.public == resume(archive).public
+    assert result.private_audit == resume(archive).private_audit
+    assert result.candidate_prefix["task_id"] == archive.task.task_id
+    assert result.candidate_prefix["sources"]["4"] == checkpoint.sources[-1].read_text()
+    rounds = result.candidate_prefix["rounds"]
+    assert [entry["round"] for entry in rounds] == [1, 2, 3, 4]
+    assert [entry["public"]["judge_result"] for entry in rounds] == [
+        "ACCEPTED",
+        "RUNTIME_ERROR",
+        "ACCEPTED",
+        "ACCEPTED",
+    ]
+    assert rounds[0]["token_usage"] == {"prompt_tokens": 5}
+    assert "PRIVATE" not in json.dumps([result.public, result.candidate_prefix, result.origin])
+    origin = result.origin["candidate_checkpoint"]
+    assert origin == {
+        "previous_output": str(checkpoint.previous),
+        "receipt_sha256": hashlib.sha256(checkpoint.record.read_bytes()).hexdigest(),
+        "diana_run_id": checkpoint.run.name,
+        "attempt_id": "2" * 32,
+        "measurement_id": json.loads((checkpoint.candidate / "harness.json").read_text())[
+            "measurement_id"
+        ],
+        "proposal_log_sha256": sha(checkpoint.log.read_text()),
+        "reused_rounds": 4,
+        "starts_at_round": 5,
+    }
+
+
+@pytest.mark.parametrize(
+    "change,match",
+    [
+        ("origin", "does not descend"),
+        ("recipe", "changed the task, recipe"),
+        ("optimizer", "changed the task, recipe"),
+        ("baseline_private", "changed the original GEPA baseline"),
+        ("round_number", "contiguous"),
+        ("missing_round", "only the final round pending"),
+        ("judge_final", "must not have"),
+        ("second_proposal", "archived first GEPA proposal"),
+        ("source", "source does not match"),
+        ("private_round", "Invalid public ALE judge"),
+        ("receipt", "Original Diana receipt"),
+    ],
+)
+def test_candidate_checkpoint_rejects_unbound_evidence(archive, checkpoint, change, match):
+    if change == "origin":
+        checkpoint.manifest["gepa_recovery"]["proposal_ordinal"] = 2
+    elif change == "recipe":
+        checkpoint.manifest["recipe_sha256"] = "different"
+    elif change == "optimizer":
+        checkpoint.manifest["optimizer"]["reflection"]["temperature"] = 0.0
+    elif change == "baseline_private":
+        write(checkpoint.previous / "measurement-00/private-audit.json", {"status": "different"})
+    elif change == "judge_final":
+        write(checkpoint.candidate / "private-audit.json", {"status": "completed"})
+    elif change == "second_proposal":
+        with checkpoint.log.open("a") as handle:
+            handle.write("Iteration 2: Selected program 0 score: 100.0\n")
+    elif change == "source":
+        checkpoint.sources[-1].write_text("different source")
+    elif change in {"round_number", "private_round", "missing_round"}:
+        rounds = checkpoint.row["metadata"]["ale_feedback"]["rounds"]
+        if change == "round_number":
+            rounds[-1]["round"] = 5
+        elif change == "private_round":
+            rounds[-1]["public"]["evaluation_mode"] = "private"
+        else:
+            rounds.pop()
+        write(checkpoint.record, checkpoint.row)
+    write(checkpoint.previous / "manifest.json", checkpoint.manifest)
+    with pytest.raises(ValueError, match=match):
+        resume_checkpoint(archive, checkpoint, receipt="0" * 64 if change == "receipt" else None)
+
+
+def test_candidate_checkpoint_needs_both_arguments_and_an_inactive_lease(archive, checkpoint):
+    with pytest.raises(ValueError, match="both required"):
+        resume(archive, candidate_checkpoint=checkpoint.previous)
+    with pytest.raises(ValueError, match="both required"):
+        resume(archive, candidate_receipt_sha256="0" * 64)
+    with (checkpoint.run.parent / ".run-leases" / f"{checkpoint.run.name}.lock").open("rb") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(RuntimeError, match="still active"):
+            resume_checkpoint(archive, checkpoint)
