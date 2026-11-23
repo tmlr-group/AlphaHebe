@@ -28,6 +28,12 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
+from alphahebe.integrations.diana.pi_workflow import (
+    PI_WORKFLOW_KEY,
+    PiWorkflowArtifactAdapter,
+    PiWorkflowDianaExecutor,
+    split_pi_workflow_agent,
+)
 from alphahebe.integrations.diana.runtime_presets import load_optimizer_config
 from alphahebe.integrations.diana.search_feedback import (
     FEEDBACK_PROJECTION_VERSION,
@@ -236,6 +242,12 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         raise ValueError("Unknown optimizer options")
     if config["optimizer"].get("feedback", "traces") not in ("traces", "score_only"):
         raise ValueError("GEPA feedback must be traces or score_only")
+    agent = config["artifact"].get("agent", {})
+    pi_workflow = PI_WORKFLOW_KEY in agent.get("config", {})
+    if pi_workflow:
+        if config["method"] != "aflow":
+            raise ValueError("Pi workflow artifacts require AFlow on a Pi target")
+        split_pi_workflow_agent(agent)
     if config["method"] == "aflow":
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")
@@ -252,7 +264,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
         if resume and config["optimizer"].get("execution_mode") == "steps":
             raise ValueError("AFlow component steps resume is unsupported before dispatch")
-        _aflow_policy(config["optimizer"].get("mutable_paths"))
+        _aflow_policy(config["optimizer"].get("mutable_paths"), pi_workflow=pi_workflow)
     diagnosis = None
     if "diagnosis" in config["optimizer"]:
         from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
@@ -409,16 +421,22 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}:
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("Configuration search requires a configuration artifact")
+        agent = artifact["agent"]
+        pi_workflow = PI_WORKFLOW_KEY in agent["config"]
         policy = (
-            _aflow_policy(options.get("mutable_paths"))
+            _aflow_policy(options.get("mutable_paths"), pi_workflow=pi_workflow)
             if config["method"] == "aflow"
             else StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
         )
-        adapter = ConfigurationArtifactAdapter(
-            repository, run_id, policy=policy, method_id=config["method"]
-        )
+        adapter_type = PiWorkflowArtifactAdapter if pi_workflow else ConfigurationArtifactAdapter
+        adapter = adapter_type(repository, run_id, policy=policy, method_id=config["method"])
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
-            executors.append(DianaExecutor(private / authority, envelope))
+            executor = (
+                PiWorkflowDianaExecutor(private / authority, envelope, agent=agent)
+                if pi_workflow
+                else DianaExecutor(private / authority, envelope)
+            )
+            executors.append(executor)
         if reflection is None:
             from alphahebe.integrations.openai import OpenAIMessageLLM
 
@@ -762,8 +780,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     return summary
 
 
-def _aflow_policy(paths):
+def _aflow_policy(paths, *, pi_workflow=False):
     """Authorize target configuration fields, never model or evaluator authority."""
+    if pi_workflow and paths != [["config", PI_WORKFLOW_KEY]]:
+        raise ValueError("AFlow Pi workflow search must select config.pi_workflow alone")
+    allowed = {PI_WORKFLOW_KEY} if pi_workflow else {"system_prompt", "max_tokens", "reasoning"}
     if not isinstance(paths, list) or not paths:
         raise ValueError("AFlow mutable_paths must be a non-empty list of path lists")
     selectors = []
@@ -772,7 +793,7 @@ def _aflow_policy(paths):
             not isinstance(path, list)
             or len(path) != 2
             or path[0] != "config"
-            or path[1] not in {"system_prompt", "max_tokens", "reasoning"}
+            or path[1] not in allowed
         ):
             raise ValueError("AFlow mutable_paths must select supported Diana harness fields")
         selectors.append(ConfigSelector(tuple(path)))
