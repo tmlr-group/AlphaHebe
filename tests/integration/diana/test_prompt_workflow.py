@@ -1,5 +1,7 @@
-"""Prompt graph receives real target output with controller-owned scoring."""
+"""Prompt methods receive real target output with controller-owned scoring."""
 
+import json
+from importlib import import_module
 from types import SimpleNamespace
 
 import pytest
@@ -30,9 +32,9 @@ class Feedback:
         return {"traces": [{"predicted": "actual native answer"}]}
 
 
-def optimizer(**kwargs):
+def optimizer(method="textgrad", **kwargs):
     return DianaPromptOptimizer(
-        method="textgrad",
+        method=method,
         read_prompt=lambda x: x,
         replace_prompt=lambda _, text: text,
         candidate_digest=lambda _: "digest",
@@ -92,6 +94,57 @@ def test_exhausted_budget_cannot_dispatch_baseline():
     assert trials.trials_used == 0
 
 
+@pytest.mark.parametrize(
+    ("method", "benchmark", "scorer", "bounded"),
+    [
+        ("skillopt", "evox_problems", "evox_problems", True),
+        ("textgrad", "evox_problems", "evox_problems", False),
+        ("skillopt", "ale_bench", "ale_bench", False),
+        ("skillopt", "evox_problems", "other", False),
+    ],
+)
+def test_skillopt_bounded_reward_is_scoped_to_evox(monkeypatch, method, benchmark, scorer, bounded):
+    pytest.importorskip(method)
+    backend = import_module(f"alphahebe.text_opt_methods.{method}.optimizer")
+    measured = [(-1e9, False), (-0.25, True), (0.0, True), (0.93, True), (1.18, True), (2.65, True)]
+    measurements = iter([measured[2], *measured])
+    rewards = []
+
+    class ScientificTrials(Trials):
+        def run(self, candidate, *, candidate_id, **kwargs):
+            evidence = super().run(candidate, candidate_id=candidate_id, **kwargs)
+            evidence.score, evidence.correct = next(measurements)
+            return evidence
+
+    class ScientificFeedback(Feedback):
+        def _result(self, evidence):
+            row = super()._result(evidence)["records"][0]
+            row.update(benchmark_name=benchmark, scorer_name=scorer, correct=evidence.correct)
+            return {"records": [row]}
+
+        def __call__(self, evidence):
+            return {"raw_score": evidence.score}
+
+    def optimize_text(**kwargs):
+        example = kwargs["trainset"][0]
+        for index, (raw_score, _) in enumerate(measured):
+            sample = kwargs["task_llm"].sample(f"scientific prompt {index}", example["problem"])
+            reward, feedback = kwargs["score_fn"](example, sample.completion)
+            assert json.loads(feedback)["raw_score"] == raw_score
+            rewards.append(reward)
+        return "changed prompt", {}
+
+    monkeypatch.setattr(backend, "optimize_text", optimize_text)
+    optimizer(method=method, feedback=ScientificFeedback()).optimize(
+        "baseline", budget=TrialBudget(7), run_trial=ScientificTrials()
+    )
+    if bounded:
+        assert rewards[0] == 0
+        assert 0 < rewards[1] < rewards[2] < rewards[3] < rewards[4] < rewards[5] < 1
+    else:
+        assert rewards == [score for score, _ in measured]
+
+
 def test_real_textgrad_graph_uses_diana_completion_and_private_gate(tmp_path, model_endpoint):
     pytest.importorskip("textgrad")
     from alphahebe.integrations.diana.optimize import run
@@ -119,8 +172,6 @@ def test_real_textgrad_graph_uses_diana_completion_and_private_gate(tmp_path, mo
     result = run(config, tmp_path / "run", reflection=reflection)
     assert result["promoted"]
     assert len(requests) >= 5
-    import json
-
     seen = json.dumps(reflection.calls)
     assert "Add 1 and 4" in seen
     assert "Add 2 and 3" not in seen
