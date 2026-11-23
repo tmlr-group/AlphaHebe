@@ -1,5 +1,6 @@
 """The SkyDiscover matrix binds every optimizer to the same task evaluator."""
 
+import json
 import subprocess
 from argparse import Namespace
 
@@ -7,7 +8,7 @@ import pytest
 
 from alphahebe.experiments.dispatch import prepare_plan
 from alphahebe.experiments.unified import compile_config
-from examples.text_opt_methods.harness_optimization.sky_discover_matrix import configuration
+from examples.text_opt_methods.harness_optimization import sky_discover_matrix
 
 TASKS = ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets")
 METHODS = {
@@ -64,7 +65,7 @@ def matrix_args(tmp_path_factory):
 @pytest.mark.parametrize("task", TASKS)
 @pytest.mark.parametrize("method", METHODS)
 def test_matrix_cell_resolves_native_method_and_original_verifier(matrix_args, task, method):
-    raw = configuration(matrix_args, task, method)
+    raw = sky_discover_matrix.configuration(matrix_args, task, method)
     route, execution = prepare_plan(compile_config(raw))
 
     assert route == "native"
@@ -112,3 +113,98 @@ def test_matrix_cell_resolves_native_method_and_original_verifier(matrix_args, t
         }
         assert envelope["imports"] == ("alphadiana.benchmarks.evox_problems",)
         assert envelope["credential_env"] == {"api_key": "SKYDISCOVER_SOLVER_API_KEY"}
+
+
+@pytest.fixture
+def matrix_cli(matrix_args, monkeypatch, tmp_path):
+    from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark
+
+    monkeypatch.setattr(sky_discover_matrix, "verify_runtime", lambda: None)
+    monkeypatch.setattr(EvoXProblemsBenchmark, "load_tasks", lambda self, config: [])
+    output = tmp_path / "results"
+
+    def call(command, method, *options):
+        argv = [
+            command,
+            "--task",
+            "circle_packing",
+            "--method",
+            method,
+            "--output",
+            str(output),
+        ]
+        for key, value in vars(matrix_args).items():
+            argv.extend(("--" + key.replace("_", "-"), str(value)))
+        argv.extend(options)
+        return sky_discover_matrix.main(argv)
+
+    return output, call
+
+
+@pytest.mark.parametrize("unverified_source", ["missing", "changed"])
+def test_matrix_cli_rejects_unverified_aflow_before_output(
+    matrix_cli, tmp_path, capsys, unverified_source
+):
+    output, call = matrix_cli
+    aflow_root = tmp_path / "unverified-aflow"
+    if unverified_source == "changed":
+        scripts = aflow_root / "scripts"
+        scripts.mkdir(parents=True)
+        (scripts / "optimizer.py").write_text("# Different upstream source\n")
+
+    with pytest.raises(SystemExit) as error:
+        call("validate", "aflow", "--aflow-root", str(aflow_root))
+
+    assert error.value.code == 2
+    diagnostic = "has no scripts directory" if unverified_source == "missing" else "pinned official"
+    assert diagnostic in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("command", ["validate", "run"])
+def test_matrix_cli_preserves_existing_cell_without_resume(matrix_cli, monkeypatch, command):
+    output, call = matrix_cli
+    cell = output / "circle_packing" / "meta_harness"
+    cell.mkdir(parents=True)
+    recorded = cell / "execution-plan.json"
+    recorded.write_text("existing plan\n")
+    monkeypatch.setattr(sky_discover_matrix, "run_plan", lambda *a, **k: pytest.fail("dispatched"))
+
+    with pytest.raises(SystemExit) as error:
+        call(command, "meta_harness")
+
+    assert error.value.code == 2
+    assert list(cell.iterdir()) == [recorded]
+    assert recorded.read_text() == "existing plan\n"
+
+
+@pytest.mark.parametrize("changed_revision", [False, True])
+def test_matrix_cli_checks_effective_plan_before_resume(
+    matrix_cli, monkeypatch, capsys, changed_revision
+):
+    output, call = matrix_cli
+    assert call("validate", "meta_harness") == 0
+    cell = output / "circle_packing" / "meta_harness"
+    recorded = cell / "execution-plan.json"
+    if changed_revision:
+        earlier = json.loads(recorded.read_bytes())
+        earlier["configuration"]["artifact"]["revision"] = "0" * 40
+        recorded.write_text(json.dumps(earlier))
+    plan_bytes = recorded.read_bytes()
+    runs = []
+
+    def capture_run(plan, path, *, resume):
+        runs.append((path, resume))
+
+    monkeypatch.setattr(sky_discover_matrix, "run_plan", capture_run)
+
+    if changed_revision:
+        with pytest.raises(SystemExit) as error:
+            call("run", "meta_harness", "--resume")
+        assert error.value.code == 2
+        assert "Effective plan changed" in capsys.readouterr().err
+        assert runs == []
+    else:
+        assert call("run", "meta_harness", "--resume") == 0
+        assert runs == [(cell, True)]
+    assert recorded.read_bytes() == plan_bytes
