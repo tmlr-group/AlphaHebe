@@ -146,11 +146,11 @@ def _gepa(start, measurements, reflection, seed, root, *, replay_original_feedba
             if not candidate.strip():
                 return SearchTrialFeedback(candidate_id, digest(candidate), NO_SCORE)
             block = measurements.read(candidate)
-            # An arm that already paid for original-format reflections must replay
-            # the same requests. New experiments use bounded verifier feedback.
+            # Preserve an already paid original-format baseline reflection.
+            # Other measurements use bounded verifier feedback.
             rounds = (
                 block["traces"]
-                if replay_original_feedback
+                if replay_original_feedback and candidate == start
                 else [
                     {
                         "round": trace["round"],
