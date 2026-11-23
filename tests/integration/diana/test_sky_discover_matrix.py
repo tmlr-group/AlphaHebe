@@ -8,6 +8,7 @@ import pytest
 
 from alphahebe.experiments.dispatch import prepare_plan
 from alphahebe.experiments.unified import compile_config
+from alphahebe.integrations.diana.optimize import run
 from alphahebe.integrations.diana.pi_workflow import INITIAL_PI_WORKFLOW
 from examples.text_opt_methods.harness_optimization import sky_discover_matrix
 
@@ -120,6 +121,32 @@ def test_matrix_cell_resolves_native_method_and_original_verifier(matrix_args, t
         }
         assert envelope["imports"] == ("alphadiana.benchmarks.evox_problems",)
         assert envelope["credential_env"] == {"api_key": "SKYDISCOVER_SOLVER_API_KEY"}
+
+
+@pytest.mark.parametrize(
+    ("field", "diagnostic"),
+    [("max_turns", "positive inherited max_turns"), ("candidate_root", "owns candidate paths")],
+)
+def test_matrix_workflow_rejects_invalid_solver_binding_before_output(
+    matrix_args, tmp_path, field, diagnostic
+):
+    def invalidate(config):
+        if field == "max_turns":
+            config.pop(field)
+        else:
+            config[field] = str(tmp_path)
+
+    raw = sky_discover_matrix.configuration(matrix_args, "circle_packing", "aflow")
+    _, execution = prepare_plan(compile_config(raw))
+    invalidate(raw["target"]["config"])
+    with pytest.raises(ValueError, match=diagnostic):
+        prepare_plan(compile_config(raw))
+
+    invalidate(execution["artifact"]["agent"]["config"])
+    output = tmp_path / "invalid"
+    with pytest.raises(ValueError, match=diagnostic):
+        run(execution, output)
+    assert not output.exists()
 
 
 @pytest.fixture

@@ -32,7 +32,7 @@ from alphahebe.integrations.diana.pi_workflow import (
     PI_WORKFLOW_KEY,
     PiWorkflowArtifactAdapter,
     PiWorkflowDianaExecutor,
-    validate_pi_workflow,
+    split_pi_workflow_agent,
 )
 from alphahebe.integrations.diana.runtime_presets import load_optimizer_config
 from alphahebe.integrations.diana.search_feedback import (
@@ -245,9 +245,9 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     agent = config["artifact"].get("agent", {})
     pi_workflow = PI_WORKFLOW_KEY in agent.get("config", {})
     if pi_workflow:
-        if config["method"] != "aflow" or agent.get("name") != "pi":
+        if config["method"] != "aflow":
             raise ValueError("Pi workflow artifacts require AFlow on a Pi target")
-        validate_pi_workflow(agent["config"][PI_WORKFLOW_KEY])
+        split_pi_workflow_agent(agent)
     if config["method"] == "aflow":
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")

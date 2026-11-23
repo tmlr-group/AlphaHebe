@@ -146,7 +146,8 @@ def _extension_source(workflow: dict, max_turns: int) -> str:
     )
 
 
-def _execution_parts(agent: dict) -> tuple[dict, dict]:
+def split_pi_workflow_agent(agent: dict) -> tuple[dict, dict]:
+    """Extract the validated workflow and the fixed Diana solver material."""
     material = PiWorkflowCodec().load(agent)
     config = material["config"]
     if _PRIVATE_BINDINGS.intersection(config):
@@ -161,7 +162,7 @@ class PiWorkflowDianaExecutor(DianaExecutor):
     """Mount only the trusted extension generated from a checked workflow."""
 
     def __init__(self, output_root: str | Path, envelope: EvaluationEnvelope, *, agent: dict):
-        fixed, _ = _execution_parts(agent)
+        fixed, _ = split_pi_workflow_agent(agent)
         native_harness().validate_config(fixed["config"], harness="pi")
         self._fixed_material = canonical_bytes(fixed)
         super().__init__(output_root, envelope)
@@ -178,7 +179,7 @@ class PiWorkflowDianaExecutor(DianaExecutor):
         self, payload: ArtifactPayload, *, candidate_id: str, timeout_s: float | None = None
     ) -> ExecutionEvidence:
         deadline = Deadline(timeout_s)
-        material, workflow = _execution_parts(DianaAgentConfigCodec().load(payload))
+        material, workflow = split_pi_workflow_agent(DianaAgentConfigCodec().load(payload))
         if canonical_bytes(material) != self._fixed_material:
             raise PermissionError("Pi workflow candidate changed its immutable solver binding")
         with tempfile.TemporaryDirectory(prefix="alphahebe-pi-workflow-") as directory:
