@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
@@ -18,6 +19,9 @@ from alphahebe.integrations.source_search import validate_prompt_text
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
 from alphahebe.search.trials import TrialBudget
+
+if TYPE_CHECKING:
+    from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import GepaRecovery
 
 TASKS = frozenset(f"ahc{number:03d}" for number in (8, 11, 15, 16, 24, 25, 26, 27, 39, 46))
 OUTER_ROUNDS = 2
@@ -30,8 +34,9 @@ UNSCORED_FITNESS = -1e30  # GEPA requires a finite fitness; never an official sc
 class _Measurements:
     """An arm owns one task and immutable bindings. Repeated reads cost no solves."""
 
-    def __init__(self, output, identity, measure):
+    def __init__(self, output, identity, measure, recovery=None):
         self.output, self.identity, self.measure = output, identity, measure
+        self.recovery = recovery
         self.receipts = {}
         self.requests = 0
 
@@ -40,12 +45,23 @@ class _Measurements:
         key = digest({"measurement": self.identity, "version": version})
         self.requests += 1
         if key not in self.receipts:
-            if len(self.receipts) >= 1 + OUTER_ROUNDS:
+            index = len(self.receipts)
+            if index >= 1 + OUTER_ROUNDS:
                 raise RuntimeError("Matched ALE budget permits only baseline and two candidates")
-            root = self.output / f"measurement-{len(self.receipts):02d}"
+            if (
+                self.recovery is not None
+                and index == 1
+                and (prompt != self.recovery.proposal or extension is not None)
+            ):
+                raise RuntimeError("GEPA must evaluate the recorded first proposal before new work")
+            root = self.output / f"measurement-{index:02d}"
             root.mkdir(mode=0o700)
             write_json(root / "harness.json", version | {"measurement_id": key})
-            public = self.measure(prompt, extension, root)
+            if self.recovery is not None and index == 0:
+                public = self.recovery.public
+                write_json(root / "private-audit.json", self.recovery.private_audit)
+            else:
+                public = self.measure(prompt, extension, root)
             self.receipts[key] = public | {"measurement_id": key, "path": root.name}
             write_json(root / "public.json", self.receipts[key])
         return self.receipts[key]
@@ -105,7 +121,7 @@ def _meta_search(prompt, measurements, proposer, objective):
     return dict(result.search_record)
 
 
-def _gepa_search(prompt, measurements, reflection, settings):
+def _gepa_search(prompt, measurements, reflection, settings, *, replay_first_proposal=None):
     from alphahebe.text_opt_methods.gepa.engine import optimize_text
 
     class Sampler:
@@ -137,27 +153,53 @@ def _gepa_search(prompt, measurements, reflection, settings):
         steps=OUTER_ROUNDS,
         batch_size=1,
         optimizer_config=settings["engine"],
+        replay_first_proposal=replay_first_proposal,
     )
     return metadata
 
 
-def run_search(*, output, identity, method, prompt, settings, model, measure, optimizer=None):
+def run_search(
+    *,
+    output,
+    identity,
+    method,
+    prompt,
+    settings,
+    model,
+    measure,
+    optimizer=None,
+    recovery: GepaRecovery | None = None,
+):
     """Run one arm in a new directory; measure returns only public receipt data."""
     if method not in {"gepa", "meta_harness"}:
         raise ValueError("Expected gepa or meta_harness")
+    if recovery is not None:
+        if method != "gepa" or settings["engine"].get("reflection_strategy") != "json_prompt":
+            raise ValueError("Matched proposal recovery requires GEPA JSON reflection")
+        identity = identity | {"gepa_recovery": recovery.origin}
     output = Path(output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     write_json(output / "manifest.json", identity | {"method": method, "optimizer": optimizer})
-    measurements = _Measurements(output, identity, measure)
+    measurements = _Measurements(output, identity, measure, recovery)
     baseline = measurements.read(prompt)
     if method == "gepa":
-        details = _gepa_search(prompt, measurements, model, settings)
+        details = _gepa_search(
+            prompt,
+            measurements,
+            model,
+            settings,
+            replay_first_proposal=recovery.proposal if recovery is not None else None,
+        )
     else:
         details = _meta_search(prompt, measurements, model, settings["objective"])
     eligible = [row for row in measurements.receipts.values() if row["search_reward"] is not None]
     winner = max(eligible, key=lambda row: row["search_reward"], default=None)
     completed_rounds = sum(len(row["rounds"]) for row in measurements.receipts.values())
-    reused_rounds = identity.get("baseline_recovery", {}).get("reused_rounds", 0)
+    reused_rounds = (
+        len(baseline["rounds"])
+        if recovery is not None
+        else identity.get("baseline_recovery", {}).get("reused_rounds", 0)
+    )
     result = {
         "task": identity["task"],
         "method": method,
@@ -172,6 +214,8 @@ def run_search(*, output, identity, method, prompt, settings, model, measure, op
         "public_selected": winner["measurement_id"] if winner else None,
         "measurements": list(measurements.receipts.values()),
     }
+    if recovery is not None:
+        result["reused_proposals"] = 1
     # Engine internals can contain an unscored fitness sentinel; public scores
     # and eligibility come only from receipts, never from that sentinel.
     write_json(output / "method.json", details)
@@ -296,9 +340,21 @@ def main():
     parser.add_argument("--sdk-lock-path", type=Path)
     parser.add_argument("--resume-baseline-from", type=Path, metavar="FAILED_OUTPUT")
     parser.add_argument("--resume-baseline-receipt-sha256")
+    parser.add_argument("--resume-gepa-from", type=Path, metavar="FAILED_OUTPUT")
+    parser.add_argument("--resume-gepa-baseline-sha256", metavar="DIANA_JSONL_SHA256")
+    parser.add_argument("--resume-gepa-proposal-sha256", metavar="PROMPT_UTF8_SHA256")
     args = parser.parse_args()
     if bool(args.resume_baseline_from) != bool(args.resume_baseline_receipt_sha256):
         parser.error("Provide both --resume-baseline-from and --resume-baseline-receipt-sha256")
+    gepa_flags = (
+        args.resume_gepa_from,
+        args.resume_gepa_baseline_sha256,
+        args.resume_gepa_proposal_sha256,
+    )
+    if any(gepa_flags) and (
+        not all(gepa_flags) or args.method != "gepa" or args.resume_baseline_from is not None
+    ):
+        parser.error("GEPA recovery needs all three --resume-gepa-* flags and no baseline recovery")
 
     from alphahebe.integrations.diana.native import native_harness
     from alphahebe.integrations.diana.provenance import verify_runtime
@@ -368,6 +424,22 @@ def main():
         model = PiCodeProposer(workspace=args.output / "proposer", **proposer)
         optimizer_identity = model.identity
 
+    gepa_recovery = None
+    if args.resume_gepa_from is not None:
+        from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
+
+        from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import load_gepa_recovery
+
+        (task,) = ALEBenchBenchmark().load_tasks(recipe["benchmark"] | {"problem_ids": [args.task]})
+        gepa_recovery = load_gepa_recovery(
+            args.resume_gepa_from,
+            identity=identity,
+            optimizer=optimizer_identity,
+            task=task,
+            baseline_sha256=args.resume_gepa_baseline_sha256,
+            proposal_sha256=args.resume_gepa_proposal_sha256,
+        )
+
     def measure(prompt, extension, root):
         prefix = recovery.prefix if recovery and root.name == "measurement-00" else None
         return _measure(recipe, args.task, solver, prompt, extension, root, resume_prefix=prefix)
@@ -381,6 +453,7 @@ def main():
         model=model,
         optimizer=optimizer_identity,
         measure=measure,
+        recovery=gepa_recovery,
     )
     print(json.dumps(result, indent=2))
 
