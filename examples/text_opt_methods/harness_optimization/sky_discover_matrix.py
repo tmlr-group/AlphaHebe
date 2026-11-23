@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
-from alphahebe._internal.json_file import write_json
+from alphahebe._internal.json_file import canonical, write_json
 from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan
 from alphahebe.experiments.unified import compile_config, write_plan
 from alphahebe.integrations.diana.provenance import verify_runtime
@@ -24,6 +25,7 @@ OBJECTIVES = {
 }
 METHODS = ("gepa", "meta_harness", "aflow", "skillopt", "textgrad")
 SOLVER_KEY_ENV = "SKYDISCOVER_SOLVER_API_KEY"
+AFLOW_SOURCE_DIGEST = "bf95dcefdd443de53313b7a13986d330a9647cbc22333853b7f183ad37d57009"
 
 
 def configuration(args: argparse.Namespace, task: str, method: str) -> dict:
@@ -151,19 +153,41 @@ def main(argv: list[str] | None = None) -> int:
         verify_runtime()
         from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark
 
+        methods = (args.method,) if args.method else METHODS
+        if "aflow" in methods:
+            from alphahebe.text_opt_methods.aflow.upstream import (
+                AFlowAdapterError,
+                aflow_source_digest,
+            )
+
+            if args.aflow_root is None:
+                raise ValueError("AFlow requires --aflow-root with the pinned upstream source")
+            try:
+                source_digest = aflow_source_digest(args.aflow_root)
+            except AFlowAdapterError as error:
+                raise ValueError(str(error)) from error
+            if source_digest != AFLOW_SOURCE_DIGEST:
+                raise ValueError("AFlow checkout differs from the pinned official source")
+
         for task in (args.task,) if args.task else OBJECTIVES:
-            for method in (args.method,) if args.method else METHODS:
+            for method in methods:
                 plan = compile_config(configuration(args, task, method))
                 output = args.output.resolve() / task / method
                 route, execution = prepare_plan(plan, output)
                 task_config = execution["search"]["configuration"]["benchmark_config"]
                 EvoXProblemsBenchmark().load_tasks(task_config)
+                effective = effective_plan(route, execution)
+                effective_path = output / "execution-plan.json"
+                if args.resume:
+                    recorded = canonical(json.loads(effective_path.read_bytes()))
+                    if recorded != canonical(effective):
+                        raise ValueError(f"Effective plan changed for {output}; use a fresh output")
+                else:
+                    output.mkdir(parents=True, mode=0o700, exist_ok=False)
                 if args.command == "validate":
                     write_plan(plan, output)
-                    write_json(output / "execution-plan.json", effective_plan(route, execution))
+                    write_json(effective_path, effective)
                 else:
-                    if output.exists() and not args.resume:
-                        raise ValueError(f"run requires a fresh cell output: {output}")
                     run_plan(plan, output, resume=args.resume)
                 print(f"{task} {method} {args.command}: {output}", flush=True)
     except (OSError, ValueError) as error:
