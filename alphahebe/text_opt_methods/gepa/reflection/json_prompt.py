@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 
+from alphahebe.search.compute import ComputeMeter
 from alphahebe.search.sampling import MessageLLMError
 
 JSON_INSTRUCTION = (
@@ -47,11 +49,19 @@ def _replacement_prompt(raw):
     return value["prompt"]
 
 
+@dataclass(frozen=True)
+class RecordedPromptProposal:
+    parent: str
+    replacement: str
+    meter: ComputeMeter
+
+
 class JSONPromptReflectionLM:
     """Reuse native prompt rendering and return no updates only on observed exhaustion."""
 
-    def __init__(self, lm):
+    def __init__(self, lm, *, recorded_proposal: RecordedPromptProposal | None = None):
         self.lm = lm
+        self._recorded_proposal = recorded_proposal
         self.reflection_prompt_template = None
         self.diagnostics = []
         self.identity = {
@@ -64,6 +74,10 @@ class JSONPromptReflectionLM:
         # The native launcher binds its objective/background-aware standard template.
         self.reflection_prompt_template = template
 
+    @property
+    def has_pending_replay(self) -> bool:
+        return self._recorded_proposal is not None
+
     def reflect(self, candidate, reflective_dataset, components_to_update):
         from gepa.proposer.reflective_mutation.reflection_lm import ReflectionProposal
         from gepa.strategies.instruction_proposal import InstructionProposalSignature
@@ -71,6 +85,30 @@ class JSONPromptReflectionLM:
         proposal = ReflectionProposal(new_texts={}, prompts={}, raw_lm_outputs={})
         observations = []
         try:
+            if self._recorded_proposal is not None:
+                recorded = self._recorded_proposal
+                if (
+                    list(components_to_update) != ["current_candidate"]
+                    or candidate.get("current_candidate") != recorded.parent
+                    or not reflective_dataset.get("current_candidate")
+                ):
+                    raise MessageLLMError("GEPA replay did not reach the recorded parent proposal")
+                recorded.meter.charge("reflection")
+                recorded.meter.record_completed("reflection")
+                self._recorded_proposal = None
+                proposal.new_texts["current_candidate"] = recorded.replacement
+                # The canonical replacement survived, not the provider's raw response.
+                observations.append(
+                    {
+                        "component": "current_candidate",
+                        "source": "recorded_proposal",
+                        "outcome": "completed",
+                        "physical_attempts": 0,
+                    }
+                )
+                proposal.metadata["json_prompt"] = {"observations": observations}
+                self.diagnostics.append({"observations": observations})
+                return proposal, self
             for name in components_to_update:
                 if not reflective_dataset.get(name):
                     continue
