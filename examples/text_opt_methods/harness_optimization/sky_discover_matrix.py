@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from alphahebe._internal.json_file import canonical, write_json
 from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan
 from alphahebe.experiments.unified import compile_config, write_plan
+from alphahebe.integrations.diana.pi_workflow import INITIAL_PI_WORKFLOW
 from alphahebe.integrations.diana.provenance import verify_runtime
 
 SKYDISCOVER_REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
@@ -98,11 +100,14 @@ def configuration(args: argparse.Namespace, task: str, method: str) -> dict:
             if args.aflow_root is None:
                 raise ValueError("AFlow requires --aflow-root with the pinned upstream source")
             config["target"]["config"]["system_prompt"] = prompt
-            config["artifact"] = {"kind": "workflow"}
+            config["artifact"] = {
+                "kind": "workflow",
+                "workflow": deepcopy(INITIAL_PI_WORKFLOW),
+            }
             config["optimizer"] = {
                 "root": str(args.aflow_root.resolve()),
-                "mutable_paths": [["config", "system_prompt"]],
-                "sample": 1,
+                "mutable_paths": [["config", "pi_workflow"]],
+                "sample": 4,
                 "validation_rounds": 1,
                 "proposal_attempt_limit": 2,
                 "check_convergence": False,
