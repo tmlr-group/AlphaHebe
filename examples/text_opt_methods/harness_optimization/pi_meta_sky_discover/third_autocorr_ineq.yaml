@@ -36,7 +36,7 @@ harness:
 
       - c3: The C3 constant achieved by the discovered function.
 
-      - combined_score: 1.4556427953745406 / c3_achieved (a value > 1 means we beat the record) (PRIMARY OBJECTIVE - minimize
+      - combined_score: 1.4556427953745406 / c3_achieved (a value > 1 means we beat the record) (PRIMARY OBJECTIVE - maximize
       this).
 
       - loss: loss value returned by the loss function.

@@ -46,6 +46,8 @@ def _canonical_benchmark_bindings(native):
         "hle_verified": ("HLEVerifiedBenchmark", "HLEVerifiedScorer"),
         "ale_bench": ("ALEBenchBenchmark", "ALEBenchScorer"),
         "evox_problems": ("EvoXProblemsBenchmark", "EvoXProblemsScorer"),
+        "frontier_cs": ("FrontierCSBenchmark", "FrontierCSScorer"),
+        "sky_harbor": ("SkyHarborBenchmark", "SkyHarborScorer"),
         "circle_packing_container": (None, "CirclePackingContainerScorer"),
     }
     bindings = []
