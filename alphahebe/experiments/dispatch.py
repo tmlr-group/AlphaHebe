@@ -162,6 +162,7 @@ def _native_composition(plan):
         OPTIMIZER_OPTION_FIELDS,
         _aflow_policy,
         _envelopes,
+        _task_inventory,
     )
     from alphahebe.integrations.diana.pi_workflow import PI_WORKFLOW_KEY, split_pi_workflow_agent
 
@@ -383,9 +384,7 @@ def _native_composition(plan):
 
         validate_options(plan.method, options)
         cfg = search["configuration"]
-        inventory = cfg["benchmark_config"].get(
-            "problem_ids" if cfg["benchmark_name"] == "ale_bench" else "problems", []
-        )
+        inventory = _task_inventory(cfg)
         if len(inventory) != 1 or cfg["num_samples"] != 1:
             raise UnifiedSpecificationError(
                 "Prompt bridge requires one frozen search problem and one sample"
