@@ -195,11 +195,11 @@ def run_search(
     eligible = [row for row in measurements.receipts.values() if row["search_reward"] is not None]
     winner = max(eligible, key=lambda row: row["search_reward"], default=None)
     completed_rounds = sum(len(row["rounds"]) for row in measurements.receipts.values())
-    reused_rounds = (
-        len(baseline["rounds"])
-        if recovery is not None
-        else identity.get("baseline_recovery", {}).get("reused_rounds", 0)
-    )
+    reused_rounds = identity.get("baseline_recovery", {}).get("reused_rounds", 0)
+    if recovery is not None:
+        reused_rounds = len(baseline["rounds"])
+        if recovery.candidate_prefix is not None and len(measurements.receipts) > 1:
+            reused_rounds += len(recovery.candidate_prefix["rounds"])
     result = {
         "task": identity["task"],
         "method": method,
@@ -343,6 +343,8 @@ def main():
     parser.add_argument("--resume-gepa-from", type=Path, metavar="FAILED_OUTPUT")
     parser.add_argument("--resume-gepa-baseline-sha256", metavar="DIANA_JSONL_SHA256")
     parser.add_argument("--resume-gepa-proposal-sha256", metavar="PROMPT_UTF8_SHA256")
+    parser.add_argument("--resume-gepa-candidate-from", type=Path, metavar="FAILED_OUTPUT")
+    parser.add_argument("--resume-gepa-candidate-receipt-sha256", metavar="DIANA_JSONL_SHA256")
     args = parser.parse_args()
     if bool(args.resume_baseline_from) != bool(args.resume_baseline_receipt_sha256):
         parser.error("Provide both --resume-baseline-from and --resume-baseline-receipt-sha256")
@@ -355,9 +357,17 @@ def main():
         not all(gepa_flags) or args.method != "gepa" or args.resume_baseline_from is not None
     ):
         parser.error("GEPA recovery needs all three --resume-gepa-* flags and no baseline recovery")
+    if bool(args.resume_gepa_candidate_from) != bool(args.resume_gepa_candidate_receipt_sha256) or (
+        args.resume_gepa_candidate_from is not None and not all(gepa_flags)
+    ):
+        parser.error("Candidate round recovery requires both candidate flags and GEPA recovery")
     if any(
         archive is not None and args.output.resolve().is_relative_to(archive.resolve())
-        for archive in (args.resume_gepa_from, args.resume_baseline_from)
+        for archive in (
+            args.resume_gepa_from,
+            args.resume_baseline_from,
+            args.resume_gepa_candidate_from,
+        )
     ):
         parser.error("Recovery output must be outside the original archive")
 
@@ -443,10 +453,18 @@ def main():
             task=task,
             baseline_sha256=args.resume_gepa_baseline_sha256,
             proposal_sha256=args.resume_gepa_proposal_sha256,
+            candidate_checkpoint=args.resume_gepa_candidate_from,
+            candidate_receipt_sha256=args.resume_gepa_candidate_receipt_sha256,
         )
 
     def measure(prompt, extension, root):
-        prefix = recovery.prefix if recovery and root.name == "measurement-00" else None
+        prefix = None
+        if recovery and root.name == "measurement-00":
+            prefix = recovery.prefix
+        if gepa_recovery and root.name == "measurement-01":
+            if prompt != gepa_recovery.proposal or extension is not None:
+                raise RuntimeError("Candidate round recovery requires the archived GEPA prompt")
+            prefix = gepa_recovery.candidate_prefix
         return _measure(recipe, args.task, solver, prompt, extension, root, resume_prefix=prefix)
 
     result = run_search(

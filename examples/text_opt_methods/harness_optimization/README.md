@@ -110,6 +110,15 @@ work measures that candidate using the normal five solver rounds. GEPA makes at
 most one new reflection for round two and still selects by public evidence.
 This does not resume an in-flight solver or overwrite the failed run.
 
+If a linked recovery attempt already completed some public solver rounds for
+that same first candidate, also provide `--resume-gepa-candidate-from` (that
+attempt's output directory) and `--resume-gepa-candidate-receipt-sha256` (its
+`measurement-01/diana/<run_id>.jsonl` SHA-256). The original GEPA archive is
+still required. The saved prefix and its workspace sources must match the
+same proposal and benchmark. Diana starts a fresh session at the first
+unfinished solver round, without solving or judging the imported rounds.
+Do not point the new output at either archive.
+
 ## Historical SkyDiscover recipes
 
 This example contains Pi optimization configurations for SkyDiscover ALE-Bench and selected SkyDiscover scientific problems:

@@ -132,6 +132,25 @@ def load_baseline_recovery(previous_output, *, identity, method, task, receipt_s
     if "outcome" in feedback or not 1 <= len(rounds) < identity["ale_feedback"]["rounds"]:
         raise ValueError("Expected a strict prefix of completed public rounds")
 
+    prefix = _project_public_prefix(diana, run_id, task, rounds)
+    return BaselineRecovery(
+        prefix=prefix,
+        origin={
+            "schema": "alphahebe.ale-prefix-recovery.v1",
+            "previous_output": str(previous),
+            "receipt_sha256": receipt_sha256,
+            "diana_run_id": run_id,
+            "attempt_id": row.get("attempt_id"),
+            "prior_diana": old_runtime["commit"],
+            "prior_solver_image": old["solver"]["image"],
+            "reused_rounds": len(rounds),
+            "starts_at_round": len(rounds) + 1,
+        },
+    )
+
+
+def _project_public_prefix(diana, run_id, task, rounds):
+    """Project stopped official rounds and bind each judged source to saved bytes."""
     projected, sources = [], {}
     for index, record in enumerate(rounds, 1):
         if type(record.get("round")) is not int or record["round"] != index:
@@ -169,17 +188,4 @@ def load_baseline_recovery(previous_output, *, identity, method, task, receipt_s
             saved["source_sha256"] = source_sha256
         projected.append(saved)
 
-    return BaselineRecovery(
-        prefix={"task_id": task.task_id, "rounds": projected, "sources": sources},
-        origin={
-            "schema": "alphahebe.ale-prefix-recovery.v1",
-            "previous_output": str(previous),
-            "receipt_sha256": receipt_sha256,
-            "diana_run_id": run_id,
-            "attempt_id": row.get("attempt_id"),
-            "prior_diana": old_runtime["commit"],
-            "prior_solver_image": old["solver"]["image"],
-            "reused_rounds": len(projected),
-            "starts_at_round": len(projected) + 1,
-        },
-    )
+    return {"task_id": task.task_id, "rounds": projected, "sources": sources}

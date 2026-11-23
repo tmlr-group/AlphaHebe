@@ -1,4 +1,4 @@
-"""Verify a stopped matched GEPA run's completed baseline and first proposal."""
+"""Verify a stopped matched GEPA run and its first candidate's public evidence."""
 
 from __future__ import annotations
 
@@ -13,9 +13,17 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.benchmarks.ale_recovery import (
     _TASK_KEYS,
     _owned_file,
+    _project_public_prefix,
     _read_record,
 )
-from alphahebe.integrations.diana.benchmarks.ale_rounds import _private_audit, public_rounds
+from alphahebe.integrations.diana.benchmarks.ale_rounds import (
+    _FINISH_REASONS,
+    _finite,
+    _judged_round,
+    _private_audit,
+    _public_costs,
+    public_rounds,
+)
 from alphahebe.integrations.source_search import validate_prompt_text
 
 _MAX_METADATA_BYTES = 2 * 1024 * 1024
@@ -29,6 +37,7 @@ class GepaRecovery:
     private_audit: dict
     proposal: str
     origin: dict
+    candidate_prefix: dict | None = None
 
 
 def _sha(data: bytes) -> str:
@@ -172,19 +181,21 @@ def _load_baseline(previous, start, old, task, baseline_sha256):
     return public, audit, run_id
 
 
-def _unjudged_attempt(previous, old, task, proposal):
+def _stopped_candidate(previous, old, task, proposal, *, receipt_sha256=None):
     base = previous / "measurement-01"
+    _owned_file(previous, Path("measurement-01", "harness.json"))
     diana = base / "diana"
     if diana.is_symlink() or any(
         (base / name).exists() or (base / name).is_symlink()
         for name in ("public.json", "private-audit.json")
     ):
         raise ValueError("GEPA candidate must not have a public or private judgment")
-    records = list(diana.glob("*.jsonl"))
-    if len(records) != 1:
-        raise ValueError("Expected one stopped GEPA candidate attempt")
-    raw_digest = _sha(_bounded_bytes(diana, Path(records[0].name)))
-    run_id, row = _read_record(diana, raw_digest)
+    if receipt_sha256 is None:
+        records = list(diana.glob("*.jsonl"))
+        if len(records) != 1:
+            raise ValueError("Expected one stopped GEPA candidate attempt")
+        receipt_sha256 = _sha(_bounded_bytes(diana, Path(records[0].name)))
+    run_id, row = _read_record(diana, receipt_sha256)
     _validate_run(diana, run_id, row, old=old, task=task, prompt=proposal, baseline=False)
     error = row.get("error")
     if (
@@ -194,9 +205,8 @@ def _unjudged_attempt(previous, old, task, proposal):
         or row.get("score_status_source") != "recorded"
         or row.get("score") is not None
         or row.get("score_metadata")
-        or row["metadata"].get("ale_feedback") != {"rounds": []}
     ):
-        raise ValueError("GEPA candidate did not fail before completing its first inner round")
+        raise ValueError("GEPA candidate is not a stopped execution before final scoring")
     events = [
         json.loads(line)
         for line in _bounded_bytes(diana, Path(run_id, "lifecycle", f"{task.task_id}.jsonl"))
@@ -211,7 +221,7 @@ def _unjudged_attempt(previous, old, task, proposal):
         for event in events
     ):
         raise ValueError("GEPA candidate lifecycle does not prove a stopped unjudged attempt")
-    return run_id, row["attempt_id"], raw_digest
+    return diana, run_id, row, receipt_sha256
 
 
 def _confirm_first_proposal(previous, proposal, score):
@@ -238,11 +248,7 @@ def _confirm_first_proposal(previous, proposal, score):
     return _sha(raw)
 
 
-def load_gepa_recovery(
-    previous_output, *, identity, optimizer, task, baseline_sha256, proposal_sha256
-) -> GepaRecovery:
-    """Load verified inputs for a new, linked GEPA run; never mutate the archive."""
-    previous = Path(previous_output).absolute()
+def _unfinished_manifest(previous):
     if (
         previous.is_symlink()
         or not previous.is_dir()
@@ -253,7 +259,148 @@ def load_gepa_recovery(
         or {p.name for p in previous.glob("measurement-*")} != {"measurement-00", "measurement-01"}
     ):
         raise ValueError("Expected an unfinished GEPA run with only baseline and candidate one")
-    old = _object(previous, Path("manifest.json"))
+    return _object(previous, Path("manifest.json"))
+
+
+def _archived_harnesses(previous, old):
+    harnesses = [
+        _object(previous, Path(f"measurement-{index:02d}", "harness.json")) for index in (0, 1)
+    ]
+    if (
+        any(
+            set(harness) != {"system_prompt", "extension", "measurement_id"}
+            or harness["extension"] is not None
+            or harness["measurement_id"] != _measurement_key(old, harness)
+            for harness in harnesses
+        )
+        or harnesses[0]["system_prompt"] != old["solver"]["system_prompt"]
+    ):
+        raise ValueError("Archived GEPA harness identity changed")
+    return harnesses
+
+
+def _candidate_checkpoint(previous, receipt_sha256, *, identity, optimizer, task, recovery):
+    manifest = _unfinished_manifest(previous)
+    if manifest.get("gepa_recovery") != recovery.origin:
+        raise ValueError("Candidate checkpoint does not descend from the sealed GEPA archive")
+    recorded = {
+        k: v
+        for k, v in manifest.items()
+        if k
+        not in {
+            "method",
+            "gepa_recovery",
+            "solver",
+            "optimizer",
+        }
+    }
+    expected = {k: v for k, v in identity.items() if k != "solver"}
+    if (
+        manifest.get("method") != "gepa"
+        or digest(recorded) != digest(expected)
+        or digest(_binding(manifest, manifest["optimizer"]))
+        != digest(_binding(identity, optimizer))
+    ):
+        raise ValueError(
+            "Candidate checkpoint changed the task, recipe, solver or reflection settings"
+        )
+
+    baseline, candidate = _archived_harnesses(previous, manifest)
+    if candidate["system_prompt"] != recovery.proposal:
+        raise ValueError("Candidate checkpoint does not contain the sealed GEPA proposal")
+    base = Path("measurement-00")
+    if (
+        _object(previous, base / "public.json")
+        != {
+            **recovery.public,
+            "measurement_id": baseline["measurement_id"],
+            "path": base.name,
+        }
+        or _object(previous, base / "private-audit.json") != recovery.private_audit
+    ):
+        raise ValueError("Candidate checkpoint changed the original GEPA baseline evidence")
+    proposal_log_sha256 = _confirm_first_proposal(
+        previous, recovery.proposal, recovery.public["search_reward"]
+    )
+    diana, run_id, row, _ = _stopped_candidate(
+        previous, manifest, task, recovery.proposal, receipt_sha256=receipt_sha256
+    )
+    feedback = row["metadata"].get("ale_feedback")
+    rounds = feedback.get("rounds") if isinstance(feedback, dict) else None
+    if (
+        not isinstance(rounds, list)
+        or set(feedback) != {"rounds"}
+        or len(rounds) != manifest["ale_feedback"]["rounds"] - 1
+        or not rounds
+    ):
+        raise ValueError(
+            "Expected official candidate public receipts with only the final round pending"
+        )
+    sanitized = []
+    for entry in rounds:
+        if (
+            not isinstance(entry, dict)
+            or "outcome" in entry
+            or entry.get("finish_reason") not in _FINISH_REASONS
+        ):
+            raise ValueError("Expected one official public judgment per saved candidate round")
+        judge = entry.get("public")
+        if (
+            not isinstance(judge, dict)
+            or judge.get("submission_source") != "workspace"
+            or judge.get("submission_path") != "solution.cpp"
+            or judge.get("reported_case_count") != task.metadata["public_seed_count"]
+            or not isinstance(judge.get("case_results"), list)
+            or any(
+                not isinstance(case, dict)
+                or not _finite(case.get("absolute_score"))
+                or "message" not in case
+                or (case["message"] is not None and not isinstance(case["message"], str))
+                for case in judge["case_results"]
+            )
+        ):
+            raise ValueError("Invalid official public judge receipt in candidate checkpoint")
+        _, direction, _ = _judged_round(entry)
+        costs = _public_costs(entry)
+        if direction != task.metadata["score_type"] or "wall_time_sec" not in costs:
+            raise ValueError("Candidate checkpoint changed score direction or has invalid costs")
+        sanitized.append(
+            {
+                **entry,
+                "token_usage": costs.get("token_usage", {}),
+            }
+        )
+    prefix = _project_public_prefix(diana, run_id, task, sanitized)
+    return prefix, {
+        "previous_output": str(previous),
+        "receipt_sha256": receipt_sha256,
+        "diana_run_id": run_id,
+        "attempt_id": row["attempt_id"],
+        "measurement_id": candidate["measurement_id"],
+        "reused_rounds": len(rounds),
+        "starts_at_round": len(rounds) + 1,
+        "proposal_log_sha256": proposal_log_sha256,
+    }
+
+
+def load_gepa_recovery(
+    previous_output,
+    *,
+    identity,
+    optimizer,
+    task,
+    baseline_sha256,
+    proposal_sha256,
+    candidate_checkpoint=None,
+    candidate_receipt_sha256=None,
+) -> GepaRecovery:
+    """Load verified inputs for a linked GEPA run without mutating its archives."""
+    if (candidate_checkpoint is None) != (candidate_receipt_sha256 is None):
+        raise ValueError(
+            "Candidate checkpoint and its original Diana receipt SHA-256 are both required"
+        )
+    previous = Path(previous_output).absolute()
+    old = _unfinished_manifest(previous)
     if old.get("method") != "gepa":
         raise ValueError("Only matched GEPA has first-proposal recovery")
     for field in ("task", "recipe_sha256", "benchmark", "scorer", "ale_feedback", "runtime"):
@@ -266,19 +413,7 @@ def load_gepa_recovery(
         raise ValueError("GEPA recovery changed solver or reflection settings")
 
     baseline = old["solver"]["system_prompt"]
-    harnesses = [
-        _object(previous, Path(f"measurement-{index:02d}", "harness.json")) for index in (0, 1)
-    ]
-    if (
-        any(
-            set(harness) != {"system_prompt", "extension", "measurement_id"}
-            or harness["extension"] is not None
-            or harness["measurement_id"] != _measurement_key(old, harness)
-            for harness in harnesses
-        )
-        or harnesses[0]["system_prompt"] != baseline
-    ):
-        raise ValueError("Archived GEPA harness identity changed")
+    harnesses = _archived_harnesses(previous, old)
     proposal = harnesses[1]["system_prompt"]
     if (
         validate_prompt_text(proposal) != proposal
@@ -292,10 +427,10 @@ def load_gepa_recovery(
         previous, baseline, old, task, baseline_sha256
     )
     log_sha256 = _confirm_first_proposal(previous, proposal, public["search_reward"])
-    candidate_run, candidate_attempt, failed_sha256 = _unjudged_attempt(
-        previous, old, task, proposal
-    )
-    return GepaRecovery(
+    _, candidate_run, row, failed_sha256 = _stopped_candidate(previous, old, task, proposal)
+    if row["metadata"].get("ale_feedback") != {"rounds": []}:
+        raise ValueError("GEPA candidate did not fail before completing its first inner round")
+    recovery = GepaRecovery(
         public=public,
         private_audit=private_audit,
         proposal=proposal,
@@ -310,8 +445,28 @@ def load_gepa_recovery(
             "proposal_ordinal": 1,
             "candidate_measurement_id": harnesses[1]["measurement_id"],
             "candidate_diana_run_id": candidate_run,
-            "candidate_attempt_id": candidate_attempt,
+            "candidate_attempt_id": row["attempt_id"],
             "failed_candidate_sha256": failed_sha256,
             "reused_rounds": len(public["rounds"]),
         },
+    )
+    if candidate_checkpoint is None:
+        return recovery
+    prefix, checkpoint = _candidate_checkpoint(
+        Path(candidate_checkpoint).absolute(),
+        candidate_receipt_sha256,
+        identity=identity,
+        optimizer=optimizer,
+        task=task,
+        recovery=recovery,
+    )
+    return GepaRecovery(
+        public,
+        private_audit,
+        proposal,
+        recovery.origin
+        | {
+            "candidate_checkpoint": checkpoint,
+        },
+        prefix,
     )
