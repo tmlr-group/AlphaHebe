@@ -228,6 +228,15 @@ OPTIMIZER_OPTION_FIELDS = {
 """The single authority for per-method optimizer option keys."""
 
 
+def _task_inventory(configuration):
+    key = {
+        "ale_bench": "problem_ids",
+        "frontier_cs": "problem_ids",
+        "sky_harbor": "tasks",
+    }.get(configuration["benchmark_name"], "problems")
+    return configuration["benchmark_config"].get(key, [])
+
+
 def validate_run_budget(config, envelopes=None):
     """Resolve actual sample units and reserve capacity for independent promotion."""
     budget = RunBudget.from_config(config.get("run_budget", {}))
@@ -240,8 +249,7 @@ def validate_run_budget(config, envelopes=None):
     counts = []
     for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
         evaluation = envelope.configuration
-        key = "problem_ids" if evaluation["benchmark_name"] == "ale_bench" else "problems"
-        tasks = evaluation["benchmark_config"].get(key)
+        tasks = _task_inventory(evaluation)
         if not isinstance(tasks, (list, tuple)) or not tasks:
             raise ValueError("Outer run accounting requires an explicit frozen task inventory")
         retries = evaluation.get("task_retries")
@@ -318,13 +326,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         if resume:
             raise ValueError("TextGrad/SkillOpt Diana resume is unsupported before dispatch")
         search = config["search"]["configuration"]
-        benchmark = search["benchmark_name"]
-        inventory_key = {
-            "ale_bench": "problem_ids",
-            "frontier_cs": "problem_ids",
-            "sky_harbor": "tasks",
-        }.get(benchmark, "problems")
-        inventory = search["benchmark_config"].get(inventory_key, [])
+        inventory = _task_inventory(search)
         if len(inventory) != 1 or search.get("num_samples", 1) != 1:
             raise ValueError("Prompt bridge requires one frozen search problem and one sample")
         if set(config["optimizer"].get("engine", {})) & {"run_dir", "resume"}:

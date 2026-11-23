@@ -344,6 +344,39 @@ def test_direct_envelopes_use_canonical_frozen_target_guards(config_override):
         prepare_plan(compile_config(raw))
 
 
+@pytest.mark.parametrize(
+    ("benchmark", "search_tasks", "promotion_tasks"),
+    [
+        ("frontier_cs", {"problem_ids": [1]}, {"problem_ids": [2]}),
+        (
+            "sky_harbor",
+            {"tasks": [{"id": "search", "task_tree_sha256": "1" * 64}]},
+            {"tasks": [{"id": "promotion", "task_tree_sha256": "2" * 64}]},
+        ),
+    ],
+)
+@pytest.mark.parametrize("method", ["textgrad", "skillopt"])
+def test_budgeted_prompt_adapters_use_the_explicit_task_inventory(
+    benchmark, search_tasks, promotion_tasks, method
+):
+    from alphahebe.integrations.diana.optimize import validate_run_budget
+
+    raw = native_config(method)
+    for authority, tasks in (("search", search_tasks), ("promotion", promotion_tasks)):
+        raw["measurement"][authority]["configuration"].update(
+            benchmark_name=benchmark, scorer_name=benchmark, benchmark_config=tasks
+        )
+    raw["run_budget"] = {"search_measurements": 1, "promotion_measurements": 2}
+
+    route, config = prepare_plan(compile_config(raw))
+
+    assert route == "native"
+    assert validate_run_budget(config)[1] == [1, 1]
+    raw["run_budget"]["promotion_measurements"] = 1
+    with pytest.raises(ValueError, match="promotion_measurements cannot cover required capacity"):
+        prepare_plan(compile_config(raw))
+
+
 def test_explicit_reflection_cap_is_not_replaced_by_an_undeclared_method_default():
     raw = native_config()
     raw["budgets"].pop("output_tokens")
