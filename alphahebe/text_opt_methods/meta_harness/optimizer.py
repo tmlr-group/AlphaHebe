@@ -34,6 +34,7 @@ class MetaHarnessOptimizer:
         journal: SearchJournal | None = None,
         feedback=None,
         allow_unscored_baseline: bool = False,
+        reconcile_proposal=None,
     ):
         if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
             raise ValueError("iterations must be a positive integer")
@@ -43,6 +44,7 @@ class MetaHarnessOptimizer:
         self.objective, self.iterations = objective, iterations
         self.journal, self.feedback = journal, feedback
         self.allow_unscored_baseline = allow_unscored_baseline
+        self.reconcile_proposal = reconcile_proposal
 
     def optimize(self, incumbent, *, budget, run_trial):
         if budget.max_trials - run_trial.trials_used < self.iterations + 1:
@@ -77,6 +79,7 @@ class MetaHarnessOptimizer:
                 self.journal.call(
                     {"kind": "proposal", "input": asdict(request)},
                     propose,
+                    reconcile=self.reconcile_proposal,
                 )
                 if self.journal
                 else propose()
