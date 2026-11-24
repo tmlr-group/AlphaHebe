@@ -14,7 +14,7 @@
       "sampling": {"temperature": 1, "top_p": 0.95, "top_k": 20, "seed": 0},
       "reasoning": "medium",
       "compaction": {"enabled": true, "reserve_tokens": 16384, "keep_recent_tokens": 20000},
-      "transient_retries": 0
+      "transient_retries": 3
     },
     "model_compat": {
       "supportsDeveloperRole": false,
@@ -56,6 +56,7 @@
       "output_budget": "remaining_context",
       "response_format": "json_object",
       "max_attempts_per_round": 2,
+      "max_transient_retries": 3,
       "request_timeout_s": null
     },
     "budget": {"task_calls": 12, "verify_calls": 12, "reflection_calls": 2, "max_tokens": 131072, "wall_time_s": null, "seed": 0},
@@ -88,6 +89,7 @@
         "compaction_reserve_tokens": 16384,
         "compaction_keep_recent_tokens": 20000,
         "max_model_calls": 20,
+        "max_transient_retries": 3,
         "timeout_seconds": null,
         "request_timeout_seconds": null
       }

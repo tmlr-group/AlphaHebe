@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createRequire, findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { applyCodexThinking, createFixedModelRuntime } from "./model_runtime.mjs";
 
@@ -50,7 +51,7 @@ try {
     await createFixedModelRuntime(config, process.env.HEBE_PI_API_KEY);
   const aiManifest = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(config.sdk_path, "dist/index.js")));
   if (!aiManifest) throw new Error("Pinned Pi model runtime dependency is unavailable");
-  const { validateToolArguments } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
+  const { validateToolArguments, isContextOverflow } = await import(pathToFileURL(join(dirname(aiManifest), "dist/index.js")).href);
   let Compile;
   if (config.tools.some((tool) => tool.strict_arguments === true)) {
     // Resolve the validator through the pinned SDK, never an ambient package.
@@ -221,20 +222,52 @@ try {
         for (const key of ["tools", "tool_choice", "chat_template_kwargs", "thinking_token_budget", "reasoning_effort"]) {
           if (effective[key] != null) body[key] = effective[key];
         }
-        const signals = [options?.signal,
-          config.request_timeout_ms ? AbortSignal.timeout(config.request_timeout_ms) : null].filter(Boolean);
-        const counted = await fetch(new URL("/tokenize", config.base_url), {
-          method: "POST", headers: { "Content-Type": "application/json",
-            Authorization: `Bearer ${process.env.HEBE_PI_API_KEY}` },
-          body: JSON.stringify(body), ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
-        });
-        if (!counted.ok) throw new Error(`Context tokenization failed (HTTP ${counted.status})`);
-        const { count, max_model_len: capacity } = await counted.json();
+        let counted;
+        let tokenCount;
+        for (let attempt = 0; ; attempt += 1) {
+          const signals = [options?.signal,
+            config.request_timeout_ms ? AbortSignal.timeout(config.request_timeout_ms) : null].filter(Boolean);
+          counted = undefined;
+          try {
+            counted = await fetch(new URL("/tokenize", config.base_url), {
+              method: "POST", headers: { "Content-Type": "application/json",
+                Authorization: `Bearer ${process.env.HEBE_PI_API_KEY}` },
+              body: JSON.stringify(body), ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
+            });
+            if (counted.ok) {
+              tokenCount = await counted.json();
+              break;
+            }
+            await counted.body?.cancel();
+            if (![408, 429].includes(counted.status) &&
+                !(counted.status >= 500 && counted.status <= 599)) break;
+          } catch (error) {
+            if (options?.signal?.aborted ||
+                !(error instanceof TypeError || error.name === "TimeoutError")) throw error;
+            if (attempt >= (config.max_transient_retries ?? 0)) {
+              emit({ type: "tokenize_failure", error: error.name });
+              throw new Error("Context tokenization retries exhausted");
+            }
+          }
+          if (attempt >= (config.max_transient_retries ?? 0)) break;
+          emit({ type: "tokenize_retry", retry: attempt + 1, status: counted?.status ?? null });
+          await delay(1000 * Math.min(2 ** attempt, 8), undefined, { signal: options?.signal });
+        }
+        if (!counted.ok) {
+          emit({ type: "tokenize_failure", status: counted.status });
+          // Keep the SDK's generation retry policy from multiplying this budget.
+          throw new Error("Context tokenization request failed");
+        }
+        const { count, max_model_len: capacity } = tokenCount;
         if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid provider token count");
         const field = effective.max_tokens != null ? "max_tokens" : "max_completion_tokens";
         if (config.output_budget === "remaining_context") {
-          if (!Number.isSafeInteger(capacity) || capacity < config.context_window || count >= config.context_window) {
+          if (!Number.isSafeInteger(capacity) || capacity < config.context_window) {
             throw new Error("Insufficient serving context capacity");
+          }
+          if (count >= config.context_window) {
+            rejectionKind = "context_limit";
+            throw new Error("maximum context length exceeded: AlphaHebe token budget");
           }
           const remaining = config.context_window - count;
           effective[field] = compacting
@@ -349,8 +382,7 @@ try {
         await session.agent.continue();
         const stopped = session.messages.at(-1);
         if (!config.auto_compaction || stopped?.stopReason !== "error" ||
-            !["maximum context length exceeded: AlphaHebe request byte budget",
-              "maximum context length exceeded: AlphaHebe token budget"].includes(stopped.errorMessage) ||
+            !isContextOverflow(stopped, config.context_window) ||
             recoveredAtTurns === completedAssistantTurns) break;
         recoveredAtTurns = completedAssistantTurns;
         compacting = true;
