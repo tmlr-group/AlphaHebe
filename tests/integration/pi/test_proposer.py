@@ -34,6 +34,9 @@ def provider():
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
+                if pause := control.get("tokenize_body_delay", {}).get(len(tokens)):
+                    self.wfile.flush()
+                    time.sleep(pause)
                 self.wfile.write(
                     json.dumps(
                         {
@@ -774,7 +777,7 @@ def test_restored_tool_result_recovers_overflow_without_repeating_tool(
     assert snapshots[-1]["phase"] == "completed"
 
 
-@pytest.mark.parametrize("failure", ["disconnect", "timeout"])
+@pytest.mark.parametrize("failure", ["disconnect", "timeout", "body_timeout"])
 def test_tokenizer_network_recovery_keeps_original_generation_payload(
     tmp_path, real_pi, provider, monkeypatch, failure
 ):
@@ -786,7 +789,7 @@ def test_tokenizer_network_recovery_keeps_original_generation_payload(
     if failure == "disconnect":
         control["tokenize_disconnect"] = [1]
     else:
-        control["tokenize_delay"] = {1: 0.5}
+        control["tokenize_body_delay" if failure == "body_timeout" else "tokenize_delay"] = {1: 0.5}
         settings["request_timeout_seconds"] = 0.2
     result = PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
     assert result.files == {"candidate.ts": "export default 2;"}
