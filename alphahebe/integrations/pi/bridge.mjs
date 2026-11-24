@@ -242,8 +242,9 @@ try {
             if (![408, 429].includes(counted.status) &&
                 !(counted.status >= 500 && counted.status <= 599)) break;
           } catch (error) {
+            const timedOut = signals.some((signal) => signal.reason?.name === "TimeoutError");
             if (options?.signal?.aborted ||
-                !(error instanceof TypeError || error.name === "TimeoutError")) throw error;
+                !(error instanceof TypeError || error.name === "TimeoutError" || timedOut)) throw error;
             if (attempt >= (config.max_transient_retries ?? 0)) {
               emit({ type: "tokenize_failure", error: error.name });
               throw new Error("Context tokenization retries exhausted");
