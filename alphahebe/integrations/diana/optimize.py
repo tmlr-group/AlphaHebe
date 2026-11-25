@@ -556,9 +556,14 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         if proposer is None:
             from alphahebe.integrations.pi.proposer import PiCodeProposer
 
+            proposer_options = {
+                key: value for key, value in proposer_settings.items() if key != "kind"
+            }
+            if artifact["agent"]["name"] in {"pi", "opencode"}:
+                proposer_options["api_reference"] = artifact["agent"]["name"]
             proposer = PiCodeProposer(
                 workspace=private / "proposer",
-                **{key: value for key, value in proposer_settings.items() if key != "kind"},
+                **proposer_options,
             )
         identity = {
             "config_digest": digest(config),
@@ -875,6 +880,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             }
             if not isinstance(provider, str) or provider not in providers:
                 raise ValueError("Proposer kind must be codex, structured_chat or pi")
+            if provider == "pi" and prompt_mutation is None and target["name"] in {
+                "pi",
+                "opencode",
+            }:
+                settings["api_reference"] = target["name"]
             proposer = providers[provider](workspace=private / "proposer", **settings)
         proposer_identity = proposer.identity
     identity = {

@@ -245,6 +245,7 @@ def _meta(start, measurements, proposer_config, root, *, retry_proposer_output=F
     from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
+    proposer_config = {**proposer_config, "api_reference": "pi"}
     proposer = PiCodeProposer(workspace=root / "proposer", **proposer_config)
 
     class Trials:
