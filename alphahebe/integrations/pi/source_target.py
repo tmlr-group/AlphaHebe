@@ -663,7 +663,7 @@ class PiSourceTargetRunner:
                     "provider": self.target.provider,
                     "model": self.target.model,
                     "thinking_level": self.target.thinking_level,
-                    "sdk": "0.85.1",
+                    "sdk": "1.5.0",
                 }
                 if (
                     set(ready) != {*expected, "context_window", "max_tokens"}

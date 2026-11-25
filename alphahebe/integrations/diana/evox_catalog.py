@@ -11,8 +11,9 @@ _TASK_PATHS = {
     "evaluator_file",
     "evaluator_tree",
     "official_config",
+    "arc_support_evaluator_file",
 }
-_BINDING_PATHS = {"evaluator_file", "evaluator_tree"}
+_BINDING_PATHS = {"evaluator_file", "evaluator_tree", "arc_support_evaluator_file"}
 
 
 def resolve_native_path(value, base):
@@ -42,7 +43,10 @@ def resolve_catalog_task(task, base):
             }
         for key in ("DATA_ROOT", "ARC_TASK_FILE"):
             if key in value.get("evaluator_env", {}):
-                value["evaluator_env"][key] = resolve_native_path(value["evaluator_env"][key], base)
+                setting = value["evaluator_env"][key]
+                if key == "ARC_TASK_FILE" and setting in {"training", "evaluation"}:
+                    continue
+                value["evaluator_env"][key] = resolve_native_path(setting, base)
 
     binding(task)
     for value in task.get("mode_bindings", {}).values():

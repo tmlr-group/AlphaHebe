@@ -1,0 +1,96 @@
+{
+  "solver": {
+    "runtime": "podman",
+    "model": "qwen3.8-27b-fp8",
+    "system_prompt": "Solve the supplied heuristic optimization problem. Follow the official input, output, and interaction contract. Use the available tools to compile and test as needed. Reason from the public feedback when revising a solution.",
+    "reasoning": "medium",
+    "context_window": 131072,
+    "max_turns": 128,
+    "bash_timeout": 600,
+    "timeout": null,
+    "runtime_settings": {
+      "context_window": 131072,
+      "output_budget": "remaining_context",
+      "sampling": {"temperature": 1, "top_p": 0.95, "top_k": 20, "seed": 0},
+      "reasoning": "medium",
+      "compaction": {"enabled": true, "reserve_tokens": 16384, "keep_recent_tokens": 20000},
+      "transient_retries": 0
+    },
+    "model_compat": {
+      "supportsDeveloperRole": false,
+      "supportsReasoningEffort": false,
+      "thinkingFormat": "chat-template",
+      "chatTemplateKwargs": {
+        "enable_thinking": {"$var": "thinking.enabled"},
+        "preserve_thinking": true,
+        "reasoning_effort": {"$var": "thinking.effort", "omitWhenOff": true}
+      }
+    }
+  },
+  "benchmark": {
+    "execution_profile": "docker",
+    "lite_version": false,
+    "code_language": "cpp20",
+    "judge_version": "202301"
+  },
+  "scorer": {
+    "execution_profile": "docker",
+    "evaluation_mode": "private",
+    "submission_source": "workspace",
+    "record_case_results": true,
+    "num_workers": 8,
+    "reuse_containers": true
+  },
+  "ale_feedback": {"rounds": 5, "parallel_judges": 1},
+  "gepa": {
+    "reflection": {
+      "model": "qwen3.8-27b-fp8",
+      "api_key_env": "OPENAI_API_KEY",
+      "temperature": 1,
+      "top_p": 0.95,
+      "generation_seed": 0,
+      "reasoning_effort": "medium",
+      "enable_thinking": true,
+      "thinking_format": "chat-template",
+      "context_window": 131072,
+      "output_budget": "remaining_context",
+      "response_format": "json_object",
+      "max_attempts_per_round": 2,
+      "request_timeout_s": null
+    },
+    "budget": {"task_calls": 12, "verify_calls": 12, "reflection_calls": 2, "max_tokens": 131072, "wall_time_s": null, "seed": 0},
+    "engine": {
+      "reflection_strategy": "json_prompt",
+      "objective": "Improve the official public ALE-Bench result by revising the general solver instructions. Do not restate or alter the task statement, submission contract, tools, runtime, or evaluator."
+    }
+  },
+  "meta_harness": {
+    "objective": "Improve the official public ALE-Bench result through a general Pi harness change without altering the task statement, submission contract, tools, runtime, or evaluator.",
+    "proposer": {
+      "kind": "pi",
+      "delivery_retries": 1,
+      "runtime": {
+        "provider": "openai",
+        "api": "openai-completions",
+        "model": "qwen3.8-27b-fp8",
+        "api_key_env": "OPENAI_API_KEY",
+        "sdk_version": "1.5.0",
+        "thinking_level": "medium",
+        "thinking_format": "chat-template",
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 20,
+        "generation_seed": 0,
+        "context_window": 131072,
+        "output_budget": "remaining_context",
+        "verify_context_tokens": true,
+        "auto_compaction": true,
+        "compaction_reserve_tokens": 16384,
+        "compaction_keep_recent_tokens": 20000,
+        "max_model_calls": 20,
+        "timeout_seconds": null,
+        "request_timeout_seconds": null
+      }
+    }
+  }
+}

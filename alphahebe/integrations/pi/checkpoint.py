@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 
@@ -137,23 +138,71 @@ def session_checkpoint(checkpoint: dict | None, binding: dict) -> dict:
             for message in state["messages"][:count]
         }
         entry_ids = set()
+        omitted_targets = set()
         for entry in entries[1:]:
             if (
                 not isinstance(entry, dict)
                 or entry.get("type")
-                not in {"message", "compaction", "model_change", "thinking_level_change"}
+                not in {
+                    "message",
+                    "compaction",
+                    "context_edit",
+                    "model_change",
+                    "thinking_level_change",
+                }
                 or not isinstance(entry.get("id"), str)
                 or entry["id"] in entry_ids
                 or entry.get("parentId") is not None
                 and entry["parentId"] not in entry_ids
             ):
                 raise ValueError("Malformed Pi native session entry chain")
-            if (
-                entry.get("type") == "message"
-                and json.dumps(entry.get("message"), sort_keys=True, allow_nan=False)
-                not in known_messages
+            message = (
+                entry.get("message") if entry["type"] == "message" else entry.get("systemMessage")
+            )
+            if isinstance(message, dict) and message.get("role") == "system":
+                system_preamble = (message.get("sections") or {}).get("preamble")
+                expected = {
+                    "role": "system",
+                    "content": "",
+                    "timestamp": message.get("timestamp"),
+                    "sections": {
+                        "preamble": system_preamble,
+                        "cwd": "<cwd>\n/alphahebe-controlled-context\n</cwd>",
+                    },
+                }
+                if binding["tools"]:
+                    expected["toolsAdded"] = [
+                        {k: tool[k] for k in ("name", "description", "parameters")}
+                        for tool in binding["tools"]
+                    ]
+                if (
+                    not isinstance(system_preamble, str)
+                    or hashlib.sha256(system_preamble.encode()).hexdigest()
+                    != binding.get("sdk_preamble_sha256")
+                    or not same_json(message, expected)
+                ):
+                    raise ValueError(
+                        "Pi checkpoint system message differs from the bound prompt or tools"
+                    )
+            elif (
+                entry["type"] == "message"
+                and json.dumps(message, sort_keys=True, allow_nan=False) not in known_messages
             ):
                 raise ValueError("Pi native entry differs from the recorded message history")
+            elif "systemMessage" in entry and entry["type"] == "compaction":
+                raise ValueError("Malformed Pi compaction system message")
+            if (
+                entry["type"] == "message"
+                and message["role"] == "assistant"
+                and message.get("stopReason") in {"error", "aborted"}
+            ):
+                omitted_targets.add(entry["id"])
+            if entry["type"] == "context_edit" and (
+                entry.get("targetId") not in omitted_targets
+                or "replacement" not in entry
+                or entry["replacement"] is not None
+            ):
+                raise ValueError("Pi context edit must omit a failed provider message")
             if entry.get("type") == "compaction" and (
                 not isinstance(entry.get("summary"), str)
                 or entry.get("firstKeptEntryId") not in entry_ids | {entry["id"]}

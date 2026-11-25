@@ -176,12 +176,9 @@ latency analysis.
 
 ### HLE data and analysis workflow
 
-Workstream B is implemented by `measurement.dataset` and
-`measurement.evaluation`. It is pinned to workstream A commit
-`72cb2ff88dba0d0ed5254f5af34fb5fa51a4bd8c` and consumes the shared
-Observation contract from #10 commit
-`191788e4d64095d78619491a3fb220a9e203588d`. It does not change the Diana
-submodule pin.
+AlphaDiana builds the protected dataset and computes the aggregate report.
+Install the verified AlphaDiana provider and compatible AlphaCore CLI for
+the commands below. [Provider setup](native-diana-evaluator.md)
 
 Export the existing Diana HLE `BenchmarkTask` objects as evaluator-private
 JSONL rows containing `task_id`, `problem`, `ground_truth`, and `metadata`.
@@ -209,7 +206,7 @@ new directory; do not relabel existing manifests or reuse their measurements
 with the rebuilt requests.
 
 ```bash
-python -m alphadiana.measurement.data_cli \
+alpha-measure-build \
   --tasks private/hle-tasks.jsonl \
   --solver-record opencode=private/qwen-opencode.jsonl \
   --solver-record zeroclaw=private/qwen-zeroclaw.jsonl \
@@ -239,7 +236,7 @@ remain on the evaluator side with the protected manifest.
 After the two-arm batch completes, produce the full aggregate report:
 
 ```bash
-python -m alphadiana.measurement.evaluation_cli \
+alpha-measure-evaluate \
   --dataset private/hle-measurement \
   --results private/measurement/calibration-run-1/results.jsonl \
   --output private/measurement/calibration-run-1/evaluation.json \

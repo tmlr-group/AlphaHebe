@@ -5,17 +5,16 @@ prompt runner requires an optimizer resolver; consumers must use the standalone
 registry and preserve timeout propagation rather than copying a provider tree.
 Hebe records the actual Core content digest from the first use of shared code.
 
-The default installation uses independent first-party wheels. The structural
-refactor targets the approved offline combination `652-139-69-structure-mac`.
-Follow the [artifact distribution guide](artifact-distribution.md) with its
-explicit bundle input; the bundle manifest must match the reviewed promotion in
-`artifacts/combination.json`. The canonical `package_combination.py` validator
-checks wheel hashes, package ownership and installed contents without resolving
-Alpha packages from a public index. Ordinary dependencies are provisioned
-separately for the selected profile; see the [installation guide](../../INSTALL.md).
-Older combinations remain evidence for their original runs and must not be
-substituted for the structural-refactor artifacts. Mac qualification and
-Linux/NVIDIA acceptance remain separate.
+The default installation uses independent first-party wheels. The current
+Diana CI profile uses `artifacts/ci-combination.json` and its matching
+`artifacts/ci-registry.json`. Follow the [offline evaluator runbook](../guides/native-diana-evaluator.md)
+to prepare the provider subset and run the installed evaluator and sampler.
+The canonical `package_combination.py` validator checks wheel hashes, package
+ownership and archive contents. Runtime admission separately checks the
+installed Diana bytes. The older `artifacts/combination.json` identifies its
+original release. Ordinary dependencies are provisioned for each profile.
+See the [artifact distribution guide](artifact-distribution.md) for CI staging
+and the [installation guide](../../INSTALL.md) for other profiles.
 
 The base Hebe API does not require Diana. Selecting `diana` declares the provider
 dependency, while the reviewed manifest and Hebe's anchor establish its identity.

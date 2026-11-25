@@ -347,7 +347,7 @@ def target_trace():
                     "provider": "fixture",
                     "model": "fixed-model",
                     "thinking_level": "off",
-                    "version": "0.85.1",
+                    "version": "1.5.0",
                     "tools": ["submit_answer"],
                     "skills": [],
                 },

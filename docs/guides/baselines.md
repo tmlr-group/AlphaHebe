@@ -1,12 +1,18 @@
 # Unified baseline experiments
 
-`scripts/run_baseline.py` runs one frozen improvement experiment arm end to end
-through the pinned AlphaDiana runtime: baseline evaluation, harness/prompt
-optimization, or model training, followed by an independent final evaluation
-and a persisted report.
+The baseline runner supports unified method/mode configurations under
+[`configs/baseline/`](../../configs/baseline/) and earlier arm presets under
+[`configs/baselines/`](../../configs/baselines/). For a unified configuration,
+start with [baseline configuration](../baseline-migration.md) and the
+[route inventory](../baseline-capability-matrix.md).
+
+This guide describes the earlier arm presets. Each arm starts from a frozen
+baseline and runs evaluation, harness/prompt optimization, or model training
+through the pinned AlphaDiana runtime. Its report records the associated final
+evaluation and result.
 
 ```bash
-python scripts/run_baseline.py \
+python scripts/run_baseline.py run \
   --harness pi \
   --model Qwen/Qwen3.6-35B-A3B \
   --algorithm grpo \
@@ -341,7 +347,7 @@ Install a FlashAttention build matching Torch, then check the dependency resolve
 and actual trainer imports before sampling. See the pinned engine's installation guide and its V0 task-runner interface.
 
 Install the approved Hebe and Diana wheels into the isolated trainer environment
-using the [package installation procedure](../../README.md#install). The external
+using the [package installation procedure](../../INSTALL.md). The external
 verl source pin remains under `third_party/verl`; install that engine separately
 with path-based editable mode so its enclosing directory cannot shadow the
 installed package:
