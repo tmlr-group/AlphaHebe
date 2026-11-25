@@ -15,12 +15,12 @@
 
 """Executable compute budget shared by artifact-search methods (F3, Xiao review #111.3).
 
-Call and token caps remain enforced even when the optional wall-clock cap is
-disabled. The knobs live under
+Configured call and token caps remain enforced even when the optional
+wall-clock cap is disabled. The knobs live under
 ``alphahebe.search.budget.*``:
 
   - ``task_calls``       task-model completions
-  - ``reflection_calls`` reflection-model (textual-gradient) completions
+  - ``reflection_calls`` reflection-model completions, or None for no cap
   - ``verify_calls``     fitness evaluations
   - ``max_tokens``       per-completion token cap (passed to the endpoint)
   - ``wall_time_s``      wall-clock deadline for the whole run, or None
@@ -50,7 +50,7 @@ class ComputeBudget:
     """Enforced compute budget for one optimization run."""
 
     task_calls: int = 200
-    reflection_calls: int = 40
+    reflection_calls: int | None = 40
     verify_calls: int = 400
     max_tokens: int = 2048
     wall_time_s: float | None = 1800.0
@@ -59,6 +59,8 @@ class ComputeBudget:
     def __post_init__(self) -> None:
         for field in ("task_calls", "reflection_calls", "verify_calls"):
             value = getattr(self, field)
+            if value is None and field == "reflection_calls":
+                continue
             if isinstance(value, bool) or not isinstance(value, int):
                 raise TypeError(f"{field} must be an integer")
             if value < 0:
@@ -159,7 +161,7 @@ class ComputeMeter:
         with self._lock:
             self.check_wall_time()
             cap = getattr(self._budget, self._CAP[kind])
-            if self._counts[kind] + self._reserved[kind] + n > cap:
+            if cap is not None and self._counts[kind] + self._reserved[kind] + n > cap:
                 raise ComputeBudgetExceeded(f"{kind} budget exceeded ({cap})")
 
     def reserve(self, kind: str, n: int = 1) -> Reservation:
@@ -192,13 +194,13 @@ class ComputeMeter:
                 "outcomes": {kind: dict(values) for kind, values in self._outcomes.items()},
             }
 
-    def remaining_calls(self, kind: str) -> int:
-        """Return unreserved logical capacity for one resource."""
+    def remaining_calls(self, kind: str) -> int | None:
+        """Return unreserved logical capacity, or None when uncapped."""
 
         self._validate_request(kind, 0)
         with self._lock:
             cap = getattr(self._budget, self._CAP[kind])
-            return cap - self._counts[kind] - self._reserved[kind]
+            return None if cap is None else cap - self._counts[kind] - self._reserved[kind]
 
     def record_completed(
         self,

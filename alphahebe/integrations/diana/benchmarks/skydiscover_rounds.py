@@ -9,6 +9,7 @@ import re
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from hashlib import sha256
+from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -32,62 +33,88 @@ def _sha(source: str) -> str:
     return sha256(source.encode()).hexdigest()
 
 
-def _rounds(root, binding, seed, slots, solve, judge):
+def _solve_attempt(folder, planned, source, solve, judge, *, reclaim_interrupted=None):
+    dispatch = folder / "dispatch.json"
+    generation = folder / "generation.json"
+    verdict = folder / "verdict.json"
+    if dispatch.exists():
+        saved = json.loads(dispatch.read_text())
+        if any(saved[key] != value for key, value in planned.items()):
+            raise ValueError("Saved SkyDiscover continuation does not match the incumbent")
+        if reclaim_interrupted is not None and not generation.exists() and not verdict.exists():
+            reclaim_interrupted(saved["execution_id"])
+    else:
+        if generation.exists() or verdict.exists():
+            raise ValueError("Saved SkyDiscover outcome has no dispatch")
+        execution_id = uuid4().hex
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_json(dispatch, planned | {"execution_id": execution_id})
+        write_json(generation, solve(source, planned["feedback"], execution_id))
+    submission = json.loads(generation.read_text())["source"] if generation.exists() else None
+    if not verdict.exists():
+        if submission:
+            result = judge(submission)
+        else:
+            # A dispatch without a saved generation may already have reached Pi.
+            outcome = "no_submission" if generation.exists() else "interrupted_dispatch"
+            result = {"reward": None, "feedback": {"outcome": outcome}}
+        write_json(verdict, result | {"source_sha256": _sha(submission) if submission else None})
+    result = json.loads(verdict.read_text())
+    if result["source_sha256"] != (_sha(submission) if submission else None) or (
+        result["reward"] is not None and not submission
+    ):
+        raise ValueError("Saved source differs from the SkyDiscover judge receipt")
+    return submission, result
+
+
+def _retry_solve(folder, planned, source, solve, judge, *, reclaim_interrupted):
+    """A logical solve earns a receipt only after a verified submission."""
+    verdict = folder / "verdict.json"
+    accepted = json.loads(verdict.read_text()) if verdict.is_file() else None
+    for number in count(1):
+        attempt = folder / f"attempt-{number:04d}"
+        if accepted is not None and (
+            number > accepted["attempts_used"] or not (attempt / "verdict.json").is_file()
+        ):
+            raise ValueError("Saved SkyDiscover round is missing a solver attempt")
+        submission, result = _solve_attempt(
+            attempt, planned, source, solve, judge, reclaim_interrupted=reclaim_interrupted
+        )
+        if result["reward"] is not None:
+            result = result | {"attempts_used": number}
+            if accepted is None:
+                write_json(verdict, result)
+            elif accepted != result:
+                raise ValueError("Saved SkyDiscover round differs from the accepted attempt")
+            return submission, result
+        planned = planned | {"feedback": result["feedback"] | {"next_attempt": number + 1}}
+
+
+def _rounds(
+    root, binding, seed, slots, solve, judge, *, retry_solver_output=False, reclaim_interrupted=None
+):
     """Resume judged rounds or an exact saved submission without re-dispatching Pi."""
     identity = {"binding": binding, "seed_sha256": _sha(seed), "solver_rounds": slots}
+    if retry_solver_output:
+        identity["retry_solver_output"] = True
     manifest = root / "measurement.json"
     if manifest.exists():
         if digest(json.loads(manifest.read_text())) != digest(identity):
             raise ValueError("Saved SkyDiscover measurement has a different binding")
     else:
         write_json(manifest, identity)
+    execute = _retry_solve if retry_solver_output else _solve_attempt
     rows = []
     incumbent = None
     for number in range(1, slots + 1):
         folder = root / f"solve-{number:02d}"
-        dispatch = folder / "dispatch.json"
-        generation = folder / "generation.json"
-        verdict = folder / "verdict.json"
         source = incumbent["source"] if incumbent is not None else seed
         previous = incumbent["verdict"] if incumbent is not None else (rows[-1] if rows else None)
         previous = previous.get("feedback") if previous is not None else None
         planned = {"round": number, "input_sha256": _sha(source), "feedback": previous}
-        if dispatch.exists():
-            saved = json.loads(dispatch.read_text())
-            if any(saved[key] != value for key, value in planned.items()):
-                raise ValueError("Saved SkyDiscover continuation does not match the incumbent")
-        else:
-            if generation.exists() or verdict.exists():
-                raise ValueError("Saved SkyDiscover outcome has no dispatch")
-            execution_id = uuid4().hex
-            folder.mkdir(mode=0o700, exist_ok=True)
-            write_json(dispatch, planned | {"execution_id": execution_id})
-            write_json(generation, solve(source, previous, execution_id))
-        submission = json.loads(generation.read_text())["source"] if generation.exists() else None
-        if verdict.exists():
-            result = json.loads(verdict.read_text())
-        else:
-            if generation.exists():
-                result = (
-                    judge(submission)
-                    if submission
-                    else {
-                        "reward": None,
-                        "feedback": {"outcome": "no_submission"},
-                    }
-                )
-            else:
-                # After an ambiguous interruption the provider may already have run.
-                # Charge the slot and proceed, so recovery never increases the budget.
-                result = {"reward": None, "feedback": {"outcome": "interrupted_dispatch"}}
-            write_json(
-                verdict, result | {"source_sha256": _sha(submission) if submission else None}
-            )
-            result = json.loads(verdict.read_text())
-        if result["source_sha256"] != (_sha(submission) if submission else None) or (
-            result["reward"] is not None and not submission
-        ):
-            raise ValueError("Saved source differs from the SkyDiscover judge receipt")
+        submission, result = execute(
+            folder, planned, source, solve, judge, reclaim_interrupted=reclaim_interrupted
+        )
         rows.append(result)
         reward = result["reward"]
         if reward is None:
@@ -152,13 +179,32 @@ def _judge(task, scorer, metric, direction, source):
     }
 
 
-def _solve(agent, public_task, problem, source, feedback, execution_id):
+def _solve(agent, public_task, problem, source, feedback, execution_id, *, retry_solver_output):
     prompt = f"{problem}\n\n```python\n{source}\n```"
     if feedback is not None:
         prompt += f"\n\nPrevious verifier feedback:\n{json.dumps(feedback, sort_keys=True)}"
     task = replace(public_task, problem=prompt, metadata={"execution_id": execution_id})
-    response = agent.solve(task)
-    budget = response.response_json.get("tool_budget")
+    try:
+        response = agent.solve(task)
+    except RuntimeError as exc:
+        # Diana treats a normal stop with blank text as a protocol error.
+        response = getattr(exc, "partial_response", None)
+        evidence = getattr(response, "response_json", None)
+        payload = evidence.get("native_partial_response") if isinstance(evidence, dict) else None
+        if not (
+            retry_solver_output
+            and getattr(exc, "error_type", None) == "native_harness_protocol"
+            and getattr(exc, "cause_type", None) == "ValueError"
+            and isinstance(payload, dict)
+            and payload.get("finish_reason") in {"stop", "completed"}
+            and isinstance(payload.get("answer"), str)
+            and not payload["answer"].strip()
+        ):
+            raise
+        receipt = payload.get("response_json")
+        budget = receipt.get("tool_budget") if isinstance(receipt, dict) else None
+    else:
+        budget = response.response_json.get("tool_budget")
     if not isinstance(budget, dict) or budget.get("max_tool_calls") != 16:
         raise RuntimeError("Pi did not return the trusted 16-tool budget receipt")
     text = response.raw_output or response.answer or ""
@@ -173,7 +219,7 @@ def _solve(agent, public_task, problem, source, feedback, execution_id):
 class SkyDiscoverMeasurement:
     """One bound benchmark, common seed, and isolated native Pi configuration."""
 
-    def __init__(self, *, task_id, repository, solver, api_key):
+    def __init__(self, *, task_id, repository, solver, api_key, retry_solver_output=False):
         from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark, EvoXProblemsScorer
 
         provider = verify_runtime()
@@ -204,6 +250,7 @@ class SkyDiscoverMeasurement:
         native_harness().validate_config(solver, harness="pi")
         self.metric, self.direction = METRICS[task_id]
         self.solver = dict(solver)
+        self.retry_solver_output = retry_solver_output
         self.api_key = api_key
         repository = Path(repository).resolve()
         path = f"benchmarks/math/{task_id}"
@@ -242,21 +289,50 @@ class SkyDiscoverMeasurement:
             material = self.solver | mount
             if prompt is not None:
                 material["system_prompt"] = prompt
-            agent = PiAgent()
-            agent.setup(material | {"api_key": self.api_key})
+            material["api_key"] = self.api_key
+            shared_agent = None
+            if not self.retry_solver_output:
+                shared_agent = PiAgent()
+                shared_agent.setup(material)
+
+            def solve(source, feedback, execution_id):
+                agent = shared_agent
+                if agent is None:
+                    # Label each disposable container with the journaled attempt ID.
+                    agent = PiAgent()
+                    agent.setup(material | {"_execution_id": execution_id})
+                try:
+                    return _solve(
+                        agent,
+                        self.public_task,
+                        self.problem,
+                        source,
+                        feedback,
+                        execution_id,
+                        retry_solver_output=self.retry_solver_output,
+                    )
+                finally:
+                    if shared_agent is None:
+                        agent.teardown()
+
             try:
                 return _rounds(
                     root,
                     self.binding | {"harness": harness},
                     self.seed,
                     slots,
-                    lambda source, feedback, execution_id: _solve(
-                        agent, self.public_task, self.problem, source, feedback, execution_id
-                    ),
+                    solve,
                     self.judge,
+                    retry_solver_output=self.retry_solver_output,
+                    reclaim_interrupted=(
+                        native_harness().cleanup_podman_execution
+                        if self.retry_solver_output
+                        else None
+                    ),
                 )
             finally:
-                agent.teardown()
+                if shared_agent is not None:
+                    shared_agent.teardown()
 
 
 @contextmanager
@@ -302,6 +378,7 @@ def summarize(output, *, task_id, method, measurement, rows, best):
         "task": task_id,
         "method": method,
         "solves_used": len(rows),
+        "solver_attempts": sum(row.get("attempts_used", 1) for row in rows),
         "metric": measurement.metric,
         "best": best,
         "curve": curve,
@@ -311,10 +388,14 @@ def summarize(output, *, task_id, method, measurement, rows, best):
     return summary
 
 
-def run_fixed_pi(*, task_id, repository, output, solver, api_key):
+def run_fixed_pi(*, task_id, repository, output, solver, api_key, retry_solver_output=False):
     """Run or resume one Fixed Pi control with its original, protected verifier."""
     measurement = SkyDiscoverMeasurement(
-        task_id=task_id, repository=repository, solver=solver, api_key=api_key
+        task_id=task_id,
+        repository=repository,
+        solver=solver,
+        api_key=api_key,
+        retry_solver_output=retry_solver_output,
     )
     with run_owner(output) as output:
         rows, best = measurement.measure(output, slots=18)
