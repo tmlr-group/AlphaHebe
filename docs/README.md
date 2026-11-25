@@ -84,6 +84,14 @@ publication and protected evaluation each have their own recorded inputs.
 
 ## Integrate, develop and migrate
 
+The [lifecycle-bound strategy skills design](architecture/lifecycle-strategy-skills.md)
+and [five-method adoption plan](architecture/five-method-adoption-plan.md) preserve
+the proposed decomposition and original single-problem qualification protocol.
+They describe the historical baseline recorded in PR #79; use the
+[issue 80 method-step ledger](development/issue-80-method-steps.md) for delivered
+implementation and issue #148 for the current closeout scope. These design
+documents do not establish completed implementation or confirmed improvement.
+
 | Change | Read |
 | --- | --- |
 | Find the source owner and wheel resources | [Runtime ownership](architecture/ownership.md), [module map](../alphahebe/README.md) |

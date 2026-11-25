@@ -16,7 +16,7 @@ export function applyCodexThinking(config, model, payload) {
 
 export async function createFixedModelRuntime(config, credential) {
   const manifest = JSON.parse(await readFile(join(config.sdk_path, "package.json"), "utf8"));
-  if (manifest.name !== "@earendil-works/pi-coding-agent" || manifest.version !== "0.85.1") {
+  if (manifest.name !== "@earendil-works/pi-coding-agent" || manifest.version !== "1.5.0") {
     throw new Error("Unexpected Pi SDK version");
   }
   const { ModelRuntime } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")));

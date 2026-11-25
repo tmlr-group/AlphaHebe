@@ -34,6 +34,8 @@ class MetaHarnessOptimizer:
         journal: SearchJournal | None = None,
         feedback=None,
         candidate_check=None,
+        allow_unscored_baseline: bool = False,
+        reconcile_proposal=None,
     ):
         if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
             raise ValueError("iterations must be a positive integer")
@@ -43,6 +45,8 @@ class MetaHarnessOptimizer:
         self.objective, self.iterations = objective, iterations
         self.journal, self.feedback = journal, feedback
         self.candidate_check = candidate_check
+        self.allow_unscored_baseline = allow_unscored_baseline
+        self.reconcile_proposal = reconcile_proposal
 
     def optimize(self, incumbent, *, budget, run_trial):
         if budget.max_trials - run_trial.trials_used < self.iterations + 1:
@@ -57,7 +61,12 @@ class MetaHarnessOptimizer:
             details = self.feedback(evidence) if self.feedback else dict(evidence.diagnostics)
             archive.observe(name, candidate, parent, evidence, details, rationale)
 
-        evaluate("baseline", incumbent, None)
+        try:
+            evaluate("baseline", incumbent, None)
+        except SearchNoSubmission as exc:
+            if not self.allow_unscored_baseline:
+                raise
+            archive.seed_unscored(incumbent, str(exc))
         for iteration in range(1, self.iterations + 1):
             request = archive.request(iteration, self.objective)
 
@@ -72,6 +81,7 @@ class MetaHarnessOptimizer:
                 self.journal.call(
                     {"kind": "proposal", "input": asdict(request)},
                     propose,
+                    reconcile=self.reconcile_proposal,
                 )
                 if self.journal
                 else propose()
@@ -123,11 +133,12 @@ class MetaHarnessOptimizer:
         return WorkflowCandidateProposal(
             self.method_id,
             self.adapter.candidate_digest(incumbent),
-            archive.candidates[archive.best],
+            archive.candidates[archive.best] if archive.best is not None else incumbent,
             mutation_record={
                 "selected": archive.best,
                 "parent": next(
-                    row["parent"] for row in observations if row["candidate"] == archive.best
+                    (row["parent"] for row in observations if row["candidate"] == archive.best),
+                    None,
                 ),
             },
             search_record={

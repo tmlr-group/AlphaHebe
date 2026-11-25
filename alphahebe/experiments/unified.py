@@ -338,7 +338,7 @@ def _resolve_relative_paths(
             resolve(proposer, "auth_file")
             runtime = proposer.get("runtime", {})
             if isinstance(runtime, dict):
-                for key in ("sdk_path", "codex_auth_file"):
+                for key in ("sdk_path", "sdk_lock_path", "codex_auth_file"):
                     resolve(runtime, key)
                 if "/" in str(runtime.get("node", "")):
                     resolve(runtime, "node")

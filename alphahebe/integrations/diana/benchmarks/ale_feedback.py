@@ -35,6 +35,41 @@ class PiALEMetaHarnessFeedback(TrainingFeedback):
         return result
 
 
+class PublicALEPromptFeedback(TrainingFeedback):
+    """Project bounded public ALE outcome fields alongside prompt-search traces."""
+
+    def __init__(self, collector, executor):
+        super().__init__(collector, executor)
+        configuration = executor.envelope.configuration
+        if (
+            configuration["benchmark_name"] != "ale_bench"
+            or configuration["scorer_name"] != "ale_bench"
+            or configuration.get("scorer_config", {}).get("evaluation_mode") != "public"
+        ):
+            raise ValueError("ALE training feedback requires official public evaluation")
+
+    def _project(self, result):
+        projected = super()._project(result)
+        verdicts = []
+        for row in result["records"][:4]:
+            metadata = row.get("score_metadata") or {}
+            if metadata and metadata.get("evaluation_mode") != "public":
+                raise ValueError("Non-public ALE verdict reached optimizer feedback")
+            verdicts.append(
+                {
+                    "task_id": row["task_id"],
+                    "sample_index": row.get("sample_index"),
+                    "judge_result": metadata.get("judge_result"),
+                    "absolute_score": metadata.get("absolute_score"),
+                }
+            )
+        projected["outcome_summary"] = {
+            "metric": "Official public absolute cost (lower is better for accepted runs)",
+            "verdicts": verdicts,
+        }
+        return projected
+
+
 class ALEBenchTrainingFeedback(TrainingFeedback):
     """Expose only official public verdicts to a source-optimization session."""
 
