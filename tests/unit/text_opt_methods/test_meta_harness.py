@@ -198,6 +198,48 @@ def test_proposer_unknown_parent_is_rejected_before_candidate_evaluation():
     assert "unknown parent" in result.search_record["observations"][-1]["rejection_reason"]
 
 
+def test_mock_no_effect_is_unscored_feedback_and_does_not_replay(tmp_path):
+    port = adapter()
+    baseline = SourceTree("a" * 40, {"candidate.ts": b"seed"})
+    checked = []
+
+    class RepairingProposer:
+        identity = {"provider": "fixture"}
+
+        def propose(self, request):
+            if request.iteration == 1:
+                return CodeProposal("baseline", {"candidate.ts": "inert"}, "Try hook", {})
+            assert set(request.population) == {"baseline"}
+            row = request.observations[-1]
+            assert row["status"] == "rejected" and "score" not in row
+            assert row["rejection_reason"] == "Mock request unchanged"
+            return CodeProposal("baseline", {"candidate.ts": "active"}, "Repair hook", {})
+
+    def check(parent, candidate):
+        assert parent == baseline
+        checked.append(candidate.files["candidate.ts"])
+        return "Mock request unchanged" if checked[-1] == b"inert" else None
+
+    path = tmp_path / "journal.json"
+    previous = None
+    for resume in (False, True):
+        trials = Trials(port)
+        result = MetaHarnessOptimizer(
+            artifact_adapter=port,
+            proposer=RepairingProposer(),
+            objective="improve",
+            iterations=2,
+            candidate_check=check,
+            journal=SearchJournal(path, {}, resume=resume),
+        ).optimize(baseline, budget=TrialBudget(3), run_trial=trials)
+        assert trials.trials_used == 2
+        assert trials.parents == [None, "baseline"]
+        if resume:
+            assert result == previous
+        previous = result
+    assert checked == [b"inert", b"active"]
+
+
 @pytest.mark.parametrize(
     "invalid_files,reason",
     [
