@@ -291,7 +291,21 @@ This capability uses the pinned `pi-coding-agent@1.5.0` dependency. It does not
 adopt the separate experimental `pi-durable` runtime or upgrade the SDK.
 
 Automatic Pi retries are disabled by default. Explicit `max_transient_retries`
-remains bounded by the cumulative call budget. Callers can enable native
+remains bounded by the cumulative call budget. The matched ALE recipe sets this
+value to 3 for the optimizer and solver roles. The Pi adapter also retries
+transient tokenizer HTTP 408, 429, and 5xx responses, network failures and
+configured request timeouts within this limit. Each retry recounts the same
+payload before a generation dispatch is reserved. Tokenizer retries are recorded
+as `tokenize_retry` events.
+
+With `remaining_context`, a verified count at or above the context window invokes
+Pi's bounded overflow recovery. The adapter compacts the conversation, recounts
+the rebuilt payload, and resumes with the saved tool results. Restored tool-result
+tails also recover recognized provider context-overflow errors. One interrupted
+turn gets one compaction attempt. Invalid counts and inadequate serving capacity
+remain validation failures.
+
+Callers can enable native
 compaction with `auto_compaction=True` and optionally set a positive
 `max_request_bytes`. The byte budget is a caller policy, not a claimed provider
 limit: it checks the actual serialized provider payload before transport and asks

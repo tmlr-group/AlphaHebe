@@ -144,6 +144,13 @@ class HarnessSourceDianaExecutor(DianaExecutor):
 
     def candidate_effect(self, parent, candidate):
         """Exercise the bound runtime with a synthetic task and local provider."""
+        from alphahebe.integrations.harness_hooks import invalid_pi_extension_api
+
+        if not self.prompt_mutation and self.agent["name"] == "pi":
+            source = candidate.files[self.entrypoint].decode("utf-8")
+            if reason := invalid_pi_extension_api(source):
+                return reason
+
         from alphadiana.benchmarks.base import BenchmarkTask
         from alphadiana.harness.pi.agent import PiAgent
 
