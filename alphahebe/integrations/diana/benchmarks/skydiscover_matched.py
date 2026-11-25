@@ -8,6 +8,7 @@ from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
 from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import (
+    DEFAULT_MAX_OUTPUT_RETRIES,
     SkyDiscoverMeasurement,
     run_fixed_pi,
     run_owner,
@@ -148,6 +149,7 @@ def _gepa(
     *,
     replay_original_feedback=False,
     retry_proposer_output=False,
+    max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
 ):
     from alphahebe.search.compute import ComputeBudget
     from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
@@ -210,6 +212,7 @@ def _gepa(
         run_identity=measurements.identity,
         feedback=lambda evidence: evidence.diagnostics,
         retry_rejected_proposals=retry_proposer_output,
+        max_proposal_retries=max_output_retries,
     )
     return workflow.optimize(start, budget=TrialBudget(32), run_trial=Trials()).search_record
 
@@ -241,7 +244,15 @@ class _MetaExtension:
         return candidate
 
 
-def _meta(start, measurements, proposer_config, root, *, retry_proposer_output=False):
+def _meta(
+    start,
+    measurements,
+    proposer_config,
+    root,
+    *,
+    retry_proposer_output=False,
+    max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
+):
     from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
@@ -303,6 +314,7 @@ def _meta(start, measurements, proposer_config, root, *, retry_proposer_output=F
         allow_unscored_baseline=True,
         reconcile_proposal=reconcile,
         retry_rejected_proposals=retry_proposer_output,
+        max_proposal_retries=max_output_retries,
         journal=journal(root / "method-journal.json", measurements.identity),
     )
     return method.optimize(start, budget=TrialBudget(6), run_trial=Trials()).search_record
@@ -317,6 +329,9 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
     ):
         if type(value) is not bool:
             raise ValueError(f"{option} must be a boolean")
+    max_output_retries = settings.get("max_output_retries", DEFAULT_MAX_OUTPUT_RETRIES)
+    if type(max_output_retries) is not int or max_output_retries < 0:
+        raise ValueError("max_output_retries must be a nonnegative integer")
     solver = settings["solver"]
     if method == "fixed_pi":
         return run_fixed_pi(
@@ -326,6 +341,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
             solver=solver,
             api_key=api_key,
             retry_solver_output=retry_solver_output,
+            max_output_retries=max_output_retries,
         )
     measurement = SkyDiscoverMeasurement(
         task_id=task_id,
@@ -333,6 +349,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
         solver=solver,
         api_key=api_key,
         retry_solver_output=retry_solver_output,
+        max_output_retries=max_output_retries,
     )
     with run_owner(output) as output:
         identity = measurement.binding | {"method": method, "recipe": settings}
@@ -351,6 +368,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
                 output,
                 replay_original_feedback=settings.get("gepa_feedback_projection") == "original",
                 retry_proposer_output=retry_proposer_output,
+                max_output_retries=max_output_retries,
             )
         elif method == "meta_harness":
             details = _meta(
@@ -359,6 +377,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
                 settings["meta_harness"],
                 output,
                 retry_proposer_output=retry_proposer_output,
+                max_output_retries=max_output_retries,
             )
         else:
             from alphahebe.integrations.diana.benchmarks.skydiscover_methods import run_method

@@ -15,6 +15,7 @@ from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.runs.search_journal import SearchJournal
+from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.text_opt_methods.meta_harness.archive import SourceArchive
 from alphahebe.text_opt_methods.meta_harness.contracts import (
     CodeProposal,
@@ -38,6 +39,7 @@ class MetaHarnessOptimizer:
         allow_unscored_baseline: bool = False,
         reconcile_proposal=None,
         retry_rejected_proposals: bool = False,
+        max_proposal_retries: int | None = None,
     ):
         if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
             raise ValueError("iterations must be a positive integer")
@@ -50,6 +52,7 @@ class MetaHarnessOptimizer:
         self.allow_unscored_baseline = allow_unscored_baseline
         self.reconcile_proposal = reconcile_proposal
         self.retry_rejected_proposals = retry_rejected_proposals
+        self.max_proposal_retries = max_proposal_retries
 
     def optimize(self, incumbent, *, budget, run_trial):
         if budget.max_trials - run_trial.trials_used < self.iterations + 1:
@@ -84,6 +87,8 @@ class MetaHarnessOptimizer:
                 observations.append(rejection)
                 if not self.retry_rejected_proposals:
                     break
+                if self.max_proposal_retries is not None and attempt > self.max_proposal_retries:
+                    raise OutputRetryExhausted("proposer", attempt, logical_round=iteration)
             if rejection is not None:
                 continue
             # An unscored submission outcome is feedback, not an eligible parent.

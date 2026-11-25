@@ -9,7 +9,6 @@ import re
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from hashlib import sha256
-from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -17,7 +16,9 @@ from uuid import uuid4
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.native import native_harness
 from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
+from alphahebe.search.errors import OutputRetryExhausted
 
+DEFAULT_MAX_OUTPUT_RETRIES = 10
 REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
 METRICS = {
     "circle_packing": ("sum_radii", 1),
@@ -67,11 +68,12 @@ def _solve_attempt(folder, planned, source, solve, judge, *, reclaim_interrupted
     return submission, result
 
 
-def _retry_solve(folder, planned, source, solve, judge, *, reclaim_interrupted):
+def _retry_solve(folder, planned, source, solve, judge, *, reclaim_interrupted, max_output_retries):
     """A logical solve earns a receipt only after a verified submission."""
     verdict = folder / "verdict.json"
     accepted = json.loads(verdict.read_text()) if verdict.is_file() else None
-    for number in count(1):
+    max_attempts = max_output_retries + 1
+    for number in range(1, max_attempts + 1):
         attempt = folder / f"attempt-{number:04d}"
         if accepted is not None and (
             number > accepted["attempts_used"] or not (attempt / "verdict.json").is_file()
@@ -88,21 +90,32 @@ def _retry_solve(folder, planned, source, solve, judge, *, reclaim_interrupted):
                 raise ValueError("Saved SkyDiscover round differs from the accepted attempt")
             return submission, result
         planned = planned | {"feedback": result["feedback"] | {"next_attempt": number + 1}}
+    raise OutputRetryExhausted("solver", max_attempts, logical_round=planned["round"])
 
 
 def _rounds(
-    root, binding, seed, slots, solve, judge, *, retry_solver_output=False, reclaim_interrupted=None
+    root,
+    binding,
+    seed,
+    slots,
+    solve,
+    judge,
+    *,
+    retry_solver_output=False,
+    max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
+    reclaim_interrupted=None,
 ):
     """Resume judged rounds or an exact saved submission without re-dispatching Pi."""
     identity = {"binding": binding, "seed_sha256": _sha(seed), "solver_rounds": slots}
     if retry_solver_output:
-        identity["retry_solver_output"] = True
+        identity.update(retry_solver_output=True, max_output_retries=max_output_retries)
     manifest = root / "measurement.json"
     if manifest.exists():
         if digest(json.loads(manifest.read_text())) != digest(identity):
             raise ValueError("Saved SkyDiscover measurement has a different binding")
     else:
         write_json(manifest, identity)
+    retry_options = {"max_output_retries": max_output_retries} if retry_solver_output else {}
     execute = _retry_solve if retry_solver_output else _solve_attempt
     rows = []
     incumbent = None
@@ -113,7 +126,13 @@ def _rounds(
         previous = previous.get("feedback") if previous is not None else None
         planned = {"round": number, "input_sha256": _sha(source), "feedback": previous}
         submission, result = execute(
-            folder, planned, source, solve, judge, reclaim_interrupted=reclaim_interrupted
+            folder,
+            planned,
+            source,
+            solve,
+            judge,
+            reclaim_interrupted=reclaim_interrupted,
+            **retry_options,
         )
         rows.append(result)
         reward = result["reward"]
@@ -219,7 +238,16 @@ def _solve(agent, public_task, problem, source, feedback, execution_id, *, retry
 class SkyDiscoverMeasurement:
     """One bound benchmark, common seed, and isolated native Pi configuration."""
 
-    def __init__(self, *, task_id, repository, solver, api_key, retry_solver_output=False):
+    def __init__(
+        self,
+        *,
+        task_id,
+        repository,
+        solver,
+        api_key,
+        retry_solver_output=False,
+        max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
+    ):
         from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark, EvoXProblemsScorer
 
         provider = verify_runtime()
@@ -251,6 +279,7 @@ class SkyDiscoverMeasurement:
         self.metric, self.direction = METRICS[task_id]
         self.solver = dict(solver)
         self.retry_solver_output = retry_solver_output
+        self.max_output_retries = max_output_retries
         self.api_key = api_key
         repository = Path(repository).resolve()
         path = f"benchmarks/math/{task_id}"
@@ -324,6 +353,7 @@ class SkyDiscoverMeasurement:
                     solve,
                     self.judge,
                     retry_solver_output=self.retry_solver_output,
+                    max_output_retries=self.max_output_retries,
                     reclaim_interrupted=(
                         native_harness().cleanup_podman_execution
                         if self.retry_solver_output
@@ -388,7 +418,16 @@ def summarize(output, *, task_id, method, measurement, rows, best):
     return summary
 
 
-def run_fixed_pi(*, task_id, repository, output, solver, api_key, retry_solver_output=False):
+def run_fixed_pi(
+    *,
+    task_id,
+    repository,
+    output,
+    solver,
+    api_key,
+    retry_solver_output=False,
+    max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
+):
     """Run or resume one Fixed Pi control with its original, protected verifier."""
     measurement = SkyDiscoverMeasurement(
         task_id=task_id,
@@ -396,6 +435,7 @@ def run_fixed_pi(*, task_id, repository, output, solver, api_key, retry_solver_o
         solver=solver,
         api_key=api_key,
         retry_solver_output=retry_solver_output,
+        max_output_retries=max_output_retries,
     )
     with run_owner(output) as output:
         rows, best = measurement.measure(output, slots=18)
