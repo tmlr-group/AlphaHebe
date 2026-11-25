@@ -129,6 +129,8 @@ def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(monkeypatch, t
     ]
     assert [row["attempt"] for row in details["observations"] if "attempt" in row] == [1, 2, 1]
     assert len(requests) == 8
+    calls = matched.read_json(tmp_path / "method-journal.json")["state"]["calls"]
+    assert [call["request"]["kind"] for call in calls] == ["proposal"] * 8
     assert run() == details
     assert len(requests) == 8
 
