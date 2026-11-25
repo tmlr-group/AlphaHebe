@@ -163,6 +163,40 @@ still part of the run's cost. The new summary reports reused versus newly run
 rounds separately. A completed baseline/private audit or already-started outer
 search cannot be recovered with this flag.
 
+### Recover an interrupted first GEPA candidate
+
+When the baseline finished and the first candidate stopped before completing
+any solver round, use the same GEPA command with a **new output directory** and:
+
+```bash
+  --resume-gepa-from "$OLD_OUTPUT" \
+  --resume-gepa-baseline-sha256 "$ORIGINAL_DIANA_JSONL_SHA256" \
+  --resume-gepa-proposal-sha256 "$ORIGINAL_PROMPT_UTF8_SHA256"
+```
+
+The baseline hash is from `measurement-00/diana/<run_id>.jsonl`. Hash the exact
+UTF-8 bytes of `system_prompt` in `measurement-01/harness.json`, without adding a
+newline, for the proposal hash. Keep the original GEPA logs beside the previous
+run so the recorded first proposal can be verified. Use the same recipe, data,
+solver image, verified provider and GEPA backend. This mode is separate from
+`--resume-baseline-from`.
+
+The baseline receipt is served from verified public evidence; its old private
+audit is copied only for reporting. GEPA reuses the first proposal as a logical
+reflection without a provider call or reconstructed raw response. The first live
+work measures that candidate using the normal five solver rounds. GEPA makes at
+most one new reflection for round two and still selects by public evidence.
+This does not resume an in-flight solver or overwrite the failed run.
+
+If a linked recovery attempt already completed some public solver rounds for
+that same first candidate, also provide `--resume-gepa-candidate-from` (that
+attempt's output directory) and `--resume-gepa-candidate-receipt-sha256` (its
+`measurement-01/diana/<run_id>.jsonl` SHA-256). The original GEPA archive is
+still required. The saved prefix and its workspace sources must match the
+same proposal and benchmark. Diana starts a fresh session at the first
+unfinished solver round, without solving or judging the imported rounds.
+Do not point the new output at either archive.
+
 ## Historical SkyDiscover recipes
 
 This example contains Pi optimization configurations for SkyDiscover ALE-Bench and selected SkyDiscover scientific problems:

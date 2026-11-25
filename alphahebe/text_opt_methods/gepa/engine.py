@@ -458,6 +458,7 @@ def optimize_text(
     optimizer_config: dict[str, Any] | None = None,
     run_identity: Mapping[str, Any] | None = None,
     admit_proposal: Callable[[str], bool] | None = None,
+    replay_first_proposal: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Optimize one system prompt with official GEPA under AlphaHebe caps."""
     if isinstance(steps, bool) or not isinstance(steps, int):
@@ -480,6 +481,15 @@ def optimize_text(
     )
     options = prepared["options"]
     reflection_strategy = prepared["reflection_strategy"]
+    if replay_first_proposal is not None and (
+        reflection_strategy != "json_prompt"
+        or not isinstance(replay_first_proposal, str)
+        or not replay_first_proposal.strip()
+        or replay_first_proposal == seed_text
+        or not steps
+        or options.get("run_dir") is not None
+    ):
+        raise ValueError("GEPA replay requires a distinct first JSON proposal and a fresh search")
     duplication_factor = prepared["duplication_factor"]
     batch_reflection = prepared["batch_reflection"]
     require_concurrent_transport = prepared["require_concurrent_transport"]
@@ -679,9 +689,19 @@ def optimize_text(
     )
     reflection_strategy_impl = None
     if reflection_strategy == "json_prompt":
-        from alphahebe.text_opt_methods.gepa.reflection.json_prompt import JSONPromptReflectionLM
+        from alphahebe.text_opt_methods.gepa.reflection.json_prompt import (
+            JSONPromptReflectionLM,
+            RecordedPromptProposal,
+        )
 
-        reflection_strategy_impl = JSONPromptReflectionLM(reflection_model)
+        recorded = (
+            RecordedPromptProposal(seed_text, replay_first_proposal, meter)
+            if replay_first_proposal is not None
+            else None
+        )
+        reflection_strategy_impl = JSONPromptReflectionLM(
+            reflection_model, recorded_proposal=recorded
+        )
     elif reflection_strategy == "combee":
         from alphahebe.text_opt_methods.gepa.reflection.combee import (
             AlphaHebeComBEEReflectionLM,
@@ -742,6 +762,9 @@ def optimize_text(
         best_text = (
             _candidate_text(result.best_candidate) if result is not None else observer.best_text
         )
+
+    if reflection_strategy == "json_prompt" and reflection_strategy_impl.has_pending_replay:
+        raise RuntimeError("GEPA did not consume the recorded first proposal")
 
     if result is not None:
         history = [float(score) for score in result.val_aggregate_scores]
