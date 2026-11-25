@@ -144,6 +144,13 @@ class HarnessSourceDianaExecutor(DianaExecutor):
 
     def candidate_effect(self, parent, candidate):
         """Exercise the bound runtime with a synthetic task and local provider."""
+        from alphahebe.integrations.harness_hooks import invalid_pi_extension_api
+
+        if not self.prompt_mutation and self.agent["name"] == "pi":
+            source = candidate.files[self.entrypoint].decode("utf-8")
+            if reason := invalid_pi_extension_api(source):
+                return reason
+
         from alphadiana.benchmarks.base import BenchmarkTask
         from alphadiana.harness.pi.agent import PiAgent
 
@@ -208,6 +215,23 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 return requests
 
         baseline, proposed = capture(parent), capture(candidate)
+        if self.envelope.configuration.get("ale_feedback"):
+            from alphahebe._internal.json_file import write_json
+
+            candidate_hash = hashlib.sha256(candidate.files[self.entrypoint]).hexdigest()
+            parent_hash = hashlib.sha256(parent.files[self.entrypoint]).hexdigest()
+            write_json(
+                self.root / f"effect-{parent_hash}-{candidate_hash}.json",
+                {
+                    "parent_source_sha256": parent_hash,
+                    "candidate_source_sha256": candidate_hash,
+                    "parent_requests_sha256": hashlib.sha256(canonical_bytes(baseline)).hexdigest(),
+                    "candidate_requests_sha256": hashlib.sha256(
+                        canonical_bytes(proposed)
+                    ).hexdigest(),
+                    "effective": baseline != proposed,
+                },
+            )
         if self.prompt_mutation:
             before_text = self.prompt_mutation.read_prompt(parent)
             after_text = self.prompt_mutation.read_prompt(candidate)

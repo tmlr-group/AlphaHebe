@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import tempfile
 from pathlib import Path
 
+from alphahebe._internal.deterministic_json import bytes as deterministic_bytes
+
 
 def canonical(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return deterministic_bytes(value)
 
 
 def digest(value: object) -> str:

@@ -71,7 +71,13 @@ equivalence of renamed model-facing instructions.
 
 ```yaml
 strategies:
-  diagnosis: {component_targets: true, evidence_page_size: 4}
+  diagnosis:
+    component_targets: true
+    evidence_page_size: 4
+    evidence_page_char_budget: 20000
+    evidence_page_shrink_fraction: 0.2
+    evidence_page_shrink_after: 2
+    evidence_page_grow_after: 5
   mutation: {component_selection: all, rotate_cursor: false}
   acceptance: {output_checks: true, extra_size: 12}
   search:
@@ -86,6 +92,10 @@ strategies:
 `AgentWorkflowOptimizer(features=..., batch_config=BatchSearchConfig(...))`
 validates the resolved task/component/scoring contract before dispatch. Each
 choice contains search/mutation overrides of the declared module defaults.
+Evidence pages start at the configured example count, then shrink only after
+consecutive deterministic JSON payloads exceed the character budget and grow
+only after consecutive low-load pages. The controller state is retained in the
+search record so resume replay reaches the same page boundaries.
 The registered optimization skill tells the model to read the effective choice,
 including caller mutation instructions, rather than a named algorithm mode.
 

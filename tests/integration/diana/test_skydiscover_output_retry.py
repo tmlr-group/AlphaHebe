@@ -111,7 +111,8 @@ def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(
     class Proposer:
         identity = {"fixture": True}
 
-        def __init__(self, *, workspace):
+        def __init__(self, *, workspace, api_reference):
+            assert api_reference == "pi"
             self.workspace = workspace
 
         def propose(self, request):
