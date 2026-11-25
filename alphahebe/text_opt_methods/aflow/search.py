@@ -55,6 +55,7 @@ def run_aflow_search(
     accept_single_proposal=None,
     single_proposal_seed=0,
     retry_rejected_proposals: bool = False,
+    max_proposal_retries: int | None = None,
 ) -> AFlowSearchResult[CandidateT]:
     """Call upstream ``Optimizer.optimize('Graph')`` through one artifact adapter."""
 
@@ -154,6 +155,7 @@ def run_aflow_search(
                 upstream,
                 accept=accept_single_proposal,
                 retry_rejected=retry_rejected_proposals,
+                max_proposal_retries=max_proposal_retries,
             )
 
         optimizer._optimize_graph = single_round
