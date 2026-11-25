@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from importlib.metadata import version as distribution_version
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ from alphahebe.search.compute import (
     ComputeBudgetExceeded,
     ComputeMeter,
 )
+from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.search.prompt.metering import MeteredLLM, MeteredTaskSampler
 from alphahebe.search.prompt.run_identity import (
     build_run_manifest,
@@ -146,9 +148,17 @@ class _GEPAReflectionModel:
 class _AdmittedReflection:
     """Check reflected text before GEPA schedules a candidate evaluation."""
 
-    def __init__(self, strategy, admit: Callable[[str], bool], *, retry_rejected=False):
+    def __init__(
+        self,
+        strategy,
+        admit: Callable[[str], bool],
+        *,
+        retry_rejected=False,
+        max_proposal_retries=None,
+    ):
         self.strategy, self.admit = strategy, admit
         self.retry_rejected = retry_rejected
+        self.max_proposal_retries = max_proposal_retries
 
     def __getattr__(self, name):
         return getattr(self.strategy, name)
@@ -171,17 +181,23 @@ class _AdmittedReflection:
         except Exception as exc:
             raise _GEPAReflectionAbort(exc) from exc
         return proposal, _AdmittedReflection(
-            successor, self.admit, retry_rejected=self.retry_rejected
+            successor,
+            self.admit,
+            retry_rejected=self.retry_rejected,
+            max_proposal_retries=self.max_proposal_retries,
         )
 
     def reflect(self, candidate, dataset, components):
         strategy = self.strategy
-        while True:
+        for attempt in count(1):
             proposal, successor = self._filter(*strategy.reflect(candidate, dataset, components))
             if proposal.new_texts or not self.retry_rejected:
                 return proposal, successor
             if not proposal.raw_lm_outputs:
                 raise ValueError("GEPA has no reflection evidence for this proposal")
+            if self.max_proposal_retries is not None and attempt > self.max_proposal_retries:
+                error = OutputRetryExhausted("proposer", attempt)
+                raise _GEPAReflectionAbort(error) from error
             strategy = successor.strategy
 
     def reflect_many(self, jobs):
@@ -470,6 +486,7 @@ def optimize_text(
     admit_proposal: Callable[[str], bool] | None = None,
     replay_first_proposal: str | None = None,
     retry_rejected_proposals: bool = False,
+    max_proposal_retries: int | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Optimize one system prompt with official GEPA under AlphaHebe caps."""
     if isinstance(steps, bool) or not isinstance(steps, int):
@@ -745,6 +762,7 @@ def optimize_text(
             reflection_strategy_impl or StatelessReflectionLM(reflection_model),
             admit_proposal,
             retry_rejected=retry_rejected_proposals,
+            max_proposal_retries=max_proposal_retries,
         )
     reflection_config = ReflectionConfig(
         reflection_lm=reflection_model,

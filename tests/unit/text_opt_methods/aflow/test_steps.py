@@ -9,6 +9,7 @@ import pytest
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.search import TrialBudget
+from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.text_opt_methods.aflow.contracts import AFlowTrialResult
 from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
 from alphahebe.text_opt_methods.aflow.search import run_aflow_search
@@ -156,8 +157,10 @@ def test_step_rejections_use_rounds_without_scoring(upstream_root, tmp_path, mea
     assert result.candidate_config == _Artifact("better" if measured_child else "seed")
 
 
-@pytest.mark.parametrize("retry", [False, True])
-def test_single_proposal_handles_rejected_rounds(upstream_root, tmp_path, retry):
+@pytest.mark.parametrize("retry_limit", [None, 2, 1])
+def test_single_proposal_handles_rejected_rounds(upstream_root, tmp_path, retry_limit):
+    retry = retry_limit is not None
+
     class Model:
         calls = 0
 
@@ -184,19 +187,33 @@ def test_single_proposal_handles_rejected_rounds(upstream_root, tmp_path, retry)
         return AFlowTrialResult(label, label, float(candidate.text == "better"))
 
     model = Model()
-    result = run_aflow_search(
-        _Artifact("seed"),
-        evaluate,
-        artifact_adapter=Adapter(),
-        aflow_root=upstream_root,
-        optimizer_llm=model,
-        workspace=tmp_path,
-        rounds=1 if retry else 3,
-        proposal_attempt_limit=1,
-        execution_mode="single_proposal",
-        accept_single_proposal=lambda parent, graph: (_Artifact(json.loads(graph)["text"]), None),
-        retry_rejected_proposals=retry,
-    )
+
+    def run():
+        return run_aflow_search(
+            _Artifact("seed"),
+            evaluate,
+            artifact_adapter=Adapter(),
+            aflow_root=upstream_root,
+            optimizer_llm=model,
+            workspace=tmp_path,
+            rounds=1 if retry else 3,
+            proposal_attempt_limit=1,
+            execution_mode="single_proposal",
+            accept_single_proposal=lambda parent, graph: (
+                _Artifact(json.loads(graph)["text"]),
+                None,
+            ),
+            retry_rejected_proposals=retry,
+            max_proposal_retries=retry_limit,
+        )
+
+    if retry_limit == 1:
+        with pytest.raises(OutputRetryExhausted, match="Proposer.*round 1.*2 attempts"):
+            run()
+        assert model.calls == 2
+        assert evaluations == ["seed"]
+        return
+    result = run()
     assert model.calls == 3
     assert evaluations == ["seed", "better"]
     if retry:

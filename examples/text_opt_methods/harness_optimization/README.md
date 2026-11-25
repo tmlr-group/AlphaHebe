@@ -80,20 +80,23 @@ research comparison budget.
 
 ### Output retries for the matched runner (#151)
 
-`sky_discover_matched.py run` and `supervise` read two independent optional
-booleans from the top level of the JSON file passed to `--config`.
+`sky_discover_matched.py run` and `supervise` read these optional settings from the top level of the JSON file passed to `--config`.
 
 | Setting | Default | Behavior when enabled |
 | --- | --- | --- |
 | `retry_solver_output` | `false` | Repeat the current solve until the official evaluator accepts a program. An empty or invalid submission gets another attempt with the latest failure feedback and the same incumbent program. This also applies to Fixed Pi. |
 | `retry_proposer_output` | `false` | Repeat the current outer round until it yields a new, admissible harness. A valid harness is evaluated once, even if it scores below the incumbent. This applies to all five methods. |
+| `max_output_retries` | `10` | Number of additional attempts allowed per solve or proposal round with retries enabled. Set a nonnegative integer. |
 
 A missing flag or an explicit `false` keeps the single-attempt policy for
 that stage. With both flags enabled the plan still has a baseline and five
 outer rounds, each with three logical solves. Fixed Pi still has 18 logical
-solves. Each Pi solver attempt retains the 16-tool cap. Physical attempts
-can exceed the original call budget and have no retry limit. Infrastructure
-and evidence errors still surface through the runner's recovery path.
+solves. Each Pi solver attempt retains the 16-tool cap. The default allows
+11 total attempts per solve or proposal round. If all attempts are rejected,
+the cell stops and the runner reports the stage and attempt count in
+`output-retry-exhausted.json`. The supervisor keeps this cell failed and
+continues supervising the other cells. Infrastructure and evidence errors
+still surface through the runner's existing recovery path.
 
 The summary reports `solves_used` and `solver_attempts` separately. With
 solver retries enabled, each `solve-NN/attempt-NNNN` has its own evidence,

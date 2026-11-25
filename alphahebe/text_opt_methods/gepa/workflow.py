@@ -37,6 +37,7 @@ class GEPAWorkflowOptimizer:
         run_identity=None,
         feedback=None,
         retry_rejected_proposals=False,
+        max_proposal_retries: int | None = None,
     ):
         self.read_prompt, self.replace_prompt = read_prompt, replace_prompt
         self.digest, self.reflection = candidate_digest, reflection_llm
@@ -49,6 +50,7 @@ class GEPAWorkflowOptimizer:
             raise ValueError("Workflow artifact evaluation is sequential")
         self.journal, self.run_identity, self.feedback = journal, run_identity, feedback
         self.retry_rejected_proposals = retry_rejected_proposals
+        self.max_proposal_retries = max_proposal_retries
 
     def optimize(self, incumbent, *, budget, run_trial):
         owner = self
@@ -194,6 +196,7 @@ class GEPAWorkflowOptimizer:
             run_identity=self.run_identity,
             admit_proposal=admit,
             retry_rejected_proposals=self.retry_rejected_proposals,
+            max_proposal_retries=self.max_proposal_retries,
         )
         if failures:
             raise RuntimeError("GEPA callback failed; refusing a partial success") from failures[0]

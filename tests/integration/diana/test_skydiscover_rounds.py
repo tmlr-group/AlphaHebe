@@ -3,6 +3,7 @@ import json
 import pytest
 
 from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _rounds
+from alphahebe.search.errors import OutputRetryExhausted
 
 
 def test_continuation_keeps_best_valid_source_and_restarts_for_new_harness(tmp_path):
@@ -196,3 +197,27 @@ def test_solver_normal_empty_stop_uses_diana_receipt_only_when_retries_enabled()
     failure.error_type = "native_harness_execution"
     with pytest.raises(RuntimeError, match="Native harness failed during protocol"):
         _solve(*args, retry_solver_output=True)
+
+
+@pytest.mark.parametrize("last_attempt_valid", [True, False])
+def test_default_solver_retry_limit_allows_eleven_attempts(tmp_path, last_attempt_valid):
+    attempts = []
+
+    def solve(source, feedback, execution_id):
+        attempts.append(execution_id)
+        return {"source": "valid" if last_attempt_valid and len(attempts) == 11 else None}
+
+    def judge(source):
+        assert source == "valid"
+        return {"reward": 1, "feedback": {"outcome": "valid"}}
+
+    args = (tmp_path, {}, "seed", 1, solve, judge)
+    for _ in range(2):
+        if last_attempt_valid:
+            rows, _ = _rounds(*args, retry_solver_output=True)
+            assert rows[0]["attempts_used"] == 11
+        else:
+            with pytest.raises(OutputRetryExhausted, match="Solver.*round 1.*11 attempts"):
+                _rounds(*args, retry_solver_output=True)
+    assert len(set(attempts)) == len(attempts) == 11
+    assert len(list((tmp_path / "solve-01").glob("attempt-*/verdict.json"))) == 11
