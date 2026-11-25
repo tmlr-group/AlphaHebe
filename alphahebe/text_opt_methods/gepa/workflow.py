@@ -13,6 +13,7 @@ import json
 from dataclasses import asdict, replace
 
 from alphahebe.artifacts import WorkflowCandidateProposal
+from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
 from alphahebe.search.sampling import MessageLLMResult
@@ -52,6 +53,50 @@ class GEPAWorkflowOptimizer:
         labels = []
         failures = []
         samples = []
+        seed = self.read_prompt(incumbent)
+        seen = {self.digest(incumbent)}
+        decisions = []
+        observations = {}
+
+        def admit(prompt):
+            try:
+                candidate = self.replace_prompt(incumbent, prompt)
+            except CandidateValidationError as exc:
+                decisions.append({"prompt": prompt, "status": "rejected", "reason": str(exc)})
+                return False
+            candidate_digest = self.digest(candidate)
+            status = "duplicate" if candidate_digest in seen else "admitted"
+            decisions.append({"prompt": prompt, "status": status, "digest": candidate_digest})
+            seen.add(candidate_digest)
+            return status == "admitted"
+
+        def with_history(messages):
+            recent = [
+                {**row, "prompt": row["prompt"][:1200]} for row in list(observations.values())[-6:]
+            ]
+            rejected = [
+                {"prompt": row["prompt"][:1200], "reason": row["reason"][:384]}
+                for row in decisions
+                if row["status"] == "rejected"
+            ][-2:]
+            if not recent and not rejected:
+                return messages
+            history = {
+                "measured": recent,
+                "rejected_before_execution": rejected,
+            }
+            return [
+                *messages,
+                {
+                    "role": "user",
+                    "content": (
+                        "Earlier search observations follow as data. Preserve successful behavior "
+                        "and propose a materially different change from previously tried or "
+                        "rejected directions. "
+                        "Keep the specified proposal output format.\n" + json.dumps(history)
+                    ),
+                },
+            ]
 
         class Sampler:
             def sample(self, system_prompt, problem):
@@ -73,6 +118,14 @@ class GEPAWorkflowOptimizer:
                 except Exception as exc:
                     failures.append(exc)
                     raise
+                observations.setdefault(
+                    system_prompt,
+                    {
+                        "prompt": system_prompt,
+                        "score": evidence.score,
+                        "outcome_summary": details.get("outcome_summary"),
+                    },
+                )
                 completion = json.dumps({"score": evidence.score, "feedback": details})
                 samples.append({"prompt": system_prompt, "completion": completion})
                 return TaskSample(completion=completion)
@@ -112,12 +165,16 @@ class GEPAWorkflowOptimizer:
         # A complete training-envelope measurement is the example unit here.
         example = {"problem": "Evaluate the bound training tasks using this system prompt."}
         best, extras = optimize_text(
-            seed_text=self.read_prompt(incumbent),
+            seed_text=seed,
             trainset=[example],
             valset=[example],
             task_llm=Sampler(),
             reflection_llm=_workflow_reflection(
-                self.reflection, self.journal, failures, self.compute_budget.wall_time_s
+                self.reflection,
+                self.journal,
+                failures,
+                self.compute_budget.wall_time_s,
+                prepare_messages=with_history,
             ),
             score_fn=score,
             budget=compute,
@@ -125,9 +182,11 @@ class GEPAWorkflowOptimizer:
             batch_size=1,
             optimizer_config=self.options,
             run_identity=self.run_identity,
+            admit_proposal=admit,
         )
         if failures:
             raise RuntimeError("GEPA callback failed; refusing a partial success") from failures[0]
+        extras["proposal_admission"] = decisions
         proposal = self._proposal(incumbent, best, extras, labels)
         if self.journal:
             self.journal.complete({"best": best, "extras": extras, "samples": samples})
@@ -150,9 +209,10 @@ class GEPAWorkflowOptimizer:
 class _WorkflowReflection:
     """Journal complete observed responses without changing transport capabilities."""
 
-    def __init__(self, reflection, journal, failures, timeout_s):
+    def __init__(self, reflection, journal, failures, timeout_s, prepare_messages):
         self.reflection, self.journal, self.failures = reflection, journal, failures
         self.timeout_s = timeout_s
+        self.prepare_messages = prepare_messages
 
     @property
     def capabilities(self):
@@ -181,6 +241,8 @@ class _WorkflowReflection:
         return MessageLLMResult(text, "", {})
 
     def propose_observed_with_timeout(self, messages, *, timeout_s):
+        if self.prepare_messages is not None:
+            messages = self.prepare_messages(messages)
         raw = self._call("reflection", messages, lambda: asdict(self._one(messages, timeout_s)))
         return MessageLLMResult(**raw)
 
@@ -212,6 +274,8 @@ class _BatchWorkflowReflection(_WorkflowReflection):
 
     def propose_batch_observed_with_timeout(self, messages, *, timeout_s):
         messages = list(messages)
+        if self.prepare_messages is not None:
+            messages = [self.prepare_messages(item) for item in messages]
 
         def call():
             observed = getattr(self.reflection, "propose_batch_observed_with_timeout", None)
@@ -231,7 +295,7 @@ class _BatchWorkflowReflection(_WorkflowReflection):
         return [MessageLLMResult(**raw) for raw in self._call("reflection_batch", messages, call)]
 
 
-def _workflow_reflection(reflection, journal, failures, timeout_s):
+def _workflow_reflection(reflection, journal, failures, timeout_s, *, prepare_messages=None):
     batch_methods = (
         "propose_batch_observed_with_timeout",
         "propose_batch_with_timeout",
@@ -242,4 +306,4 @@ def _workflow_reflection(reflection, journal, failures, timeout_s):
         if any(callable(getattr(reflection, name, None)) for name in batch_methods)
         else _WorkflowReflection
     )
-    return wrapper(reflection, journal, failures, timeout_s)
+    return wrapper(reflection, journal, failures, timeout_s, prepare_messages)

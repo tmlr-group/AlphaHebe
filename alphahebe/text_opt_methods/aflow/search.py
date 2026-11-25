@@ -52,11 +52,13 @@ def run_aflow_search(
     journal: SearchJournal | None = None,
     expected_source_digest: str | None = None,
     execution_mode: str = "reference",
+    accept_single_proposal=None,
+    single_proposal_seed=0,
 ) -> AFlowSearchResult[CandidateT]:
     """Call upstream ``Optimizer.optimize('Graph')`` through one artifact adapter."""
 
-    if execution_mode not in ("reference", "steps"):
-        raise ValueError("AFlow execution_mode must be reference or steps")
+    if execution_mode not in ("reference", "steps", "single_proposal"):
+        raise ValueError("Unsupported AFlow execution mode")
     if not callable(evaluator):
         raise TypeError("evaluator must be callable")
     artifact_adapter.validate_artifact(config)
@@ -91,7 +93,9 @@ def run_aflow_search(
 
         optimizer_llm = WorkflowEditGuidance(optimizer_llm)
     if journal is not None:
-        optimizer_llm = JournaledAFlowModel(optimizer_llm, journal)
+        optimizer_llm = JournaledAFlowModel(
+            optimizer_llm, journal, abandon_interrupted=execution_mode == "single_proposal"
+        )
     workspace_path = Path(workspace).expanduser().resolve()
     optimizer = instantiate_official_optimizer(
         upstream,
@@ -117,10 +121,10 @@ def run_aflow_search(
     optimizer.graph_utils = graph_utils
     if journal is not None:
         optimizer.data_utils = JournaledAFlowData(optimizer.data_utils, journal)
-    optimizer.evaluation_utils = AFlowTrialUtils(evaluator, bind_lineage=journal is not None)
-    optimizer.experience_utils = BoundedExperienceUtils(
-        optimizer.experience_utils,
-        proposal_attempt_limit,
+    optimizer.evaluation_utils = AFlowTrialUtils(
+        evaluator,
+        bind_lineage=journal is not None,
+        threaded_evaluation=execution_mode == "single_proposal",
     )
 
     if execution_mode == "steps":
@@ -132,6 +136,26 @@ def run_aflow_search(
             )
 
         optimizer._optimize_graph = component_round
+    elif execution_mode == "single_proposal":
+        from alphahebe.text_opt_methods.aflow.steps import run_single_proposal_round
+
+        if not callable(accept_single_proposal) or proposal_attempt_limit != 1:
+            raise ValueError("Single-proposal AFlow requires one attempt and an admission check")
+
+        async def single_round():
+            import numpy as np
+
+            np.random.seed((single_proposal_seed + optimizer.round) % 2**32)
+            return await run_single_proposal_round(
+                optimizer, upstream, accept=accept_single_proposal
+            )
+
+        optimizer._optimize_graph = single_round
+    else:
+        optimizer.experience_utils = BoundedExperienceUtils(
+            optimizer.experience_utils,
+            proposal_attempt_limit,
+        )
     run_official_optimizer(upstream, optimizer, "Graph")
     return _load_search_result(graph_utils, artifact_adapter, 1, upstream.source_digest)
 

@@ -28,6 +28,12 @@ from alphahebe.integrations.diana.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
+from alphahebe.integrations.diana.pi_workflow import (
+    PI_WORKFLOW_KEY,
+    PiWorkflowArtifactAdapter,
+    PiWorkflowDianaExecutor,
+    split_pi_workflow_agent,
+)
 from alphahebe.integrations.diana.runtime_presets import load_optimizer_config
 from alphahebe.integrations.diana.search_feedback import (
     FEEDBACK_PROJECTION_VERSION,
@@ -75,6 +81,10 @@ def _envelopes(config):
         _ale_bench_split(search, promotion)
     elif name == "evox_problems":
         _evox_problems_split(search, promotion)
+    elif name == "frontier_cs":
+        _frontier_cs_split(search, promotion)
+    elif name == "sky_harbor":
+        _harbor_split(search, promotion)
     elif name == "hle_verified":
         raise ValueError(
             "HLE-Verified keeps its protected final-audit role; it cannot drive "
@@ -107,6 +117,53 @@ def _ale_bench_split(search, promotion):
         raise ValueError(
             "ALE-Bench optimization requires public-seed search and private-seed promotion"
         )
+
+
+def _frontier_cs_split(search, promotion):
+    bindings = []
+    inventories = []
+    for envelope in (search, promotion):
+        declared = envelope.configuration.get("benchmark_config")
+        if not isinstance(declared, Mapping):
+            raise ValueError("Frontier-CS envelopes require benchmark_config")
+        config = dict(declared)
+        ids = config.pop("problem_ids", None)
+        if (
+            not isinstance(ids, (list, tuple))
+            or not ids
+            or any(type(task_id) is not int or task_id < 0 for task_id in ids)
+            or len(ids) != len(set(ids))
+        ):
+            raise ValueError("Frontier-CS requires a frozen list of distinct numeric IDs")
+        bindings.append(config)
+        inventories.append(set(ids))
+    if bindings[0] != bindings[1] or inventories[0] & inventories[1]:
+        raise ValueError("Frontier-CS needs the same assets and disjoint problem IDs")
+
+
+def _harbor_split(search, promotion):
+    inventories = []
+    for envelope in (search, promotion):
+        declared = envelope.configuration.get("benchmark_config")
+        tasks = declared.get("tasks") if isinstance(declared, Mapping) else None
+        if (
+            not isinstance(tasks, (list, tuple))
+            or not tasks
+            or any(
+                not isinstance(task, Mapping)
+                or not isinstance(task.get("id"), str)
+                or not task["id"].strip()
+                or not isinstance(task.get("task_tree_sha256"), str)
+                or not task["task_tree_sha256"]
+                for task in tasks
+            )
+        ):
+            raise ValueError("Harbor requires task IDs and frozen task tree digests")
+        inventories.append(
+            ({task["id"] for task in tasks}, {task["task_tree_sha256"] for task in tasks})
+        )
+    if any(left & right for left, right in zip(*inventories, strict=True)):
+        raise ValueError("Harbor search and promotion need disjoint task IDs and assets")
 
 
 def _evox_problems_split(search, promotion):
@@ -177,6 +234,15 @@ OPTIMIZER_OPTION_FIELDS = {
 """The single authority for per-method optimizer option keys."""
 
 
+def _task_inventory(configuration):
+    key = {
+        "ale_bench": "problem_ids",
+        "frontier_cs": "problem_ids",
+        "sky_harbor": "tasks",
+    }.get(configuration["benchmark_name"], "problems")
+    return configuration["benchmark_config"].get(key, [])
+
+
 def validate_run_budget(config, envelopes=None):
     """Resolve actual sample units and reserve capacity for independent promotion."""
     budget = RunBudget.from_config(config.get("run_budget", {}))
@@ -189,8 +255,7 @@ def validate_run_budget(config, envelopes=None):
     counts = []
     for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
         evaluation = envelope.configuration
-        key = "problem_ids" if evaluation["benchmark_name"] == "ale_bench" else "problems"
-        tasks = evaluation["benchmark_config"].get(key)
+        tasks = _task_inventory(evaluation)
         if not isinstance(tasks, (list, tuple)) or not tasks:
             raise ValueError("Outer run accounting requires an explicit frozen task inventory")
         retries = evaluation.get("task_retries")
@@ -236,6 +301,12 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         raise ValueError("Unknown optimizer options")
     if config["optimizer"].get("feedback", "traces") not in ("traces", "score_only"):
         raise ValueError("GEPA feedback must be traces or score_only")
+    agent = config["artifact"].get("agent", {})
+    pi_workflow = PI_WORKFLOW_KEY in agent.get("config", {})
+    if pi_workflow:
+        if config["method"] != "aflow":
+            raise ValueError("Pi workflow artifacts require AFlow on a Pi target")
+        split_pi_workflow_agent(agent)
     if config["method"] == "aflow":
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")
@@ -252,7 +323,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
         if resume and config["optimizer"].get("execution_mode") == "steps":
             raise ValueError("AFlow component steps resume is unsupported before dispatch")
-        _aflow_policy(config["optimizer"].get("mutable_paths"))
+        _aflow_policy(config["optimizer"].get("mutable_paths"), pi_workflow=pi_workflow)
     diagnosis = None
     if "diagnosis" in config["optimizer"]:
         from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
@@ -267,10 +338,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         if resume:
             raise ValueError("TextGrad/SkillOpt Diana resume is unsupported before dispatch")
         search = config["search"]["configuration"]
-        benchmark = search["benchmark_name"]
-        inventory = search["benchmark_config"].get(
-            "problem_ids" if benchmark == "ale_bench" else "problems", []
-        )
+        inventory = _task_inventory(search)
         if len(inventory) != 1 or search.get("num_samples", 1) != 1:
             raise ValueError("Prompt bridge requires one frozen search problem and one sample")
         if set(config["optimizer"].get("engine", {})) & {"run_dir", "resume"}:
@@ -375,6 +443,9 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
 
 
 def _run_locked(config, output, envelopes, budget, resume, reflection, proposer, diagnosis):
+    candidate_check = None
+    prompt_mutation = None
+    source_objective = None
     private = output / "private"
     private.mkdir(exist_ok=True, mode=0o700)
     access_path = private / "history-access"
@@ -409,16 +480,22 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}:
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("Configuration search requires a configuration artifact")
+        agent = artifact["agent"]
+        pi_workflow = PI_WORKFLOW_KEY in agent["config"]
         policy = (
-            _aflow_policy(options.get("mutable_paths"))
+            _aflow_policy(options.get("mutable_paths"), pi_workflow=pi_workflow)
             if config["method"] == "aflow"
             else StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
         )
-        adapter = ConfigurationArtifactAdapter(
-            repository, run_id, policy=policy, method_id=config["method"]
-        )
+        adapter_type = PiWorkflowArtifactAdapter if pi_workflow else ConfigurationArtifactAdapter
+        adapter = adapter_type(repository, run_id, policy=policy, method_id=config["method"])
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
-            executors.append(DianaExecutor(private / authority, envelope))
+            executor = (
+                PiWorkflowDianaExecutor(private / authority, envelope, agent=agent)
+                if pi_workflow
+                else DianaExecutor(private / authority, envelope)
+            )
+            executors.append(executor)
         if reflection is None:
             from alphahebe.integrations.openai import OpenAIMessageLLM
 
@@ -442,6 +519,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     else:
         from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.source import SourceArtifactAdapter
+        from alphahebe.integrations.harness_hooks import harness_proposal_objective
 
         if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
@@ -467,6 +545,27 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                     entrypoint=artifact["entrypoint"],
                 )
             )
+        target = artifact["agent"]
+        prompt_mutation = executors[0].prompt_mutation
+        objective = options["objective"]
+        if not isinstance(objective, str) or not objective.strip():
+            raise ValueError("objective must be nonempty")
+        if prompt_mutation:
+            slot = prompt_mutation.describe_mutations()["selector"]
+            source_objective = (
+                f"{objective}\n\nOnly replace {slot} with plain solver system-prompt "
+                "guidance. Do not write code: an owned harness hook loads the text."
+            )
+        else:
+            source_objective = harness_proposal_objective(objective, target["name"])
+        search = envelopes[0].configuration
+        if prompt_mutation or (
+            target["name"] == "pi"
+            and target["config"].get("runtime", "podman") in {"podman", "process"}
+            and search["benchmark_name"] == search["scorer_name"] == "ale_bench"
+            and search.get("scorer_config", {}).get("evaluation_mode") == "public"
+        ):
+            candidate_check = executors[0].candidate_effect
         if proposer is None:
             from alphahebe.integrations.codex import CodexProposer
             from alphahebe.integrations.pi.proposer import PiCodeProposer
@@ -493,6 +592,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     }
     if diagnosis is not None:
         identity["diagnosis"] = diagnosis[2]
+    if candidate_check is not None:
+        identity["candidate_effect_preflight"] = (
+            "packaged-system-prompt-mock-v2" if prompt_mutation else "pi-public-ale-mock-v2"
+        )
+    if source_objective is not None and source_objective != options["objective"]:
+        identity["source_objective_digest"] = digest(source_objective)
     if config["method"] == "aflow":
         identity["aflow"] = aflow_identity
     # Run creation is idempotent only for an exactly matching immutable manifest.
@@ -515,7 +620,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
             if set(source.files) != {artifact["entrypoint"]}:
-                raise ValueError("Pi optimization requires a single self-contained extension tree")
+                raise ValueError("Meta-Harness requires a single-file workspace")
+            if prompt_mutation:
+                prompt_mutation.read_prompt(source)
         baseline = adapter.seed(
             artifact["agent"]
             if config["method"] in {"gepa", "aflow", "textgrad", "skillopt"}
@@ -582,6 +689,14 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
 
         feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
+    elif (
+        config["method"] == "gepa"
+        and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
+        and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
+    ):
+        from alphahebe.integrations.diana.benchmarks.ale_feedback import PublicALEPromptFeedback
+
+        feedback = PublicALEPromptFeedback(collectors[0], executors[0])
     score_only = options.get("feedback") == "score_only"
     if diagnosis is not None:
         from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
@@ -672,12 +787,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
-            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            artifact_adapter=prompt_mutation or SourceFileAdapter(adapter.materializer),
             proposer=proposer,
-            objective=options["objective"],
+            objective=source_objective,
             iterations=options.get("iterations", 1),
             journal=method_journal,
             feedback=feedback,
+            candidate_check=candidate_check,
         )
     result = WorkflowOptimizationController(
         method,
@@ -762,8 +878,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     return summary
 
 
-def _aflow_policy(paths):
+def _aflow_policy(paths, *, pi_workflow=False):
     """Authorize target configuration fields, never model or evaluator authority."""
+    if pi_workflow and paths != [["config", PI_WORKFLOW_KEY]]:
+        raise ValueError("AFlow Pi workflow search must select config.pi_workflow alone")
+    allowed = {PI_WORKFLOW_KEY} if pi_workflow else {"system_prompt", "max_tokens", "reasoning"}
     if not isinstance(paths, list) or not paths:
         raise ValueError("AFlow mutable_paths must be a non-empty list of path lists")
     selectors = []
@@ -772,7 +891,7 @@ def _aflow_policy(paths):
             not isinstance(path, list)
             or len(path) != 2
             or path[0] != "config"
-            or path[1] not in {"system_prompt", "max_tokens", "reasoning"}
+            or path[1] not in allowed
         ):
             raise ValueError("AFlow mutable_paths must select supported Diana harness fields")
         selectors.append(ConfigSelector(tuple(path)))

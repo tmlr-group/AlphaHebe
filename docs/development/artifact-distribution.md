@@ -17,9 +17,8 @@ adds the exact Diana wheel named by this manifest. Use the matching offline
 bundle supplied by your operator. The packaged Diana pin and trusted file
 anchor govern evaluator admission independently of transport.
 
-The active `shared-runtime-20261122-ale-recovery-ci` profile pairs Diana 0.2.3 with
-Core 0.1.4. Use the exact Diana wheel listed in the manifest, not another build
-of the same version.
+The active `ale-skydiscover-runtime-20261125` profile pairs Diana 0.2.3 with
+Core 0.1.4; a Diana-only replacement in the previous bundle is incompatible.
 The active registry tags reserve locations for this combination, not evidence
 of publication.
 
@@ -56,7 +55,7 @@ combination; it does not publish a GHCR image or grant Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
-Obtain the matching `shared-runtime-20261122-ale-recovery-ci` offline bundle. Its
+Obtain the matching `ale-skydiscover-runtime-20261125` offline bundle. Its
 `manifest.json` must match `artifacts/ci-combination.json`, and
 `package_combination.py` must match the validator hash in `artifacts/ci-registry.json`.
 For the core profile, the `wheels/` directory only needs the Core and CLI wheels
@@ -113,7 +112,7 @@ Set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to an approved bundle to run the offline
 consumer tests with actual selected wheels:
 
 ```sh
-ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/shared-runtime-20261122-ale-recovery-ci \
+ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/ale-skydiscover-runtime-20261125 \
   python -m pytest tests/contracts/test_ci_dependencies.py -q -rs
 ```
 

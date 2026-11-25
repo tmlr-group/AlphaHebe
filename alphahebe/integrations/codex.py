@@ -49,7 +49,9 @@ text. Write the exact proposed files under /workspace/checks/ and inspect
 the diff against the parent.
    For each Pi JavaScript/TypeScript file run:
      node --experimental-vm-modules /input/check_pi_syntax.mjs /workspace/checks/<relative/path>
-   Write a focused local check of the changed behavior to /workspace/checks/check.mjs,
+   For a .txt prompt slot, validate UTF-8 text, at most 65536 bytes and no NUL;
+   do not run the JavaScript parser or implement a hook for that slot.
+   For executable source, write a focused local behavior check to /workspace/checks/check.mjs,
    using a minimal mocked Pi event/API object where needed. Run it with:
      node --experimental-strip-types /workspace/checks/check.mjs
    Use a script file instead of inline eval so ESM imports and shell quoting work.

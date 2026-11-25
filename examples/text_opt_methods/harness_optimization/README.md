@@ -1,4 +1,82 @@
-# Pi × ALE harness optimization
+# Pi harness optimization
+
+## SkyDiscover three-task matrix
+
+Use `sky_discover_matrix.py` to run any combination of
+`circle_packing` (26 circles in a unit square), `third_autocorr_ineq` (C₃),
+and `sums_diffs_finite_sets` (SkyDiscover's C₆) with GEPA, Meta-Harness,
+AFlow, SkillOpt, or TextGrad. Each run uses a fresh standalone task and the
+same unified Hebe → Diana → Pi and SkyDiscover container-evaluator route.
+It uses SkyDiscover's original task definition, seed, and evaluator at
+`700711ec4c37d0be677456f66d38461310c0bcf8`.
+
+| Task | Metric to report | Search score |
+| --- | --- | --- |
+| `circle_packing` | Raw sum of radii ↑ | Valid sum of radii ↑ |
+| `third_autocorr_ineq` | Raw C₃ ↓ | Reference / C₃ ↑ |
+| `sums_diffs_finite_sets` | Raw C₆ ↑ | C₆ / reference ↑ |
+
+SkillOpt receives a bounded, order-preserving reward for valid scores.
+Diana evidence retains the unmodified judge score and raw metric. GEPA,
+SkillOpt, and TextGrad search a prompt. Meta-Harness edits the allowed Pi
+extension. AFlow searches a workflow that Pi runs through a trusted extension.
+It can change draft guidance and add, remove, reorder, or condition up to two
+review or revision steps. Each step can run unconditionally or depend on
+whether the latest reply contains a fenced Python program. The initial
+workflow has no added steps. Follow-ups use the same Pi session and its turn
+budget. AFlow samples one parent from a pool of up to four scored workflows.
+
+The final evaluation reruns the same task separately. All three evaluator
+scripts ignore the train/test mode argument, so the result measures a fresh
+sample on the same objective. Keep the judge evidence separate from the
+optimization transcript.
+
+### Setup and run
+
+Install the approved Hebe/Core/Diana combination and Hebe's
+`diana,evox-problems,gepa,aflow,skillopt,textgrad` extras. Use an existing
+rootless Podman runtime and a pinned Pi image available on that host. Podman
+builds the original evaluator directories with the locally available
+`python:3.12-slim` image and each task's declared packages. Record the base
+image ID and package resolution alongside comparison runs. The solver endpoint
+must be reachable from the Pi container. Set `SKYDISCOVER_SOLVER_API_KEY` to a
+solver-scoped credential and `OPENAI_API_KEY` to the host optimizer credential.
+
+Prepare a clean SkyDiscover checkout at the commit above and a clean
+[official AFlow checkout](../../../docs/guides/native-aflow-smoke.md) as
+`SKYDISCOVER` and `AFLOW_ROOT`. For Meta-Harness, copy
+`pi_extension_baseline/candidate.ts` into a new standalone Git repository and
+commit it as the only tracked file. Set `PI_SOURCE` to that repository. The
+existing Pi extension leaves the initial solver instruction intact.
+
+From the repository root, with the approved environment active:
+
+```bash
+matrix=examples/text_opt_methods/harness_optimization/sky_discover_matrix.py
+common=(
+  --skydiscover "$SKYDISCOVER" --aflow-root "$AFLOW_ROOT"
+  --source-workspace "$PI_SOURCE" --pi-image "$PI_IMAGE_ID"
+  --model "$MODEL" --solver-api-base "$SOLVER_API_BASE"
+  --optimizer-api-base "$OPTIMIZER_API_BASE"
+)
+
+# Resolve and load the pinned task assets for all 15 configurations.
+python -I "$matrix" validate "${common[@]}" --output "$PLAN_DIR"
+# Execute one cell, with one optimization iteration by default.
+python -I "$matrix" run "${common[@]}" --task third_autocorr_ineq \
+  --method skillopt --output "$RESULTS"
+```
+
+Use the same command with each of the three task IDs and the method IDs
+`gepa`, `meta_harness`, `aflow`, `skillopt`, and `textgrad` to cover the full
+matrix. Each cell writes its frozen plan, `experiment.json`, and native
+history under `$RESULTS/<task>/<method>`. Use a separate validation output.
+`--resume` applies to the previously recorded GEPA, Meta-Harness, and AFlow
+cells with the identical command, output, and effective plan. Start a fresh
+AFlow run when migrating from a prompt-only plan. Use a fresh run for TextGrad
+and SkillOpt. The CLI defaults bound the engineering run and are not a matched
+research comparison budget.
+
 
 ## Matched ALE-Bench Lite comparison (#142)
 
