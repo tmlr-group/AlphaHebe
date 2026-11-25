@@ -126,11 +126,6 @@ def run_aflow_search(
         bind_lineage=journal is not None,
         threaded_evaluation=execution_mode == "single_proposal",
     )
-    if execution_mode != "single_proposal":
-        optimizer.experience_utils = BoundedExperienceUtils(
-            optimizer.experience_utils,
-            proposal_attempt_limit,
-        )
 
     if execution_mode == "steps":
         from alphahebe.text_opt_methods.aflow.steps import run_round
@@ -156,6 +151,11 @@ def run_aflow_search(
             )
 
         optimizer._optimize_graph = single_round
+    else:
+        optimizer.experience_utils = BoundedExperienceUtils(
+            optimizer.experience_utils,
+            proposal_attempt_limit,
+        )
     run_official_optimizer(upstream, optimizer, "Graph")
     return _load_search_result(graph_utils, artifact_adapter, 1, upstream.source_digest)
 
