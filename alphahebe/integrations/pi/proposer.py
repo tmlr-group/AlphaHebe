@@ -9,6 +9,7 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
+from alphahebe.integrations.api_references import api_reference_gate, optional_api_reference
 from alphahebe.integrations.pi.checkpoint import checkpoint_usage
 from alphahebe.integrations.pi.session import (
     PiModelOutputRejected,
@@ -34,6 +35,9 @@ checks JS/TS syntax or validates a .txt slot as plain UTF-8 guidance (at most
 to have executed other checks. Correct rejected
 submissions using their feedback. After acceptance finish briefly. Your Pi session
 may compact old context; original documents remain available through read_history.
+"""
+
+_PI_EXTENSION_GUIDANCE = """
 For Pi extensions, use the installed extension API: modify the system prompt only
 through a before_agent_start handler that returns the complete systemPrompt.
 To append guidance, return { systemPrompt: event.systemPrompt + "\\n\\n" + guidance }.
@@ -41,11 +45,33 @@ Do not call pi.setSystemPrompt or invent APIs that are absent from the runtime.
 """
 
 
+def _instructions(reference):
+    if reference is None:
+        return _INSTRUCTIONS + _PI_EXTENSION_GUIDANCE
+    prompt = _INSTRUCTIONS
+    if reference.target == "pi":
+        prompt += _PI_EXTENSION_GUIDANCE
+    return (
+        prompt
+        + "\nAPI reference location: read_history(document="
+        + repr(reference.document)
+        + ").\nAPI reference packaged file: alphahebe/integrations/api_docs/"
+        + reference.filename
+        + "\nAPI reference summary: "
+        + reference.summary
+        + "\nBefore generating or changing API-bearing JavaScript/TypeScript, read that "
+        "document completely. submit_proposal rejects API-bearing source until the "
+        "complete document has been read. Follow only its documented methods and "
+        "return shapes; do not extrapolate missing APIs."
+    )
+
+
 class PiCodeProposer:
     @staticmethod
-    def validate_options(*, runtime, delivery_retries=1):
+    def validate_options(*, runtime, delivery_retries=1, api_reference=None):
         """Validate Pi-specific delivery policy before SDK preflight or target effects."""
         config = PiOptimizerConfig(**runtime)
+        optional_api_reference(api_reference)
         if (
             config.max_model_calls is None
             or config.max_model_calls > 20
@@ -78,17 +104,33 @@ class PiCodeProposer:
             raise ValueError("Pi proposer compaction reserve must cover its output cap")
         return config
 
-    def __init__(self, *, workspace, runtime: dict, delivery_retries: int = 1):
-        config = self.validate_options(runtime=runtime, delivery_retries=delivery_retries)
+    def __init__(
+        self,
+        *,
+        workspace,
+        runtime: dict,
+        delivery_retries: int = 1,
+        api_reference: str | None = None,
+    ):
+        config = self.validate_options(
+            runtime=runtime,
+            delivery_retries=delivery_retries,
+            api_reference=api_reference,
+        )
         self.workspace = Path(workspace).resolve()
         self.session = PiOptimizerSession(config)
         self.delivery_retries = delivery_retries
+        self.api_reference = optional_api_reference(api_reference)
+        self.instructions = _instructions(self.api_reference)
         self.session.preflight()
         self.node = Path(self.session._node_path()).resolve()
         self.identity = {
             "provider": "pi",
             "runtime": self.session.identity,
-            "instructions_digest": digest(_INSTRUCTIONS),
+            "instructions_digest": digest(self.instructions),
+            "api_reference": (
+                self.api_reference.identity if self.api_reference is not None else None
+            ),
             "history_contract": "public-index-paged-read-v1",
             "proposal_contract": "checked-submit-v1",
             "delivery_retries": delivery_retries,
@@ -138,6 +180,9 @@ class PiCodeProposer:
                     },
                 }
             )
+        if self.api_reference is not None:
+            documents[self.api_reference.document] = self.api_reference.content
+            index["api_reference"] = self.api_reference.identity
         documents["index"] = json.dumps(index, ensure_ascii=False)
         write_json(root / "history.json", documents)
         accepted = []
@@ -183,6 +228,10 @@ class PiCodeProposer:
             except ValueError as exc:
                 return {"accepted": False, "error": str(exc)}
             parent = value["parent"]
+            if error := api_reference_gate(
+                self.api_reference, value["files"], read_sources
+            ):
+                return {"accepted": False, "error": error}
             if any(
                 f"source:{parent}:{filename}" not in read_sources for filename in value["files"]
             ):
@@ -259,6 +308,8 @@ class PiCodeProposer:
                 value = parse_proposal(path.read_text(), request)
             except ValueError as exc:
                 raise PiSessionError("Saved proposal delivery is invalid") from exc
+            if api_reference_gate(self.api_reference, value["files"], read_sources):
+                raise PiSessionError("Saved proposal bypassed required API reference read")
             if any(
                 f"source:{value['parent']}:{name}" not in read_sources for name in value["files"]
             ):
@@ -307,7 +358,7 @@ class PiCodeProposer:
             try:
                 result = self.session.run_durable(
                     prompt,
-                    system_prompt=_INSTRUCTIONS,
+                    system_prompt=self.instructions,
                     skills=[],
                     tools=tools,
                     checkpoint=snapshot,

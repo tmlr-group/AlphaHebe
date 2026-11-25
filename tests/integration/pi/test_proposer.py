@@ -266,6 +266,39 @@ def test_history_cannot_read_host_paths_and_source_must_be_complete(
     assert snapshot["tool_receipts"][-1]["result"]["accepted"] is False
 
 
+def test_api_source_submission_requires_complete_reference_read(
+    tmp_path, real_pi, provider, monkeypatch
+):
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control["steps"] = source_steps() + [
+        valid_submission(),
+        ("read_history", {"document": "api:pi-1.5.0"}),
+        valid_submission(),
+    ]
+    model = PiCodeProposer(
+        workspace=tmp_path,
+        runtime=runtime(real_pi, url),
+        api_reference="pi",
+    )
+    result = model.propose(request())
+    assert result.files == {"candidate.ts": "export default 2;"}
+    assert "api:pi-1.5.0" in json.dumps(calls[0]["messages"])
+    snapshot = json.loads((tmp_path / "iteration-000001/checkpoint.json").read_text())
+    receipts = snapshot["tool_receipts"]
+    assert receipts[2]["name"] == "submit_proposal"
+    assert receipts[2]["result"]["accepted"] is False
+    assert "complete API reference" in receipts[2]["result"]["error"]
+    assert [row["name"] for row in receipts] == [
+        "read_history",
+        "read_history",
+        "submit_proposal",
+        "read_history",
+        "submit_proposal",
+    ]
+    assert model.identity["api_reference"]["document"] == "api:pi-1.5.0"
+
+
 def test_model_call_budget_is_recoverable(tmp_path, real_pi, provider, monkeypatch):
     monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
     url, calls, control = provider
