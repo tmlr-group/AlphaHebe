@@ -86,17 +86,17 @@ def test_request_surface_preserves_tool_arguments_but_not_transport_ids():
 
 
 @pytest.mark.parametrize("role", ["system", "developer"])
-def test_process_directory_normalization_preserves_actual_guidance(role):
+@pytest.mark.parametrize("cwd", ["Current working directory: {path}", "<cwd>\n{path}\n</cwd>"])
+def test_process_directory_normalization_preserves_actual_guidance(role, cwd):
     def surfaced(suffix, guidance=""):
         return request_surface(
             {
                 "messages": [
                     {
                         "role": role,
-                        "content": (
-                            f"Current working directory: /tmp/owned/diana-harness-{suffix}/work\n"
-                            f"{guidance}"
-                        ),
+                        "content": cwd.format(path=f"/tmp/owned/diana-harness-{suffix}/work")
+                        + "\n"
+                        + guidance,
                     }
                 ]
             }
