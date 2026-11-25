@@ -4,7 +4,7 @@ import json
 import re
 from collections import defaultdict
 
-FEEDBACK_PROJECTION_VERSION = 2
+FEEDBACK_PROJECTION_VERSION = 3
 
 _MAX_REFLECTION_TRACES = 4
 _MAX_PROBLEM_CHARS = 768
@@ -86,7 +86,9 @@ class TrainingFeedback:
         return diagnostic_traces(self._result(feedback)["records"], feedback.candidate_id)
 
     def __call__(self, feedback):
-        result = self._result(feedback)
+        return self._project(self._result(feedback))
+
+    def _project(self, result):
         tasks = defaultdict(list)
         traces = []
         records = result["records"]

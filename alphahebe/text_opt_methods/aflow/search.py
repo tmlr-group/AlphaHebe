@@ -118,11 +118,6 @@ def run_aflow_search(
     if journal is not None:
         optimizer.data_utils = JournaledAFlowData(optimizer.data_utils, journal)
     optimizer.evaluation_utils = AFlowTrialUtils(evaluator, bind_lineage=journal is not None)
-    optimizer.experience_utils = BoundedExperienceUtils(
-        optimizer.experience_utils,
-        proposal_attempt_limit,
-    )
-
     if execution_mode == "steps":
         from alphahebe.text_opt_methods.aflow.steps import run_round
 
@@ -132,6 +127,11 @@ def run_aflow_search(
             )
 
         optimizer._optimize_graph = component_round
+    else:
+        optimizer.experience_utils = BoundedExperienceUtils(
+            optimizer.experience_utils,
+            proposal_attempt_limit,
+        )
     run_official_optimizer(upstream, optimizer, "Graph")
     return _load_search_result(graph_utils, artifact_adapter, 1, upstream.source_digest)
 
