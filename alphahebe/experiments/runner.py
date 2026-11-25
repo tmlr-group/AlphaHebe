@@ -229,6 +229,9 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
         "num_samples": benchmark.num_samples,
         **({"max_concurrent": benchmark.max_concurrent} if benchmark.max_concurrent != 1 else {}),
     }
+    if benchmark.ale_feedback is not None:
+        configuration.update(ale_feedback=benchmark.ale_feedback, task_retries=0)
+        configuration["scorer_config"]["evaluation_mode"] = "private"
     if spec.algorithm.name not in MODEL_ALGORITHMS:
         configuration = bind_pi_ale_workspace(
             configuration, agent_name=spec.harness.name, agent_config=spec.harness.config

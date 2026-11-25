@@ -142,3 +142,18 @@ class ALEBenchTrainingFeedback(TrainingFeedback):
             "examples": examples,
             "evidence_ids": evidence_ids,
         }
+
+
+class RevisionSearchFeedback(TrainingFeedback):
+    def __call__(self, feedback):
+        evidence = self.collector.evidence[feedback.candidate_id]
+        if evidence.status == "failed":
+            if "execution failed (SearchNoSubmission)" in evidence.error:
+                raise SearchNoSubmission("Five rounds yielded no eligible public source")
+            raise RuntimeError(evidence.error)
+        (row,) = self._result(feedback)["records"]
+        return {
+            "per_task": {row["task_id"]: row["score"]},
+            "rounds": row["rounds"],
+            "selected_round": row["selected_round"],
+        }
