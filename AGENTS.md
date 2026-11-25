@@ -1,52 +1,66 @@
-# AlphaHebe development
+# AlphaHebe
 
-## Development skills
+## Responsibilities and entry points
 
-Use the seven shared development entry points in [SKILLS.md](SKILLS.md).
-They forward to the exact AlphaCore bundle in `.agents/core-skills.json`.
-Read the selected full workflow and required references while applying Hebe's
-own instructions, GitHub target, contracts and validation commands. Loading
-these development instructions does not install the Diana runtime or change its
-reviewed pin. Runtime integration still requires its verified provenance.
-This relocation does not adopt Apollo's policy in Hebe.
+- **AlphaCore:** reusable generation, execution, environment/simulator, memory,
+  storage and identity/access mechanisms; CLI/GUI/TUI and inference serving.
+- **AlphaApollo:** agent task solving, reasoning/search/online checks, domain
+  tools/prompts/workflows, task grants/approvals, execution records and recovery.
+- **AlphaDiana:** dataset preparation/splits, benchmark protocols, baseline/harness
+  integrations, evaluation scheduling/scoring/validity, evidence and reports.
+- **AlphaHebe:** artifact/model optimization, training algorithms and sampling,
+  budgeted candidate search/selection/promotion, lineage and durable history.
 
-## Architecture and validation
+- Start task solving in Apollo, benchmark evaluation in Diana, and agent
+  improvement in Hebe. Hebe may call Diana for evaluation; Diana may invoke Apollo
+  as an evaluated subject. Core interfaces delegate to the application owner;
+  downstream providers are optional for the selected method.
+- Integrate baseline agents (Pi, OpenCode, DeepSeek Harness and domain agents) in
+  Diana: registration, configuration, runtime adapters, invocation and evidence.
+  Reuse upstream runtimes and Core mechanisms; Diana evaluates Apollo through its
+  documented public execution APIs.
+- Applications own configuration, prompts, runtime skills, policy, grants, memory
+  contents/retention and operational records. Core's foundation stays independent
+  of application providers. Diana's dataset SDK is usable without evaluation.
 
-AlphaHebe owns optimization, artifact mutation, promotion control and durable
-history. AlphaDiana provides harness execution and evaluation through an optional,
-independently installed package. The approved combination, packaged pin and trusted
-file anchor bind the provider; no first-party source submodule is required.
+## Local rules
 
-- Keep target-specific imports at the integration boundary; core methods,
-  artifacts, search, control, evidence and runs remain provider-neutral.
-- Do not change the AlphaDiana pin or trusted anchor as an incidental fix.
-  An upstream change needs explicit authority, a published upstream commit and
-  reviewed matching artifacts. Keep provider imports on Diana's public ports.
-- Preserve protected evaluation boundaries, source-workspace isolation, artifact
-  digests, lineage and replay identity.
-- Training algorithm and data semantics belong to `model_opt_methods`; optional
-  framework engines belong to `backends/verl` and `backends/megatron`. Apollo
-  provider adaptation remains in `integrations/apollo`. Only `integrations/apollo/runtime.py` may import
-  `alphaapollo.native_runtime`, the versioned public execution port. Core
-  optimization and ordinary Diana evaluation must not require these providers
-  or trainer dependencies. AlphaHebe owns training algorithms and sampling
-  policy. Diana-backed sampling/evaluation and Apollo-native episode training
-  are separate optional paths; preserve each existing behavior and never replace
-  one with the other during migration.
-  Do not combine project names in module filenames.
-- Put shared private primitives in `_internal/`; business logic belongs to its
-  owning domain. Version 0.2 removes the old module trees and commands completely;
-  do not restore forwarding files, import hooks or `sys.modules` aliases. Preserve
-  stable wire formats and read historical Python pickles only in their original
-  approved environment; never rewrite historical implementation identities.
-- Run focused tests, then the full suite and `ruff check alphahebe tests
-  examples scripts` plus `ruff format --check alphahebe tests examples
-  scripts`. Report missing checks honestly.
-- Check fresh independent-wheel installation and exact provider provenance before
-  claiming ready; preserve source/wheel drift and worker-identity rejection.
-- Acceptance is based on actual self-tests of the final commit, including relevant
-  integration and clean-install/runtime checks; GitHub CI completion is not a
-  delivery gate. Report failures and skips honestly. Keep CI enabled and report
-  its status separately; missing private-repository CI credentials do not waive
-  local runtime or reproducibility validation.
-- Preserve user changes and never force-push or rewrite existing history.
+- Keep Hebe's methods, artifacts, search, control, evidence and runs provider-neutral;
+  confine target-specific imports to integration boundaries.
+- Use Diana's public ports and exact reviewed pin/trusted file anchor. An upgrade
+  requires explicit authority, published upstream source and reviewed matching artifacts.
+- Isolate source workspaces and protected evaluation inputs. Separate search feedback
+  from independent promotion evidence; preserve immutable artifacts, their digests,
+  lineage, replay identities and historical records.
+- Put training algorithms/data semantics in `model_opt_methods` and optional engines
+  in `backends/verl` or `backends/megatron`. Keep Apollo adaptation in `integrations/apollo`;
+  only `integrations/apollo/runtime.py` may import `alphaapollo.native_runtime`.
+- Keep Diana-backed sampling/evaluation and Apollo-native episode training separate
+  and optional. Provider-neutral Hebe optimization and ordinary Diana-backed evaluation
+  must not require Apollo or trainer dependencies.
+- Put shared private primitives in `_internal/`. Use canonical imports without hidden
+  forwarding modules, import hooks or `sys.modules` aliases. Preserve stable wire formats;
+  read historical pickles in their original approved environment; retain implementation identity.
+
+## Development workflow
+
+Use [SKILLS.md](SKILLS.md) and the exact Core bundle pinned in `.agents/core-skills.json`.
+Apply Hebe's policy, templates and existing task authorization; shared guidance does not
+adopt Apollo policy, initialize runtime providers or authorize pin changes.
+See [ownership](docs/architecture/ownership.md), [development](DEVELOPMENT.md) and
+[test profiles](tests/README.md) for module boundaries, commands and environments.
+
+## Validation and delivery
+
+- Prose changes need diff, link and accuracy checks; instruction changes also need
+  workflow-scenario checks. These alone do not require runtime suites or wheel installs.
+- For runtime changes, run affected tests, then the full applicable profile and static
+  checks in [DEVELOPMENT.md](DEVELOPMENT.md). Keep optional/native profiles distinct.
+- For packaging/provider changes, verify actual installed wheels and exact provenance,
+  including source/wheel drift and worker identity rejection where affected. Isolated
+  child interpreters must resolve the same candidate and approved providers.
+- Bind evidence to the final candidate and environment; report commands, results,
+  failures and skips. Keep CI enabled and report it separately: CI completion is not a
+  delivery gate and missing CI credentials do not waive applicable local checks.
+- Preserve user changes and existing history; never force-push or rewrite history.
+  Publish, merge, upgrade providers or start experiments only within the task's authority.
