@@ -32,6 +32,10 @@ from alphahebe.experiments.unified import (  # noqa: E402
     compile_config,
     write_plan,
 )
+from alphahebe.integrations.diana.skydiscover_tasks import (  # noqa: E402
+    benchmark_for_task,
+    static_tasks,
+)
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -63,6 +67,24 @@ def _compile(args: argparse.Namespace):
         getattr(args, key) is not None for key in ("harness", "model", "algorithm", "benchmark")
     ):
         raise UnifiedSpecificationError("use --set for unified configuration overrides")
+    if args.skydiscover_task is not None:
+        if args.skydiscover_root is None:
+            raise UnifiedSpecificationError("--skydiscover-task requires --skydiscover-root")
+        benchmark = benchmark_for_task(args.skydiscover_root, args.skydiscover_task)
+        if "algorithm" in raw:
+            if args.benchmark is not None:
+                raise UnifiedSpecificationError("--skydiscover-task replaces --benchmark")
+            raw["benchmark"] = benchmark
+        else:
+            measurement = dict(raw.get("measurement") or {})
+            if "search" in measurement or "promotion" in measurement:
+                raise UnifiedSpecificationError(
+                    "--skydiscover-task requires a benchmark-based recipe"
+                )
+            measurement["benchmark"] = benchmark
+            raw["measurement"] = measurement
+    elif args.skydiscover_root is not None:
+        raise UnifiedSpecificationError("--skydiscover-root requires --skydiscover-task")
     return compile_config(raw, base_dir=config_path.parent, overrides=_overrides(args.set_values))
 
 
@@ -75,8 +97,12 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--output", required=True, type=Path)
         command.add_argument("--set", dest="set_values", action="append", default=[])
         command.add_argument("--resume", action="store_true")
+        command.add_argument("--skydiscover-root", type=Path)
+        command.add_argument("--skydiscover-task")
         for key in ("harness", "model", "algorithm", "benchmark"):
             command.add_argument("--" + key)
+    inventory = sub.add_parser("list-skydiscover")
+    inventory.add_argument("--skydiscover-root", required=True, type=Path)
     report = sub.add_parser("report")
     report.add_argument("--output", required=True, type=Path)
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -84,6 +110,9 @@ def main(argv: list[str] | None = None) -> int:
         argv.insert(0, "run")
     args = parser.parse_args(argv)
     try:
+        if args.command == "list-skydiscover":
+            print(json.dumps(static_tasks(args.skydiscover_root), indent=2, sort_keys=True))
+            return 0
         if args.command == "report":
             report_path = args.output.resolve() / "experiment.json"
             if not report_path.is_file():

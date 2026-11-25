@@ -482,6 +482,9 @@ def _capabilities(
         status, reason = "unsupported", "AFlow requires a workflow artifact"
     if method == "meta_harness" and artifact_kind != "source":
         status, reason = "unsupported", "Meta-Harness requires a source artifact"
+    elif method == "meta_harness" and target_name == "opencode":
+        if not str(artifact.get("source", {}).get("entrypoint", "")).endswith(".txt"):
+            status, reason = "unsupported", "OpenCode only accepts a text prompt source"
     if method == "dpo" and not training.get("preference_data"):
         status, reason = (
             "blocked",
@@ -776,7 +779,10 @@ def compile_config(
             raise UnifiedSpecificationError("meta_harness requires artifact.kind=source")
         source_spec = _copy_mapping(artifact.get("source"), "artifact.source")
         _reject_unknown(source_spec, {"workspace", "entrypoint"}, "artifact.source")
-        if not source_spec.get("workspace") or not source_spec.get("entrypoint"):
+        if any(
+            not isinstance(source_spec.get(key), str) or not source_spec[key]
+            for key in ("workspace", "entrypoint")
+        ):
             raise UnifiedSpecificationError(
                 "meta_harness requires artifact.source.workspace and entrypoint"
             )
@@ -894,7 +900,7 @@ def capability_matrix() -> list[dict[str, Any]]:
                         "requires the installed offline-DPO backend and explicit preference cache",
                     )
                 if method == "meta_harness" and target == "opencode":
-                    status, reason = "unsupported", "OpenCode source replacement is not implemented"
+                    reason = "Text-only .txt prompt source; executable replacement is unsupported"
                 backend = (
                     "verl-offline"
                     if method == "dpo"
