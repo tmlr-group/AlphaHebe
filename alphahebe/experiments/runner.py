@@ -378,15 +378,19 @@ def _optimize_config(spec: BaselineSpec) -> dict:
             "entrypoint": entrypoint,
             "agent": agent,
         }
-    return {
+    result = {
         "method": algorithm,
         "artifact": artifact,
         "search": _envelope_kwargs(spec, "search", credentials=True),
-        "promotion": _envelope_kwargs(spec, "promotion", credentials=True),
         "optimizer": options,
         "max_trials": spec.max_trials,
         "run_id": spec.run_id or spec.default_run_id,
     }
+    if spec.acceptance.promotion == "disabled":
+        result["acceptance"] = {"promotion": "disabled"}
+    else:
+        result["promotion"] = _envelope_kwargs(spec, "promotion", credentials=True)
+    return result
 
 
 def _new_repository(output: Path) -> RunRepository:
