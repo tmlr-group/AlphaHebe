@@ -6,7 +6,10 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.evidence.search import SearchNoSubmission
-from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
+from alphahebe.integrations.diana.benchmarks.ale_feedback import (
+    PiALEMetaHarnessFeedback,
+    PublicALEPromptFeedback,
+)
 from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
 from alphahebe.integrations.diana.optimize import run
 from alphahebe.integrations.diana.search_feedback import TrainingFeedback
@@ -95,6 +98,43 @@ def test_pi_ale_feedback_only_skips_unscored_turn_cap(projected_feedback, varian
             projector(evidence)
     else:
         assert projector(evidence)["per_task"] == {"task-0": 0}
+
+
+def test_public_ale_prompt_feedback_exposes_official_cost_without_private_metadata(
+    projected_feedback,
+):
+    feedback, evidence, rows = projected_feedback
+    feedback.executor.envelope = SimpleNamespace(
+        configuration={
+            "benchmark_name": "ale_bench",
+            "scorer_name": "ale_bench",
+            "scorer_config": {"evaluation_mode": "public"},
+        }
+    )
+    rows[0]["score_metadata"] = {
+        "evaluation_mode": "public",
+        "judge_result": "ACCEPTED",
+        "absolute_score": 49649610,
+        "unrelated": "PRIVATE_METADATA",
+    }
+    result = feedback.executor.root / ("a" * 32) / "result.json"
+    result.write_text(json.dumps({"runtime": feedback.executor.runtime, "records": rows}))
+    projector = PublicALEPromptFeedback(feedback.collector, feedback.executor)
+    outcome = projector(evidence)["outcome_summary"]
+    assert outcome["verdicts"] == [
+        {
+            "task_id": "task-0",
+            "sample_index": 0,
+            "judge_result": "ACCEPTED",
+            "absolute_score": 49649610,
+        },
+        {"task_id": "task-1", "sample_index": 0, "judge_result": None, "absolute_score": None},
+    ]
+    assert "PRIVATE_METADATA" not in json.dumps(projector(evidence))
+    rows[0]["score_metadata"]["evaluation_mode"] = "private"
+    result.write_text(json.dumps({"runtime": feedback.executor.runtime, "records": rows}))
+    with pytest.raises(ValueError, match="Non-public ALE verdict"):
+        projector(evidence)
 
 
 def test_full_trace_preserves_long_task_tools_and_late_events(projected_feedback):

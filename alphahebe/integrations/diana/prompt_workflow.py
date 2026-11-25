@@ -6,6 +6,7 @@ The controller retains artifact mutation and independent promotion authority.
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import replace
 
@@ -100,7 +101,19 @@ class DianaPromptOptimizer:
             if not isinstance(row.get("problem"), str) or not row["predicted"].strip():
                 raise ValueError("Prompt bridge requires a problem and nonempty target answer")
             projected = owner.feedback(evidence)
-            observation = (row["problem"], row["predicted"], evidence.score, projected)
+            score = evidence.score
+            if (
+                owner.method_id == "skillopt"
+                and row.get("benchmark_name") == row.get("scorer_name") == "evox_problems"
+            ):
+                correct = row.get("correct")
+                if not isinstance(correct, bool):
+                    raise ValueError("EvoX SkillOpt requires a completed candidate verdict")
+                # Keep invalid submissions at zero. The monotonic projection
+                # reserves the middle of SkillOpt's range for valid scores;
+                # the evaluator score remains in the evidence and feedback.
+                score = 0.5 + math.atan(score) / (2 * math.pi) if correct else 0.0
+            observation = (row["problem"], row["predicted"], score, projected)
             observations.append(observation)
             return observation
 
