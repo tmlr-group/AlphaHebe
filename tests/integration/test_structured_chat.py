@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -79,6 +80,65 @@ def test_structured_proposal_preserves_parent_and_file_set(tmp_path):
     assert calls[0]["response_format"] == {"type": "json_object"}
     assert json.loads(calls[0]["messages"][1]["content"])["population"] == request().population
     assert "localhost" not in str(model.identity)
+
+
+@pytest.mark.parametrize("text", ["", "Check arithmetic. 中文", "x" * 65536])
+def test_text_slot_preserves_bytes_without_running_javascript(tmp_path, monkeypatch, text):
+    model, _ = proposer(
+        tmp_path,
+        {"parent": "baseline", "files": {"solver.txt": text}, "rationale": "Prompt change"},
+    )
+    monkeypatch.setattr(
+        "alphahebe.integrations.structured_chat.subprocess.run",
+        lambda *args, **kwargs: pytest.fail("Plain prompt was sent to the JS parser"),
+    )
+    result = model.propose(replace(request(), population={"baseline": {"solver.txt": "seed"}}))
+    assert result.files == {"solver.txt": text}
+    assert result.interaction["checks"][0]["scope"] == "prompt-text"
+    assert (tmp_path / "iteration-000001/source/solver.txt").read_text() == text
+
+
+@pytest.mark.parametrize("text", ["bad\0text", "中" * 21846, "\ud800"])
+def test_invalid_text_is_unscored_and_next_round_can_repair_it(tmp_path, text):
+    from alphahebe.integrations.source import (
+        SourceMutationPolicy,
+        SourceSelector,
+        SourceTree,
+        SourceWorkspaceMaterializer,
+    )
+    from alphahebe.integrations.source_search import PromptSourceMutation
+    from alphahebe.search import TrialBudget
+    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+    from tests.unit.text_opt_methods.test_meta_harness import Trials
+
+    payload = {"parent": "baseline", "files": {"solver.txt": text}, "rationale": "Test change"}
+    model, calls = proposer(tmp_path, payload)
+    create = model._client.chat.completions.create
+
+    def repair(**kwargs):
+        request = json.loads(kwargs["messages"][1]["content"])
+        if request["iteration"] == 2:
+            assert request["observations"][-1]["status"] == "proposal_failed"
+            assert set(request["population"]) == {"baseline"}
+            payload["files"]["solver.txt"] = "Check the final answer."
+        return create(**kwargs)
+
+    model._client.chat.completions.create = repair
+    materializer = SourceWorkspaceMaterializer(
+        "a" * 40, SourceMutationPolicy(frozenset({SourceSelector("solver.txt", "replace_file")}))
+    )
+    adapter = PromptSourceMutation(materializer)
+    trials = Trials(adapter)
+    result = MetaHarnessOptimizer(
+        artifact_adapter=adapter,
+        proposer=model,
+        objective="Improve text",
+        iterations=2,
+    ).optimize(
+        SourceTree("a" * 40, {"solver.txt": b"seed"}), budget=TrialBudget(3), run_trial=trials
+    )
+    assert len(calls) == 2 and trials.trials_used == 2
+    assert result.search_record["observations"][1]["feedback"]["kind"] == "invalid_schema"
 
 
 @pytest.mark.parametrize(

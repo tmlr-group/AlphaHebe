@@ -118,3 +118,58 @@ def test_opencode_requires_its_versioned_public_validator(monkeypatch):
     monkeypatch.setattr(opencode, "OPENCODE_CONFIG_API_VERSION", 0, raising=False)
     with pytest.raises(RuntimeError, match="OpenCode configuration API version 1"):
         validate_target_config({"name": "opencode", "config": {}})
+
+
+@pytest.mark.parametrize(
+    "harness,entrypoint",
+    [("pi", "solver.txt"), ("opencode", "solver.txt"), ("opencode", "solver.js")],
+)
+def test_meta_harness_uses_the_same_prompt_source_contract(tmp_path, harness, entrypoint):
+    (tmp_path / entrypoint).write_text("Public fixture guidance")
+    for argv in (
+        ["init", "-q"],
+        ["add", "--", entrypoint],
+        [
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    ):
+        subprocess.run(["git", "-C", str(tmp_path), *argv], check=True)
+    raw = configuration(harness)
+    raw.update(
+        method="meta_harness",
+        artifact={
+            "kind": "source",
+            "source": {"workspace": str(tmp_path), "entrypoint": entrypoint},
+        },
+        optimizer={
+            "objective": "Fixture",
+            "proposer": {
+                "kind": "structured_chat",
+                "model": "fixture",
+                "base_url": "http://model.invalid/v1",
+            },
+        },
+    )
+    for key in ("internal_models", "budgets", "run_budget"):
+        raw.pop(key)
+    if harness == "opencode":
+        raw["target"].pop("image")
+        raw["target"]["runtime"] = "process"
+    if entrypoint.endswith(".js"):
+        with pytest.raises(ValueError, match="OpenCode only accepts a text prompt source"):
+            compile_config(raw)
+    else:
+        plan = compile_config(raw)
+        mode, resolved = prepare_plan(plan)
+        assert mode == "native"
+        assert resolved["artifact"]["entrypoint"] == entrypoint
+        assert resolved["artifact"]["agent"]["name"] == harness
+        assert "candidate_system_prompt" not in resolved["artifact"]["agent"]["config"]
