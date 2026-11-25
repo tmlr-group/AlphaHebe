@@ -6,7 +6,7 @@ import fcntl
 import json
 import math
 import re
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
@@ -198,11 +198,24 @@ def _judge(task, scorer, metric, direction, source):
     }
 
 
-def _solve(agent, public_task, problem, source, feedback, execution_id, *, retry_solver_output):
+def _solve(
+    agent,
+    public_task,
+    problem,
+    source,
+    feedback,
+    execution_id,
+    *,
+    retry_solver_output,
+    apollo_tools=None,
+):
     prompt = f"{problem}\n\n```python\n{source}\n```"
     if feedback is not None:
         prompt += f"\n\nPrevious verifier feedback:\n{json.dumps(feedback, sort_keys=True)}"
-    task = replace(public_task, problem=prompt, metadata={"execution_id": execution_id})
+    metadata = {"execution_id": execution_id}
+    if apollo_tools is not None:
+        metadata["mcp_tool_grants"] = list(apollo_tools.identity["tool_ids"])
+    task = replace(public_task, problem=prompt, metadata=metadata)
     try:
         response = agent.solve(task)
     except RuntimeError as exc:
@@ -226,6 +239,8 @@ def _solve(agent, public_task, problem, source, feedback, execution_id, *, retry
         budget = response.response_json.get("tool_budget")
     if not isinstance(budget, dict) or budget.get("max_tool_calls") != 16:
         raise RuntimeError("Pi did not return the trusted 16-tool budget receipt")
+    if apollo_tools is not None:
+        apollo_tools.check_receipt(response.metadata)
     text = response.raw_output or response.answer or ""
     match = SUBMISSION.search(text)
     return {
@@ -247,6 +262,7 @@ class SkyDiscoverMeasurement:
         api_key,
         retry_solver_output=False,
         max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
+        apollo_pi=None,
     ):
         from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark, EvoXProblemsScorer
 
@@ -278,6 +294,11 @@ class SkyDiscoverMeasurement:
         native_harness().validate_config(solver, harness="pi")
         self.metric, self.direction = METRICS[task_id]
         self.solver = dict(solver)
+        self.apollo_tools = None
+        if apollo_pi is not None:
+            from alphahebe.integrations.apollo.skydiscover import ApolloPiTools
+
+            self.apollo_tools = ApolloPiTools(apollo_pi)
         self.retry_solver_output = retry_solver_output
         self.max_output_retries = max_output_retries
         self.api_key = api_key
@@ -304,6 +325,8 @@ class SkyDiscoverMeasurement:
             "diana": provider,
             "implementation": implementation_identity(),
         }
+        if self.apollo_tools is not None:
+            self.binding["apollo_pi"] = self.apollo_tools.identity
         self.scorer = EvoXProblemsScorer()
         self.scorer.setup({})
 
@@ -314,8 +337,11 @@ class SkyDiscoverMeasurement:
         from alphadiana.harness.pi.agent import PiAgent
 
         harness = {"prompt": prompt, "extension": extension}
-        with _extension_binding(extension) as mount:
-            material = self.solver | mount
+        with ExitStack() as stack:
+            material = self.solver | stack.enter_context(_extension_binding(extension))
+            if self.apollo_tools is not None:
+                workspace = stack.enter_context(TemporaryDirectory(prefix="sky-apollo-tools-"))
+                material["tool_session"] = self.apollo_tools.session(workspace)
             if prompt is not None:
                 material["system_prompt"] = prompt
             material["api_key"] = self.api_key
@@ -339,6 +365,7 @@ class SkyDiscoverMeasurement:
                         feedback,
                         execution_id,
                         retry_solver_output=self.retry_solver_output,
+                        apollo_tools=self.apollo_tools,
                     )
                 finally:
                     if shared_agent is None:
@@ -427,8 +454,9 @@ def run_fixed_pi(
     api_key,
     retry_solver_output=False,
     max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
+    apollo_pi=None,
 ):
-    """Run or resume one Fixed Pi control with its original, protected verifier."""
+    """Run or resume one fixed control with its original, protected verifier."""
     measurement = SkyDiscoverMeasurement(
         task_id=task_id,
         repository=repository,
@@ -436,13 +464,14 @@ def run_fixed_pi(
         api_key=api_key,
         retry_solver_output=retry_solver_output,
         max_output_retries=max_output_retries,
+        apollo_pi=apollo_pi,
     )
     with run_owner(output) as output:
         rows, best = measurement.measure(output, slots=18)
         return summarize(
             output,
             task_id=task_id,
-            method="fixed_pi",
+            method="fixed_apollo_pi" if apollo_pi is not None else "fixed_pi",
             measurement=measurement,
             rows=rows,
             best=best,
