@@ -11,6 +11,7 @@ from alphahebe.optimizer._tool_schema import _finite, _object
 from alphahebe.optimizer.acceptance import BatchAcceptance
 from alphahebe.optimizer.contracts import OptimizerTool
 from alphahebe.optimizer.diagnosis import BatchDiagnosis
+from alphahebe.optimizer.features import EvidencePagingState
 from alphahebe.optimizer.mutation import BatchMutation
 from alphahebe.optimizer.search import WorkflowSearch
 
@@ -83,6 +84,12 @@ class BatchToolState(WorkflowSearch):
         self.last_improved = False
         self.termination_reason = None
         self.preservation_observations = {}
+        initial_page_size = owner.features.diagnosis.evidence_page_size
+        self.evidence_paging = (
+            EvidencePagingState(initial_page_size, initial_page_size)
+            if initial_page_size is not None
+            else None
+        )
         self.rows["baseline"]["parents"] = []
 
     def _eligible(self):
@@ -131,6 +138,9 @@ class BatchToolState(WorkflowSearch):
                 for name, row in self.rows.items()
                 if "preservation_audit" in row
             },
+            evidence_paging=(
+                asdict(self.evidence_paging) if self.evidence_paging is not None else None
+            ),
         )
         return result
 
@@ -597,6 +607,9 @@ class BatchToolState(WorkflowSearch):
             "policy_backend_revision": PIN if self.native is not None else None,
             "batch_config": asdict(self.config),
             "preservation_observations": self.preservation_observations,
+            "evidence_paging": (
+                asdict(self.evidence_paging) if self.evidence_paging is not None else None
+            ),
         }
 
 

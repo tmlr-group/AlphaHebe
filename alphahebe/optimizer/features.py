@@ -4,7 +4,8 @@ Legacy names are expanded by the entry boundary; runtime owners consume only
 these capability records. Choices never grant additional mutation/evidence access.
 """
 
-from dataclasses import asdict, dataclass, field, fields
+import math
+from dataclasses import asdict, dataclass, field, fields, replace
 
 
 def _choice(value, values, label):
@@ -18,9 +19,116 @@ def _boolean(value, label):
 
 
 @dataclass(frozen=True)
+class EvidencePagingPolicy:
+    """Character budget and hysteresis for one evidence-page tool result."""
+
+    char_budget: int = 20000
+    shrink_fraction: float = 0.2
+    shrink_after: int = 2
+    grow_after: int = 5
+
+    def __post_init__(self):
+        for name in ("char_budget", "shrink_after", "grow_after"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"evidence.{name} must be a positive integer")
+        if (
+            isinstance(self.shrink_fraction, bool)
+            or not isinstance(self.shrink_fraction, (int, float))
+            or not math.isfinite(self.shrink_fraction)
+            or not 0 < self.shrink_fraction < 1
+        ):
+            raise ValueError("evidence.shrink_fraction must be finite and between zero and one")
+
+    def observe(self, state, char_count):
+        """Advance hysteresis after one rendered page and return the next state."""
+        if not isinstance(state, EvidencePagingState):
+            raise TypeError("Evidence paging state required")
+        if type(char_count) is not int or char_count < 0:
+            raise ValueError("Rendered evidence size must be a nonnegative integer")
+        next_state = replace(state, last_char_count=char_count)
+        if char_count > self.char_budget:
+            over = state.consecutive_over + 1
+            next_state = replace(
+                next_state,
+                consecutive_over=over,
+                consecutive_under=0,
+                last_action="hold",
+            )
+            if over >= self.shrink_after and state.page_size > 1:
+                step = max(1, math.ceil(state.page_size * self.shrink_fraction))
+                return (
+                    replace(
+                        next_state,
+                        page_size=max(1, state.page_size - step),
+                        consecutive_over=0,
+                        last_action="shrink",
+                    ),
+                    "shrink",
+                )
+            return next_state, None
+        if char_count < self.char_budget * 0.8:
+            under = state.consecutive_under + 1
+            next_state = replace(
+                next_state,
+                consecutive_under=under,
+                consecutive_over=0,
+                last_action="hold",
+            )
+            if under >= self.grow_after and state.page_size < state.max_page_size:
+                step = max(1, math.ceil(state.page_size * self.shrink_fraction))
+                return (
+                    replace(
+                        next_state,
+                        page_size=min(state.max_page_size, state.page_size + step),
+                        consecutive_under=0,
+                        last_action="grow",
+                    ),
+                    "grow",
+                )
+            return next_state, None
+        return replace(
+            next_state,
+            consecutive_over=0,
+            consecutive_under=0,
+            last_action="hold",
+        ), None
+
+
+@dataclass(frozen=True)
+class EvidencePagingState:
+    """Durable state for character-budget hysteresis."""
+
+    page_size: int
+    max_page_size: int
+    consecutive_over: int = 0
+    consecutive_under: int = 0
+    last_char_count: int = 0
+    last_action: str = "initial"
+
+    def __post_init__(self):
+        if (
+            type(self.page_size) is not int
+            or type(self.max_page_size) is not int
+            or not 1 <= self.page_size <= self.max_page_size
+        ):
+            raise ValueError("Evidence page sizes must be positive and ordered")
+        for name in ("consecutive_over", "consecutive_under", "last_char_count"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"Evidence paging {name} must be a nonnegative integer")
+        if self.last_action not in {"initial", "hold", "shrink", "grow"}:
+            raise ValueError("Unknown evidence paging action")
+
+
+@dataclass(frozen=True)
 class DiagnosisFeatures:
     component_targets: bool = True
     evidence_page_size: int | None = None
+    evidence_page_char_budget: int = 20000
+    evidence_page_shrink_fraction: float = 0.2
+    evidence_page_shrink_after: int = 2
+    evidence_page_grow_after: int = 5
 
     def __post_init__(self):
         _boolean(self.component_targets, "diagnosis.component_targets")
@@ -28,6 +136,21 @@ class DiagnosisFeatures:
             type(self.evidence_page_size) is not int or self.evidence_page_size < 1
         ):
             raise ValueError("diagnosis.evidence_page_size must be a positive integer or None")
+        EvidencePagingPolicy(
+            self.evidence_page_char_budget,
+            self.evidence_page_shrink_fraction,
+            self.evidence_page_shrink_after,
+            self.evidence_page_grow_after,
+        )
+
+    @property
+    def paging_policy(self):
+        return EvidencePagingPolicy(
+            self.evidence_page_char_budget,
+            self.evidence_page_shrink_fraction,
+            self.evidence_page_shrink_after,
+            self.evidence_page_grow_after,
+        )
 
 
 @dataclass(frozen=True)
