@@ -22,6 +22,8 @@ _PI_PROCESS_CWD = re.compile(
     r"(?m)^(Current working directory: /[^\n]*/diana-harness-)[\w-]+(/work)$"
 )
 
+_PI_PROCESS_CWD_BLOCK = re.compile(r"(?m)^(<cwd>\n/[^\n]*/diana-harness-)[\w-]+(/work\n</cwd>)$")
+
 
 def _user_content(content):
     # The harness injects the countdown from wall time, not from the candidate.
@@ -47,6 +49,7 @@ def request_surface(request):
             # Each process solve owns a fresh directory. Its random suffix is
             # runtime noise, not evidence that an extension changed the prompt.
             content = _PI_PROCESS_CWD.sub(r"\1<owned-task>\2", content)
+            content = _PI_PROCESS_CWD_BLOCK.sub(r"\1<owned-task>\2", content)
         view = {"role": role, "content": _user_content(content) if role == "user" else content}
         for key in ("name", "reasoning_content"):
             if message.get(key) is not None:

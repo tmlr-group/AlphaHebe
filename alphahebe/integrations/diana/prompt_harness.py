@@ -111,7 +111,7 @@ class PackagedPromptAgent(Agent):
                 from alphadiana.harness.pi.agent import PiAgent
 
                 self._workspace = tempfile.TemporaryDirectory(prefix="hebe-pi-prompt-")
-                root = Path(self._workspace.name)
+                root = Path(self._workspace.name).resolve()
                 root.chmod(0o755)
                 entry = root / "prompt-overlay.mjs"
                 entry.write_text(rendered, encoding="utf-8")
