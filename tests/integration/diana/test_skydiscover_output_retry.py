@@ -296,3 +296,46 @@ def test_supervisor_leaves_output_retry_exhaustion_terminal(monkeypatch, tmp_pat
         "round": 2,
         "attempts_used": 11,
     }
+
+
+def test_apollo_settings_replace_only_fixed_baseline(monkeypatch, tmp_path):
+    monkeypatch.setattr(matched, "run_fixed_pi", lambda **kwargs: kwargs)
+    args = {
+        "task_id": "circle_packing",
+        "repository": tmp_path,
+        "output": tmp_path / "run",
+        "api_key": "fixture",
+    }
+    recipe = {"python": "/fixture/python", "package_sha256": "fixture"}
+    settings = {"solver": {}, "apollo_pi": recipe}
+    call = matched.run_cell(**args, method="fixed_apollo_pi", settings=settings)
+    assert call["apollo_pi"] == recipe
+    with pytest.raises(ValueError, match="Unsupported SkyDiscover method"):
+        matched.run_cell(**args, method="fixed_pi", settings=settings)
+
+
+def test_apollo_supervisor_records_six_methods_and_caps_live_workers(monkeypatch, tmp_path):
+    from examples.text_opt_methods.harness_optimization import sky_discover_matched as cli
+
+    task = "circle_packing"
+    monkeypatch.setattr(cli, "METRICS", {task: None})
+    config = tmp_path / "config.json"
+    config.write_text('{"apollo_pi": {}}')
+    spawned = []
+
+    def worker(argv, **_):
+        method = argv[argv.index("--method") + 1]
+        spawned.append(method)
+        return SimpleNamespace(pid=len(spawned), poll=lambda: None)
+
+    def stop_after_first_batch(_):
+        raise StopIteration
+
+    monkeypatch.setattr(cli.subprocess, "Popen", worker)
+    monkeypatch.setattr(cli.time, "sleep", stop_after_first_batch)
+    with pytest.raises(StopIteration):
+        cli.supervise(tmp_path, tmp_path, config, max_active=2)
+    status = cli._state(tmp_path)
+    assert spawned == ["fixed_apollo_pi", "gepa"]
+    assert [cell["method"] for cell in status["cells"]] == ["fixed_apollo_pi", *matched.METHODS[1:]]
+    assert [cell["status"] for cell in status["cells"]] == ["running"] * 2 + ["pending"] * 4

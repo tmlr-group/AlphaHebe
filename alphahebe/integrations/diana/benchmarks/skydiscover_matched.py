@@ -331,8 +331,12 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
     max_output_retries = settings.get("max_output_retries", DEFAULT_MAX_OUTPUT_RETRIES)
     if type(max_output_retries) is not int or max_output_retries < 0:
         raise ValueError("max_output_retries must be a nonnegative integer")
+    apollo_pi = settings.get("apollo_pi")
+    fixed_method = "fixed_apollo_pi" if apollo_pi is not None else "fixed_pi"
+    if method not in (fixed_method, *METHODS[1:]):
+        raise ValueError(f"Unsupported SkyDiscover method {method!r} for {fixed_method}")
     solver = settings["solver"]
-    if method == "fixed_pi":
+    if method == fixed_method:
         return run_fixed_pi(
             task_id=task_id,
             repository=repository,
@@ -341,6 +345,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
             api_key=api_key,
             retry_solver_output=retry_solver_output,
             max_output_retries=max_output_retries,
+            apollo_pi=apollo_pi,
         )
     measurement = SkyDiscoverMeasurement(
         task_id=task_id,
@@ -349,6 +354,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
         api_key=api_key,
         retry_solver_output=retry_solver_output,
         max_output_retries=max_output_retries,
+        apollo_pi=apollo_pi,
     )
     with run_owner(output) as output:
         identity = measurement.binding | {"method": method, "recipe": settings}

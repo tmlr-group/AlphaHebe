@@ -27,14 +27,16 @@ def _read(path):
     return json.loads(path.read_text())
 
 
-def _cells(root):
-    for task_id, method in product(METRICS, METHODS):
+def _cells(root, methods):
+    for task_id, method in product(METRICS, methods):
         yield task_id, method, root / task_id / method
 
 
 def _state(root):
+    owner = root / "owner.json"
+    manifest = _read(owner)["manifest"] if owner.is_file() else {}
     cells = []
-    for task, method, folder in _cells(root):
+    for task, method, folder in _cells(root, manifest.get("methods", METHODS)):
         summary = folder / "summary.json"
         if summary.is_file():
             result = _read(summary)
@@ -83,20 +85,27 @@ def _state(root):
     }
 
 
-def supervise(root, repository, config):
+def supervise(root, repository, config, *, max_active=None):
     """Keep one remote owner, with checkpoint-aware retries and periodic snapshots."""
     settings = _read(config)
     manifest = {"settings_digest": digest(settings), "benchmark": str(repository)}
+    methods = METHODS
+    if settings.get("apollo_pi") is not None:
+        methods = ("fixed_apollo_pi", *METHODS[1:])
+        manifest["methods"] = list(methods)
+    total = len(METRICS) * len(methods)
+    if max_active is not None and (type(max_active) is not int or max_active < 1):
+        raise ValueError("max_active must be a positive integer")
     active = {}
     with run_owner(root / ".supervisor"):
         owner_path = root / "owner.json"
         if owner_path.exists() and _read(owner_path)["manifest"] != manifest:
             raise ValueError("Campaign files changed; checkpoint resume requires the same binding")
-        write_json(owner_path, {"manifest": manifest, "pid": os.getpid()})
+        write_json(owner_path, {"manifest": manifest, "pid": os.getpid(), "max_active": max_active})
         next_report = 0
         while True:
             now = time.time()
-            for task, method, folder in _cells(root):
+            for task, method, folder in _cells(root, methods):
                 key = (task, method)
                 process = active.get(key)
                 if process is not None and process.poll() is None:
@@ -129,6 +138,8 @@ def supervise(root, repository, config):
                 if attempt > len(RETRY_SECONDS):
                     write_json(path, previous | {"status": "failed"})
                     continue
+                if max_active is not None and len(active) >= max_active:
+                    continue
                 folder.mkdir(parents=True, mode=0o700, exist_ok=True)
                 with (folder / f"attempt-{attempt + 1:02d}.log").open("ab") as log:
                     proc = subprocess.Popen(
@@ -156,11 +167,11 @@ def supervise(root, repository, config):
             snapshot = _state(root)
             write_json(root / "status.json", snapshot)
             terminal = snapshot["complete"] + snapshot["failed"] + snapshot["unscored"]
-            if terminal == len(METRICS) * len(METHODS) or now >= next_report:
+            if terminal == total or now >= next_report:
                 with (root / "monitor.jsonl").open("a", encoding="utf-8") as report:
                     report.write(json.dumps(snapshot, ensure_ascii=False) + "\n")
                 next_report = now + CHECK_SECONDS
-            if terminal == len(METRICS) * len(METHODS):
+            if terminal == total:
                 return 0 if snapshot["complete"] == terminal else 1
             time.sleep(10)
 
@@ -170,9 +181,10 @@ def main(argv=None):
     parser.add_argument("command", choices=("run", "supervise", "status"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--task", choices=METRICS)
-    parser.add_argument("--method", choices=METHODS)
+    parser.add_argument("--method", choices=(*METHODS, "fixed_apollo_pi"))
     parser.add_argument("--skydiscover", type=Path)
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--max-active", type=int)
     args = parser.parse_args(argv)
     if args.command == "status":
         print(json.dumps(_state(args.output), indent=2))
@@ -180,7 +192,12 @@ def main(argv=None):
     if args.skydiscover is None or args.config is None:
         parser.error("run and supervise require --skydiscover and --config")
     if args.command == "supervise":
-        return supervise(args.output.resolve(), args.skydiscover.resolve(), args.config.resolve())
+        return supervise(
+            args.output.resolve(),
+            args.skydiscover.resolve(),
+            args.config.resolve(),
+            max_active=args.max_active,
+        )
     if args.task is None or args.method is None:
         parser.error("run requires --task and --method")
     try:

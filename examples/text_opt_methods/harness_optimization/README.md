@@ -108,6 +108,26 @@ or under the method's per-attempt directories. Resume with the same config
 and output directory. Select a fresh output directory when enabling either
 flag so the original comparison keeps its original policy and evidence.
 
+### Apollo + Pi setting for the matched runner
+
+An optional top-level `apollo_pi` object selects Apollo's tools with the
+same Pi 1.5.0 agent loop, SkyDiscover task assets and official evaluator.
+Set `python` to the isolated Apollo MCP provider interpreter and
+`package_sha256` to the measured `alphaapollo` package hash from the
+reviewed wheel built at Apollo commit
+`09c6397d8ed2ef98b79f437f904c767f729f0c3f`. Use the Pi image whose
+runtime bridge matches the approved Diana package.
+
+The public tool surface consists of Apollo's `read`, `write`, `edit`,
+`bash`, `grep`, `find`, `ls`, and `python_execute`. The isolated Pi
+container and the host MCP session enforce the same 16-call budget per
+attempt. Meta-Harness and AFlow still load the candidate extension in Pi.
+The six methods are the five optimizers and `fixed_apollo_pi`. Use distinct
+configuration files and output directories for each seed and solver setting.
+
+`supervise --max-active N` limits the concurrent cells within one seed.
+`status` reads the methods recorded by the supervisor for that seed's output.
+
 ## Matched ALE-Bench Lite comparison (#142)
 
 Use [`ale_matched.json`](ale_matched.json) for the matched GEPA and Meta-Harness
