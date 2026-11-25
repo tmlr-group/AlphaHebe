@@ -26,6 +26,7 @@ from alphahebe.integrations.diana.artifacts import (
     canonical_bytes,
     reject_inline_secrets,
 )
+from alphahebe.integrations.diana.benchmarks.ale_submission import require_bound_pi_ale_workspace
 from alphahebe.integrations.diana.provenance import (
     implementation_identity,
     plugin_identity,
@@ -412,6 +413,7 @@ class DianaExecutor:
 
         if not _EXECUTION_LABEL.fullmatch(candidate_id):
             raise ValueError("candidate_id must be a safe label")
+        require_bound_pi_ale_workspace(self.envelope.configuration, material)
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
         execution_id = uuid.uuid4().hex
         destination = self.root / execution_id

@@ -26,7 +26,7 @@ SCHEMA = "alphahebe.baseline-experiment.v1"
 
 HARNESSES = ("pi", "deepseek_harness", "opencode")
 ALGORITHMS = ("none", "sft", "grpo", "codapo", "gepa", "meta_harness")
-BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
+BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems", "frontier_cs", "sky_harbor")
 MODEL_ALGORITHMS = ("sft", "grpo", "codapo")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
@@ -216,7 +216,13 @@ class BaselineSpec:
 
 
 def _benchmark_tag(name: str) -> str:
-    return {"hle_verified": "hle", "ale_bench": "ale", "evox_problems": "evox"}[name]
+    return {
+        "hle_verified": "hle",
+        "ale_bench": "ale",
+        "evox_problems": "evox",
+        "frontier_cs": "frontier_cs",
+        "sky_harbor": "sky_harbor",
+    }[name]
 
 
 def _model_tag(name: str | None) -> str:
@@ -740,6 +746,29 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
             if problem_id in seen:
                 raise SpecificationError(f"duplicate evox problem id {problem_id!r}")
             seen.add(problem_id)
+    elif benchmark.name == "sky_harbor":
+        tasks = config.get("tasks")
+        if (
+            not isinstance(tasks, list)
+            or not tasks
+            or any(
+                not isinstance(task, dict)
+                or not isinstance(task.get("id"), str)
+                or not task["id"].strip()
+                for task in tasks
+            )
+            or len({task["id"] for task in tasks}) != len(tasks)
+        ):
+            raise SpecificationError("sky_harbor requires a frozen list of distinct task IDs")
+    elif benchmark.name == "frontier_cs":
+        ids = config.get("problem_ids")
+        if (
+            not isinstance(ids, list)
+            or not ids
+            or any(type(task_id) is not int or task_id < 0 for task_id in ids)
+            or len(ids) != len(set(ids))
+        ):
+            raise SpecificationError("frontier_cs requires a frozen list of distinct numeric IDs")
     elif benchmark.name == "ale_bench":
         ids = config.get("problem_ids")
         if not isinstance(ids, (str, list, tuple)) or not len(ids):
@@ -775,6 +804,8 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
             f"algorithm.optimizer applies to gepa and meta_harness only; this "
             f"{algorithm!r} arm would silently ignore it"
         )
+    if benchmark in {"frontier_cs", "sky_harbor"} and algorithm != "none":
+        raise SpecificationError(f"{benchmark} optimization requires explicit disjoint envelopes")
     if benchmark == "hle_verified" and algorithm != "none":
         raise SpecificationError(
             "HLE-Verified keeps its protected final-audit role: only algorithm 'none' "
@@ -1083,7 +1114,9 @@ def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
     if benchmark.name == "evox_problems":
         return tuple(problem["id"] for problem in benchmark.config.get("problems", []))
     # load_spec normalizes problem_ids to a list of stripped ids.
-    return tuple(benchmark.config.get("problem_ids") or ())
+    if benchmark.name == "sky_harbor":
+        return tuple(task["id"] for task in benchmark.config["tasks"])
+    return tuple(str(task_id) for task_id in benchmark.config.get("problem_ids") or ())
 
 
 def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
@@ -1093,7 +1126,12 @@ def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
             "task_ids has no Diana task-id mapping for the protected HLE-Verified "
             "audit; its items are addressed by dataset identity, not problem ids"
         )
-    prefix = {"ale_bench": "ale_bench_", "evox_problems": "evox_"}[spec.benchmark.name]
+    prefix = {
+        "ale_bench": "ale_bench_",
+        "evox_problems": "evox_",
+        "frontier_cs": "frontier_cs_",
+        "sky_harbor": "sky_harbor_",
+    }[spec.benchmark.name]
     return tuple(f"{prefix}{problem}" for problem in _authority_problems(spec, authority))
 
 

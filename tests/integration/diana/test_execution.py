@@ -7,10 +7,16 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.artifacts import PromptCandidateProposal, PromptPatch, RolePromptTarget
+from alphahebe.artifacts import (
+    ArtifactPayload,
+    PromptCandidateProposal,
+    PromptPatch,
+    RolePromptTarget,
+)
 from alphahebe.artifacts.prompt.proposal import text_digest
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import PromptOptimizationController
@@ -783,6 +789,122 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
     # configured (stub) environment reported, not the parent's.
     assert captured["request"]["implementation"]["python"] == "9.9.stub"
     assert captured["request"]["plugin_code"] == {}
+
+
+def test_pi_ale_workspace_dispatch_carries_both_frozen_fields(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana import execution as execution_module
+    from alphahebe.integrations.diana import native
+
+    material = {
+        "name": "pi",
+        "version": "fixture",
+        "config": {"workspace_output_file": "solution.cpp"},
+    }
+    payload = ArtifactPayload(
+        b"probe", "agent-config", "test", "application/json", "1", "diana", "1"
+    )
+    configuration = {
+        "benchmark_name": "ale_bench",
+        "scorer_name": "ale_bench",
+        "scorer_config": {"evaluation_mode": "public", "submission_source": "workspace"},
+    }
+    captured = []
+
+    def fake_worker(argv, **kwargs):
+        request = json.loads(Path(argv[3]).read_text())
+        captured.append(request)
+        result = {
+            "runtime": request["runtime"],
+            "summary": {"failed": 0, "completed": 1, "mean_score": 4.0, "total_tokens": {}},
+            "records": [{"task_id": "ahc008", "score": 4.0, "correct": True}],
+            "dataset_digest": "f" * 64,
+            "manifest": {
+                "expected_task_ids": ["ahc008"],
+                "expected_sample_count": 1,
+                "num_samples": 1,
+            },
+        }
+        Path(argv[4]).write_text(json.dumps(result))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(execution_module, "run_process_group", fake_worker)
+    monkeypatch.setattr(
+        native, "native_harness", lambda: SimpleNamespace(cleanup_podman_execution=lambda _: None)
+    )
+
+    for index, scorer_config in enumerate(
+        ({"evaluation_mode": "public"}, {"submission_source": "response"})
+    ):
+        executor = DianaExecutor(
+            tmp_path / f"rejected-{index}",
+            EvaluationEnvelope({**configuration, "scorer_config": scorer_config}),
+        )
+        with pytest.raises(ValueError, match="scorer_config.submission_source: workspace"):
+            executor._run_material(payload, material, candidate_id="bad")
+        assert not any(executor.root.iterdir())
+    assert not captured
+
+    executor = DianaExecutor(tmp_path / "verified", EvaluationEnvelope(configuration))
+    with pytest.raises(ValueError, match="requires workspace_output_file: solution.cpp"):
+        executor._run_material(payload, {**material, "config": {}}, candidate_id="bad")
+    assert not captured
+    evidence, _ = executor._run_material(payload, material, candidate_id="candidate")
+    assert evidence.status == "complete"
+    assert captured[0]["agent"]["config"]["workspace_output_file"] == "solution.cpp"
+    assert captured[0]["evaluation"]["scorer_config"] == configuration["scorer_config"]
+
+
+@pytest.mark.parametrize("supports_workspace", [False, True])
+def test_pi_ale_worker_checks_runtime_before_constructing_runner(
+    tmp_path, monkeypatch, supports_workspace
+):
+    from alphadiana.benchmarks.ale_bench import ALEBenchScorer
+    from alphadiana.workflows import runner
+
+    from alphahebe.integrations.diana import native, worker
+
+    calls = []
+
+    class RunnerConstructed(Exception):
+        pass
+
+    def record_runner(config):
+        calls.append(config)
+        raise RunnerConstructed
+
+    monkeypatch.setattr(runner, "Runner", record_runner)
+    monkeypatch.setattr(native, "validate_target_config", lambda agent: calls.append(agent))
+    if supports_workspace:
+        monkeypatch.setattr(ALEBenchScorer, "score_source", lambda *_: None, raising=False)
+    else:
+        monkeypatch.delattr(ALEBenchScorer, "score_source", raising=False)
+    request = {
+        "agent": {
+            "name": "pi",
+            "version": "fixture",
+            "config": {"workspace_output_file": "solution.cpp"},
+        },
+        "evaluation": {
+            "benchmark_name": "ale_bench",
+            "scorer_name": "ale_bench",
+            "scorer_config": {"evaluation_mode": "public", "submission_source": "workspace"},
+        },
+        "implementation": worker.implementation_identity(),
+        "plugin_code": {},
+        "runtime": worker.verify_runtime(),
+        "output_dir": str(tmp_path),
+        "execution_id": "a" * 32,
+    }
+    if supports_workspace:
+        with pytest.raises(RunnerConstructed):
+            worker.run_request(request)
+        validated, config = calls
+        assert validated["config"]["workspace_output_file"] == "solution.cpp"
+        assert config.scorer_config["submission_source"] == "workspace"
+    else:
+        with pytest.raises(RuntimeError, match="Diana PR #327"):
+            worker.run_request(request)
+        assert calls == []
 
 
 def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch):
