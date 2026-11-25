@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import asdict
-from itertools import count
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -17,7 +16,9 @@ from alphahebe.integrations.diana.benchmarks.skydiscover_matched import (
     journal,
     read_json,
 )
+from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import DEFAULT_MAX_OUTPUT_RETRIES
 from alphahebe.integrations.source_search import validate_prompt_text
+from alphahebe.search.errors import OutputRetryExhausted
 
 
 class MissingReflection(ValueError):
@@ -110,6 +111,9 @@ def _prompt_rejection(candidate, current, measurements, *, retry):
 
 def _cached_updates(method, start, measurements, reflection, settings, root):
     retry = settings.get("retry_proposer_output", False)
+    max_attempts = 1 + (
+        settings.get("max_output_retries", DEFAULT_MAX_OUTPUT_RETRIES) if retry else 0
+    )
     current = start
     block = measurements.read(current)
     records = []
@@ -117,7 +121,7 @@ def _cached_updates(method, start, measurements, reflection, settings, root):
         directory = root / f"outer-{step:02d}"
         identity = measurements.identity | {"step": step, "parent": block["key"]}
         total_calls = 0
-        for number in count(1):
+        for number in range(1, max_attempts + 1):
             attempt = directory / f"attempt-{number:04d}" if retry else directory
             proposal, calls = _prompt_attempt(
                 method,
@@ -140,6 +144,8 @@ def _cached_updates(method, start, measurements, reflection, settings, root):
                 write_json(attempt / "outcome.json", {"status": status, "outer_calls": calls})
             if rejection is None or not retry:
                 break
+        else:
+            raise OutputRetryExhausted("proposer", max_attempts, logical_round=step)
         record = {
             "step": step,
             "parent": block["key"],
@@ -366,6 +372,7 @@ def _aflow(start, measurements, reflection, settings, root):
         accept_single_proposal=admit,
         single_proposal_seed=settings["seed"],
         retry_rejected_proposals=settings.get("retry_proposer_output", False),
+        max_proposal_retries=settings.get("max_output_retries", DEFAULT_MAX_OUTPUT_RETRIES),
     )
     calls.finish()
     return {"records": [asdict(record) for record in run.records], "output": workspace}

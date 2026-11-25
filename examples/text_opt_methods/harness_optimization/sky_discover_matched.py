@@ -15,10 +15,12 @@ from pathlib import Path
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.benchmarks.skydiscover_matched import METHODS, run_cell
 from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import METRICS, run_owner
+from alphahebe.search.errors import OutputRetryExhausted
 
 CHECK_SECONDS = 30 * 60
 RETRY_SECONDS = (60, 180, 480)
 CREDENTIAL = "SKYDISCOVER_SOLVER_API_KEY"
+RETRY_FAILURE = "output-retry-exhausted.json"
 
 
 def _read(path):
@@ -54,6 +56,9 @@ def _state(root):
             continue
         attempts_file = folder / "attempts.json"
         state = _read(attempts_file) if attempts_file.is_file() else {}
+        failure_file = folder / RETRY_FAILURE
+        if failure_file.is_file():
+            state.update(status="failed", output_retry_failure=_read(failure_file))
         cells.append(
             {
                 "task": task,
@@ -62,6 +67,11 @@ def _state(root):
                 "solves": sum(1 for _ in folder.glob("**/solve-*/verdict.json")),
                 "attempt": state.get("attempt", 0),
                 "last_exit": state.get("exit_code"),
+                **(
+                    {"output_retry_failure": state["output_retry_failure"]}
+                    if "output_retry_failure" in state
+                    else {}
+                ),
             }
         )
     return {
@@ -90,6 +100,9 @@ def supervise(root, repository, config):
                 key = (task, method)
                 process = active.get(key)
                 if process is not None and process.poll() is None:
+                    continue
+                if (folder / RETRY_FAILURE).is_file():
+                    active.pop(key, None)
                     continue
                 path = folder / "attempts.json"
                 previous = _read(path) if path.is_file() else {}
@@ -170,14 +183,26 @@ def main(argv=None):
         return supervise(args.output.resolve(), args.skydiscover.resolve(), args.config.resolve())
     if args.task is None or args.method is None:
         parser.error("run requires --task and --method")
-    summary = run_cell(
-        task_id=args.task,
-        method=args.method,
-        repository=args.skydiscover,
-        output=args.output,
-        settings=_read(args.config),
-        api_key=os.environ[CREDENTIAL],
-    )
+    try:
+        summary = run_cell(
+            task_id=args.task,
+            method=args.method,
+            repository=args.skydiscover,
+            output=args.output,
+            settings=_read(args.config),
+            api_key=os.environ[CREDENTIAL],
+        )
+    except OutputRetryExhausted as exc:
+        write_json(
+            args.output / RETRY_FAILURE,
+            {
+                "stage": exc.stage,
+                "round": exc.logical_round,
+                "attempts_used": exc.attempts,
+            },
+        )
+        print(str(exc), file=sys.stderr, flush=True)
+        return 1
     print(
         json.dumps(
             {
