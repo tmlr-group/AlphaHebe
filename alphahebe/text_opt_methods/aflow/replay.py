@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from alphahebe.runs.errors import RunPersistenceError
 from alphahebe.text_opt_methods.aflow.upstream import AbortAFlowDispatch
 
 
-def _call(journal, request, execute):
+def _call(journal, request, execute, *, reconcile=None):
     try:
-        return journal.call(request, execute)
+        return journal.call(request, execute, reconcile=reconcile)
     except Exception as exc:
         # Upstream catches ordinary exceptions and proceeds to the next round.
         # Continuing after a journal conflict could dispatch new work out of order.
@@ -16,15 +18,28 @@ def _call(journal, request, execute):
 
 
 class JournaledAFlowModel:
-    def __init__(self, model, journal):
+    def __init__(self, model, journal, *, abandon_interrupted=False):
         self._model, self._journal = model, journal
+        self._abandon_interrupted = abandon_interrupted
 
     def propose(self, messages):
-        return _call(
+        observed = getattr(self._model, "propose_observed_with_timeout", None)
+        result = _call(
             self._journal,
             {"kind": "reflection", "messages": messages},
-            lambda: self._model.propose(messages),
+            lambda: (
+                asdict(observed(messages, timeout_s=None))
+                if observed
+                else self._model.propose(messages)
+            ),
+            reconcile=self._reconcile,
         )
+        return result["text"] if isinstance(result, dict) else result
+
+    def _reconcile(self, request):
+        if not self._abandon_interrupted:
+            return None
+        return {"request": request, "result": {"text": "", "outcome": "interrupted_dispatch"}}
 
 
 class JournaledAFlowData:
