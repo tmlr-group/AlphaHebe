@@ -29,12 +29,12 @@ uv cache ahead of time.
 
 ## Prepare the current CI bundle
 
-Obtain the `ale-skydiscover-runtime-20261125` offline bundle. For this profile it
+Obtain the `apollo-pi-skydiscover-runtime-20261125` offline bundle. For this profile it
 needs `manifest.json`, `package_combination.py`, and the Core, CLI, and Diana
 wheels listed in [the CI manifest](../../artifacts/ci-combination.json). The
 [registry descriptor](../../artifacts/ci-registry.json) pins the manifest and
 validator bytes. The active Diana revision is
-`2560d851445b613c62a9cc46884ec08fc677d368` and needs Core 0.1.4. Do not use
+`4387460b82af3d274dddf83890023bc80547c9fd` and needs Core 0.1.4. Do not use
 these instructions to relabel the
 [earlier validation record](../validation/2026-11-15-native-diana-evaluator.md).
 
