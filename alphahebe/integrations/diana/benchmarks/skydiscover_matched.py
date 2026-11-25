@@ -215,6 +215,9 @@ def _gepa(
 
 
 class _MetaExtension:
+    def __init__(self, *, seen=None):
+        self.seen = seen
+
     @staticmethod
     def files(candidate):
         return {"candidate.ts": candidate}
@@ -223,8 +226,7 @@ class _MetaExtension:
     def candidate_digest(candidate):
         return digest(candidate)
 
-    @staticmethod
-    def rebuild(parent, files):
+    def rebuild(self, parent, files):
         if set(files) != {"candidate.ts"}:
             raise CandidateValidationError("Only candidate.ts is mutable")
         candidate = files["candidate.ts"]
@@ -234,6 +236,8 @@ class _MetaExtension:
             raise CandidateValidationError("Invalid Pi extension source") from exc
         if not checked or checked == parent.strip():
             raise CandidateValidationError("Pi extension did not change")
+        if self.seen is not None and self.seen(candidate):
+            raise CandidateValidationError("Duplicate extension")
         return candidate
 
 
@@ -287,11 +291,8 @@ def _meta(start, measurements, proposer_config, root, *, retry_proposer_output=F
             }
         return {"request": saved, "result": result}
 
-    def reject_duplicate(_parent, candidate):
-        return "Duplicate extension" if measurements.seen(candidate) else None
-
     method = MetaHarnessOptimizer(
-        artifact_adapter=_MetaExtension(),
+        artifact_adapter=_MetaExtension(seen=measurements.seen if retry_proposer_output else None),
         proposer=proposer,
         objective=(
             "Improve the selected SkyDiscover metric with a general Pi extension change. "
@@ -301,7 +302,6 @@ def _meta(start, measurements, proposer_config, root, *, retry_proposer_output=F
         allow_unscored_baseline=True,
         reconcile_proposal=reconcile,
         retry_rejected_proposals=retry_proposer_output,
-        candidate_check=reject_duplicate if retry_proposer_output else None,
         journal=journal(root / "method-journal.json", measurements.identity),
     )
     return method.optimize(start, budget=TrialBudget(6), run_trial=Trials()).search_record
