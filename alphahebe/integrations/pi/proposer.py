@@ -36,6 +36,7 @@ submissions using their feedback. After acceptance finish briefly. Your Pi sessi
 may compact old context; original documents remain available through read_history.
 For Pi extensions, use the installed extension API: modify the system prompt only
 through a before_agent_start handler that returns the complete systemPrompt.
+To append guidance, return { systemPrompt: event.systemPrompt + "\\n\\n" + guidance }.
 Do not call pi.setSystemPrompt or invent APIs that are absent from the runtime.
 """
 
