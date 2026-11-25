@@ -547,6 +547,7 @@ def compile_config(
         "proposer",
         "max_trials",
         "run_id",
+        "acceptance",
     }
     declared = copy.deepcopy(source)
     unknown_top = set(source) - allowed_top
