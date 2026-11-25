@@ -350,6 +350,14 @@ isolated target container. Entrypoint, image, dependencies, model, credentials,
 and evaluator bindings remain fixed. A multi-module boundary test verifies
 candidate files reach that executor while unlisted files remain unchanged;
 it is not a live claim that any particular tool implementation improved.
+For packaged Pi 1.5.0 and OpenCode 1.3.2 targets, the proposer system prompt names
+a versioned API reference and summarizes the supported hooks. The complete file
+lives under `alphahebe/integrations/api_docs/` and is exposed through
+`read_history` as a hash-recorded read-only document. A `.ts`, `.js`, or `.mjs`
+submission made before that read is paused with retryable feedback; the next
+available delivery retry injects the complete reference before resubmission.
+This is not a candidate validation rejection. The reference digest is part of the
+proposer identity.
 
 The optimizer and target are separate Pi sessions with separate context. The
 target does not load optimization Skills, candidate-population history, diagnoses,
