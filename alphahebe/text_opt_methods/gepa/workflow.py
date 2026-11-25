@@ -36,6 +36,7 @@ class GEPAWorkflowOptimizer:
         journal=None,
         run_identity=None,
         feedback=None,
+        retry_rejected_proposals=False,
     ):
         self.read_prompt, self.replace_prompt = read_prompt, replace_prompt
         self.digest, self.reflection = candidate_digest, reflection_llm
@@ -47,6 +48,7 @@ class GEPAWorkflowOptimizer:
         if self.options.get("evaluation", {}).get("parallel"):
             raise ValueError("Workflow artifact evaluation is sequential")
         self.journal, self.run_identity, self.feedback = journal, run_identity, feedback
+        self.retry_rejected_proposals = retry_rejected_proposals
 
     def optimize(self, incumbent, *, budget, run_trial):
         owner = self
@@ -65,7 +67,8 @@ class GEPAWorkflowOptimizer:
                 decisions.append({"prompt": prompt, "status": "rejected", "reason": str(exc)})
                 return False
             candidate_digest = self.digest(candidate)
-            status = "duplicate" if candidate_digest in seen else "admitted"
+            duplicate_seed = self.retry_rejected_proposals and prompt.strip() == seed.strip()
+            status = "duplicate" if duplicate_seed or candidate_digest in seen else "admitted"
             decisions.append({"prompt": prompt, "status": status, "digest": candidate_digest})
             seen.add(candidate_digest)
             return status == "admitted"
@@ -79,11 +82,18 @@ class GEPAWorkflowOptimizer:
                 for row in decisions
                 if row["status"] == "rejected"
             ][-2:]
+            if self.retry_rejected_proposals:
+                rejected = [
+                    {"status": row["status"], "reason": row.get("reason", "Repeated prompt")[:384]}
+                    for row in decisions[-2:]
+                    if row["status"] != "admitted"
+                ]
             if not recent and not rejected:
                 return messages
             history = {
                 "measured": recent,
                 "rejected_before_execution": rejected,
+                **({"attempt": len(decisions) + 1} if self.retry_rejected_proposals else {}),
             }
             return [
                 *messages,
@@ -183,6 +193,7 @@ class GEPAWorkflowOptimizer:
             optimizer_config=self.options,
             run_identity=self.run_identity,
             admit_proposal=admit,
+            retry_rejected_proposals=self.retry_rejected_proposals,
         )
         if failures:
             raise RuntimeError("GEPA callback failed; refusing a partial success") from failures[0]

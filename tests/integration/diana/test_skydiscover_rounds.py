@@ -90,3 +90,109 @@ def test_interrupted_dispatch_charges_slot_without_replaying_model(tmp_path):
         "interrupted_dispatch",
         "no_submission",
     ]
+
+
+def test_retry_solver_advances_only_after_a_valid_program_and_replays(tmp_path):
+    attempts = []
+    submissions = iter([None, "invalid", "first", "second"])
+
+    def solve(source, feedback, execution_id):
+        attempts.append((source, feedback, execution_id))
+        return {"source": next(submissions)}
+
+    def judge(source):
+        reward = {"invalid": None, "first": 5, "second": 4}[source]
+        return {"reward": reward, "feedback": {"judged": source}}
+
+    args = (tmp_path, {}, "seed", 2, solve, judge)
+    rows, best = _rounds(*args, retry_solver_output=True)
+    assert [row["attempts_used"] for row in rows] == [3, 1]
+    assert best["source"] == "first"
+    assert [source for source, _, _ in attempts] == ["seed", "seed", "seed", "first"]
+    assert [feedback for _, feedback, _ in attempts] == [
+        None,
+        {"outcome": "no_submission", "next_attempt": 2},
+        {"judged": "invalid", "next_attempt": 3},
+        {"judged": "first"},
+    ]
+    assert len({execution_id for _, _, execution_id in attempts}) == 4
+    assert _rounds(*args, retry_solver_output=True) == (rows, best)
+    assert len(attempts) == 4
+    with pytest.raises(ValueError, match="different binding"):
+        _rounds(*args, retry_solver_output=False)
+
+
+def test_retry_solver_recovers_dispatch_and_rejudges_saved_program(tmp_path):
+    generated, reclaimed = [], []
+
+    def interrupted(*args):
+        raise RuntimeError("host interruption")
+
+    def unavailable(_):
+        raise RuntimeError("verifier outage")
+
+    def solve(_, feedback, execution_id):
+        assert feedback == {"outcome": "interrupted_dispatch", "next_attempt": 2}
+        generated.append(execution_id)
+        return {"source": "program"}
+
+    def judge(source):
+        assert source == "program"
+        return {"reward": 1, "feedback": {"judged": source}}
+
+    kwargs = {"retry_solver_output": True, "reclaim_interrupted": reclaimed.append}
+    with pytest.raises(RuntimeError, match="host interruption"):
+        _rounds(tmp_path, {}, "seed", 1, interrupted, judge, **kwargs)
+    with pytest.raises(RuntimeError, match="verifier outage"):
+        _rounds(tmp_path, {}, "seed", 1, solve, unavailable, **kwargs)
+    rows, best = _rounds(tmp_path, {}, "seed", 1, solve, judge, **kwargs)
+    assert len(generated) == 1
+    assert rows[0]["attempts_used"] == 2
+    assert best["source"] == "program"
+    first = tmp_path / "solve-01" / "attempt-0001"
+    assert (
+        json.loads((first / "verdict.json").read_text())["feedback"]["outcome"]
+        == "interrupted_dispatch"
+    )
+    assert reclaimed == [json.loads((first / "dispatch.json").read_text())["execution_id"]]
+    assert reclaimed[0] not in generated
+
+
+def test_solver_normal_empty_stop_uses_diana_receipt_only_when_retries_enabled():
+    from dataclasses import dataclass
+
+    pytest.importorskip("alphadiana")
+    from alphadiana.harness.base import AgentResponse
+
+    from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _solve
+
+    @dataclass
+    class Task:
+        problem: str
+        metadata: dict
+
+    failure = RuntimeError("Native harness failed during protocol [ValueError]")
+    failure.error_type = "native_harness_protocol"
+    failure.cause_type = "ValueError"
+    failure.partial_response = AgentResponse(
+        answer=None,
+        response_json={
+            "native_partial_response": {
+                "answer": "",
+                "finish_reason": "stop",
+                "response_json": {"tool_budget": {"max_tool_calls": 16}},
+            }
+        },
+    )
+
+    class Agent:
+        def solve(self, _):
+            raise failure
+
+    args = (Agent(), Task("problem", {}), "problem", "seed", None, "execution")
+    with pytest.raises(RuntimeError, match="Native harness failed during protocol"):
+        _solve(*args, retry_solver_output=False)
+    assert _solve(*args, retry_solver_output=True)["source"] is None
+    failure.error_type = "native_harness_execution"
+    with pytest.raises(RuntimeError, match="Native harness failed during protocol"):
+        _solve(*args, retry_solver_output=True)

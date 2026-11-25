@@ -78,6 +78,33 @@ and SkillOpt. The CLI defaults bound the engineering run and are not a matched
 research comparison budget.
 
 
+### Output retries for the matched runner (#151)
+
+`sky_discover_matched.py run` and `supervise` read two independent optional
+booleans from the top level of the JSON file passed to `--config`.
+
+| Setting | Default | Behavior when enabled |
+| --- | --- | --- |
+| `retry_solver_output` | `false` | Repeat the current solve until the official evaluator accepts a program. An empty or invalid submission gets another attempt with the latest failure feedback and the same incumbent program. This also applies to Fixed Pi. |
+| `retry_proposer_output` | `false` | Repeat the current outer round until it yields a new, admissible harness. A valid harness is evaluated once, even if it scores below the incumbent. This applies to all five methods. |
+
+A missing flag or an explicit `false` keeps the single-attempt policy for
+that stage. With both flags enabled the plan still has a baseline and five
+outer rounds, each with three logical solves. Fixed Pi still has 18 logical
+solves. Each Pi solver attempt retains the 16-tool cap. Physical attempts
+can exceed the original call budget and have no retry limit. Infrastructure
+and evidence errors still surface through the runner's recovery path.
+
+The summary reports `solves_used` and `solver_attempts` separately. With
+solver retries enabled, each `solve-NN/attempt-NNNN` has its own evidence,
+and the top-level `solve-NN/verdict.json` identifies the accepted attempt
+through `attempts_used`. On resume, the solver reuses a saved generation and
+reclaims only the Pi container associated with an interrupted attempt without
+a saved generation. Proposal attempts are kept in the method journal
+or under the method's per-attempt directories. Resume with the same config
+and output directory. Select a fresh output directory when enabling either
+flag so the original comparison keeps its original policy and evidence.
+
 ## Matched ALE-Bench Lite comparison (#142)
 
 Use [`ale_matched.json`](ale_matched.json) for the matched GEPA and Meta-Harness

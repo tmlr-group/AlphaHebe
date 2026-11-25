@@ -179,6 +179,7 @@ class OpenAIMessageLLM:
         generation_seed: int | None = None,
         thinking_format: str | None = None,
         max_transient_retries: int = 0,
+        allow_missing_output: bool = False,
         client=None,
     ):
         if output_budget not in {"fixed", "remaining_context"}:
@@ -264,6 +265,9 @@ class OpenAIMessageLLM:
         self._enable_thinking = enable_thinking
         self._thinking_token_budget = thinking_token_budget
         self._response_format = response_format
+        if type(allow_missing_output) is not bool:
+            raise TypeError("allow_missing_output must be a boolean")
+        self._allow_missing_output = allow_missing_output
         self._max_attempts = max_attempts_per_round
         self._retry_max_tokens = retry_max_tokens
         validate_context_window(
@@ -307,6 +311,8 @@ class OpenAIMessageLLM:
             "proposal_failure_policy": "json_output_rejections_v1",
             "truncation_retry_policy": "shorter_complete_json_feedback_v1",
         }
+        if allow_missing_output:
+            self.run_identity["allow_missing_output"] = True
         if reasoning_effort is not None:
             self.run_identity["reasoning_effort"] = reasoning_effort
         if enable_thinking is None:
@@ -478,7 +484,7 @@ class OpenAIMessageLLM:
                     }
                 )
                 if choice.finish_reason == "length":
-                    if self._max_attempts == 1:
+                    if self._max_attempts == 1 and not self._allow_missing_output:
                         raise MessageLLMError("Optimizer completion was truncated")
                     if attempt < self._max_attempts:
                         working_messages = [
@@ -503,6 +509,13 @@ class OpenAIMessageLLM:
                         outcome = "no_proposal"
                         attempts[-1]["rejection_reason"] = "content_filter"
                         break
+                    if self._allow_missing_output and choice.finish_reason in {
+                        "tool_calls",
+                        "function_call",
+                    }:
+                        outcome = "no_proposal"
+                        attempts[-1]["rejection_reason"] = "unexpected_tool_request"
+                        break
                     raise MessageLLMError("Optimizer completion stopped without a final answer")
                 if getattr(choice.message, "refusal", None):
                     if self._response_format == "json_object":
@@ -512,7 +525,7 @@ class OpenAIMessageLLM:
                     raise MessageLLMError("Optimizer refused the requested proposal")
                 text = choice.message.content
                 if not isinstance(text, str) or not text.strip():
-                    if self._response_format == "json_object":
+                    if self._response_format == "json_object" or self._allow_missing_output:
                         text = ""
                         outcome = "no_proposal"
                         attempts[-1]["rejection_reason"] = "missing_final_text"

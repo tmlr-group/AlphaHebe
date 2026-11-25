@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
 from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import (
     SkyDiscoverMeasurement,
@@ -14,6 +15,7 @@ from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import (
 )
 from alphahebe.integrations.diana.pi_workflow import _extension_source
 from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.source_search import validate_prompt_text
 from alphahebe.integrations.structured_chat import parse_proposal
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.sampling import MessageLLMResult
@@ -100,7 +102,10 @@ class Measurements:
             )
             traces = []
             for index, row in enumerate(rows, 1):
-                path = root / f"solve-{index:02d}" / "generation.json"
+                folder = root / f"solve-{index:02d}"
+                if "attempts_used" in row:
+                    folder /= f"attempt-{row['attempts_used']:04d}"
+                path = folder / "generation.json"
                 generation = read_json(path) if path.is_file() else {}
                 response = generation.get("response", {})
                 traces.append(
@@ -134,7 +139,16 @@ def _fitness(block, *, combined=False):
     return verdict["feedback"]["metrics"]["combined_score"] if combined else verdict["reward"]
 
 
-def _gepa(start, measurements, reflection, seed, root, *, replay_original_feedback=False):
+def _gepa(
+    start,
+    measurements,
+    reflection,
+    seed,
+    root,
+    *,
+    replay_original_feedback=False,
+    retry_proposer_output=False,
+):
     from alphahebe.search.compute import ComputeBudget
     from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 
@@ -165,9 +179,19 @@ def _gepa(start, measurements, reflection, seed, root, *, replay_original_feedba
                 candidate_id, block["key"], _fitness(block), diagnostics={"rounds": rounds}
             )
 
+    def replace_prompt(_parent, prompt):
+        if retry_proposer_output:
+            try:
+                text = validate_prompt_text(prompt)
+            except (ValueError, UnicodeError) as exc:
+                raise CandidateValidationError("Invalid GEPA prompt") from exc
+            if not text:
+                raise CandidateValidationError("Empty GEPA prompt")
+        return prompt
+
     workflow = GEPAWorkflowOptimizer(
         read_prompt=lambda candidate: candidate,
-        replace_prompt=lambda _, prompt: prompt,
+        replace_prompt=replace_prompt,
         candidate_digest=digest,
         reflection_llm=reflection,
         steps=OUTER_STEPS,
@@ -176,7 +200,7 @@ def _gepa(start, measurements, reflection, seed, root, *, replay_original_feedba
                 "task_calls": 32,
                 "max_tokens": 131072,
                 "verify_calls": 32,
-                "reflection_calls": OUTER_STEPS,
+                "reflection_calls": None if retry_proposer_output else OUTER_STEPS,
                 "seed": seed,
                 "wall_time_s": None,
             }
@@ -185,11 +209,15 @@ def _gepa(start, measurements, reflection, seed, root, *, replay_original_feedba
         journal=journal(root / "method-journal.json", measurements.identity, owner=GEPAJournal),
         run_identity=measurements.identity,
         feedback=lambda evidence: evidence.diagnostics,
+        retry_rejected_proposals=retry_proposer_output,
     )
     return workflow.optimize(start, budget=TrialBudget(32), run_trial=Trials()).search_record
 
 
 class _MetaExtension:
+    def __init__(self, *, seen=None):
+        self.seen = seen
+
     @staticmethod
     def files(candidate):
         return {"candidate.ts": candidate}
@@ -198,11 +226,7 @@ class _MetaExtension:
     def candidate_digest(candidate):
         return digest(candidate)
 
-    @staticmethod
-    def rebuild(parent, files):
-        from alphahebe.artifacts.errors import CandidateValidationError
-        from alphahebe.integrations.source_search import validate_prompt_text
-
+    def rebuild(self, parent, files):
         if set(files) != {"candidate.ts"}:
             raise CandidateValidationError("Only candidate.ts is mutable")
         candidate = files["candidate.ts"]
@@ -212,10 +236,12 @@ class _MetaExtension:
             raise CandidateValidationError("Invalid Pi extension source") from exc
         if not checked or checked == parent.strip():
             raise CandidateValidationError("Pi extension did not change")
+        if self.seen is not None and self.seen(candidate):
+            raise CandidateValidationError("Duplicate extension")
         return candidate
 
 
-def _meta(start, measurements, proposer_config, root):
+def _meta(start, measurements, proposer_config, root, *, retry_proposer_output=False):
     from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
@@ -266,7 +292,7 @@ def _meta(start, measurements, proposer_config, root):
         return {"request": saved, "result": result}
 
     method = MetaHarnessOptimizer(
-        artifact_adapter=_MetaExtension(),
+        artifact_adapter=_MetaExtension(seen=measurements.seen if retry_proposer_output else None),
         proposer=proposer,
         objective=(
             "Improve the selected SkyDiscover metric with a general Pi extension change. "
@@ -275,24 +301,45 @@ def _meta(start, measurements, proposer_config, root):
         iterations=OUTER_STEPS,
         allow_unscored_baseline=True,
         reconcile_proposal=reconcile,
+        retry_rejected_proposals=retry_proposer_output,
         journal=journal(root / "method-journal.json", measurements.identity),
     )
     return method.optimize(start, budget=TrialBudget(6), run_trial=Trials()).search_record
 
 
 def run_cell(*, task_id, method, repository, output, settings, api_key):
+    retry_solver_output = settings.get("retry_solver_output", False)
+    retry_proposer_output = settings.get("retry_proposer_output", False)
+    for option, value in (
+        ("retry_solver_output", retry_solver_output),
+        ("retry_proposer_output", retry_proposer_output),
+    ):
+        if type(value) is not bool:
+            raise ValueError(f"{option} must be a boolean")
     solver = settings["solver"]
     if method == "fixed_pi":
         return run_fixed_pi(
-            task_id=task_id, repository=repository, output=output, solver=solver, api_key=api_key
+            task_id=task_id,
+            repository=repository,
+            output=output,
+            solver=solver,
+            api_key=api_key,
+            retry_solver_output=retry_solver_output,
         )
     measurement = SkyDiscoverMeasurement(
-        task_id=task_id, repository=repository, solver=solver, api_key=api_key
+        task_id=task_id,
+        repository=repository,
+        solver=solver,
+        api_key=api_key,
+        retry_solver_output=retry_solver_output,
     )
     with run_owner(output) as output:
         identity = measurement.binding | {"method": method, "recipe": settings}
         measurements = Measurements(output, measurement, method, identity)
-        reflection = OpenAIMessageLLM(**settings["reflection"])
+        reflection_options = settings["reflection"]
+        if retry_proposer_output:
+            reflection_options = reflection_options | {"allow_missing_output": True}
+        reflection = OpenAIMessageLLM(**reflection_options)
         start = solver["system_prompt"]
         if method == "gepa":
             details = _gepa(
@@ -302,6 +349,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
                 settings["seed"],
                 output,
                 replay_original_feedback=settings.get("gepa_feedback_projection") == "original",
+                retry_proposer_output=retry_proposer_output,
             )
         elif method == "meta_harness":
             details = _meta(
@@ -309,6 +357,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
                 measurements,
                 settings["meta_harness"],
                 output,
+                retry_proposer_output=retry_proposer_output,
             )
         else:
             from alphahebe.integrations.diana.benchmarks.skydiscover_methods import run_method
