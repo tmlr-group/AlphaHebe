@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from alphahebe._internal import deterministic_json
 from alphahebe.optimizer.contracts import (
     OptimizerSessionInterrupted,
     OptimizerSessionResult,
@@ -484,7 +485,7 @@ class PiOptimizerSession:
                 [
                     system_prompt,
                     *[
-                        f"\n<alphahebe-skill name={json.dumps(s.name, ensure_ascii=False)} "
+                        f"\n<alphahebe-skill name={deterministic_json.dumps(s.name)} "
                         f'sha256="{s.sha256}">\n'
                         f"{s.instructions}\n</alphahebe-skill>"
                         for s in skills
@@ -520,7 +521,7 @@ class PiOptimizerSession:
 
         def save() -> None:
             if state is not None:
-                snapshot = json.loads(json.dumps(_redact(state, credential), allow_nan=False))
+                snapshot = deterministic_json.normalize(_redact(state, credential))
                 on_checkpoint(snapshot)
                 # A caller may attach its ledger cursor while saving, but cannot
                 # mutate Pi's message/receipt state through the callback argument.
@@ -542,7 +543,7 @@ class PiOptimizerSession:
                     "type": "context_snapshot",
                     "entry_count": len(safe["entries"]),
                     "sha256": hashlib.sha256(
-                        json.dumps(safe["entries"], sort_keys=True).encode()
+                        deterministic_json.bytes(safe["entries"])
                     ).hexdigest(),
                 }
             events.append(safe)
@@ -791,7 +792,7 @@ class PiOptimizerSession:
         def send(message: Mapping) -> None:
             remaining_time()
             try:
-                process.stdin.write((json.dumps(message, allow_nan=False) + "\n").encode())
+                process.stdin.write((deterministic_json.dumps(message) + "\n").encode())
                 process.stdin.flush()
             except BrokenPipeError:
                 if started:
@@ -872,7 +873,7 @@ class PiOptimizerSession:
                         receipt = {
                             "id": call_id,
                             "name": name,
-                            "arguments": json.loads(json.dumps(arguments, allow_nan=False)),
+                            "arguments": deterministic_json.normalize(arguments),
                             "model_arguments": original,
                         }
                         state["tool_receipts"].append(receipt)
@@ -884,6 +885,7 @@ class PiOptimizerSession:
                 )
                 if not isinstance(result, dict):
                     raise PiSessionError("Controller tool result must be a dictionary")
+                result = deterministic_json.normalize(result)
                 if receipt is not None:
                     receipt["result"] = result
                     save()  # Result is durable before Pi receives its ACK.

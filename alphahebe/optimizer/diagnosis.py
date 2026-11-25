@@ -6,9 +6,11 @@ measuring it; protected final acceptance observations are never supplied here.
 
 import copy
 
+from alphahebe._internal import deterministic_json
 from alphahebe.evidence.changes import align_diagnosis, compare_execution_steps
 from alphahebe.evidence.diagnosis import Diagnosis
 from alphahebe.evidence.repair import bind_checks
+from alphahebe.optimizer.features import EvidencePagingState
 
 
 class WorkflowDiagnosis:
@@ -231,6 +233,7 @@ class BatchDiagnosis(WorkflowDiagnosis):
         state = self.state
         if state.owner.features.diagnosis.evidence_page_size is None:
             return copy.deepcopy(evidence)
+        paging = self._paging_state()
         examples = evidence["examples"]
         return {
             key: copy.deepcopy(value) for key, value in evidence.items() if key != "examples"
@@ -240,7 +243,8 @@ class BatchDiagnosis(WorkflowDiagnosis):
                 copy.deepcopy(row.get("summary", {"task_id": row["task_id"]})) for row in examples
             ],
             "detail_access": "read_evidence_page",
-            "page_size": state.owner.features.diagnosis.evidence_page_size,
+            "page_size": paging.page_size,
+            "page_char_budget": state.owner.features.diagnosis.evidence_page_char_budget,
         }
 
     def read_evidence_page(self, args):
@@ -257,11 +261,35 @@ class BatchDiagnosis(WorkflowDiagnosis):
         start = args["start"]
         if type(start) is not int or start < 0 or start >= len(examples):
             raise ValueError("start must identify an available evidence example")
-        end = min(start + state.owner.features.diagnosis.evidence_page_size, len(examples))
-        return {
+        paging = self._paging_state()
+        end = min(start + paging.page_size, len(examples))
+        result = {
             "candidate_id": args["candidate_id"],
             "start": start,
             "end": end,
             "next_start": end if end < len(examples) else None,
             "examples": copy.deepcopy(examples[start:end]),
         }
+        rendered = len(deterministic_json.dumps(result))
+        policy = state.owner.features.diagnosis.paging_policy
+        next_paging, action = policy.observe(paging, rendered)
+        state.evidence_paging = next_paging
+        result["paging"] = {
+            "characters": rendered,
+            "char_budget": policy.char_budget,
+            "page_size": paging.page_size,
+            "next_page_size": next_paging.page_size,
+            "action": action or "hold",
+        }
+        return result
+
+    def _paging_state(self):
+        state = self.state
+        paging = getattr(state, "evidence_paging", None)
+        if paging is None:
+            size = state.owner.features.diagnosis.evidence_page_size
+            if size is None:
+                raise ValueError("Evidence paging is not configured")
+            paging = EvidencePagingState(size, size)
+            state.evidence_paging = paging
+        return paging
