@@ -44,6 +44,7 @@ def _state(root):
                     "method": method,
                     "status": "complete" if valid else "unscored",
                     "solves": result["solves_used"],
+                    "solver_attempts": result.get("solver_attempts", result["solves_used"]),
                     "best_raw": result["best"]["verdict"]["feedback"]["raw_metric"]
                     if result["best"] is not None
                     else None,
@@ -183,6 +184,7 @@ def main(argv=None):
                 "task": args.task,
                 "method": args.method,
                 "solves_used": summary["solves_used"],
+                "solver_attempts": summary.get("solver_attempts", summary["solves_used"]),
                 "selected": summary["best"] is not None,
             }
         ),

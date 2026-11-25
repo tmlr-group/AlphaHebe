@@ -146,8 +146,9 @@ class _GEPAReflectionModel:
 class _AdmittedReflection:
     """Check reflected text before GEPA schedules a candidate evaluation."""
 
-    def __init__(self, strategy, admit: Callable[[str], bool]):
+    def __init__(self, strategy, admit: Callable[[str], bool], *, retry_rejected=False):
         self.strategy, self.admit = strategy, admit
+        self.retry_rejected = retry_rejected
 
     def __getattr__(self, name):
         return getattr(self.strategy, name)
@@ -169,14 +170,23 @@ class _AdmittedReflection:
             }
         except Exception as exc:
             raise _GEPAReflectionAbort(exc) from exc
-        return proposal, _AdmittedReflection(successor, self.admit)
+        return proposal, _AdmittedReflection(
+            successor, self.admit, retry_rejected=self.retry_rejected
+        )
 
     def reflect(self, candidate, dataset, components):
-        return self._filter(*self.strategy.reflect(candidate, dataset, components))
+        strategy = self.strategy
+        while True:
+            proposal, successor = self._filter(*strategy.reflect(candidate, dataset, components))
+            if proposal.new_texts or not self.retry_rejected:
+                return proposal, successor
+            if not proposal.raw_lm_outputs:
+                raise ValueError("GEPA has no reflection evidence for this proposal")
+            strategy = successor.strategy
 
     def reflect_many(self, jobs):
         batch = getattr(self.strategy, "reflect_many", None)
-        if callable(batch):
+        if callable(batch) and not self.retry_rejected:
             return [self._filter(*result) for result in batch(jobs)]
         results = []
         strategy = self
@@ -459,6 +469,7 @@ def optimize_text(
     run_identity: Mapping[str, Any] | None = None,
     admit_proposal: Callable[[str], bool] | None = None,
     replay_first_proposal: str | None = None,
+    retry_rejected_proposals: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Optimize one system prompt with official GEPA under AlphaHebe caps."""
     if isinstance(steps, bool) or not isinstance(steps, int):
@@ -481,6 +492,12 @@ def optimize_text(
     )
     options = prepared["options"]
     reflection_strategy = prepared["reflection_strategy"]
+    if retry_rejected_proposals and (
+        admit_proposal is None
+        or reflection_strategy != "standard"
+        or options.get("run_dir") is not None
+    ):
+        raise ValueError("GEPA retries require standard reflection with proposal admission")
     if replay_first_proposal is not None and (
         reflection_strategy != "json_prompt"
         or not isinstance(replay_first_proposal, str)
@@ -725,7 +742,9 @@ def optimize_text(
         from gepa.proposer.reflective_mutation.reflection_lm import StatelessReflectionLM
 
         reflection_strategy_impl = _AdmittedReflection(
-            reflection_strategy_impl or StatelessReflectionLM(reflection_model), admit_proposal
+            reflection_strategy_impl or StatelessReflectionLM(reflection_model),
+            admit_proposal,
+            retry_rejected=retry_rejected_proposals,
         )
     reflection_config = ReflectionConfig(
         reflection_lm=reflection_model,

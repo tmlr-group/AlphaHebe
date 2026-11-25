@@ -156,7 +156,8 @@ def test_step_rejections_use_rounds_without_scoring(upstream_root, tmp_path, mea
     assert result.candidate_config == _Artifact("better" if measured_child else "seed")
 
 
-def test_single_proposal_consumes_rejected_rounds(upstream_root, tmp_path):
+@pytest.mark.parametrize("retry", [False, True])
+def test_single_proposal_handles_rejected_rounds(upstream_root, tmp_path, retry):
     class Model:
         calls = 0
 
@@ -190,15 +191,31 @@ def test_single_proposal_consumes_rejected_rounds(upstream_root, tmp_path):
         aflow_root=upstream_root,
         optimizer_llm=model,
         workspace=tmp_path,
-        rounds=3,
+        rounds=1 if retry else 3,
         proposal_attempt_limit=1,
         execution_mode="single_proposal",
         accept_single_proposal=lambda parent, graph: (_Artifact(json.loads(graph)["text"]), None),
+        retry_rejected_proposals=retry,
     )
     assert model.calls == 3
     assert evaluations == ["seed", "better"]
-    assert "omitted a modification or a complete artifact" in result.records[1].error
-    assert "Disallowed artifact change" in result.records[2].error
+    if retry:
+        assert len(result.records) == 2
+        assert result.records[1].parent_round == 1
+        events = json.loads(
+            (
+                tmp_path
+                / Adapter().artifact_name
+                / "workflows"
+                / "round_2"
+                / "component-steps.json"
+            ).read_text()
+        )
+        assert sum(event["phase"] == "parent" for event in events["events"]) == 1
+        assert sum(event["phase"] == "rejected" for event in events["events"]) == 2
+    else:
+        assert "omitted a modification or a complete artifact" in result.records[1].error
+        assert "Disallowed artifact change" in result.records[2].error
     assert result.best_candidate == _Artifact("better")
 
 

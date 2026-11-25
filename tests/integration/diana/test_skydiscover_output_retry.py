@@ -1,0 +1,206 @@
+from types import SimpleNamespace
+
+import pytest
+
+from alphahebe._internal.json_file import digest
+from alphahebe.integrations.diana.benchmarks import skydiscover_matched as matched
+from alphahebe.integrations.diana.benchmarks import skydiscover_methods as methods
+from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _rounds
+from alphahebe.search.sampling import MessageLLMResult
+from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRejected
+
+
+class Measurement:
+    direction = 1
+    metric = "score"
+    binding = {"fixture": "skydiscover"}
+    task = SimpleNamespace(task_id="circle_packing")
+
+    def __init__(self, *, retry_solver_output=False, **_):
+        self.retry = retry_solver_output
+
+    @staticmethod
+    def judge(source):
+        reward = 0.8 if "seed" in source else 0.5
+        return {
+            "reward": reward,
+            "feedback": {
+                "outcome": "valid",
+                "metrics": {"combined_score": reward},
+                "raw_metric": reward,
+            },
+        }
+
+    def measure(self, root, *, slots, prompt=None, extension=None):
+        def solve(source, feedback, execution_id):
+            answer = (
+                f"program for {prompt or extension or 'seed'}"
+                if feedback and "next_attempt" in feedback
+                else None
+            )
+            return {"source": answer, "problem": "fixture"}
+
+        return _rounds(
+            root, self.binding, "seed", slots, solve, self.judge, retry_solver_output=self.retry
+        )
+
+
+class Reflection:
+    def __init__(self, outputs):
+        self.outputs = iter(outputs)
+        self.messages = []
+
+    def propose_observed_with_timeout(self, messages, *, timeout_s):
+        self.messages.append(messages)
+        return MessageLLMResult(next(self.outputs), "", {"physical_attempts": 1})
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_path, retry):
+    pytest.importorskip("gepa")
+    monkeypatch.setattr(matched, "SkyDiscoverMeasurement", Measurement)
+    reflection = Reflection(["", "seed", *[f"candidate {i}" for i in range(5)]])
+    monkeypatch.setattr(matched, "OpenAIMessageLLM", lambda **_: reflection)
+    settings = {
+        "solver": {"system_prompt": "seed"},
+        "reflection": {},
+        "seed": 0,
+        "retry_solver_output": True,
+        "retry_proposer_output": retry,
+    }
+    args = {
+        "task_id": "circle_packing",
+        "method": "gepa",
+        "repository": tmp_path,
+        "output": tmp_path / "run",
+        "settings": settings,
+        "api_key": "fixture",
+    }
+    summary = matched.run_cell(**args)
+    assert summary["solves_used"] == (18 if retry else 12)
+    assert summary["solver_attempts"] == summary["solves_used"] * 2
+    assert len(reflection.messages) == (7 if retry else 5)
+    assert summary["best"]["verdict"]["reward"] == 0.8
+    details = matched.read_json(args["output"] / "method.json")
+    assert details["calls"]["reflection"] == len(reflection.messages)
+    traces = matched.read_json(args["output"] / "measurement-00" / "public.json")["traces"]
+    assert [trace["source"] for trace in traces] == ["program for seed"] * 3
+    assert matched.run_cell(**args) == summary
+    assert len(reflection.messages) == (7 if retry else 5)
+
+
+def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(monkeypatch, tmp_path):
+    from alphahebe.integrations.pi import proposer as pi
+
+    requests = []
+    baseline = "seed"
+
+    class Proposer:
+        identity = {"fixture": True}
+
+        def __init__(self, *, workspace):
+            self.workspace = workspace
+
+        def propose(self, request):
+            requests.append(request)
+            number = request.iteration
+            if number == 1:
+                raise ProposalRejected("no_submission", {})
+            source = {2: baseline, 3: "first", 4: "first"}.get(number, f"ext-{number}")
+            return CodeProposal("baseline", {"candidate.ts": source}, "edit", {})
+
+    monkeypatch.setattr(pi, "PiCodeProposer", Proposer)
+    measurement = Measurement(retry_solver_output=True)
+    identity = {"retry_proposer_output": True}
+
+    def run():
+        measurements = matched.Measurements(tmp_path, measurement, "meta_harness", identity)
+        details = matched._meta(baseline, measurements, {}, tmp_path, retry_proposer_output=True)
+        assert len(measurements.finished()) == 6
+        return details
+
+    details = run()
+    assert details["best"] == "baseline"
+    assert [
+        row["candidate"] for row in details["observations"] if row["status"] == "evaluated"
+    ] == [
+        "baseline",
+        *[f"iteration-{i:06d}" for i in range(1, 6)],
+    ]
+    assert [row["attempt"] for row in details["observations"] if "attempt" in row] == [1, 2, 1]
+    assert len(requests) == 8
+    calls = matched.read_json(tmp_path / "method-journal.json")["state"]["calls"]
+    assert [call["request"]["kind"] for call in calls] == ["proposal"] * 8
+    assert run() == details
+    assert len(requests) == 8
+
+
+@pytest.mark.parametrize("method", ["skillopt", "textgrad"])
+@pytest.mark.parametrize("retry", [False, True])
+def test_prompt_edit_retries_are_checkpointed_without_extra_measurements(
+    monkeypatch, tmp_path, method, retry
+):
+    settings = {"seed": 0, "retry_proposer_output": retry}
+    model = Reflection(["seed", "bad\0proposal", *[f"candidate {i}" for i in range(5)]])
+
+    def update(_current, _block, llm, *_):
+        return llm.propose([{"role": "user", "content": "edit"}])
+
+    monkeypatch.setattr(methods, f"_{method}", update)
+    measurement = Measurement(retry_solver_output=True)
+    identity = {"retry_proposer_output": retry}
+
+    def run():
+        measurements = matched.Measurements(tmp_path, measurement, method, identity)
+        details = methods._cached_updates(method, "seed", measurements, model, settings, tmp_path)
+        assert len(measurements.finished()) == (6 if retry else 5)
+        return details
+
+    result = run()
+    assert len(model.messages) == (7 if retry else 5)
+    assert all(row["parent"] == digest("seed") for row in result["steps"])
+    if retry:
+        assert [row["attempts_used"] for row in result["steps"]] == [3, 1, 1, 1, 1]
+        assert result["steps"][0]["outer_calls"] == 3
+        assert "attempt 2" in model.messages[1][-1]["content"]
+    assert run() == result
+    assert len(model.messages) == (7 if retry else 5)
+
+
+def test_fixed_pi_forwards_only_solver_retry(monkeypatch, tmp_path):
+    monkeypatch.setattr(matched, "run_fixed_pi", lambda **kwargs: kwargs)
+    args = {
+        "task_id": "circle_packing",
+        "method": "fixed_pi",
+        "repository": tmp_path,
+        "output": tmp_path / "run",
+        "api_key": "fixture",
+    }
+    settings = {"solver": {}, "retry_solver_output": True, "retry_proposer_output": False}
+    assert matched.run_cell(**args, settings=settings)["retry_solver_output"] is True
+    assert "retry_proposer_output" not in matched.run_cell(**args, settings=settings)
+    assert matched.run_cell(**args, settings={"solver": {}})["retry_solver_output"] is False
+    with pytest.raises(ValueError, match="retry_proposer_output must be a boolean"):
+        matched.run_cell(**args, settings=settings | {"retry_proposer_output": 1})
+
+
+def test_textgrad_retries_native_malformed_update(tmp_path, monkeypatch):
+    pytest.importorskip("textgrad")
+    monkeypatch.setattr(methods, "OUTER_STEPS", 1)
+    edits = iter(["no native edit tags", "<IMPROVED_VARIABLE>revised prompt</IMPROVED_VARIABLE>"])
+
+    class Model:
+        def propose_observed_with_timeout(self, messages, *, timeout_s):
+            system = messages[0]["content"]
+            text = next(edits) if "<IMPROVED_VARIABLE>" in system else "Refine the guidance."
+            return MessageLLMResult(text, "", {})
+
+    settings = {"seed": 0, "retry_proposer_output": True}
+    measurements = matched.Measurements(
+        tmp_path, Measurement(retry_solver_output=True), "textgrad", settings
+    )
+    result = methods._cached_updates("textgrad", "seed", measurements, Model(), settings, tmp_path)
+    assert result["steps"][0]["attempts_used"] == 2
+    assert len(measurements.finished()) == 2
+    first = tmp_path / "outer-01" / "attempt-0001" / "outcome.json"
+    assert matched.read_json(first)["status"] == "malformed_edit"

@@ -562,3 +562,12 @@ def test_invalid_thinking_control_rejected_before_dispatch(thinking):
 def test_conflicting_thinking_owners_rejected():
     with pytest.raises(ValueError, match="not both"):
         llm(lambda **_: response(), enable_thinking=False, reasoning_effort="none")
+
+
+@pytest.mark.parametrize(("text", "finish"), [("", "stop"), ("partial", "length")])
+def test_optional_missing_output_is_observed_without_accepting_partial_text(text, finish):
+    model = llm(lambda **_: response(text, finish), allow_missing_output=True)
+    result = model.propose_observed_with_timeout([], timeout_s=None)
+    assert result.text == ""
+    assert result.backend_metadata["outcome"] == "no_proposal"
+    assert [attempt["finish_reason"] for attempt in result.backend_metadata["attempts"]] == [finish]
