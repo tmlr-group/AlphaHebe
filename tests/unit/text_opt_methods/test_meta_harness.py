@@ -331,6 +331,53 @@ def test_infrastructure_failure_is_not_a_rejected_proposal(failure):
     assert len(proposer.requests) == 1
 
 
+def test_candidate_effect_infrastructure_failure_is_not_proposer_observation():
+    port, proposer = adapter(), Proposer()
+    trials = Trials(port)
+
+    def unavailable(parent, candidate):
+        raise OSError("candidate preflight runtime unavailable")
+
+    with pytest.raises(OSError, match="preflight runtime unavailable"):
+        MetaHarnessOptimizer(
+            artifact_adapter=port,
+            proposer=proposer,
+            objective="improve",
+            iterations=2,
+            candidate_check=unavailable,
+        ).optimize(
+            SourceTree("a" * 40, {"candidate.ts": b"seed"}),
+            budget=TrialBudget(3),
+            run_trial=trials,
+        )
+    assert len(proposer.requests) == 1
+    assert trials.parents == [None]
+
+
+def test_known_invalid_pi_api_is_rejected_before_ale_trial():
+    port, proposer = adapter(), Proposer()
+    trials = Trials(port)
+
+    result = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=1,
+        candidate_check=lambda parent, candidate: (
+            "Pi 1.5.0 has no pi.appendSystemPrompt API. No ALE trial was run."
+        ),
+    ).optimize(
+        SourceTree("a" * 40, {"candidate.ts": b"seed"}),
+        budget=TrialBudget(2),
+        run_trial=trials,
+    )
+    rejected = result.search_record["observations"][-1]
+    assert rejected["status"] == "rejected"
+    assert "no pi.appendSystemPrompt API" in rejected["rejection_reason"]
+    assert "score" not in rejected
+    assert trials.parents == [None]
+
+
 def test_materializer_io_failure_is_not_candidate_validation(monkeypatch):
     port = adapter()
 
