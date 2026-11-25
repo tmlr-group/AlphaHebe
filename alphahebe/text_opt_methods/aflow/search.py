@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import TypeVar
 
 from alphahebe.artifacts import ArtifactMutation
+from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.sampling import MessageLLM
 from alphahebe.text_opt_methods.aflow.contracts import (
     AFlowArtifactAdapter,
     AFlowSearchRecord,
     AFlowSearchResult,
 )
+from alphahebe.text_opt_methods.aflow.replay import JournaledAFlowData, JournaledAFlowModel
 from alphahebe.text_opt_methods.aflow.runtime import (
     AFlowGraphUtils,
     AFlowTrialProjection,
@@ -47,9 +49,14 @@ def run_aflow_search(
     validation_rounds: int = 1,
     check_convergence: bool = False,
     proposal_attempt_limit: int = 10,
+    journal: SearchJournal | None = None,
+    expected_source_digest: str | None = None,
+    execution_mode: str = "reference",
 ) -> AFlowSearchResult[CandidateT]:
     """Call upstream ``Optimizer.optimize('Graph')`` through one artifact adapter."""
 
+    if execution_mode not in ("reference", "steps"):
+        raise ValueError("AFlow execution_mode must be reference or steps")
     if not callable(evaluator):
         raise TypeError("evaluator must be callable")
     artifact_adapter.validate_artifact(config)
@@ -77,6 +84,14 @@ def run_aflow_search(
         raise ValueError("artifact_adapter.artifact_name must be a safe path component")
 
     upstream = load_upstream_aflow(aflow_root)
+    if expected_source_digest is not None and upstream.source_digest != expected_source_digest:
+        raise AFlowAdapterError("AFlow source changed after the run identity was frozen")
+    if execution_mode == "steps":
+        from alphahebe.text_opt_methods.aflow.steps import WorkflowEditGuidance
+
+        optimizer_llm = WorkflowEditGuidance(optimizer_llm)
+    if journal is not None:
+        optimizer_llm = JournaledAFlowModel(optimizer_llm, journal)
     workspace_path = Path(workspace).expanduser().resolve()
     optimizer = instantiate_official_optimizer(
         upstream,
@@ -100,12 +115,23 @@ def run_aflow_search(
     )
     graph_utils.bootstrap(1)
     optimizer.graph_utils = graph_utils
-    optimizer.evaluation_utils = AFlowTrialUtils(evaluator)
+    if journal is not None:
+        optimizer.data_utils = JournaledAFlowData(optimizer.data_utils, journal)
+    optimizer.evaluation_utils = AFlowTrialUtils(evaluator, bind_lineage=journal is not None)
     optimizer.experience_utils = BoundedExperienceUtils(
         optimizer.experience_utils,
         proposal_attempt_limit,
     )
 
+    if execution_mode == "steps":
+        from alphahebe.text_opt_methods.aflow.steps import run_round
+
+        async def component_round():
+            return await run_round(
+                optimizer, upstream, proposal_attempt_limit=proposal_attempt_limit
+            )
+
+        optimizer._optimize_graph = component_round
     run_official_optimizer(upstream, optimizer, "Graph")
     return _load_search_result(graph_utils, artifact_adapter, 1, upstream.source_digest)
 

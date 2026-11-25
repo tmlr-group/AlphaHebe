@@ -16,6 +16,9 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
     modules = {
         "sft": "verl.trainer.sft_trainer",
         "grpo": "alphahebe.backends.verl.grpo_runner",
+        "rewardflow": "alphahebe.backends.verl.grpo_runner",
+        "opd": "alphahebe.backends.verl.grpo_runner",
+        "codapo": "alphahebe.backends.verl.grpo_runner",
     }
     if algorithm not in modules:
         raise ValueError("unsupported training algorithm")
@@ -24,6 +27,10 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
         # Package metadata alone misses a binary built for a different Torch.
         import_module("flash_attn")
         import_module(modules[algorithm])
+        if algorithm == "rewardflow":
+            import_module("alphahebe.backends.verl.rewardflow")
+        elif algorithm == "opd":
+            import_module("alphahebe.backends.verl.opd")
         if lora:
             # Exercise the pinned trainer's constructor contract without loading
             # weights. Older PEFT imports successfully but rejects these fields.
@@ -37,7 +44,7 @@ def preflight_training(algorithm: str, *, lora: bool = False) -> None:
                 exclude_modules=None,
                 bias="none",
             )
-            if algorithm == "grpo":
+            if algorithm != "sft":
                 _check_layered_lora_state(peft)
     except Exception as error:
         raise RuntimeError(

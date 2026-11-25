@@ -21,13 +21,12 @@ from pathlib import Path
 
 import psutil
 from alphadiana.benchmarks.evox import _codec as _evox_native_codec
-from alphadiana.benchmarks.evox.catalog import (
-    _evaluate_original,
-    validate_native_task,
-)
+from alphadiana.benchmarks.evox.catalog import validate_native_task
+from alphadiana.benchmarks.evox.scorer import _evaluate_original
 from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
+from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
 
 
 def main():
@@ -108,7 +107,8 @@ def main():
             started = time.monotonic()
             session = None
             try:
-                bound = validate_native_task(task, args.authority)
+                resolved = resolve_catalog_task(task, args.catalog.resolve().parent)
+                bound = validate_native_task(resolved, args.authority)
                 helpers = {
                     name: Path(path).read_text() for name, path in bound["helper_files"].items()
                 }

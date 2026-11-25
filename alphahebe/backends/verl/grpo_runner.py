@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import shutil
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -26,7 +28,11 @@ from alphahebe.integrations.diana.training.collector import DianaCollector
 from alphahebe.integrations.huggingface import capture_checkpoint, resolve_checkpoint
 from alphahebe.model_opt_methods.grpo.advantages import episode_advantages
 from alphahebe.model_opt_methods.grpo.evidence import record_training_boundary
+from alphahebe.model_opt_methods.opd.config import OPDConfig
+from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
 from alphahebe.search.model.sampling import SamplingPlan
+
+log = logging.getLogger(__name__)
 
 
 class SamplingTaskDataset(Dataset):
@@ -82,10 +88,26 @@ class HebeVLLMReplica(vllm_async_server.vLLMReplica):
 
 class DianaGRPOTrainer(StepwisePPOTrainer):
     def init_workers(self):
-        # This job runs in its own process. Limit the override to construction;
-        # the pinned verl manager otherwise has no engine-shutdown method.
+        # Each owned Ray driver constructs one trainer. Track even partially
+        # initialized replicas so engine cleanup survives a launch failure.
+        self._rollout_replicas = []
+        trainer = self
+
+        class TrackedReplica(HebeVLLMReplica):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                trainer._rollout_replicas.append(self)
+
+            async def init_colocated(self, resource_pool):
+                await super().init_colocated(resource_pool)
+                if self.is_teacher_model:
+                    # Native verl constructs teachers before student rollout.
+                    # Release teacher inference memory before student startup.
+                    timeout = trainer.config.alphahebe.opd.phase_timeout_seconds
+                    await asyncio.wait_for(self.sleep(), timeout=timeout)
+
         original = vllm_async_server.vLLMReplica
-        vllm_async_server.vLLMReplica = HebeVLLMReplica
+        vllm_async_server.vLLMReplica = TrackedReplica
         try:
             super().init_workers()
         finally:
@@ -93,9 +115,18 @@ class DianaGRPOTrainer(StepwisePPOTrainer):
         self.traj_collector.bind(self)
 
     def shutdown_rollout_engine(self):
+        servers = [server for replica in self._rollout_replicas for server in replica.servers]
         manager = getattr(self, "llm_server_manager", None)
         if manager is not None:
-            ray.get([server.shutdown_engine.remote() for server in manager.server_handles])
+            servers.extend(manager.server_handles)
+        if servers:
+            handles = {id(server): server for server in servers}.values()
+            references = [server.shutdown_engine.remote() for server in handles]
+            timeout = self.config.alphahebe.get("opd", {}).get("phase_timeout_seconds")
+            if timeout is None:
+                ray.get(references)
+            else:
+                ray.get(references, timeout=timeout)
 
     def _validate(self, *args, **kwargs):
         raise RuntimeError("independent model evaluation must run through Hebe/Diana")
@@ -119,9 +150,15 @@ class DianaGRPOTrainer(StepwisePPOTrainer):
         return super()._compute_old_log_prob(batch)
 
     def _compute_advantage(self, batch, batch_idx, metrics):
-        # Delegate the actual algorithm unchanged; this hook only validates and
-        # records the token-native boundary before the actor update.
-        if self.traj_collector.harness is None:
+        # Keep native GRPO task advantages for OPD and ordinary GRPO. RewardFlow
+        # selects its own advantages over the same retained native response rows.
+        rewardflow = self.traj_collector.rewardflow
+        if rewardflow is not None:
+            from alphahebe.backends.verl.rewardflow import rewardflow_advantage
+
+            metrics.update(self.traj_collector.rounds[-1]["rewardflow"])
+            metrics.update(rewardflow_advantage(batch, rewardflow))
+        elif self.traj_collector.harness is None or self._codapo is not None:
             batch = super()._compute_advantage(batch, batch_idx, metrics)
         else:
             batch = episode_advantages(
@@ -130,6 +167,25 @@ class DianaGRPOTrainer(StepwisePPOTrainer):
                 lambda episodes: super(DianaGRPOTrainer, self)._compute_advantage(
                     episodes, batch_idx, metrics
                 ),
+            )
+        if self.traj_collector.algorithm == "opd":
+            from verl.experimental.teacher_loop.teacher_manager import AsyncTeacherLLMServerManager
+
+            from alphahebe.backends.verl.opd import score_teacher
+
+            if not hasattr(self, "_opd_scorer"):
+                manager = self.teacher_model_manager
+                self._opd_scorer = AsyncTeacherLLMServerManager(self.config, manager.get_client())
+            teachers = self.teacher_model_manager.teacher_model_managers
+            (teacher,) = teachers.values()
+            metrics.update(
+                score_teacher(
+                    batch,
+                    self._opd_scorer,
+                    teacher.rollout_replicas,
+                    OPDConfig.from_dict(OmegaConf.to_container(self.config.alphahebe.opd)),
+                    self.tokenizer.pad_token_id,
+                )
             )
         metrics.update(
             record_training_boundary(
@@ -190,8 +246,14 @@ class DianaTaskRunner(BaseTaskRunner):
         envelope = EvaluationEnvelope(**request["training_envelope"])
         if plan.policy != checkpoint.policy:
             raise ValueError("GRPO initial policy does not match the checkpoint")
-        if config.algorithm.adv_estimator != "grpo" or config.actor_rollout_ref.rollout.n != 1:
-            raise ValueError("only GRPO with Diana-owned sample expansion is supported")
+        algorithm = request.get("algorithm", "grpo")
+        if bool(config.distillation.enabled) != (algorithm == "opd"):
+            raise ValueError("native distillation is owned by the OPD recipe")
+        estimator = "codapo" if algorithm == "codapo" else "grpo"
+        if config.algorithm.adv_estimator != estimator or config.actor_rollout_ref.rollout.n != 1:
+            raise ValueError(
+                "on-policy training requires its estimator and Diana-owned sample expansion"
+            )
         if config.trainer.val_before_train or config.trainer.test_freq > 0:
             raise ValueError("native trainer validation must remain disabled")
         if (
@@ -204,7 +266,12 @@ class DianaTaskRunner(BaseTaskRunner):
         validation.data.train_batch_size *= plan.group_size
         validate_config(validation, use_reference_policy=False, use_critic=False)
         _, worker_group = self.add_actor_rollout_worker(config)
-        resources = self.init_resource_pool_mgr(config)
+        if algorithm == "opd":
+            from alphahebe.backends.verl.opd import shared_pool
+
+            resources = shared_pool(config, self.mapping)
+        else:
+            resources = self.init_resource_pool_mgr(config)
         tokenizer = AutoTokenizer.from_pretrained(
             root, local_files_only=True, trust_remote_code=False
         )
@@ -221,6 +288,10 @@ class DianaTaskRunner(BaseTaskRunner):
             micro_batch_size=request["micro_batch_size"],
             world_size=config.trainer.n_gpus_per_node * config.trainer.nnodes,
             replay_rollout_routes=request.get("replay_rollout_routes", False),
+            algorithm=algorithm,
+            rewardflow=(
+                RewardFlowConfig(**request["rewardflow"]) if algorithm == "rewardflow" else None
+            ),
         )
         tasks = SamplingTaskDataset(plan.task_ids)
         # Native verl requires a nonempty diagnostic loader even when disabled.
@@ -240,6 +311,12 @@ class DianaTaskRunner(BaseTaskRunner):
         try:
             trainer.init_workers()
             trainer.fit()
-        finally:
+        except BaseException:
+            try:
+                trainer.shutdown_rollout_engine()
+            except BaseException:
+                log.exception("Engine shutdown failed after native training error")
+            raise
+        else:
             trainer.shutdown_rollout_engine()
         (collector.output / "rounds.json").write_text(json.dumps(collector.rounds, indent=2))

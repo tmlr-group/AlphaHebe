@@ -235,6 +235,20 @@ def test_actual_http_boundary_captures_native_ids_or_poisoned_failure(capture, n
     assert not endpoint.thread.is_alive()
 
 
+def test_failed_start_closes_the_bound_listener_and_http_client(capture, monkeypatch):
+    endpoint = TokenCaptureEndpoint(SimpleNamespace(url="http://unused", key="fixture"), capture, 2)
+
+    def fail():
+        raise RuntimeError("could not start the serving thread")
+
+    monkeypatch.setattr(endpoint.thread, "start", fail)
+    with pytest.raises(RuntimeError, match="could not start the serving thread"):
+        with endpoint:
+            pytest.fail("startup should have failed")
+    assert endpoint.server.socket.fileno() == -1
+    assert endpoint.client.is_closed
+
+
 @pytest.mark.parametrize("partial_request", [b"", b"POST /v1/chat/completions HTTP/1.1\r\n"])
 def test_idle_or_incomplete_headers_cannot_block_endpoint_cleanup(capture, partial_request):
     endpoint = TokenCaptureEndpoint(

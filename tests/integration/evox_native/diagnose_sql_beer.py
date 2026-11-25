@@ -17,6 +17,7 @@ from alphadiana.benchmarks.evox.catalog import validate_native_task
 from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
+from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
 
 
 def main():
@@ -30,7 +31,9 @@ def main():
     task = next(
         row for row in json.loads(args.catalog.read_text())["tasks"] if row["id"] == "llm_sql"
     )
-    bound = validate_native_task(task)
+    bound = validate_native_task(
+        resolve_catalog_task(task, args.catalog.resolve().parent), "search"
+    )
     dataset = Path(bound["evaluator_file"]).parent / "datasets" / "beer.csv"
     with (args.output.parent.parent / ".owner.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

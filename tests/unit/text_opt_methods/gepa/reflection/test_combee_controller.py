@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.search.compute import ComputeBudget, ComputeMeter
+from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
 from alphahebe.text_opt_methods.gepa.reflection.controller import (
     BatchControllerConfig,
     BatchTimingObservation,
@@ -92,6 +92,20 @@ def test_fixed_controller_reduces_batch_to_remaining_hard_budget() -> None:
 
     # Parent + child evaluation require two task/verifier calls per record.
     assert controller.next_batch_size(available_examples=100) == 5
+
+
+def test_null_wall_time_keeps_slow_batches_and_enforces_call_caps() -> None:
+    meter = _meter(task_calls=8, verify_calls=8, reflection_calls=3, wall_time_s=None)
+    controller = ComBEEBatchController(
+        BatchControllerConfig(mode="adaptive", candidate_sizes=(4, 9), warmup_repeats=2),
+        backend_identity="backend-a",
+        meter=meter,
+    )
+    controller.observe(_observation(4, 10**9))
+    assert controller.next_batch_size(available_examples=64) == 4
+    meter.charge("reflection", 3)
+    with pytest.raises(ComputeBudgetExceeded, match="remaining hard budget"):
+        controller.next_batch_size(available_examples=64)
 
 
 def test_controller_state_resumes_and_backend_mismatch_fails_closed(tmp_path) -> None:

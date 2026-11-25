@@ -51,7 +51,6 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import textgrad as tg
-from textgrad.autograd import StringBasedFunction
 from textgrad.engine.base import EngineLM
 from textgrad.optimizer import TextualGradientDescent
 
@@ -68,6 +67,8 @@ from alphahebe.search.prompt.sampling import (
 )
 from alphahebe.search.prompt.scoring import PromptExample, PromptScorer, validate_score_result
 from alphahebe.search.sampling import MessageLLM
+from alphahebe.skills import SkillBundle, load_skill
+from alphahebe.text_opt_methods.textgrad.steps import PromptAdmission, TextGradSteps
 
 _BACKWARD_ENGINE_LOCK = threading.Lock()
 
@@ -75,12 +76,15 @@ _BACKWARD_ENGINE_LOCK = threading.Lock()
 class _ReflectionEngine(EngineLM):
     """EngineLM shim over the lightweight reflection model seam."""
 
-    def __init__(self, llm: MessageLLM) -> None:
+    def __init__(self, llm: MessageLLM, skill: SkillBundle | None = None) -> None:
         self._llm = llm
+        self._skill = skill
         self.model_string = "alphahebe-reflection-llm"
 
     def generate(self, prompt: str, system_prompt: str | None = None, **kwargs: Any) -> str:
         messages: list[dict[str, str]] = []
+        if self._skill is not None:
+            system_prompt = self._skill.instructions + "\n\n" + (system_prompt or "")
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": str(prompt)})
@@ -195,12 +199,17 @@ def optimize_text(
     if optimizer_config is not None and not isinstance(optimizer_config, Mapping):
         raise TypeError("TextGrad optimizer_config must be a mapping")
     options = dict(optimizer_config or {})
-    unknown = set(options) - {"role_description"}
+    unknown = set(options) - {"role_description", "strategy_skill"}
     if unknown:
         raise ValueError(f"unknown TextGrad optimizer_config fields: {sorted(unknown)}")
     role_description = options.get("role_description", role_description)
     if not isinstance(role_description, str) or not role_description.strip():
         raise TypeError("TextGrad role_description must be a non-empty string")
+
+    skill_name = options.get("strategy_skill")
+    if skill_name is not None and skill_name != "dependency-feedback":
+        raise ValueError("TextGrad strategy_skill must be dependency-feedback or null")
+    skill = load_skill(skill_name) if skill_name is not None else None
 
     budget = budget or ComputeBudget()
     rng = random.Random(budget.seed)
@@ -208,7 +217,7 @@ def optimize_text(
     task = MeteredTaskSampler(as_task_sampler(task_llm), meter)
     reflect = MeteredLLM(reflection_llm, meter, "reflection")
 
-    reflect_engine = _ReflectionEngine(reflect)
+    reflect_engine = _ReflectionEngine(reflect, skill)
     # Preserve the existing guarantee that an exhausted verify budget prevents
     # spending the corresponding task-model call.
     task_engine = _TaskSamplerEngine(task, before_generate=lambda: meter.check("verify"))
@@ -216,6 +225,8 @@ def optimize_text(
     model = tg.BlackboxLLM(engine=task_engine, system_prompt=harness)
     optimizer = TextualGradientDescent(parameters=[harness], engine=reflect_engine)
     batches = _iter_minibatches(trainset, batch_size, rng) if steps else None
+    step_session = TextGradSteps(harness=harness, model=model, optimizer=optimizer)
+    step_records: list[dict[str, Any]] = []
 
     best_text = seed_text
     best_val = 0.0
@@ -229,57 +240,30 @@ def optimize_text(
         best_val = _mean_val(task, score_fn, meter, seed_text, valset)
         history.append(best_val)
         for _ in range(steps):
-            optimizer.zero_grad()
-            losses = []
             assert batches is not None
-            for inst in next(batches):
-                question = tg.Variable(
-                    str(inst["problem"]),
-                    requires_grad=False,
-                    role_description="question to the task language model",
-                )
-                try:
-                    response = model(question)
-                except UnscorableTaskSample:
-                    continue
-
-                def run_and_score(
-                    question: Any,
-                    prediction: Any,
-                    *,
-                    _inst: PromptExample = inst,
-                ) -> str:
-                    # ``question`` is intentionally an input even though the
-                    # scorer already has ``_inst``: StringBasedFunction includes
-                    # every input in its backward context, so the critic sees the
-                    # same question and response pair that the task model saw.
-                    del question
-                    completion = (
-                        prediction.value if hasattr(prediction, "value") else str(prediction)
-                    )
-                    score, feedback = _score_completion(score_fn, meter, _inst, completion)
-                    return f"score={score}: {feedback}"
-
-                loss_fn = StringBasedFunction(
-                    fn=run_and_score,
-                    function_purpose=(
-                        "evaluate one QA response and report a higher-is-better "
-                        "score with gold-free feedback"
-                    ),
-                )
-                losses.append(loss_fn(inputs={"question": question, "prediction": response}))
-
-            if losses:
-                total_loss = tg.sum(losses)
-                total_loss.backward()
-                optimizer.step()
+            forward = step_session.forward(
+                next(batches),
+                score_completion=lambda inst, completion: _score_completion(
+                    score_fn, meter, inst, completion
+                ),
+            )
+            step_session.update(forward)
             val = _mean_val(task, score_fn, meter, harness.value, valset)
-            if val >= best_val:
-                best_val, best_text = val, harness.value
-            else:
-                harness.set_value(best_text)  # revert: TGD has no rollback of its own
-                val = best_val
-            history.append(val)
+            admission = step_session.admit(
+                candidate_score=val,
+                incumbent=PromptAdmission(best_text, best_val, True),
+            )
+            best_text, best_val = admission.text, admission.score
+            step_records.append(
+                {
+                    "attempted": forward.attempted,
+                    "invalid": forward.invalid,
+                    "losses": len(forward.losses),
+                    "candidate_score": val,
+                    "accepted": admission.accepted,
+                }
+            )
+            history.append(best_val)
     except ComputeBudgetExceeded as exc:
         stop = f"budget_exceeded: {exc}"
     finally:
@@ -289,6 +273,9 @@ def optimize_text(
             _BACKWARD_ENGINE_LOCK.release()
 
     extras = {
+        "recipe": ("textgrad-skill-steps.v1" if skill is not None else "textgrad-native-steps.v1"),
+        "skills": {skill.name: skill.sha256} if skill is not None else {},
+        "steps": step_records,
         "val_history": history,
         "best_val": best_val,
         "batch_size": batch_size,

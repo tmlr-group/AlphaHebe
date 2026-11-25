@@ -19,20 +19,22 @@ from typing import Any
 import yaml
 
 from alphahebe._internal.json_file import digest
+from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 
 SCHEMA = "alphahebe.baseline-experiment.v1"
 
-HARNESSES = ("pi", "deepseek_harness")
-ALGORITHMS = ("none", "sft", "grpo", "gepa", "meta_harness")
-BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems")
-MODEL_ALGORITHMS = ("sft", "grpo")
+HARNESSES = ("pi", "deepseek_harness", "opencode")
+ALGORITHMS = ("none", "sft", "grpo", "codapo", "gepa", "meta_harness")
+BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems", "frontier_cs", "sky_harbor")
+MODEL_ALGORITHMS = ("sft", "grpo", "codapo")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
 BENCHMARK_PLUGINS = {benchmark: f"alphadiana.benchmarks.{benchmark}" for benchmark in BENCHMARKS}
 
 IMAGE_ENV = {
     "pi": "PI_HARNESS_IMAGE",
+    "opencode": "OPENCODE_HARNESS_IMAGE",
     "deepseek_harness": "DEEPSEEK_HARNESS_IMAGE",
 }
 
@@ -55,6 +57,7 @@ _BENCHMARK_KEYS = {
     "scorer_config",
     "timeout_seconds",
     "num_samples",
+    "max_concurrent",
     "train_problem_ids",
     "heldout_problem_ids",
 }
@@ -88,6 +91,7 @@ _TRAINING_KEYS = {
     "group_size",
     "device",
     "selection",
+    "codapo",
     "lora",
 }
 # Derived from SFTSelection itself: one authority for selection option keys.
@@ -142,6 +146,7 @@ class BenchmarkSpec:
     num_samples: int = 1
     train_problem_ids: tuple[str, ...] = ()
     heldout_problem_ids: tuple[str, ...] = ()
+    max_concurrent: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +177,7 @@ class TrainingSpec:
     device: str = "cuda"
     selection: dict[str, Any] | None = None
     lora: tuple[int, int] | None = None
+    codapo: CoDaPOConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,11 +205,24 @@ class BaselineSpec:
         )
 
     def resolved(self) -> dict:
-        return asdict(self)
+        value = asdict(self)
+        if self.benchmark.max_concurrent == 1:
+            # Historical envelopes already default to one worker; preserve
+            # their configuration/resume identity when no new control is used.
+            del value["benchmark"]["max_concurrent"]
+        if self.training is not None and self.training.codapo is None:
+            del value["training"]["codapo"]
+        return value
 
 
 def _benchmark_tag(name: str) -> str:
-    return {"hle_verified": "hle", "ale_bench": "ale", "evox_problems": "evox"}[name]
+    return {
+        "hle_verified": "hle",
+        "ale_bench": "ale",
+        "evox_problems": "evox",
+        "frontier_cs": "frontier_cs",
+        "sky_harbor": "sky_harbor",
+    }[name]
 
 
 def _model_tag(name: str | None) -> str:
@@ -322,28 +341,8 @@ def _resolve_paths(config: dict, base_dir: str | Path | None) -> dict:
     return config
 
 
-def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSpec:
-    """Parse and validate one experiment specification; fail before any execution.
-
-    Relative harness.source.workspace, model.checkpoint_path, training.python and
-    evox repository_path values resolve against ``base_dir`` (the configuration
-    file's directory) to absolute paths that keep symlinks intact. Unknown
-    structural keys are rejected so a frozen specification can never run with
-    silently substituted defaults.
-    """
-    if not isinstance(config, dict):
-        raise SpecificationError("Specification must be a mapping")
-    schema = config.get("schema", SCHEMA)
-    if schema != SCHEMA:
-        raise SpecificationError(f"Unsupported specification schema {schema!r}")
-    unknown = set(config) - _TOP_LEVEL_KEYS
-    if unknown:
-        raise SpecificationError(
-            f"Unknown top-level keys {sorted(map(repr, unknown))}; "
-            f"allowed: {sorted(_TOP_LEVEL_KEYS)}"
-        )
-    config = _resolve_paths(config, base_dir)
-
+def load_target(config: dict) -> tuple[HarnessSpec, ModelSpec]:
+    """Parse the canonical target bindings shared by baseline and native envelopes."""
     harness_raw = _section(config, "harness", _HARNESS_KEYS)
     harness = HarnessSpec(
         name=_identifier(harness_raw.get("name"), "harness.name"),
@@ -398,6 +397,35 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         checkpoint_path=_optional_str(model_raw.get("checkpoint_path"), "model.checkpoint_path"),
     )
 
+    return harness, model
+
+
+def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSpec:
+    """Parse and validate one experiment specification; fail before any execution.
+
+    Relative harness.source.workspace, model.checkpoint_path, training.python and
+    evox repository_path values resolve against ``base_dir`` (the configuration
+    file's directory) to absolute paths that keep symlinks intact. Unknown
+    structural keys are rejected so a frozen specification can never run with
+    silently substituted defaults.
+    """
+    if not isinstance(config, dict):
+        raise SpecificationError("Specification must be a mapping")
+    schema = config.get("schema", SCHEMA)
+    if schema != SCHEMA:
+        raise SpecificationError(f"Unsupported specification schema {schema!r}")
+    unknown = set(config) - _TOP_LEVEL_KEYS
+    if unknown:
+        raise SpecificationError(
+            f"Unknown top-level keys {sorted(map(repr, unknown))}; "
+            f"allowed: {sorted(_TOP_LEVEL_KEYS)}"
+        )
+    config = _resolve_paths(config, base_dir)
+
+    harness, model = load_target(config)
+    harness_raw = config.get("harness", {})
+    model_raw = config.get("model", {})
+
     benchmark_raw = _section(config, "benchmark", _BENCHMARK_KEYS)
     split_fields = {}
     for name in ("train_problem_ids", "heldout_problem_ids"):
@@ -417,6 +445,9 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             benchmark_raw.get("timeout_seconds", 7200), "benchmark.timeout_seconds"
         ),
         num_samples=_positive_int(benchmark_raw.get("num_samples", 1), "benchmark.num_samples"),
+        max_concurrent=_positive_int(
+            benchmark_raw.get("max_concurrent", 1), "benchmark.max_concurrent"
+        ),
         train_problem_ids=train_ids,
         heldout_problem_ids=heldout_ids,
     )
@@ -498,6 +529,12 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             raise SpecificationError(
                 "training.allocator_strategy must be default or expandable_segments"
             )
+        codapo = training_raw.get("codapo")
+        if codapo is not None:
+            try:
+                codapo = CoDaPOConfig(**_mapping(codapo, "training.codapo"))
+            except (TypeError, ValueError) as exc:
+                raise SpecificationError(f"training.codapo is invalid: {exc}") from exc
         training = TrainingSpec(
             python=_optional_str(training_raw.get("python"), "training.python"),
             gpu=_identifier(training_raw.get("gpu", "0"), "training.gpu"),
@@ -538,6 +575,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             device=_identifier(training_raw.get("device", "cuda"), "training.device"),
             selection=None if selection is None else dict(selection),
             lora=lora,
+            codapo=codapo,
         )
         if training.device not in {"cpu", "cuda"}:
             raise SpecificationError("training.device must be cpu or cuda")
@@ -549,19 +587,17 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
     model_arm = algorithm.name in MODEL_ALGORITHMS
     optimization_arm = algorithm.name in ("gepa", "meta_harness")
     if not model_arm and "training" in config:
-        raise SpecificationError(
-            "training applies to sft and grpo only; this arm would silently ignore it"
-        )
+        raise SpecificationError("training applies to sft, grpo and codapo model arms")
     if not model_arm and any(
         name in benchmark_raw for name in ("train_problem_ids", "heldout_problem_ids")
     ):
         raise SpecificationError(
-            "benchmark train/held-out problem ids apply to sft and grpo only; "
+            "benchmark train/held-out problem ids apply to model training arms; "
             "harness arms evaluate the full frozen inventory"
         )
     if not model_arm and "checkpoint_path" in model_raw:
         raise SpecificationError(
-            "model.checkpoint_path applies to sft and grpo; harness arms sample the "
+            "model.checkpoint_path applies to model training arms; harness arms sample the "
             "deployed endpoint model"
         )
     if model_arm:
@@ -570,7 +606,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             dead_harness.append("config")
         if dead_harness:
             raise SpecificationError(
-                f"harness {sorted(dead_harness)} are not read by sft/grpo arms; "
+                f"harness {sorted(dead_harness)} are not read by model training arms; "
                 "sampling and evaluation run from the local checkpoint (its "
                 "settings belong in training.harness_config)"
             )
@@ -579,7 +615,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         ]
         if dead_model:
             raise SpecificationError(
-                f"model {sorted(dead_model)} are not read by sft/grpo arms; the "
+                f"model {sorted(dead_model)} are not read by model training arms; the "
                 "checkpoint and trainer environment own the model endpoint"
             )
     if not optimization_arm and "max_trials" in config:
@@ -609,6 +645,13 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 and options.get("kind") == "structured_chat"
             ):
                 unread = set()
+            if (
+                algorithm.name == "meta_harness"
+                and isinstance(options, dict)
+                and options.get("kind") == "pi"
+            ):
+                # Pi receives an explicit complete runtime, not Codex connection defaults.
+                unread = proposer_only_keys - {"model"}
             ignored = proposer_only_keys & unread
             if ignored:
                 raise SpecificationError(
@@ -703,6 +746,29 @@ def _validate_benchmark_config(benchmark: BenchmarkSpec) -> None:
             if problem_id in seen:
                 raise SpecificationError(f"duplicate evox problem id {problem_id!r}")
             seen.add(problem_id)
+    elif benchmark.name == "sky_harbor":
+        tasks = config.get("tasks")
+        if (
+            not isinstance(tasks, list)
+            or not tasks
+            or any(
+                not isinstance(task, dict)
+                or not isinstance(task.get("id"), str)
+                or not task["id"].strip()
+                for task in tasks
+            )
+            or len({task["id"] for task in tasks}) != len(tasks)
+        ):
+            raise SpecificationError("sky_harbor requires a frozen list of distinct task IDs")
+    elif benchmark.name == "frontier_cs":
+        ids = config.get("problem_ids")
+        if (
+            not isinstance(ids, list)
+            or not ids
+            or any(type(task_id) is not int or task_id < 0 for task_id in ids)
+            or len(ids) != len(set(ids))
+        ):
+            raise SpecificationError("frontier_cs requires a frozen list of distinct numeric IDs")
     elif benchmark.name == "ale_bench":
         ids = config.get("problem_ids")
         if not isinstance(ids, (str, list, tuple)) or not len(ids):
@@ -738,6 +804,8 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
             f"algorithm.optimizer applies to gepa and meta_harness only; this "
             f"{algorithm!r} arm would silently ignore it"
         )
+    if benchmark in {"frontier_cs", "sky_harbor"} and algorithm != "none":
+        raise SpecificationError(f"{benchmark} optimization requires explicit disjoint envelopes")
     if benchmark == "hle_verified" and algorithm != "none":
         raise SpecificationError(
             "HLE-Verified keeps its protected final-audit role: only algorithm 'none' "
@@ -754,7 +822,7 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
 # For the methods supported by experiments, keep these option keys aligned
 # with alphahebe.integrations.diana.optimize.OPTIMIZER_OPTION_FIELDS.
 _OPTIMIZER_KEYS = {
-    "gepa": {"steps", "budget", "engine", "reflection", "diagnosis"},
+    "gepa": {"steps", "budget", "engine", "reflection", "diagnosis", "feedback"},
     "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},
 }
 
@@ -798,21 +866,49 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
 
     from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
 
     proposal_options = spec.algorithm.optimizer.get("proposer", {})
     provider = (
         proposal_options.get("kind", "codex") if isinstance(proposal_options, dict) else "codex"
     )
-    if not isinstance(provider, str) or provider not in {"codex", "structured_chat"}:
-        raise SpecificationError("optimizer.proposer.kind must be codex or structured_chat")
+    providers = {
+        "codex": CodexProposer,
+        "structured_chat": StructuredChatCodeProposer,
+        "pi": PiCodeProposer,
+    }
+    if not isinstance(provider, str) or provider not in providers:
+        raise SpecificationError("optimizer.proposer.kind must be codex, structured_chat or pi")
     if (
         provider == "structured_chat"
         and "enable_thinking" in proposal_options
         and type(proposal_options["enable_thinking"]) is not bool
     ):
         raise SpecificationError("optimizer.proposer.enable_thinking must be a boolean")
-    proposer_class = CodexProposer if provider == "codex" else StructuredChatCodeProposer
+    proposer_class = providers[provider]
+    if provider == "pi":
+        from alphahebe.integrations.pi.session import PiOptimizerConfig
+
+        runtime = proposal_options.get("runtime")
+        if not isinstance(runtime, dict):
+            raise SpecificationError("optimizer.proposer.runtime must be a mapping")
+        try:
+            pi_config = PiOptimizerConfig(**runtime)
+        except (TypeError, ValueError) as exc:
+            raise SpecificationError(f"Invalid Pi proposer runtime: {exc}") from exc
+        if pi_config.model != spec.proposer.model:
+            raise SpecificationError("proposer.model must match optimizer.proposer.runtime.model")
+        retries = proposal_options.get("delivery_retries", 1)
+        if (
+            pi_config.max_model_calls is None
+            or pi_config.max_model_calls > 20
+            or type(retries) is not int
+            or not 0 <= retries < pi_config.max_model_calls
+        ):
+            raise SpecificationError(
+                "Pi delivery_retries requires 0 <= retries < max_model_calls <=20"
+            )
     override_fields = {
         "reflection": {
             name for name in inspect.signature(OpenAIMessageLLM).parameters if name != "client"
@@ -876,6 +972,8 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             spec.algorithm.optimizer["engine"], dict
         ):
             raise SpecificationError("gepa optimizer engine must be a mapping of engine options")
+        if spec.algorithm.optimizer.get("feedback", "traces") not in ("traces", "score_only"):
+            raise SpecificationError("gepa optimizer feedback must be traces or score_only")
     if spec.algorithm.name in ("gepa", "meta_harness"):
         if spec.proposer is None:
             raise SpecificationError(
@@ -927,7 +1025,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
         gpu_count = len(training.gpu.split(","))
         parallel_size = settings.get("tensor_parallel_size", 1)
         if parallel_size > gpu_count or (
-            spec.algorithm.name == "grpo" and gpu_count % parallel_size
+            spec.algorithm.name != "sft" and gpu_count % parallel_size
         ):
             raise SpecificationError(
                 "training.harness_config.tensor_parallel_size must fit the selected GPUs "
@@ -958,9 +1056,14 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     for label, id_list in (("train_problem_ids", train_ids), ("heldout_problem_ids", heldout_ids)):
         if len(set(id_list)) != len(id_list):
             raise SpecificationError(f"benchmark.{label} must not repeat a problem id")
-    if spec.algorithm.name == "grpo" and training.group_size < 2:
+    if spec.algorithm.name == "codapo":
+        if training.codapo is None or training.total_steps % 2:
+            raise SpecificationError("codapo requires training.codapo and an even total_steps")
+    elif training.codapo is not None:
+        raise SpecificationError("training.codapo requires the codapo algorithm")
+    if spec.algorithm.name != "sft" and training.group_size < 2:
         raise SpecificationError("grpo requires training.group_size >= 2")
-    if spec.algorithm.name == "grpo" and (
+    if spec.algorithm.name != "sft" and (
         len(train_ids) * training.group_size % training.micro_batch_size
     ):
         raise SpecificationError(
@@ -968,7 +1071,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
             "micro_batch_size batches"
         )
     if (
-        spec.algorithm.name == "grpo"
+        spec.algorithm.name != "sft"
         and training.harness == "hebe_local_model"
         and len(train_ids)
         * training.group_size
@@ -1011,7 +1114,9 @@ def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
     if benchmark.name == "evox_problems":
         return tuple(problem["id"] for problem in benchmark.config.get("problems", []))
     # load_spec normalizes problem_ids to a list of stripped ids.
-    return tuple(benchmark.config.get("problem_ids") or ())
+    if benchmark.name == "sky_harbor":
+        return tuple(task["id"] for task in benchmark.config["tasks"])
+    return tuple(str(task_id) for task_id in benchmark.config.get("problem_ids") or ())
 
 
 def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
@@ -1021,7 +1126,12 @@ def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
             "task_ids has no Diana task-id mapping for the protected HLE-Verified "
             "audit; its items are addressed by dataset identity, not problem ids"
         )
-    prefix = {"ale_bench": "ale_bench_", "evox_problems": "evox_"}[spec.benchmark.name]
+    prefix = {
+        "ale_bench": "ale_bench_",
+        "evox_problems": "evox_",
+        "frontier_cs": "frontier_cs_",
+        "sky_harbor": "sky_harbor_",
+    }[spec.benchmark.name]
     return tuple(f"{prefix}{problem}" for problem in _authority_problems(spec, authority))
 
 

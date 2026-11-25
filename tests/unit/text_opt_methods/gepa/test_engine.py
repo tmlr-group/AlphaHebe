@@ -14,6 +14,13 @@ from alphahebe.search.prompt.sampling import UnscorableTaskSample
 RUN_IDENTITY = {"test_endpoint": "fake-gepa"}
 
 
+def test_json_prompt_rejects_unused_combee_policy():
+    from alphahebe.text_opt_methods.gepa.engine import validate_options
+
+    with pytest.raises(ValueError, match="requires reflection_strategy"):
+        validate_options({"reflection_strategy": "json_prompt", "combee": {}})
+
+
 class RecordingLLM:
     def __init__(self, response: str) -> None:
         self.response = response
@@ -165,6 +172,47 @@ def test_parallel_evaluation_requires_explicit_thread_safety(monkeypatch) -> Non
             batch_size=1,
             optimizer_config={"evaluation": {"parallel": True, "max_workers": 2}},
         )
+
+
+def test_null_wall_time_keeps_gepa_step_and_call_guards_without_wall_stopper(monkeypatch) -> None:
+    captured = _install_fake_gepa(monkeypatch)
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
+
+    best, extras = optimize_text(
+        seed_text="seed",
+        trainset=[{"problem": "train"}],
+        valset=[{"problem": "validation"}],
+        task_llm=RecordingLLM("completion"),
+        reflection_llm=RecordingLLM("candidate"),
+        score_fn=lambda inst, completion: (1.0, "feedback"),
+        budget=ComputeBudget(task_calls=2, verify_calls=2, reflection_calls=1, wall_time_s=None),
+        steps=1,
+        batch_size=1,
+    )
+
+    assert best == "candidate"
+    assert captured["config"].engine.max_candidate_proposals == 1
+    assert captured["config"].engine.max_metric_calls == 2
+    assert not getattr(captured["config"], "stop_callbacks", None)
+    assert extras["calls"] == {"task": 2, "reflection": 1, "verify": 2}
+    assert extras["stop_reason"] == "steps_exhausted"
+
+
+def test_json_prompt_strategy_rejects_combee_options_before_dispatch() -> None:
+    from alphahebe.text_opt_methods.gepa.engine import optimize_text
+
+    reflection = RecordingLLM("candidate")
+    with pytest.raises(ValueError, match="requires reflection_strategy='combee'"):
+        optimize_text(
+            seed_text="seed",
+            trainset=[{"problem": "train"}],
+            valset=[],
+            task_llm=RecordingLLM("completion"),
+            reflection_llm=reflection,
+            score_fn=lambda inst, completion: (1.0, "feedback"),
+            optimizer_config={"reflection_strategy": "json_prompt", "combee": {}},
+        )
+    assert not reflection.messages
 
 
 def test_parallel_evaluation_is_forwarded_for_thread_safe_components(

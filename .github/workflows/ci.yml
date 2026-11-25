@@ -44,8 +44,8 @@ jobs:
             exit 2
           fi
           python scripts/fetch_artifacts.py \
-            --manifest artifacts/combination.json \
-            --registry artifacts/registry.json \
+            --manifest artifacts/ci-combination.json \
+            --registry artifacts/ci-registry.json \
             --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli --candidate alphahebe
@@ -86,8 +86,8 @@ jobs:
             exit 2
           fi
           python scripts/fetch_artifacts.py \
-            --manifest artifacts/combination.json \
-            --registry artifacts/registry.json \
+            --manifest artifacts/ci-combination.json \
+            --registry artifacts/ci-registry.json \
             --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli --candidate alphahebe
@@ -133,8 +133,8 @@ jobs:
             exit 2
           fi
           python scripts/fetch_artifacts.py \
-            --manifest artifacts/combination.json \
-            --registry artifacts/registry.json \
+            --manifest artifacts/ci-combination.json \
+            --registry artifacts/ci-registry.json \
             --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli,alphadiana --candidate alphahebe
@@ -198,8 +198,8 @@ jobs:
             exit 2
           fi
           python scripts/fetch_artifacts.py \
-            --manifest artifacts/combination.json \
-            --registry artifacts/registry.json \
+            --manifest artifacts/ci-combination.json \
+            --registry artifacts/ci-registry.json \
             --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
             --output "$RUNNER_TEMP/alpha-providers" \
             --packages alphacore,alphacore-cli --candidate alphahebe

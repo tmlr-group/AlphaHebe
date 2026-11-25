@@ -522,7 +522,7 @@ def test_non_model_arms_reject_training_sections(algorithm, tmp_path) -> None:
         (tmp_path / "candidate.ts").write_text("export default function (pi) {}\n")
         config["harness"]["source"] = {"workspace": str(tmp_path), "entrypoint": "candidate.ts"}
         config["algorithm"]["optimizer"] = {"objective": "Improve."}
-    with pytest.raises(SpecificationError, match="training applies to sft and grpo only"):
+    with pytest.raises(SpecificationError, match="training applies to sft, grpo and codapo"):
         load_spec(config)
 
 
@@ -1214,6 +1214,54 @@ def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
     assert "kind" not in result
 
 
+def test_pi_proposer_delivery_config_reaches_unified_entrypoint(tmp_path, monkeypatch):
+    from alphahebe.experiments import runner
+
+    (tmp_path / "candidate.ts").write_text("export default function(pi) {}")
+    settings = {
+        "kind": "pi",
+        "delivery_retries": 1,
+        "runtime": {
+            "provider": "openai",
+            "model": "fixture",
+            "base_url": "http://localhost/v1",
+            "api_key_env": "OPENAI_API_KEY",
+            "max_model_calls": 20,
+            "auto_compaction": True,
+            "verify_context_tokens": True,
+            "context_window": 131072,
+            "max_tokens": 81920,
+            "compaction_reserve_tokens": 81920,
+        },
+    }
+    config = mutate(
+        ALE_NONE,
+        harness={
+            "image": "sha256:" + "d" * 64,
+            "source": {"workspace": str(tmp_path), "entrypoint": "candidate.ts"},
+        },
+        algorithm={
+            "name": "meta_harness",
+            "optimizer": {
+                "objective": "Improve",
+                "proposer": settings,
+            },
+        },
+        proposer={"model": "fixture"},
+    )
+    config["harness"].pop("image_env", None)
+    config["model"]["api_base"] = "http://localhost/v1"
+    config["model"].pop("api_base_env", None)
+    monkeypatch.setattr(runner, "_source_revision", lambda *_: "a" * 40)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    result = runner._optimize_config(load_spec(config))["optimizer"]["proposer"]
+    assert result == settings
+    for invalid in (True, -1, 20, "1"):
+        settings["delivery_retries"] = invalid
+        with pytest.raises(SpecificationError, match="delivery_retries"):
+            load_spec(config)
+
+
 def test_process_material_does_not_require_a_container_image(monkeypatch, tmp_path):
     from alphahebe.experiments import runner
 
@@ -1235,4 +1283,20 @@ def test_process_spec_rejects_a_second_container_authority():
     config = json.loads(json.dumps(ALE_NONE))
     config["harness"]["config"]["runtime"] = "process"
     with pytest.raises(SpecificationError, match="process runtime excludes"):
+        load_spec(config)
+
+
+def test_codapo_arm_binds_explicit_options_and_paired_budget(checkpoint):
+    config = ale_model_arm("codapo", checkpoint, codapo={"percentile": 0.5, "repeat_count": 2})
+    assert load_spec(config).resolved()["training"]["codapo"] == {
+        "percentile": 0.5,
+        "repeat_count": 2,
+        "weight_offset": 0.1,
+    }
+    config["training"]["total_steps"] = 3
+    with pytest.raises(SpecificationError, match="even total_steps"):
+        load_spec(config)
+    del config["training"]["codapo"]
+    config["training"]["total_steps"] = 2
+    with pytest.raises(SpecificationError, match="requires training.codapo"):
         load_spec(config)

@@ -8,6 +8,25 @@ from typing import Any, Protocol, TypeVar
 CandidateT = TypeVar("CandidateT")
 
 
+class ProposalRejected(RuntimeError):
+    """A completed model attempt was unusable, not an infrastructure failure."""
+
+    def __init__(self, kind: str, interaction: dict | None = None):
+        if kind not in {
+            "invalid_json",
+            "invalid_schema",
+            "syntax",
+            "truncated",
+            "no_submission",
+            "call_limit",
+            "context_limit",
+        }:
+            raise ValueError("Unknown proposal rejection kind")
+        super().__init__(kind)
+        self.kind = kind
+        self.interaction = interaction or {}
+
+
 class FileArtifactAdapter(Protocol[CandidateT]):
     def files(self, candidate: CandidateT) -> dict[str, str]: ...
 

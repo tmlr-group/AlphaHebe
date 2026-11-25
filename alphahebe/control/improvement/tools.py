@@ -16,10 +16,13 @@ these rules.
 
 from __future__ import annotations
 
+import inspect
 import json
+import math
 import os
 import secrets
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -161,6 +164,14 @@ class CampaignLedger:
 
         assert plan.budget is not None
         with self._lock:
+            if (
+                self._initial.training_steps is not None
+                and plan.budget.training_steps is None
+                and plan.action == "improve_model"
+            ):
+                raise ToolError(
+                    "budget_exhausted", "a capped campaign cannot admit uncapped training"
+                )
             labels = {
                 "improver_calls": "improver-call",
                 "diagnostics": "diagnostics",
@@ -243,12 +254,6 @@ class CampaignLedger:
                 raise ToolError("budget_exhausted", "campaign diagnostics budget is exhausted")
             self._usage["diagnostics"] += 1
 
-    def refund_diagnostic(self) -> None:
-        """Reverse a charge when the diagnostic itself failed to execute."""
-
-        with self._lock:
-            self._usage["diagnostics"] -= 1
-
     def charge_diagnostic(self) -> None:
         with self._lock:
             self._usage["diagnostics"] += 1
@@ -288,6 +293,7 @@ class ImproverToolBackend:
         self._jobs = jobs
         self._diagnostics = diagnostics
         self._ledger = CampaignLedger(budget)
+        self._budget = budget
         self._lock = threading.Lock()
         self._jobs_index: dict[str, str] = {}
         self._request_index: dict[tuple[str, str], str] = {}
@@ -302,6 +308,118 @@ class ImproverToolBackend:
         self.incumbent_version: str | None = None
         self._truncate_torn_tail()
         self._recover()
+        entries = self.entries()
+        definitions = [entry.payload for entry in entries if entry.kind == "campaign_budget"]
+        if definitions:
+            if len(definitions) != 1 or definitions[0] != asdict(budget):
+                raise ValueError("Campaign budget changed across restart")
+        elif entries:
+            raise ValueError(
+                "Legacy campaign journal has no immutable budget; reconcile it read-only"
+            )
+        else:
+            self.journal("campaign_budget", asdict(budget))
+        self._campaign = None
+        self._monotonic_deadline = None
+        self._clock_lock = threading.Lock()
+        self._last_seen = 0.0
+        for entry in self.entries():
+            if entry.kind == "campaign_limits":
+                if self._campaign is not None:
+                    raise ValueError("Campaign has duplicate limit bindings")
+                self._campaign = dict(entry.payload)
+                self._last_seen = max(self._last_seen, self._campaign["started_at"])
+            elif entry.kind == "campaign_clock":
+                self._last_seen = max(self._last_seen, entry.payload["observed_at"])
+        if self._campaign is not None:
+            if time.time() < self._last_seen:
+                raise ValueError("Campaign wall clock moved backwards; cannot restore deadline")
+            self._bind_monotonic_deadline()
+
+    def _bind_monotonic_deadline(self):
+        deadline = self._campaign.get("deadline")
+        if type(deadline) not in (int, float) or not math.isfinite(deadline):
+            raise ValueError("Invalid persisted campaign deadline")
+        self._monotonic_deadline = time.monotonic() + max(0.0, deadline - time.time())
+
+    def bind_campaign(self, max_turns: int, *, deadline: float | None = None) -> dict:
+        """Bind one durable campaign clock and turn allowance to this backend."""
+        if type(max_turns) is not int or max_turns < 1:
+            raise ValueError("max_turns must be a positive integer")
+        if deadline is not None and (
+            type(deadline) not in (int, float) or not math.isfinite(deadline)
+        ):
+            raise ValueError("Campaign deadline must be finite")
+        with self._lock:
+            if self._campaign is None:
+                started_at = time.time()
+                expiry = started_at + self._budget.wall_seconds
+                limits = {
+                    "max_turns": max_turns,
+                    "deadline": min(expiry, deadline) if deadline is not None else expiry,
+                    "started_at": started_at,
+                }
+                self.journal("campaign_limits", limits)
+                self._campaign = limits
+                self._last_seen = started_at
+                self._bind_monotonic_deadline()
+            if self._campaign.get("max_turns") != max_turns:
+                raise ValueError("Campaign max_turns changed across restart")
+            deadline = self._campaign.get("deadline")
+            if type(deadline) not in (int, float) or not math.isfinite(deadline):
+                raise ValueError("Invalid persisted campaign deadline")
+            turns = [entry for entry in self.entries() if entry.kind == "turn_started"]
+            completed = {
+                entry.payload["turn"] for entry in self.entries() if entry.kind == "turn_completed"
+            }
+            if any(entry.payload["turn"] not in completed for entry in turns):
+                raise RuntimeError(
+                    "Campaign turn outcome is unknown; reconcile before continuation"
+                )
+            return {"turns": len(turns), "deadline": deadline}
+
+    def remaining_seconds(self) -> float | None:
+        if self._campaign is None:
+            return None
+        return max(
+            0.0,
+            min(
+                self._campaign["deadline"] - time.time(),
+                self._monotonic_deadline - time.monotonic(),
+            ),
+        )
+
+    def reserve_turn(self) -> tuple[int, float]:
+        with self._lock:
+            remaining = self.remaining_seconds()
+            if remaining is None:
+                raise RuntimeError("Campaign limits must be bound before dispatch")
+            used = sum(entry.kind == "turn_started" for entry in self.entries())
+            if remaining <= 0 or used >= self._campaign["max_turns"]:
+                raise ToolError("budget_exhausted", "Campaign turn or wall budget is exhausted")
+            self._record_clock()
+            turn = used + 1
+            self.journal("turn_started", {"turn": turn})
+            return turn, time.monotonic() + remaining
+
+    def _check_dispatch_deadline(self, seconds: float | None = None) -> None:
+        remaining = self.remaining_seconds()
+        if remaining is not None and (
+            remaining <= 0 or (seconds is not None and seconds > remaining)
+        ):
+            raise ToolError(
+                "budget_exhausted", "Operation exceeds the remaining campaign wall budget"
+            )
+        if remaining is not None:
+            self._record_clock()
+
+    def _record_clock(self):
+        with self._clock_lock:
+            now = time.time()
+            if now < self._last_seen:
+                raise ToolError("budget_exhausted", "Campaign wall clock moved backwards")
+            self.journal("campaign_clock", {"observed_at": now})
+            self._last_seen = now
 
     # -- journal -----------------------------------------------------------
 
@@ -505,6 +623,13 @@ class ImproverToolBackend:
                 )
                 won = raced
             else:
+                if self._campaign is not None and not getattr(
+                    self._jobs, "supports_job_deadline", False
+                ):
+                    raise ToolError(
+                        "unsupported_operation", "Job store does not enforce declared job deadlines"
+                    )
+                self._check_dispatch_deadline(plan.budget.wall_seconds)
                 self._ledger.check_and_reserve(plan)
                 assert plan.budget is not None
                 payload = {
@@ -624,6 +749,14 @@ class ImproverToolBackend:
             )
         except (TypeError, ValueError, OverflowError) as exc:
             raise ToolError("invalid_arguments", f"diagnostic payload is invalid: {exc}") from exc
+        self._check_dispatch_deadline(request.budget.wall_seconds)
+        settings = {}
+        if self._campaign is not None:
+            if "timeout_s" not in inspect.signature(self._diagnostics.diagnose).parameters:
+                raise ToolError(
+                    "unsupported_operation", "Diagnostic does not enforce its campaign deadline"
+                )
+            settings["timeout_s"] = min(request.budget.wall_seconds, self.remaining_seconds())
         self._ledger.check_and_charge_diagnostic()
         self.journal(
             "diagnostic_started",
@@ -634,18 +767,21 @@ class ImproverToolBackend:
             },
         )
         try:
-            result = self._diagnostics.diagnose(request.operation, request.parameters)
+            result = self._diagnostics.diagnose(request.operation, request.parameters, **settings)
         except Exception:
-            self._ledger.refund_diagnostic()
-            self.journal("diagnostic_refunded", {"operation": request.operation})
+            # An exception cannot prove that no model or evaluator work happened.
+            self.journal("diagnostic_failed", {"operation": request.operation})
             raise
         self.journal(
             "diagnostic_completed", {"operation": request.operation, "valid": result.valid}
         )
         return _record_dict(result)
 
-    def budget_snapshot(self) -> dict[str, int | None]:
-        return self._ledger.snapshot()
+    def budget_snapshot(self) -> dict[str, int | float | None]:
+        result = self._ledger.snapshot()
+        if self._campaign is not None:
+            result["wall_seconds"] = self.remaining_seconds()
+        return result
 
 
 def _require_job_id(arguments: Mapping[str, object]) -> str:

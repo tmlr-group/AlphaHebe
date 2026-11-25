@@ -1,4 +1,150 @@
-# Pi × ALE harness optimization
+# Pi harness optimization
+
+## SkyDiscover three-task matrix
+
+Use `sky_discover_matrix.py` to run any combination of
+`circle_packing` (26 circles in a unit square), `third_autocorr_ineq` (C₃),
+and `sums_diffs_finite_sets` (SkyDiscover's C₆) with GEPA, Meta-Harness,
+AFlow, SkillOpt, or TextGrad. Each run uses a fresh standalone task and the
+same unified Hebe → Diana → Pi and SkyDiscover container-evaluator route.
+It uses SkyDiscover's original task definition, seed, and evaluator at
+`700711ec4c37d0be677456f66d38461310c0bcf8`.
+
+| Task | Metric to report | Search score |
+| --- | --- | --- |
+| `circle_packing` | Raw sum of radii ↑ | Valid sum of radii ↑ |
+| `third_autocorr_ineq` | Raw C₃ ↓ | Reference / C₃ ↑ |
+| `sums_diffs_finite_sets` | Raw C₆ ↑ | C₆ / reference ↑ |
+
+SkillOpt receives a bounded, order-preserving reward for valid scores.
+Diana evidence retains the unmodified judge score and raw metric. GEPA,
+SkillOpt, and TextGrad search a prompt. Meta-Harness edits the allowed Pi
+extension. AFlow searches a workflow that Pi runs through a trusted extension.
+It can change draft guidance and add, remove, reorder, or condition up to two
+review or revision steps. Each step can run unconditionally or depend on
+whether the latest reply contains a fenced Python program. The initial
+workflow has no added steps. Follow-ups use the same Pi session and its turn
+budget. AFlow samples one parent from a pool of up to four scored workflows.
+
+The final evaluation reruns the same task separately. All three evaluator
+scripts ignore the train/test mode argument, so the result measures a fresh
+sample on the same objective. Keep the judge evidence separate from the
+optimization transcript.
+
+### Setup and run
+
+Install the approved Hebe/Core/Diana combination and Hebe's
+`diana,evox-problems,gepa,aflow,skillopt,textgrad` extras. Use an existing
+rootless Podman runtime and a pinned Pi image available on that host. Podman
+builds the original evaluator directories with the locally available
+`python:3.12-slim` image and each task's declared packages. Record the base
+image ID and package resolution alongside comparison runs. The solver endpoint
+must be reachable from the Pi container. Set `SKYDISCOVER_SOLVER_API_KEY` to a
+solver-scoped credential and `OPENAI_API_KEY` to the host optimizer credential.
+
+Prepare a clean SkyDiscover checkout at the commit above and a clean
+[official AFlow checkout](../../../docs/guides/native-aflow-smoke.md) as
+`SKYDISCOVER` and `AFLOW_ROOT`. For Meta-Harness, copy
+`pi_extension_baseline/candidate.ts` into a new standalone Git repository and
+commit it as the only tracked file. Set `PI_SOURCE` to that repository. The
+existing Pi extension leaves the initial solver instruction intact.
+
+From the repository root, with the approved environment active:
+
+```bash
+matrix=examples/text_opt_methods/harness_optimization/sky_discover_matrix.py
+common=(
+  --skydiscover "$SKYDISCOVER" --aflow-root "$AFLOW_ROOT"
+  --source-workspace "$PI_SOURCE" --pi-image "$PI_IMAGE_ID"
+  --model "$MODEL" --solver-api-base "$SOLVER_API_BASE"
+  --optimizer-api-base "$OPTIMIZER_API_BASE"
+)
+
+# Resolve and load the pinned task assets for all 15 configurations.
+python -I "$matrix" validate "${common[@]}" --output "$PLAN_DIR"
+# Execute one cell, with one optimization iteration by default.
+python -I "$matrix" run "${common[@]}" --task third_autocorr_ineq \
+  --method skillopt --output "$RESULTS"
+```
+
+Use the same command with each of the three task IDs and the method IDs
+`gepa`, `meta_harness`, `aflow`, `skillopt`, and `textgrad` to cover the full
+matrix. Each cell writes its frozen plan, `experiment.json`, and native
+history under `$RESULTS/<task>/<method>`. Use a separate validation output.
+`--resume` applies to the previously recorded GEPA, Meta-Harness, and AFlow
+cells with the identical command, output, and effective plan. Start a fresh
+AFlow run when migrating from a prompt-only plan. Use a fresh run for TextGrad
+and SkillOpt. The CLI defaults bound the engineering run and are not a matched
+research comparison budget.
+
+
+## Matched ALE-Bench Lite comparison (#142)
+
+Use [`ale_matched.json`](ale_matched.json) for the matched GEPA and Meta-Harness
+comparison in [#142](https://example.invalid/private-reference).
+The historical SkyDiscover recipes below use a different protocol and are not
+interchangeable with this one.
+
+| Setting | Both methods |
+| --- | --- |
+| Tasks | `ahc008`, `ahc011`, `ahc015`, `ahc016`, `ahc024`, `ahc025`, `ahc026`, `ahc027`, `ahc039`, `ahc046`; one fresh run for each task and method. `lite_version: false` selects the full official case splits for these ten IDs. |
+| Solver | Same initial Pi 1.5.0 harness and guidance, Qwen3.8-27B FP8, `medium`, `temperature=1`, `top_p=0.95`, `top_k=20`, seed 0, context 131,072. Native compaction reserves 16,384 and retains 20,000 recent tokens. Each inner round allows 128 agent turns and 600 s per Bash call, with no solver-wide deadline or fixed generation cap. |
+| Physical budget | One baseline plus at most two distinct candidates per task. Each measured harness gets five Pi solves: one initial solution and four revisions with the latest workspace source and preceding public feedback. Repeated GEPA lookups reuse the completed measurement rather than rerunning Pi. GEPA’s task/verify limits govern logical callbacks, not fresh solves. |
+| Judge | When an inner round has a workspace `solution.cpp`, Diana judges it (C++20, toolchain `202301`) on all 50 public cases, seeds 0–49. Missing submissions stay unscored. The judge uses eight workers and reuses containers. Select the best eligible public result; earlier inner rounds win ties. |
+| Private audit | Diana judges the exact selected source once per eligible harness. Private evidence is for reporting, not selection, reflection, proposal, revision, or promotion. Keep native Diana outputs and each measurement's `private-audit.json` restricted; share `summary.json` separately. |
+
+GEPA uses stateless JSON reflection with one optional truncation retry. It uses
+the shared model, effort, context, seed, temperature and top-p, with explicit
+`request_timeout_s: null` and search `wall_time_s: null`. The current stateless
+reflection transport does not send `top_k`; the solver does. Meta-Harness uses
+the locked Pi 1.5.0 proposer, public-history read tools, native compaction and a
+20-model-call proposer cap. The proposer and solver budgets are separate.
+
+Before running either arm, provide the pinned AlphaDiana install, official
+[ALE-Bench judge revision](https://github.com/SakanaAI/ALE-Bench/tree/f7d927906dc1dcd860ee086e4560d576438b1354)
+(1.6.1), official judge images and native Pi 1.5.0 image by immutable digest.
+Point `ALE_BENCH_DATA` at the
+[official dataset snapshot](https://huggingface.co/datasets/SakanaAI/ALE-Bench/tree/0f426173b4e4e73b09b2b3631ae0490f66b75f99)
+with the catalog, task archives, and ranking data; verify the local files and
+use `HF_HUB_OFFLINE=1` to avoid pulling a newer snapshot. Supply `OPENAI_API_KEY`
+for the host optimizer and a separate `ALE_SOLVER_API_KEY` scoped to the solver
+gateway. Native Pi loads proposed extension code in the solver container; the
+solver credential must be safe to expose to that sandbox and must not be the
+host optimizer credential. Do not put either key in the recipe.
+
+Use an endpoint actually reachable from the solver container. Before a formal
+run, use a bounded mock with the exact native Pi image to check that extensions
+can affect the solver request, that the submitted file is read, and that both
+roles send the intended sampling settings. Confirm 128K context and `/tokenize`
+on the bound gateway. Record the image digests, dataset snapshot, initial
+prompt digest, model identity and software revisions for both arms. The recipe
+does not itself establish that a host meets these prerequisites.
+
+From the repository root, use an unused output directory outside the checkout.
+The GEPA reflection and Meta-Harness proposer URLs are resolved on the host;
+the solver URL is resolved by the native runtime. Supply Pi's explicit SDK path
+and its matching npm `package-lock.json` for the Meta-Harness proposer.
+An unscored baseline can be edited but cannot win. No official score is
+invented; if no harness qualifies, the public winner is `null`. An existing
+output directory is never reused. The matched runner does not yet automatically
+mock-check every proposed extension for a request-level effect; complete that
+acceptance work before citing an official #142 comparison.
+
+```bash
+recipe=examples/text_opt_methods/harness_optimization/ale_matched.json
+python -m alphahebe.integrations.diana.benchmarks.ale_matched "$recipe" \
+  --task ahc008 --method gepa --output "$RESULTS/ahc008-gepa" \
+  --solver-image "$PI_HARNESS_IMAGE" --solver-api-base "$PI_SOLVER_URL" \
+  --reflection-base-url "$QWEN_GATEWAY_URL"
+
+python -m alphahebe.integrations.diana.benchmarks.ale_matched "$recipe" \
+  --task ahc008 --method meta_harness --output "$RESULTS/ahc008-meta-harness" \
+  --solver-image "$PI_HARNESS_IMAGE" --solver-api-base "$PI_SOLVER_URL" \
+  --proposer-base-url "$QWEN_GATEWAY_URL" --sdk-path "$PI_SDK_PATH" \
+  --sdk-lock-path "$PI_SDK_LOCK_PATH"
+```
+
+## Historical SkyDiscover recipes
 
 This example contains Pi optimization configurations for SkyDiscover ALE-Bench and selected SkyDiscover scientific problems:
 

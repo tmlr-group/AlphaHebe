@@ -29,6 +29,7 @@ from alphahebe.experiments.config import (
     task_ids,
 )
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.benchmarks.ale_submission import bind_pi_ale_workspace
 from alphahebe.integrations.diana.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
@@ -121,19 +122,40 @@ def _public_endpoint(value: str, label: str) -> str:
 
 
 def _agent_material(spec: BaselineSpec) -> dict:
+    settings = dict(spec.harness.config)
+    images = {}
+    model = spec.model.name
+    if spec.harness.name == "opencode":
+        # OpenCode's `model` is a CLI provider/model selector, while the baseline
+        # model name is the literal serving ID (which may itself contain '/').
+        model = f"custom/{spec.model.name}"
+        settings.setdefault("model_name", spec.model.name)
+        explicit_image = spec.harness.image is not None or spec.harness.image_env is not None
+        container = settings.get("controller_mode", "host") in {"docker", "podman"}
+        if explicit_image or (
+            container and "controller_image" not in settings and "prepared_runtime" not in settings
+        ):
+            if "controller_image" in settings or "prepared_runtime" in settings:
+                raise SpecificationError(
+                    "OpenCode image has multiple authorities; use harness.image/image_env "
+                    "or controller_image/prepared_runtime"
+                )
+            images["controller_image"] = _image_id(spec)
+    elif settings.get("runtime", "podman") == "podman":
+        images["image"] = _image_id(spec)
     config = {
-        **spec.harness.config,
+        **settings,
         # Frozen specification inputs win over any passthrough harness settings.
-        **(
-            {"image": _image_id(spec)}
-            if spec.harness.config.get("runtime", "podman") == "podman"
-            else {}
-        ),
-        "model": spec.model.name,
+        **images,
+        "model": model,
         "api_base": _api_base(spec),
     }
     material = {"name": spec.harness.name, "version": spec.harness.version, "config": config}
     DianaAgentConfigCodec().validate(material)
+    if spec.harness.name == "opencode":
+        from alphahebe.integrations.diana.native import validate_target_config
+
+        validate_target_config(material)
     return material
 
 
@@ -205,7 +227,12 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
         "benchmark_config": _benchmark_config(spec, authority),
         "scorer_config": _scorer_config(spec, authority),
         "num_samples": benchmark.num_samples,
+        **({"max_concurrent": benchmark.max_concurrent} if benchmark.max_concurrent != 1 else {}),
     }
+    if spec.algorithm.name not in MODEL_ALGORITHMS:
+        configuration = bind_pi_ale_workspace(
+            configuration, agent_name=spec.harness.name, agent_config=spec.harness.config
+        )
     kwargs = {
         "configuration": configuration,
         "imports": (BENCHMARK_PLUGINS[benchmark.name],),
@@ -222,6 +249,11 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
             spec.model.api_key_env
         )
         kwargs["scorer_credential_env"] = {"api_key": key_env}
+    elif benchmark.name == "evox_problems" and benchmark.scorer_config.keys() & {
+        "sky_festival",
+        "hotpot_qa",
+    }:
+        kwargs["scorer_credential_env"] = {"api_key": "SKYDISCOVER_SCORER_API_KEY"}
     return kwargs
 
 
@@ -293,7 +325,10 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         raise SpecificationError(
             "optimizer.proposer.auth_file excludes explicit endpoint overrides"
         )
-    base_url = "" if auth_login else _proposer_base_url(spec)
+    pi_proposer = (
+        algorithm == "meta_harness" and isinstance(override, dict) and override.get("kind") == "pi"
+    )
+    base_url = "" if auth_login or pi_proposer else _proposer_base_url(spec)
     if algorithm == "gepa":
         reflection = {
             "base_url": base_url,
@@ -309,7 +344,9 @@ def _optimize_config(spec: BaselineSpec) -> dict:
         options["reflection"] = reflection
         artifact = {"kind": "configuration", "agent": agent}
     else:
-        if auth_login:
+        if pi_proposer:
+            proposer_config = {}
+        elif auth_login:
             proposer_config = {
                 "model": proposer.model,
                 "timeout_seconds": proposer.timeout_seconds,
@@ -491,6 +528,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         lora=training.lora,
         max_rollout_logprob_error=training.max_rollout_logprob_error,
         replay_rollout_routes=training.replay_rollout_routes,
+        codapo=training.codapo,
     )
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     repository = _new_repository(output)
@@ -517,7 +555,7 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         output / "jobs",
         training_envelope,
         gpu=training.gpu,
-        harness=None if algorithm == "grpo" and harness.name == "hebe_local_model" else harness,
+        harness=None if algorithm != "sft" and harness.name == "hebe_local_model" else harness,
         timeout_seconds=training.timeout_seconds,
         library_path=training.library_path,
         allocator_strategy=training.allocator_strategy,

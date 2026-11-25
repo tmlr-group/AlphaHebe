@@ -162,6 +162,71 @@ resume under changed streaming behavior.
 
 ## Durable optimizer sessions
 
+### Meta-Harness delivery fallback
+
+`PiCodeProposer` accepts `delivery_retries` (default **1**, **0** disables it).
+In a Diana optimizer recipe this is `optimizer.proposer.delivery_retries`, beside
+`kind: pi` and `runtime`, not a solver setting. The runtime must explicitly set
+`max_model_calls` to at most **20**. Delivery retries must be a nonnegative
+integer smaller than that total call budget.
+
+The proposer reserves the configured number of calls before ordinary work:
+with the default20-call budget, initial work can use19 calls and the one
+supplement can use at most the remaining call. An early normal stop can also
+trigger that supplement. It continues the same durable public context, parent
+source reads and tool receipts, carrying reasoning-only working notes explicitly
+because Pi otherwise omits them from an OpenAI follow-up request. It asks only
+for completion of the existing proposal through `submit_proposal`, not a new
+search or experiment. Compaction, provider retries and closing acknowledgements
+all consume the same total budget. Finite session deadlines are not restarted.
+
+Before supplementing, the controller checks its persisted `proposal.json` against
+the evaluated parent/file-set contract and the syntax-checked receipt. An already
+checked complete proposal survives a recoverable closing interruption without
+another submission. Loose source files, partial JSON, rejected syntax and changed
+receipt bytes are never adopted as candidates. The proposer has no ambient
+filesystem tools; only its granted controller tool can write the delivery receipt.
+This policy does not add a fallback for the separate native solver or Codex/JSON
+proposer adapters.
+
+Each attempt's checkpoint, dispatch counts and delivery status are retained.
+Exhausted model-delivery attempts raise `ProposalRejected`; the Meta-Harness
+controller records `proposal_failed`, carries that public feedback forward and
+continues the next optimization iteration. Authentication, configuration,
+permission/controller failures, exhausted service outages and overall deadlines
+remain visible fatal errors. Successful delivery is not promotion: candidates
+still follow ordinary independent execution, validation and promotion gates.
+
+`run_durable()` can explicitly continue a saved completed session with
+`follow_up`, use a tighter invocation `model_call_limit`, and share an original
+monotonic `deadline`. Without a follow-up, completed snapshots retain their cached
+return behavior. Provider dispatches are reserved in the checkpoint and ACKed
+before transport; a killed request can consume a reservation even if it never
+reaches the server, but cannot reset the call counter on resume. Use
+`usage.provider_dispatches` for this conservative total, including compaction;
+finalized assistant-message counts are not the provider-call budget. Bounded
+nonempty legacy snapshots without this count fail closed instead of estimating
+away potentially paid requests.
+
+The baseline entrypoint uses the same settings at
+`algorithm.optimizer.proposer`. For example (connection/runtime fields are explicit):
+
+```yaml
+kind: pi
+delivery_retries: 1
+runtime:
+  provider: openai
+  model: YOUR_MODEL
+  base_url: http://YOUR_SERVICE/v1
+  api_key_env: OPENAI_API_KEY
+  auto_compaction: true
+  verify_context_tokens: true
+  context_window: 131072
+  max_tokens: 81920
+  compaction_reserve_tokens: 81920
+  max_model_calls: 20
+```
+
 `require_tool_call=True` is an opt-in completion contract for non-durable
 sessions. When tools are granted and the model normally stops without an
 acknowledged controller tool call, the same Pi session receives one fixed,
@@ -222,10 +287,11 @@ Candidate pools, RNG state, admission decisions, measurements and experiment
 budgets remain AlphaHebe controller state, not Pi session state. Keep both stores
 in the authorized run location; neither is GitHub material.
 
-This capability uses the existing `pi-coding-agent@0.85.1` dependency. It does not
+This capability uses the pinned `pi-coding-agent@1.5.0` dependency. It does not
 adopt the separate experimental `pi-durable` runtime or upgrade the SDK.
 
-Automatic Pi retries remain disabled. Callers can explicitly enable native
+Automatic Pi retries are disabled by default. Explicit `max_transient_retries`
+remains bounded by the cumulative call budget. Callers can enable native
 compaction with `auto_compaction=True` and optionally set a positive
 `max_request_bytes`. The byte budget is a caller policy, not a claimed provider
 limit: it checks the actual serialized provider payload before transport and asks

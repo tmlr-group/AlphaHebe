@@ -13,9 +13,10 @@ class BlobIntegrityError(RuntimeError):
 
 
 class ContentAddressedBlobStore:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, create: bool = True) -> None:
         self.root = root
-        self.root.mkdir(parents=True, exist_ok=True)
+        if create:
+            self.root.mkdir(parents=True, exist_ok=True)
 
     def write(self, digest: str, content: bytes) -> None:
         target = self.path(digest)

@@ -50,6 +50,7 @@ from alphahebe.search.prompt.scoring import (
     validate_score_result,
 )
 from alphahebe.search.sampling import BATCH_EXECUTION_SEQUENTIAL, MessageLLM
+from alphahebe.text_opt_methods.gepa.reflection.json_prompt import JSONPromptReflectionAbort
 
 _DEFAULT_OBJECTIVE = (
     "Improve the system prompt so the task model maximizes the provided "
@@ -210,32 +211,10 @@ def _score_one(
     }
 
 
-def optimize_text(
-    *,
-    seed_text: str,
-    trainset: list[PromptExample],
-    valset: list[PromptExample],
-    task_llm: TaskSampler | MessageLLM,
-    reflection_llm: MessageLLM,
-    score_fn: PromptScorer,
-    budget: ComputeBudget | None = None,
-    steps: int = 4,
-    batch_size: int = 3,
-    optimizer_config: dict[str, Any] | None = None,
-    run_identity: Mapping[str, Any] | None = None,
-) -> tuple[str, dict[str, Any]]:
-    """Optimize one system prompt with official GEPA under AlphaHebe caps."""
-    if isinstance(steps, bool) or not isinstance(steps, int):
-        raise TypeError("steps must be an integer")
-    if steps < 0:
-        raise ValueError("steps must be non-negative")
-    if isinstance(batch_size, bool) or not isinstance(batch_size, int):
-        raise TypeError("batch_size must be an integer")
-    if batch_size <= 0:
-        raise ValueError("batch_size must be positive")
-    if steps and not trainset:
-        raise ValueError("trainset must not be empty when steps are requested")
-
+def validate_options(
+    optimizer_config, *, batch_size=1, task_llm=None, score_fn=None, reflection_llm=None
+):
+    """Resolve the native engine options without importing GEPA or executing a model."""
     if optimizer_config is not None and not isinstance(optimizer_config, Mapping):
         raise TypeError("GEPA optimizer_config must be a mapping")
     options = dict(optimizer_config or {})
@@ -265,10 +244,10 @@ def optimize_text(
     reflection_strategy = options.get("reflection_strategy", "standard")
     if not isinstance(reflection_strategy, str):
         raise TypeError("GEPA optimizer_config.reflection_strategy must be a string")
-    if reflection_strategy not in {"standard", "combee"}:
-        raise ValueError("GEPA reflection_strategy must be 'standard' or 'combee'")
+    if reflection_strategy not in {"standard", "combee", "json_prompt"}:
+        raise ValueError("GEPA reflection_strategy must be 'standard', 'combee' or 'json_prompt'")
     raw_combee = options.get("combee")
-    if reflection_strategy == "standard" and raw_combee is not None:
+    if reflection_strategy != "combee" and raw_combee is not None:
         raise ValueError("GEPA optimizer_config.combee requires reflection_strategy='combee'")
     if raw_combee is not None and not isinstance(raw_combee, Mapping):
         raise TypeError("GEPA optimizer_config.combee must be a mapping")
@@ -403,6 +382,72 @@ def optimize_text(
                 )
     if options.get("resume", False) and options.get("run_dir") is None:
         raise ValueError("GEPA optimizer_config.resume=true requires run_dir")
+
+    return {
+        "options": options,
+        "reflection_strategy": reflection_strategy,
+        "duplication_factor": duplication_factor,
+        "batch_reflection": batch_reflection,
+        "require_concurrent_transport": require_concurrent_transport,
+        "aggregation_prompt_template": aggregation_prompt_template,
+        "map_prompt_template": map_prompt_template,
+        "cache_completed_calls": cache_completed_calls,
+        "restore_rng_on_failure": restore_rng_on_failure,
+        "evaluation_parallel": evaluation_parallel,
+        "evaluation_max_workers": evaluation_max_workers,
+        "reflection_minibatch_size": reflection_minibatch_size,
+        "raw_batch_controller": raw_batch_controller,
+        "controller_config": controller_config,
+    }
+
+
+def optimize_text(
+    *,
+    seed_text: str,
+    trainset: list[PromptExample],
+    valset: list[PromptExample],
+    task_llm: TaskSampler | MessageLLM,
+    reflection_llm: MessageLLM,
+    score_fn: PromptScorer,
+    budget: ComputeBudget | None = None,
+    steps: int = 4,
+    batch_size: int = 3,
+    optimizer_config: dict[str, Any] | None = None,
+    run_identity: Mapping[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Optimize one system prompt with official GEPA under AlphaHebe caps."""
+    if isinstance(steps, bool) or not isinstance(steps, int):
+        raise TypeError("steps must be an integer")
+    if steps < 0:
+        raise ValueError("steps must be non-negative")
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int):
+        raise TypeError("batch_size must be an integer")
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+    if steps and not trainset:
+        raise ValueError("trainset must not be empty when steps are requested")
+
+    prepared = validate_options(
+        optimizer_config,
+        batch_size=batch_size,
+        task_llm=task_llm,
+        score_fn=score_fn,
+        reflection_llm=reflection_llm,
+    )
+    options = prepared["options"]
+    reflection_strategy = prepared["reflection_strategy"]
+    duplication_factor = prepared["duplication_factor"]
+    batch_reflection = prepared["batch_reflection"]
+    require_concurrent_transport = prepared["require_concurrent_transport"]
+    aggregation_prompt_template = prepared["aggregation_prompt_template"]
+    map_prompt_template = prepared["map_prompt_template"]
+    cache_completed_calls = prepared["cache_completed_calls"]
+    restore_rng_on_failure = prepared["restore_rng_on_failure"]
+    evaluation_parallel = prepared["evaluation_parallel"]
+    evaluation_max_workers = prepared["evaluation_max_workers"]
+    reflection_minibatch_size = prepared["reflection_minibatch_size"]
+    raw_batch_controller = prepared["raw_batch_controller"]
+    controller_config = prepared["controller_config"]
 
     try:
         from gepa.optimize_anything import (
@@ -589,7 +634,11 @@ def optimize_text(
         cache_evaluation=options.get("cache_evaluation", False),
     )
     reflection_strategy_impl = None
-    if reflection_strategy == "combee":
+    if reflection_strategy == "json_prompt":
+        from alphahebe.text_opt_methods.gepa.reflection.json_prompt import JSONPromptReflectionLM
+
+        reflection_strategy_impl = JSONPromptReflectionLM(reflection_model)
+    elif reflection_strategy == "combee":
         from alphahebe.text_opt_methods.gepa.reflection.combee import (
             AlphaHebeComBEEReflectionLM,
         )
@@ -634,7 +683,7 @@ def optimize_text(
             config=config,
         )
         best_text = _candidate_text(result.best_candidate)
-    except _GEPAReflectionAbort as exc:
+    except (_GEPAReflectionAbort, JSONPromptReflectionAbort) as exc:
         raise exc.error from exc
     except (_GEPABudgetAbort, ComputeBudgetExceeded) as exc:
         error = exc.error if isinstance(exc, _GEPABudgetAbort) else exc
@@ -660,6 +709,14 @@ def optimize_text(
         "backend": "gepa",
         "backend_version": installed_gepa_version,
         "reflection_strategy": reflection_strategy,
+        "json_prompt": (
+            {
+                **reflection_strategy_impl.identity,
+                "observations": reflection_strategy_impl.diagnostics,
+            }
+            if reflection_strategy == "json_prompt"
+            else None
+        ),
         "combee": (
             {
                 "duplication_factor": duplication_factor,

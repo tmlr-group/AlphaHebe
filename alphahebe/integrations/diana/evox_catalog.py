@@ -1,0 +1,54 @@
+"""Resolve declared evaluator assets relative to a portable EvoX catalog."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+_TASK_PATHS = {
+    "source_repository",
+    "seed_file",
+    "evaluator_file",
+    "evaluator_tree",
+    "official_config",
+    "arc_support_evaluator_file",
+}
+_BINDING_PATHS = {"evaluator_file", "evaluator_tree", "arc_support_evaluator_file"}
+
+
+def resolve_native_path(value, base):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Native recipe paths must be nonempty strings")
+    path = Path(value).expanduser()
+    return str((path if path.is_absolute() else base / path).resolve())
+
+
+def resolve_catalog_task(task, base):
+    """Only execution-owned paths are resolved; descriptive metadata is not a knob."""
+    task = copy.deepcopy(task)
+    for key in _TASK_PATHS:
+        if key in task:
+            task[key] = resolve_native_path(task[key], base)
+    task["helper_files"] = {
+        key: resolve_native_path(value, base) for key, value in task.get("helper_files", {}).items()
+    }
+
+    def binding(value):
+        for key in _BINDING_PATHS:
+            if key in value:
+                value[key] = resolve_native_path(value[key], base)
+        if "data_files" in value:
+            value["data_files"] = {
+                resolve_native_path(key, base): sha for key, sha in value["data_files"].items()
+            }
+        for key in ("DATA_ROOT", "ARC_TASK_FILE"):
+            if key in value.get("evaluator_env", {}):
+                setting = value["evaluator_env"][key]
+                if key == "ARC_TASK_FILE" and setting in {"training", "evaluation"}:
+                    continue
+                value["evaluator_env"][key] = resolve_native_path(setting, base)
+
+    binding(task)
+    for value in task.get("mode_bindings", {}).values():
+        binding(value)
+    return task

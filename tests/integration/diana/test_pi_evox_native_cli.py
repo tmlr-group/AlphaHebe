@@ -38,6 +38,24 @@ def test_seed_is_only_mutable_harness_material(example):
     assert len(material["config"]["harness"]["stages"]) == 1
 
 
+def test_example_resolves_portable_catalog_before_runtime_setup(example, tmp_path, monkeypatch):
+    catalog = tmp_path / "portable" / "catalog.json"
+    catalog.parent.mkdir()
+    catalog.write_text(json.dumps({"tasks": [{"id": "circle", "seed_file": "../seed.py"}]}))
+
+    class ReachedRuntime(Exception):
+        pass
+
+    def inspect_binding(task, base):
+        assert base == catalog.parent.resolve()
+        assert task["seed_file"] == "../seed.py"
+        raise ReachedRuntime
+
+    monkeypatch.setattr(example, "resolve_catalog_task", inspect_binding, raising=False)
+    with pytest.raises(ReachedRuntime):
+        example.run(SimpleNamespace(catalog=catalog, task="circle"))
+
+
 def test_public_execution_contract_excludes_runtime_paths(example):
     # asdict accepts only dataclasses, as the real runner configuration requires.
     from alphadiana.harness.native_program import NativeProgramConfig

@@ -6,6 +6,7 @@ import inspect
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -40,7 +41,10 @@ assert not any(
     name.startswith(('alphahebe.backends.', 'alphahebe.integrations.apollo.'))
     for name in sys.modules
 )
-for name in ('run_off_policy', 'run_hf_training', 'run_native_training', 'run_pretraining'):
+for name in (
+    'run_off_policy', 'run_hf_training', 'run_apple_metal_sft',
+    'run_native_training', 'run_pretraining',
+):
     assert callable(getattr(api, name))
 """,
             root,
@@ -57,6 +61,7 @@ for name in ('run_off_policy', 'run_hf_training', 'run_native_training', 'run_pr
     [
         ("run_off_policy", "alphahebe.backends.verl.off_policy", "main_entry"),
         ("run_hf_training", "alphahebe.backends.verl.hf_training", "run_hf_training"),
+        ("run_apple_metal_sft", "alphahebe.backends.huggingface.sft", "run_request"),
         ("run_native_training", "alphahebe.integrations.apollo.training", "run_native_training"),
         ("run_pretraining", "alphahebe.backends.megatron.main_pretrain", "main_entry"),
         ("NumericJobs", "alphahebe.workflows.jobs", "NumericJobs"),
@@ -81,6 +86,41 @@ def test_unavailable_service_operations_are_not_silently_substituted():
         _ = api.unknown_method
     with pytest.raises(ValueError, match="Unknown training profile"):
         api.training_config_resource("cpu_sft_fallback")
+
+
+@pytest.mark.parametrize(
+    ("lora", "message"),
+    [([65, 8], "LoRA rank"), (None, "no larger than 16777216 bytes")],
+)
+def test_apple_metal_sft_rejects_unbounded_inputs(tmp_path, monkeypatch, lora, message):
+    from alphahebe.backends.huggingface import sft
+
+    batch = tmp_path / "batch.json"
+    with batch.open("wb") as stream:
+        stream.truncate(16 * 1024 * 1024 + 1)
+    baseline = tmp_path / "baseline"
+    baseline.mkdir()
+    monkeypatch.setattr(sft.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sft.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(
+        sft.ModelCheckpoint, "from_dict", lambda _: SimpleNamespace(verify=lambda: baseline)
+    )
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match=message):
+        api.run_apple_metal_sft(
+            {
+                "checkpoint": {},
+                "batch_path": str(batch.resolve()),
+                "batch_sha256": "0" * 64,
+                "output_dir": str(output),
+                "total_steps": 1,
+                "learning_rate": 0.01,
+                "max_sequence_length": 8,
+                "seed": 0,
+                "lora": lora,
+            }
+        )
+    assert not output.exists()
 
 
 def test_read_reconcile_cancel_reopen_preserves_one_original_job_without_dispatch(

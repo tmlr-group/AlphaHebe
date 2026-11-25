@@ -194,7 +194,7 @@ def _pi_model(value, label, base):
             _text(value[name], f"{label}.{name}")
     if value.get("base_url") is not None:
         _endpoint(value["base_url"], f"{label}.base_url")
-    for name in ("sdk_path", "codex_auth_file"):
+    for name in ("sdk_path", "sdk_lock_path", "codex_auth_file"):
         if value.get(name) is not None:
             value[name] = Path(_path(value[name], f"{label}.{name}", base))
     if "node" in value and "/" in value["node"]:
@@ -364,7 +364,7 @@ class PipelineConfig:
         value = self.models["optimizer"]
         if value.get("runtime") == "bounded-chat":
             return ChatOptimizerConfig(**value)
-        for key in ("sdk_path", "codex_auth_file"):
+        for key in ("sdk_path", "sdk_lock_path", "codex_auth_file"):
             if value[key] is not None:
                 value[key] = Path(value[key])
         return PiOptimizerConfig(**value)
@@ -389,6 +389,7 @@ def parse_pipeline_config(value, *, base_dir=None):
             "search",
             "acceptance",
             "strategies",
+            "skill_bindings",
         },
         {"schema", "run", "models", "task", "candidate"},
     )
@@ -587,6 +588,23 @@ def parse_pipeline_config(value, *, base_dir=None):
     if candidate["kind"] != "model":
         for key in ("extra_size", "module_selector", "use_merge"):
             search["batches"].pop(key)
+    if "skill_bindings" in data:
+        from alphahebe.search.revisions import RevisionSearchConfig
+        from alphahebe.skills.bindings import compile_bindings
+
+        if candidate["kind"] == "model" or search["controller_session_rollover"]:
+            raise PipelineConfigError(
+                "Phase skills require workflow search without static session rollover"
+            )
+        try:
+            compile_bindings(
+                data["skill_bindings"],
+                features=features,
+                revisions=RevisionSearchConfig(**search["revision"]),
+                artifact_kind=candidate["kind"],
+            )
+        except (TypeError, ValueError) as exc:
+            raise PipelineConfigError(str(exc)) from exc
     acceptance = _block(data.setdefault("acceptance", {}), "acceptance", {"promotion", "options"})
     acceptance.setdefault("promotion", "disabled")
     acceptance.setdefault("options", {})

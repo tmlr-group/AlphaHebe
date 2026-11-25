@@ -27,6 +27,12 @@ class Decision:
         self.choose = choose
         self.calls = 0
 
+    def run_durable(self, prompt, *, deadline, tools, **kwargs):
+        import time
+
+        assert deadline > time.monotonic()
+        return self.run(prompt, tools=tools, **kwargs)
+
     def run(self, prompt, *, tools, **kwargs):
         self.calls += 1
         tools = {tool.name: tool.handler for tool in tools}
