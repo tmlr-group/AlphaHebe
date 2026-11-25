@@ -12,6 +12,7 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.skills import load_skill
 from alphahebe.text_opt_methods.aflow.upstream import AbortAFlowDispatch, AFlowAdapterError
 
@@ -240,14 +241,21 @@ async def run_round(optimizer, upstream, *, proposal_attempt_limit):
         raise AbortAFlowDispatch from exc
 
 
-async def run_single_proposal_round(optimizer, upstream, *, accept, retry_rejected=False):
+async def run_single_proposal_round(
+    optimizer,
+    upstream,
+    *,
+    accept,
+    retry_rejected=False,
+    max_proposal_retries=None,
+):
     """Keep one official parent and treat rejected edits as attempts within its round."""
     steps = AFlowSteps(optimizer, upstream)
     try:
         await steps.bootstrap()
         parent = steps.select_parent()
         original = experience = steps.assemble_experience(parent)
-        for attempt in count(2):
+        for attempt in count(1):
             try:
                 return await _measure_single_proposal(steps, experience, accept)
             except RejectedWorkflow as exc:
@@ -257,7 +265,11 @@ async def run_single_proposal_round(optimizer, upstream, *, accept, retry_reject
                         {"round": optimizer.round + 1, "error": str(exc)},
                     )
                     return None
-                experience = steps.retry_proposal(original, attempt=attempt, reason=str(exc))
+                if max_proposal_retries is not None and attempt > max_proposal_retries:
+                    raise OutputRetryExhausted(
+                        "proposer", attempt, logical_round=optimizer.round
+                    ) from exc
+                experience = steps.retry_proposal(original, attempt=attempt + 1, reason=str(exc))
     except Exception as exc:
         raise AbortAFlowDispatch from exc
 

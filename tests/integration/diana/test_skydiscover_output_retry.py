@@ -6,6 +6,7 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.benchmarks import skydiscover_matched as matched
 from alphahebe.integrations.diana.benchmarks import skydiscover_methods as methods
 from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _rounds
+from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRejected
 
@@ -55,8 +56,9 @@ class Reflection:
         return MessageLLMResult(next(self.outputs), "", {"physical_attempts": 1})
 
 
-@pytest.mark.parametrize("retry", [False, True])
-def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_path, retry):
+@pytest.mark.parametrize("retry_limit", [None, 2, 1])
+def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_path, retry_limit):
+    retry = retry_limit is not None
     pytest.importorskip("gepa")
     monkeypatch.setattr(matched, "SkyDiscoverMeasurement", Measurement)
     reflection = Reflection(["", "seed", *[f"candidate {i}" for i in range(5)]])
@@ -67,6 +69,7 @@ def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_pa
         "seed": 0,
         "retry_solver_output": True,
         "retry_proposer_output": retry,
+        **({"max_output_retries": retry_limit} if retry else {}),
     }
     args = {
         "task_id": "circle_packing",
@@ -76,6 +79,13 @@ def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_pa
         "settings": settings,
         "api_key": "fixture",
     }
+    if retry_limit == 1:
+        for _ in range(2):
+            with pytest.raises(OutputRetryExhausted, match="Proposer.*2 attempts"):
+                matched.run_cell(**args)
+        assert len(reflection.messages) == 2
+        assert not (args["output"] / "summary.json").exists()
+        return
     summary = matched.run_cell(**args)
     assert summary["solves_used"] == (18 if retry else 12)
     assert summary["solver_attempts"] == summary["solves_used"] * 2
@@ -89,7 +99,10 @@ def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_pa
     assert len(reflection.messages) == (7 if retry else 5)
 
 
-def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(monkeypatch, tmp_path):
+@pytest.mark.parametrize("retry_limit", [2, 1])
+def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(
+    monkeypatch, tmp_path, retry_limit
+):
     from alphahebe.integrations.pi import proposer as pi
 
     requests = []
@@ -98,7 +111,8 @@ def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(monkeypatch, t
     class Proposer:
         identity = {"fixture": True}
 
-        def __init__(self, *, workspace):
+        def __init__(self, *, workspace, api_reference):
+            assert api_reference == "pi"
             self.workspace = workspace
 
         def propose(self, request):
@@ -115,10 +129,23 @@ def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(monkeypatch, t
 
     def run():
         measurements = matched.Measurements(tmp_path, measurement, "meta_harness", identity)
-        details = matched._meta(baseline, measurements, {}, tmp_path, retry_proposer_output=True)
+        details = matched._meta(
+            baseline,
+            measurements,
+            {},
+            tmp_path,
+            retry_proposer_output=True,
+            max_output_retries=retry_limit,
+        )
         assert len(measurements.finished()) == 6
         return details
 
+    if retry_limit == 1:
+        for _ in range(2):
+            with pytest.raises(OutputRetryExhausted, match="Proposer.*round 1.*2 attempts"):
+                run()
+        assert len(requests) == 2
+        return
     details = run()
     assert details["best"] == "baseline"
     assert [
@@ -136,11 +163,16 @@ def test_meta_reuses_logical_round_after_empty_edit_and_duplicate(monkeypatch, t
 
 
 @pytest.mark.parametrize("method", ["skillopt", "textgrad"])
-@pytest.mark.parametrize("retry", [False, True])
+@pytest.mark.parametrize("retry_limit", [None, 2, 1])
 def test_prompt_edit_retries_are_checkpointed_without_extra_measurements(
-    monkeypatch, tmp_path, method, retry
+    monkeypatch, tmp_path, method, retry_limit
 ):
-    settings = {"seed": 0, "retry_proposer_output": retry}
+    retry = retry_limit is not None
+    settings = {
+        "seed": 0,
+        "retry_proposer_output": retry,
+        **({"max_output_retries": retry_limit} if retry else {}),
+    }
     model = Reflection(["seed", "bad\0proposal", *[f"candidate {i}" for i in range(5)]])
 
     def update(_current, _block, llm, *_):
@@ -156,6 +188,13 @@ def test_prompt_edit_retries_are_checkpointed_without_extra_measurements(
         assert len(measurements.finished()) == (6 if retry else 5)
         return details
 
+    if retry_limit == 1:
+        for _ in range(2):
+            with pytest.raises(OutputRetryExhausted, match="Proposer.*round 1.*2 attempts"):
+                run()
+        assert len(model.messages) == 2
+        assert not (tmp_path / "outer-02").exists()
+        return
     result = run()
     assert len(model.messages) == (7 if retry else 5)
     assert all(row["parent"] == digest("seed") for row in result["steps"])
@@ -179,6 +218,12 @@ def test_fixed_pi_forwards_only_solver_retry(monkeypatch, tmp_path):
     settings = {"solver": {}, "retry_solver_output": True, "retry_proposer_output": False}
     assert matched.run_cell(**args, settings=settings)["retry_solver_output"] is True
     assert "retry_proposer_output" not in matched.run_cell(**args, settings=settings)
+    assert matched.run_cell(**args, settings=settings)["max_output_retries"] == 10
+    configured = matched.run_cell(**args, settings=settings | {"max_output_retries": 3})
+    assert configured["max_output_retries"] == 3
+    for invalid in (True, -1, 1.5, "3"):
+        with pytest.raises(ValueError, match="max_output_retries must be a nonnegative integer"):
+            matched.run_cell(**args, settings=settings | {"max_output_retries": invalid})
     assert matched.run_cell(**args, settings={"solver": {}})["retry_solver_output"] is False
     with pytest.raises(ValueError, match="retry_proposer_output must be a boolean"):
         matched.run_cell(**args, settings=settings | {"retry_proposer_output": 1})
@@ -204,3 +249,51 @@ def test_textgrad_retries_native_malformed_update(tmp_path, monkeypatch):
     assert len(measurements.finished()) == 2
     first = tmp_path / "outer-01" / "attempt-0001" / "outcome.json"
     assert matched.read_json(first)["status"] == "malformed_edit"
+
+
+def test_supervisor_leaves_output_retry_exhaustion_terminal(monkeypatch, tmp_path):
+    from examples.text_opt_methods.harness_optimization import sky_discover_matched as cli
+
+    task, method = "circle_packing", "gepa"
+    monkeypatch.setattr(cli, "METRICS", {task: None})
+    monkeypatch.setattr(cli, "METHODS", (method,))
+    monkeypatch.setenv(cli.CREDENTIAL, "fixture")
+    config = tmp_path / "config.json"
+    config.write_text("{}")
+    folder = tmp_path / task / method
+
+    def exhausted(**_):
+        raise OutputRetryExhausted("proposer", 11, logical_round=2)
+
+    monkeypatch.setattr(cli, "run_cell", exhausted)
+    assert (
+        cli.main(
+            [
+                "run",
+                "--task",
+                task,
+                "--method",
+                method,
+                "--config",
+                str(config),
+                "--skydiscover",
+                str(tmp_path),
+                "--output",
+                str(folder),
+            ]
+        )
+        == 1
+    )
+
+    def unexpected_dispatch(*_args, **_kwargs):
+        pytest.fail("Supervisor redispatched a cell whose output retry budget is exhausted")
+
+    monkeypatch.setattr(cli.subprocess, "Popen", unexpected_dispatch)
+    assert cli.supervise(tmp_path, tmp_path, config) == 1
+    status = cli._state(tmp_path)
+    assert status["failed"] == 1
+    assert status["cells"][0]["output_retry_failure"] == {
+        "stage": "proposer",
+        "round": 2,
+        "attempts_used": 11,
+    }
