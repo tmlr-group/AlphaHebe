@@ -175,6 +175,7 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
             )
         if json.loads(lease.read_text()) != expected_lease:
             raise ValueError("Native cleanup lease differs from the dispatched execution")
+    ale_feedback = native.get("ale_feedback")
     config = ExperimentConfig(
         **native,
         agent_name=material["name"],
@@ -182,7 +183,7 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
         agent_config=material["config"],
         output_dir=request["output_dir"],
         run_id=request["execution_id"],
-        redo_all=native.get("ale_feedback") is None,
+        redo_all=ale_feedback is None,
     )
     runner = Runner(config)
     try:
@@ -278,10 +279,10 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
         summary = runner.run()
         records = runner.result_store.load()
         summary = asdict(summary)
-        if config.ale_feedback is not None:
+        if ale_feedback is not None:
             from alphahebe.integrations.diana.benchmarks.ale_rounds import revision_record
 
-            records = [revision_record(row, config.ale_feedback["rounds"]) for row in records]
+            records = [revision_record(row, ale_feedback["rounds"]) for row in records]
             if len(records) != 1:
                 raise ValueError("ALE revision search requires one problem and one sample")
             # Complete raw Diana records stay under the protected traces directory.
