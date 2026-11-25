@@ -224,3 +224,39 @@ async def run_round(optimizer, upstream, *, proposal_attempt_limit):
         # Upstream retries ordinary exceptions. A step with possibly committed
         # effects must instead stop; replay requires explicit reconciliation.
         raise AbortAFlowDispatch from exc
+
+
+async def run_single_proposal_round(optimizer, upstream, *, accept):
+    """Use the official parent and experience steps with one generation per round."""
+    steps = AFlowSteps(optimizer, upstream)
+    try:
+        await steps.bootstrap()
+        parent = steps.select_parent()
+        experience = steps.assemble_experience(parent)
+        proposal = await steps.propose(experience)
+        if proposal is None:
+            raise RejectedWorkflow(steps.events[-1]["reason"])
+        graph = proposal.response["graph"]
+        parent_artifact = optimizer.graph_utils.load_graph(parent.sample["round"], steps.graph_path)
+        try:
+            candidate, _ = accept(parent_artifact, graph)
+        except (TypeError, ValueError, PermissionError) as exc:
+            raise RejectedWorkflow(str(exc)) from exc
+        if candidate is None:
+            raise RejectedWorkflow("duplicate workflow")
+        measurement = await steps.execute(proposal)
+        if measurement is None:
+            raise RejectedWorkflow(steps.events[-1]["reason"])
+        return steps.update_experience(measurement)
+    except RejectedWorkflow as exc:
+        write_json(
+            Path(optimizer.root_path) / "workflows" / f"round_{optimizer.round + 1}" / "error.json",
+            {"round": optimizer.round + 1, "error": str(exc)},
+        )
+        return None
+    except Exception as exc:
+        raise AbortAFlowDispatch from exc
+
+
+class RejectedWorkflow(ValueError):
+    """One consumed proposal without a new workflow measurement."""

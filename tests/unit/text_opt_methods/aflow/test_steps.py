@@ -156,6 +156,52 @@ def test_step_rejections_use_rounds_without_scoring(upstream_root, tmp_path, mea
     assert result.candidate_config == _Artifact("better" if measured_child else "seed")
 
 
+def test_single_proposal_consumes_rejected_rounds(upstream_root, tmp_path):
+    class Model:
+        calls = 0
+
+        def propose(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                return "malformed response"
+            text = "blocked" if self.calls == 2 else "better"
+            return (
+                f"<modification>Try {text}.</modification>"
+                f'<graph>{{"text":"{text}"}}</graph><prompt></prompt>'
+            )
+
+    class Adapter(_ArtifactAdapter):
+        def parse_artifact(self, parent, serialized):
+            if json.loads(serialized)["text"] == "blocked":
+                raise CandidateValidationError("Disallowed artifact change")
+            return super().parse_artifact(parent, serialized)
+
+    evaluations = []
+
+    def evaluate(candidate, label):
+        evaluations.append(candidate.text)
+        return AFlowTrialResult(label, label, float(candidate.text == "better"))
+
+    model = Model()
+    result = run_aflow_search(
+        _Artifact("seed"),
+        evaluate,
+        artifact_adapter=Adapter(),
+        aflow_root=upstream_root,
+        optimizer_llm=model,
+        workspace=tmp_path,
+        rounds=3,
+        proposal_attempt_limit=1,
+        execution_mode="single_proposal",
+        accept_single_proposal=lambda parent, graph: (_Artifact(json.loads(graph)["text"]), None),
+    )
+    assert model.calls == 3
+    assert evaluations == ["seed", "better"]
+    assert "omitted a modification or a complete artifact" in result.records[1].error
+    assert "Disallowed artifact change" in result.records[2].error
+    assert result.best_candidate == _Artifact("better")
+
+
 def test_stage_receipts_bind_parent_evidence_and_reject_reuse(tmp_path):
     from types import SimpleNamespace
 
