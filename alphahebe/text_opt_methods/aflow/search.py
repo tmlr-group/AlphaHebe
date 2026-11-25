@@ -54,11 +54,14 @@ def run_aflow_search(
     execution_mode: str = "reference",
     accept_single_proposal=None,
     single_proposal_seed=0,
+    retry_rejected_proposals: bool = False,
 ) -> AFlowSearchResult[CandidateT]:
     """Call upstream ``Optimizer.optimize('Graph')`` through one artifact adapter."""
 
     if execution_mode not in ("reference", "steps", "single_proposal"):
         raise ValueError("Unsupported AFlow execution mode")
+    if retry_rejected_proposals and execution_mode != "single_proposal":
+        raise ValueError("AFlow proposal retries require single_proposal execution mode")
     if not callable(evaluator):
         raise TypeError("evaluator must be callable")
     artifact_adapter.validate_artifact(config)
@@ -147,7 +150,10 @@ def run_aflow_search(
 
             np.random.seed((single_proposal_seed + optimizer.round) % 2**32)
             return await run_single_proposal_round(
-                optimizer, upstream, accept=accept_single_proposal
+                optimizer,
+                upstream,
+                accept=accept_single_proposal,
+                retry_rejected=retry_rejected_proposals,
             )
 
         optimizer._optimize_graph = single_round

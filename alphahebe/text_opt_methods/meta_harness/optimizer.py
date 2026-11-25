@@ -9,6 +9,7 @@ The controller retains evaluation, mutation and promotion authority.
 from __future__ import annotations
 
 from dataclasses import asdict
+from itertools import count
 
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
@@ -36,6 +37,7 @@ class MetaHarnessOptimizer:
         candidate_check=None,
         allow_unscored_baseline: bool = False,
         reconcile_proposal=None,
+        retry_rejected_proposals: bool = False,
     ):
         if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
             raise ValueError("iterations must be a positive integer")
@@ -47,6 +49,7 @@ class MetaHarnessOptimizer:
         self.candidate_check = candidate_check
         self.allow_unscored_baseline = allow_unscored_baseline
         self.reconcile_proposal = reconcile_proposal
+        self.retry_rejected_proposals = retry_rejected_proposals
 
     def optimize(self, incumbent, *, budget, run_trial):
         if budget.max_trials - run_trial.trials_used < self.iterations + 1:
@@ -67,51 +70,21 @@ class MetaHarnessOptimizer:
             if not self.allow_unscored_baseline:
                 raise
             archive.seed_unscored(incumbent, str(exc))
+        dispatches = count(1)
         for iteration in range(1, self.iterations + 1):
-            request = archive.request(iteration, self.objective)
-
-            # Persist a rejected attempt so resume does not repeat paid work.
-            def propose(request=request):
-                try:
-                    return asdict(self.proposer.propose(request))
-                except ProposalRejected as exc:
-                    return {"proposal_failure": {"kind": exc.kind, "interaction": exc.interaction}}
-
-            raw = (
-                self.journal.call(
-                    {"kind": "proposal", "input": asdict(request)},
-                    propose,
-                    reconcile=self.reconcile_proposal,
-                )
-                if self.journal
-                else propose()
-            )
             name = f"iteration-{iteration:06d}"
-            if set(raw) == {"proposal_failure"}:
-                observations.append(
-                    {
-                        "candidate": name,
-                        "parent": None,
-                        "status": "proposal_failed",
-                        "feedback": raw["proposal_failure"],
-                    }
+            for attempt in count(1):
+                proposal, candidate, rejection = self._propose_candidate(
+                    archive, next(dispatches), name
                 )
-                continue
-            proposal = CodeProposal(**raw)
-            try:
-                candidate = archive.rebuild(proposal)
-                if self.candidate_check is not None:
-                    self._check_candidate_effect(archive.candidates[proposal.parent], candidate)
-            except CandidateValidationError as exc:
-                observations.append(
-                    {
-                        "candidate": name,
-                        "parent": proposal.parent,
-                        "status": "rejected",
-                        "rationale": proposal.rationale,
-                        "rejection_reason": str(exc),
-                    }
-                )
+                if rejection is None:
+                    break
+                if self.retry_rejected_proposals:
+                    rejection["attempt"] = attempt
+                observations.append(rejection)
+                if not self.retry_rejected_proposals:
+                    break
+            if rejection is not None:
                 continue
             # An unscored submission outcome is feedback, not an eligible parent.
             # Infrastructure and evidence failures still propagate.
@@ -150,6 +123,54 @@ class MetaHarnessOptimizer:
                 "proposer": self.proposer.identity,
             },
         )
+
+    def _propose_candidate(self, archive, dispatch, name):
+        request = archive.request(dispatch, self.objective)
+
+        def propose():
+            try:
+                return asdict(self.proposer.propose(request))
+            except ProposalRejected as exc:
+                return {"proposal_failure": {"kind": exc.kind, "interaction": exc.interaction}}
+
+        raw = (
+            self.journal.call(
+                {"kind": "proposal", "input": asdict(request)},
+                propose,
+                reconcile=self.reconcile_proposal,
+            )
+            if self.journal
+            else propose()
+        )
+        if set(raw) == {"proposal_failure"}:
+            return (
+                None,
+                None,
+                {
+                    "candidate": name,
+                    "parent": None,
+                    "status": "proposal_failed",
+                    "feedback": raw["proposal_failure"],
+                },
+            )
+        proposal = CodeProposal(**raw)
+        try:
+            candidate = archive.rebuild(proposal)
+            if self.candidate_check is not None:
+                self._check_candidate_effect(archive.candidates[proposal.parent], candidate)
+        except CandidateValidationError as exc:
+            return (
+                None,
+                None,
+                {
+                    "candidate": name,
+                    "parent": proposal.parent,
+                    "status": "rejected",
+                    "rationale": proposal.rationale,
+                    "rejection_reason": str(exc),
+                },
+            )
+        return proposal, candidate, None
 
     def _check_candidate_effect(self, parent, candidate):
         def check():

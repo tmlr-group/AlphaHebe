@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import asdict
+from itertools import count
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -16,61 +17,138 @@ from alphahebe.integrations.diana.benchmarks.skydiscover_matched import (
     journal,
     read_json,
 )
+from alphahebe.integrations.source_search import validate_prompt_text
+
+
+class MissingReflection(ValueError):
+    """A paid reflection returned no usable text."""
 
 
 class OuterReflection:
     """Count and save paid reflection calls separately from the solver."""
 
-    def __init__(self, model, calls, limit):
+    def __init__(self, model, calls, limit, *, retry, attempt):
         self.model, self.calls, self.limit = model, calls, limit
+        self.retry, self.attempt = retry, attempt
 
     def propose(self, messages):
         if self.calls.cursor >= self.limit:
             raise RuntimeError("Method exhausted its outer model calls for this round")
+        if self.attempt > 1:
+            messages = [
+                *messages,
+                {
+                    "role": "user",
+                    "content": (
+                        f"Harness proposal attempt {self.attempt}. The previous attempt did not "
+                        "produce a new valid harness. Try a different edit and keep the "
+                        "required response format."
+                    ),
+                },
+            ]
         result = self.calls.call(
             {"messages": messages},
             lambda: asdict(self.model.propose_observed_with_timeout(messages, timeout_s=None)),
         )
+        if self.retry and not result["text"].strip():
+            raise MissingReflection("Outer reflection produced no usable text")
         return result["text"]
 
 
+def _prompt_attempt(
+    method, current, block, reflection, seed, directory, identity, *, retry, attempt
+):
+    proposal_path = directory / "proposal.json"
+    calls = journal(directory / "calls.json", identity)
+    if proposal_path.is_file():
+        proposal = read_json(proposal_path)
+    elif any(call["status"] != "complete" for call in calls.state["calls"]):
+        proposal = {"status": "interrupted_outer_call", "candidate": None}
+        write_json(proposal_path, proposal)
+    else:
+        model = OuterReflection(
+            reflection, calls, 7 if method == "textgrad" else 4, retry=retry, attempt=attempt
+        )
+        try:
+            candidate = (
+                _textgrad(current, block, model)
+                if method == "textgrad"
+                else _skillopt(current, block, model, seed, directory)
+            )
+        except MissingReflection:
+            proposal = {"status": "no_reflection_output", "candidate": None}
+        except IndexError as exc:
+            # TextGrad raises this specific error when its final edit tags are missing.
+            if not (
+                retry
+                and method == "textgrad"
+                and str(exc).startswith(
+                    "TextualGradientDescent optimizer response could not be indexed."
+                )
+            ):
+                raise
+            proposal = {"status": "malformed_edit", "candidate": None}
+        else:
+            proposal = {"status": "generated", "candidate": candidate}
+        calls.finish()
+        write_json(proposal_path, proposal)
+    return proposal, len(calls.state["calls"])
+
+
+def _prompt_rejection(candidate, current, measurements, *, retry):
+    if retry and candidate is not None:
+        try:
+            effective = validate_prompt_text(candidate)
+        except (ValueError, UnicodeError):
+            return "invalid_text"
+        if effective == current.strip():
+            return "empty_or_duplicate"
+    if candidate is None or not candidate.strip() or measurements.seen(candidate):
+        return "empty_or_duplicate"
+    return None
+
+
 def _cached_updates(method, start, measurements, reflection, settings, root):
+    retry = settings.get("retry_proposer_output", False)
     current = start
     block = measurements.read(current)
     records = []
     for step in range(1, OUTER_STEPS + 1):
         directory = root / f"outer-{step:02d}"
-        proposal_path = directory / "proposal.json"
-        calls = journal(
-            directory / "calls.json",
-            measurements.identity
-            | {
-                "step": step,
-                "parent": block["key"],
-            },
-        )
-        if proposal_path.is_file():
-            proposal = read_json(proposal_path)
-        elif any(call["status"] != "complete" for call in calls.state["calls"]):
-            proposal = {"status": "interrupted_outer_call", "candidate": None}
-            write_json(proposal_path, proposal)
-        else:
-            model = OuterReflection(reflection, calls, 7 if method == "textgrad" else 4)
-            if method == "textgrad":
-                candidate = _textgrad(current, block, model)
-            else:
-                candidate = _skillopt(current, block, model, settings["seed"], directory)
-            calls.finish()
-            proposal = {"status": "generated", "candidate": candidate}
-            write_json(proposal_path, proposal)
-        candidate = proposal["candidate"]
+        identity = measurements.identity | {"step": step, "parent": block["key"]}
+        total_calls = 0
+        for number in count(1):
+            attempt = directory / f"attempt-{number:04d}" if retry else directory
+            proposal, calls = _prompt_attempt(
+                method,
+                current,
+                block,
+                reflection,
+                settings["seed"],
+                attempt,
+                identity,
+                retry=retry,
+                attempt=number,
+            )
+            total_calls += calls
+            candidate = proposal["candidate"]
+            rejection = _prompt_rejection(candidate, current, measurements, retry=retry)
+            status = (
+                rejection if rejection and proposal["status"] == "generated" else proposal["status"]
+            )
+            if retry:
+                write_json(attempt / "outcome.json", {"status": status, "outer_calls": calls})
+            if rejection is None or not retry:
+                break
         record = {
             "step": step,
             "parent": block["key"],
-            "outer_calls": len(calls.state["calls"]),
-            "status": proposal["status"],
+            "outer_calls": total_calls,
+            "status": status,
         }
-        if candidate is not None and candidate.strip() and not measurements.seen(candidate):
+        if retry:
+            record["attempts_used"] = number
+        if rejection is None:
             measured = measurements.read(candidate)
             value = _fitness(measured)
             previous = _fitness(block)
@@ -80,8 +158,6 @@ def _cached_updates(method, start, measurements, reflection, settings, root):
             record.update(candidate=measured["key"], accepted=accepted)
             if accepted:
                 current, block = candidate, measured
-        elif record["status"] == "generated":
-            record["status"] = "empty_or_duplicate"
         write_json(directory / "outcome.json", record)
         records.append(record)
     return {"steps": records, "selected": block["key"]}
@@ -289,6 +365,7 @@ def _aflow(start, measurements, reflection, settings, root):
         execution_mode="single_proposal",
         accept_single_proposal=admit,
         single_proposal_seed=settings["seed"],
+        retry_rejected_proposals=settings.get("retry_proposer_output", False),
     )
     calls.finish()
     return {"records": [asdict(record) for record in run.records], "output": workspace}

@@ -293,6 +293,7 @@ class ComBEEBatchController:
         task_remaining = self._meter.remaining_calls("task")
         verify_remaining = self._meter.remaining_calls("verify")
         reflection_remaining = self._meter.remaining_calls("reflection")
+        assert task_remaining is not None and verify_remaining is not None
         remaining_wall = self._meter.remaining_wall_time_s()
         sizes = (
             tuple(range(1, min(self.config.fixed_size, available) + 1))
@@ -307,7 +308,7 @@ class ComBEEBatchController:
             if 2 * size > task_remaining or 2 * size > verify_remaining:
                 continue
             reflection_calls = 1 if size < 4 else int(math.sqrt(size)) + 1
-            if reflection_calls > reflection_remaining:
+            if reflection_remaining is not None and reflection_calls > reflection_remaining:
                 continue
             delays = [obs.delay_s for obs in self._observations if obs.batch_size == size]
             if remaining_wall is not None and delays and statistics.median(delays) > remaining_wall:

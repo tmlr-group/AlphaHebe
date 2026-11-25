@@ -6,7 +6,8 @@ flat list. A failed external operation is not implicitly retried.
 """
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from itertools import count
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
@@ -136,6 +137,19 @@ class AFlowSteps:
         self.events.append({"phase": "rejected", "reason": reason})
         self.phase, self.pending = "select", None
 
+    def retry_proposal(self, original, *, attempt, reason):
+        if self.phase != "select":
+            self._reject(reason)
+        experience = replace(
+            original,
+            prompt=(
+                f"{original.prompt}\n\nProposal attempt {attempt}. "
+                f"The previous edit was rejected: {reason[:384]}. "
+                "Return a different complete edit in the required format."
+            ),
+        )
+        return self._bind(experience, "experience")
+
     async def propose(self, experience):
         self._require(experience, "experience")
         owner, module = self.owner, self.upstream.optimizer_module
@@ -226,37 +240,45 @@ async def run_round(optimizer, upstream, *, proposal_attempt_limit):
         raise AbortAFlowDispatch from exc
 
 
-async def run_single_proposal_round(optimizer, upstream, *, accept):
-    """Use the official parent and experience steps with one generation per round."""
+async def run_single_proposal_round(optimizer, upstream, *, accept, retry_rejected=False):
+    """Keep one official parent and treat rejected edits as attempts within its round."""
     steps = AFlowSteps(optimizer, upstream)
     try:
         await steps.bootstrap()
         parent = steps.select_parent()
-        experience = steps.assemble_experience(parent)
-        proposal = await steps.propose(experience)
-        if proposal is None:
-            raise RejectedWorkflow(steps.events[-1]["reason"])
-        graph = proposal.response["graph"]
-        parent_artifact = optimizer.graph_utils.load_graph(parent.sample["round"], steps.graph_path)
-        try:
-            candidate, _ = accept(parent_artifact, graph)
-        except (TypeError, ValueError, PermissionError) as exc:
-            raise RejectedWorkflow(str(exc)) from exc
-        if candidate is None:
-            raise RejectedWorkflow("duplicate workflow")
-        measurement = await steps.execute(proposal)
-        if measurement is None:
-            raise RejectedWorkflow(steps.events[-1]["reason"])
-        return steps.update_experience(measurement)
-    except RejectedWorkflow as exc:
-        write_json(
-            Path(optimizer.root_path) / "workflows" / f"round_{optimizer.round + 1}" / "error.json",
-            {"round": optimizer.round + 1, "error": str(exc)},
-        )
-        return None
+        original = experience = steps.assemble_experience(parent)
+        for attempt in count(2):
+            try:
+                return await _measure_single_proposal(steps, experience, accept)
+            except RejectedWorkflow as exc:
+                if not retry_rejected:
+                    write_json(
+                        Path(parent.directory) / "error.json",
+                        {"round": optimizer.round + 1, "error": str(exc)},
+                    )
+                    return None
+                experience = steps.retry_proposal(original, attempt=attempt, reason=str(exc))
     except Exception as exc:
         raise AbortAFlowDispatch from exc
 
 
+async def _measure_single_proposal(steps, experience, accept):
+    proposal = await steps.propose(experience)
+    if proposal is None:
+        raise RejectedWorkflow(steps.events[-1]["reason"])
+    parent = experience.parent
+    parent_artifact = steps.owner.graph_utils.load_graph(parent.sample["round"], steps.graph_path)
+    try:
+        candidate, _ = accept(parent_artifact, proposal.response["graph"])
+    except (TypeError, ValueError, PermissionError) as exc:
+        raise RejectedWorkflow(str(exc)) from exc
+    if candidate is None:
+        raise RejectedWorkflow("duplicate workflow")
+    measurement = await steps.execute(proposal)
+    if measurement is None:
+        raise RejectedWorkflow(steps.events[-1]["reason"])
+    return steps.update_experience(measurement)
+
+
 class RejectedWorkflow(ValueError):
-    """One consumed proposal without a new workflow measurement."""
+    """A proposal attempt that produced no new workflow measurement."""
