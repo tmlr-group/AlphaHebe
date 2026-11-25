@@ -83,3 +83,32 @@ def validate_prompt_text(text: str) -> str:
     if not isinstance(text, str) or "\0" in text or len(text.encode("utf-8")) > 65536:
         raise ValueError("Prompt candidate requires at most 65536 bytes of UTF-8 text without NUL")
     return text.strip()
+
+
+class PromptSourceMutation(SourceFileAdapter):
+    """A text-only prompt slot, backed by the standard source allowlist and CAS."""
+
+    def __init__(self, materializer):
+        super().__init__(materializer, validate_candidate=self.read_prompt)
+        selectors = materializer.policy.allowed_selectors
+        if len(selectors) != 1:
+            raise ValueError("Prompt mutation requires exactly one allowlisted text file")
+        self.slot = next(iter(selectors))
+        if not self.slot.path.endswith(".txt"):
+            raise ValueError("Prompt mutation requires a .txt file")
+
+    def describe_mutations(self):
+        return {"kind": "prompt", "selector": self.slot.path, "operation": "replace_file"}
+
+    def read_prompt(self, tree):
+        raw = tree.files[self.slot.path]
+        if set(tree.files) != {self.slot.path}:
+            raise ValueError("Prompt candidate must be one UTF-8 text file of at most 65536 bytes")
+        return validate_prompt_text(raw.decode("utf-8"))
+
+    def apply_mutations(self, parent, edits):
+        """Apply the same allowlisted text edit regardless of the target harness."""
+        return super().rebuild(parent, edits)
+
+    def rebuild(self, parent, files):
+        return self.apply_mutations(parent, files)

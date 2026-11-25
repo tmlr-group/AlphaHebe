@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe._internal.json_file import digest
+from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
@@ -235,3 +236,88 @@ def test_real_gepa_json_workflow_retries_skips_and_advances_without_failure_poll
     assert len(calls[-1]["result"]["backend_metadata"]["attempts"]) == 2
     replay = SearchJournal(journal.path, {"test": "json-workflow"}, resume=True)
     assert replay.replay_result()["best"] == replacement
+
+
+@pytest.mark.parametrize("strategy", ["default", "json_prompt"])
+def test_real_gepa_skips_rejected_and_duplicate_mutations_without_scoring(
+    tmp_path, monkeypatch, strategy
+):
+    pytest.importorskip("gepa.optimize_anything")
+    monkeypatch.chdir(tmp_path)
+    attempted = []
+
+    class Reflection:
+        replies = iter(["forbidden source", "weak edit", "weak edit", "better edit"])
+
+        def propose(self, messages):
+            attempted.append(messages)
+            prompt = next(self.replies)
+            return json.dumps({"prompt": prompt}) if strategy == "json_prompt" else prompt
+
+    def replace_prompt(parent, prompt):
+        if prompt == "forbidden source":
+            raise CandidateValidationError("Instruction prose required")
+        return {**parent, "prompt": prompt}
+
+    class Trials:
+        def __init__(self):
+            self.prompts = []
+
+        @property
+        def trials_used(self):
+            return len(self.prompts)
+
+        def run(self, candidate, *, candidate_id, **kwargs):
+            prompt = candidate["prompt"]
+            self.prompts.append(prompt)
+            cost = {"seed": 50, "weak edit": 60, "better edit": 35}[prompt]
+            return SimpleNamespace(candidate_id=candidate_id, score=1 / cost, cost=cost)
+
+    identity = {"test": "admission"}
+    journal = SearchJournal(tmp_path / "method-calls.json", identity)
+    optimizer = GEPAWorkflowOptimizer(
+        read_prompt=lambda candidate: candidate["prompt"],
+        replace_prompt=replace_prompt,
+        candidate_digest=digest,
+        reflection_llm=Reflection(),
+        steps=4,
+        compute_budget=ComputeBudget(task_calls=12, verify_calls=12, reflection_calls=4),
+        optimizer_config={
+            "objective": "Improve the measured route",
+            "background": "Keep passages clear",
+            **({} if strategy == "default" else {"reflection_strategy": strategy}),
+        },
+        journal=journal,
+        run_identity=identity,
+        feedback=lambda result: {"outcome_summary": {"absolute_cost": result.cost}},
+    )
+    trial_budget = TrialBudget(12)
+    trials = Trials()
+    result = optimizer.optimize({"prompt": "seed"}, budget=trial_budget, run_trial=trials)
+    assert result.candidate_config == {"prompt": "better edit"}
+    assert "forbidden source" not in trials.prompts
+    assert trials.prompts.count("weak edit") == 1
+    assert len(attempted) == 4
+    assert "Improve the measured route" in json.dumps(attempted[0])
+    assert "Keep passages clear" in json.dumps(attempted[0])
+    assert "Instruction prose required" in json.dumps(attempted[1])
+    assert '"absolute_cost": 60' in attempted[2][-1]["content"]
+    assert [entry["status"] for entry in result.search_record["proposal_admission"]] == [
+        "rejected",
+        "admitted",
+        "duplicate",
+        "admitted",
+    ]
+    assert result.search_record["calls"]["verify"] == trials.trials_used
+    assert {
+        "prompt": "forbidden source",
+        "status": "rejected",
+        "reason": "Instruction prose required",
+    } in (result.search_record["proposal_admission"])
+
+    optimizer.journal = SearchJournal(journal.path, identity, resume=True)
+    replay_trials = Trials()
+    replay = optimizer.optimize({"prompt": "seed"}, budget=trial_budget, run_trial=replay_trials)
+    assert replay == result
+    assert replay_trials.prompts == trials.prompts
+    assert len(attempted) == 4
