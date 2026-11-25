@@ -164,6 +164,7 @@ class _MeteredSearchTrials:
         repository: RunRepository | None = None,
         run_id: str | None = None,
         allow_failed_candidates: bool = False,
+        allow_unscored_baseline: bool = False,
     ) -> None:
         self._incumbent_version = incumbent_version
         self._incumbent_config = incumbent_config
@@ -173,6 +174,7 @@ class _MeteredSearchTrials:
         self._mutation_policy = mutation_policy
         self._trials_used = 0
         self._allow_failed_candidates = allow_failed_candidates
+        self._allow_unscored_baseline = allow_unscored_baseline
         self._parents: dict[str, ArtifactVersion] = {}
         self._ambiguous_parents: set[str] = set()
         self._history = (
@@ -240,6 +242,12 @@ class _MeteredSearchTrials:
                 or evidence.candidate_id != execution_id
             ):
                 raise ValueError("Batch evidence identity mismatch")
+        if self._allow_unscored_baseline and evidence.status == "failed":
+            if "execution failed (SearchNoSubmission)" not in (evidence.error or ""):
+                raise RuntimeError(evidence.error)
+            if candidate_id == "baseline":
+                self._remember_parent(candidate_id, version)
+            raise SearchNoSubmission("No eligible public round")
         feedback = self._trial_feedback(evidence, batch, candidate_id=candidate_id)
         self._remember_parent(candidate_id, version)
         return feedback
@@ -416,6 +424,7 @@ class WorkflowOptimizationController:
         search_collector: EvidenceCollector,
         promotion_collector: EvidenceCollector | None = None,
         public_only: bool = False,
+        allow_unscored_baseline: bool = False,
         repository: RunRepository | None = None,
         run_id: str | None = None,
     ) -> None:
@@ -428,6 +437,7 @@ class WorkflowOptimizationController:
         self._search_collector = search_collector
         self._promotion_collector = promotion_collector
         self._public_only = public_only
+        self._allow_unscored_baseline = allow_unscored_baseline
         if public_only and promotion_collector is not None:
             raise ValueError("public-only controller must not receive a promotion collector")
         if not public_only and promotion_collector is None:
@@ -456,6 +466,7 @@ class WorkflowOptimizationController:
             repository=self._repository,
             run_id=self._run_id,
             allow_failed_candidates=self._public_only,
+            allow_unscored_baseline=self._allow_unscored_baseline,
         )
         try:
             proposal = self._method.optimize(
@@ -473,6 +484,8 @@ class WorkflowOptimizationController:
         except RunPersistenceError:
             raise
         except Exception as exc:  # noqa: BLE001 - optimizer boundary fails closed
+            if self._allow_unscored_baseline:
+                raise
             return self._rejected(
                 incumbent_version,
                 reason="method_failed",

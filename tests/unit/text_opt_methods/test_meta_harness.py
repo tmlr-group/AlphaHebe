@@ -331,6 +331,53 @@ def test_infrastructure_failure_is_not_a_rejected_proposal(failure):
     assert len(proposer.requests) == 1
 
 
+def test_candidate_effect_infrastructure_failure_is_not_proposer_observation():
+    port, proposer = adapter(), Proposer()
+    trials = Trials(port)
+
+    def unavailable(parent, candidate):
+        raise OSError("candidate preflight runtime unavailable")
+
+    with pytest.raises(OSError, match="preflight runtime unavailable"):
+        MetaHarnessOptimizer(
+            artifact_adapter=port,
+            proposer=proposer,
+            objective="improve",
+            iterations=2,
+            candidate_check=unavailable,
+        ).optimize(
+            SourceTree("a" * 40, {"candidate.ts": b"seed"}),
+            budget=TrialBudget(3),
+            run_trial=trials,
+        )
+    assert len(proposer.requests) == 1
+    assert trials.parents == [None]
+
+
+def test_known_invalid_pi_api_is_rejected_before_ale_trial():
+    port, proposer = adapter(), Proposer()
+    trials = Trials(port)
+
+    result = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=1,
+        candidate_check=lambda parent, candidate: (
+            "Pi 1.5.0 has no pi.appendSystemPrompt API. No ALE trial was run."
+        ),
+    ).optimize(
+        SourceTree("a" * 40, {"candidate.ts": b"seed"}),
+        budget=TrialBudget(2),
+        run_trial=trials,
+    )
+    rejected = result.search_record["observations"][-1]
+    assert rejected["status"] == "rejected"
+    assert "no pi.appendSystemPrompt API" in rejected["rejection_reason"]
+    assert "score" not in rejected
+    assert trials.parents == [None]
+
+
 def test_materializer_io_failure_is_not_candidate_validation(monkeypatch):
     port = adapter()
 
@@ -340,3 +387,40 @@ def test_materializer_io_failure_is_not_candidate_validation(monkeypatch):
     monkeypatch.setattr(port.materializer, "materialize", broken)
     with pytest.raises(OSError, match="source storage unavailable"):
         port.rebuild(SourceTree("a" * 40, {"candidate.ts": b"seed"}), {"candidate.ts": "new"})
+
+
+@pytest.mark.parametrize("second_scores", [False, True])
+def test_revision_search_uses_unscored_baseline_as_edit_origin(second_scores):
+    port = adapter()
+
+    class FromSeed(Proposer):
+        def propose(self, request):
+            self.requests.append(asdict(request))
+            return CodeProposal(
+                "baseline",
+                {"candidate.ts": f"export const n={request.iteration};"},
+                "Try another edit",
+                {},
+            )
+
+    def feedback(trial):
+        if not second_scores or trial.candidate_id != "iteration-000002":
+            raise SearchNoSubmission("No eligible public round")
+        return {}
+
+    proposer = FromSeed()
+    trials = Trials(port)
+    seed = SourceTree("a" * 40, {"candidate.ts": b"export const n=0;"})
+    proposal = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=proposer,
+        objective="improve",
+        iterations=2,
+        feedback=feedback,
+        allow_unscored_baseline=True,
+    ).optimize(seed, budget=TrialBudget(3), run_trial=trials)
+    assert trials.trials_used == 3
+    assert proposer.requests[1]["frontier"]["best"] is None
+    assert set(proposer.requests[1]["population"]) == {"baseline"}
+    assert proposal.search_record["best"] == ("iteration-000002" if second_scores else None)
+    assert "score" not in proposal.search_record["observations"][0]

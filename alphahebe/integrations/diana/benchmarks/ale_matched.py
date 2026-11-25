@@ -436,6 +436,7 @@ def main():
             sdk_path=args.sdk_path,
             sdk_lock_path=args.sdk_lock_path,
         )
+        proposer["api_reference"] = "pi"
         model = PiCodeProposer(workspace=args.output / "proposer", **proposer)
         optimizer_identity = model.identity
 
