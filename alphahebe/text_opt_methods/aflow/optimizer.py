@@ -19,6 +19,7 @@ from alphahebe.text_opt_methods.aflow.contracts import (
     AFlowTrialResult,
 )
 from alphahebe.text_opt_methods.aflow.search import run_aflow_search
+from alphahebe.text_opt_methods.aflow.steps import REJECTED_PROPOSAL_PREFIX
 from alphahebe.text_opt_methods.aflow.upstream import AbortAFlowDispatch, AFlowAdapterError
 
 CandidateT = TypeVar("CandidateT")
@@ -167,10 +168,15 @@ class AFlowWorkflowOptimizer(Generic[CandidateT]):
         if self._journal is not None:
             self._journal.finish()
         _validate_search_evidence(search.records, trial_evidence)
-        measured_children = [
-            record for record in search.records if record.round_index > 1 and record.scores
-        ]
-        if not measured_children:
+        children = [record for record in search.records if record.round_index > 1]
+        all_rejected = (
+            self._execution_mode == "steps"
+            and len(children) == rounds
+            and all(
+                (record.error or "").startswith(REJECTED_PROPOSAL_PREFIX) for record in children
+            )
+        )
+        if not any(record.scores for record in children) and not all_rejected:
             errors = [record.error for record in search.records if record.error]
             detail = errors[-1] if errors else "no child evaluation evidence"
             raise AFlowAdapterError(f"AFlow produced no measured child artifact: {detail}")

@@ -23,7 +23,7 @@ private source row inside this adapter.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from importlib.metadata import version as distribution_version
 from pathlib import Path
 from typing import Any
@@ -141,6 +141,49 @@ class _GEPAReflectionModel:
             raise _GEPABudgetAbort(exc) from exc
         except Exception as exc:
             raise _GEPAReflectionAbort(exc) from exc
+
+
+class _AdmittedReflection:
+    """Check reflected text before GEPA schedules a candidate evaluation."""
+
+    def __init__(self, strategy, admit: Callable[[str], bool]):
+        self.strategy, self.admit = strategy, admit
+
+    def __getattr__(self, name):
+        return getattr(self.strategy, name)
+
+    def bind_reflection_prompt_template(self, template):
+        from gepa.proposer.reflective_mutation.reflection_lm import StatelessReflectionLM
+
+        if isinstance(self.strategy, StatelessReflectionLM):
+            self.strategy.reflection_prompt_template = template
+        else:
+            bind = getattr(self.strategy, "bind_reflection_prompt_template", None)
+            if callable(bind):
+                bind(template)
+
+    def _filter(self, proposal, successor):
+        try:
+            proposal.new_texts = {
+                name: text for name, text in proposal.new_texts.items() if self.admit(text)
+            }
+        except Exception as exc:
+            raise _GEPAReflectionAbort(exc) from exc
+        return proposal, _AdmittedReflection(successor, self.admit)
+
+    def reflect(self, candidate, dataset, components):
+        return self._filter(*self.strategy.reflect(candidate, dataset, components))
+
+    def reflect_many(self, jobs):
+        batch = getattr(self.strategy, "reflect_many", None)
+        if callable(batch):
+            return [self._filter(*result) for result in batch(jobs)]
+        results = []
+        strategy = self
+        for job in jobs:
+            proposal, strategy = strategy.reflect(*job)
+            results.append((proposal, strategy))
+        return results
 
 
 class _BestObserver:
@@ -414,6 +457,7 @@ def optimize_text(
     batch_size: int = 3,
     optimizer_config: dict[str, Any] | None = None,
     run_identity: Mapping[str, Any] | None = None,
+    admit_proposal: Callable[[str], bool] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Optimize one system prompt with official GEPA under AlphaHebe caps."""
     if isinstance(steps, bool) or not isinstance(steps, int):
@@ -656,6 +700,12 @@ def optimize_text(
             restore_rng_on_failure=restore_rng_on_failure,
             batch_controller=batch_controller,
             trainset_size=len(trainset),
+        )
+    if admit_proposal is not None:
+        from gepa.proposer.reflective_mutation.reflection_lm import StatelessReflectionLM
+
+        reflection_strategy_impl = _AdmittedReflection(
+            reflection_strategy_impl or StatelessReflectionLM(reflection_model), admit_proposal
         )
     reflection_config = ReflectionConfig(
         reflection_lm=reflection_model,

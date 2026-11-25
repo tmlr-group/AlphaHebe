@@ -6,7 +6,11 @@ import os
 
 import pytest
 
+from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.search import TrialBudget
 from alphahebe.text_opt_methods.aflow.contracts import AFlowTrialResult
+from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
 from alphahebe.text_opt_methods.aflow.search import run_aflow_search
 from alphahebe.text_opt_methods.aflow.steps import AFlowSteps
 from tests.unit.text_opt_methods.aflow.test_provider_neutral import _Artifact, _ArtifactAdapter
@@ -88,6 +92,68 @@ def test_step_failure_does_not_retry_unknown_model_effect(upstream_root, tmp_pat
             execution_mode="steps",
         )
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("measured_child", [True, False])
+def test_step_rejections_use_rounds_without_scoring(upstream_root, tmp_path, measured_child):
+    def proposal(text):
+        return (
+            f"<modification>Try {text}.</modification>"
+            f'<graph>{{"text":"{text}"}}</graph><prompt></prompt>'
+        )
+
+    class Model:
+        replies = iter(
+            (
+                "malformed response",
+                proposal("blocked"),
+                proposal("better") if measured_child else "also malformed",
+            )
+        )
+        calls = 0
+
+        def propose(self, messages):
+            self.calls += 1
+            return next(self.replies)
+
+    class Adapter(_ArtifactAdapter):
+        def parse_artifact(self, parent, serialized):
+            if json.loads(serialized)["text"] == "blocked":
+                raise CandidateValidationError("Disallowed artifact change")
+            return super().parse_artifact(parent, serialized)
+
+    class Trials:
+        def __init__(self):
+            self.calls = []
+
+        @property
+        def trials_used(self):
+            return len(self.calls)
+
+        def run(self, candidate, *, candidate_id, **kwargs):
+            self.calls.append(candidate.text)
+            return SearchTrialFeedback(
+                candidate_id, adapter.artifact_digest(candidate), float(candidate.text == "better")
+            )
+
+    adapter, model, trials = Adapter(), Model(), Trials()
+    result = AFlowWorkflowOptimizer(
+        artifact_adapter=adapter,
+        aflow_root=upstream_root,
+        optimizer_llm=model,
+        workspace=tmp_path,
+        rounds=3,
+        proposal_attempt_limit=1,
+        execution_mode="steps",
+    ).optimize(_Artifact("seed"), budget=TrialBudget(4), run_trial=trials)
+    records = result.search_record["records"]
+    assert model.calls == 3
+    assert [record["round_index"] for record in records] == [1, 2, 3, 4]
+    assert not records[1]["scores"] and not records[2]["scores"]
+    assert "proposal rejected" in records[1]["error"]
+    assert "Disallowed artifact change" in records[2]["error"]
+    assert trials.calls == (["seed", "better"] if measured_child else ["seed"])
+    assert result.candidate_config == _Artifact("better" if measured_child else "seed")
 
 
 def test_stage_receipts_bind_parent_evidence_and_reject_reuse(tmp_path):
