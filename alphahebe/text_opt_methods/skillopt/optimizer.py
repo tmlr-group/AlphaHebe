@@ -80,6 +80,7 @@ def _bridge_optimizer_model(
     reflection: MeteredLLM,
     *,
     guidance=None,
+    include_ranking=False,
 ) -> Iterator[None]:
     """Route official SkillOpt analyst/merge calls through ``reflection``."""
     reflect_module = importlib.import_module("skillopt.gradient.reflect")
@@ -88,10 +89,11 @@ def _bridge_optimizer_model(
         reflect_module: reflect_module.chat_optimizer,
         aggregate_module: aggregate_module.chat_optimizer,
     }
+    if include_ranking:
+        clip_module = importlib.import_module("skillopt.optimizer.clip")
+        original_chat[clip_module] = clip_module.chat_optimizer
     original_load_prompt = {
-        module: module.load_prompt
-        for module in (reflect_module, aggregate_module)
-        if hasattr(module, "load_prompt")
+        module: module.load_prompt for module in original_chat if hasattr(module, "load_prompt")
     }
 
     def chat_optimizer(
