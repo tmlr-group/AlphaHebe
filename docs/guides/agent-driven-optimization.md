@@ -354,8 +354,10 @@ For packaged Pi 1.5.0 and OpenCode 1.3.2 targets, the proposer system prompt nam
 a versioned API reference and summarizes the supported hooks. The complete file
 lives under `alphahebe/integrations/api_docs/` and is exposed through
 `read_history` as a hash-recorded read-only document. A `.ts`, `.js`, or `.mjs`
-proposal is rejected until the complete reference has been read; the reference
-digest is part of the proposer identity.
+submission made before that read is paused with retryable feedback; the next
+available delivery retry injects the complete reference before resubmission.
+This is not a candidate validation rejection. The reference digest is part of the
+proposer identity.
 
 The optimizer and target are separate Pi sessions with separate context. The
 target does not load optimization Skills, candidate-population history, diagnoses,
