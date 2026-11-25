@@ -23,12 +23,28 @@ def provider():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/tokenize":
-                self.send_response(200)
+                tokens = control.setdefault("tokenize_calls", [])
+                tokens.append(body)
+                if len(tokens) in control.get("tokenize_disconnect", []):
+                    self.close_connection = True
+                    return
+                if pause := control.get("tokenize_delay", {}).get(len(tokens)):
+                    time.sleep(pause)
+                status = control.get("tokenize_status", {}).get(len(tokens), 200)
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
+                if pause := control.get("tokenize_body_delay", {}).get(len(tokens)):
+                    self.wfile.flush()
+                    time.sleep(pause)
                 self.wfile.write(
                     json.dumps(
-                        {"count": control.get("token_count", 1024), "max_model_len": 262144}
+                        {
+                            "count": control.get("token_counts", {}).get(
+                                len(tokens), control.get("token_count", 1024)
+                            ),
+                            "max_model_len": control.get("token_capacity", 262144),
+                        }
                     ).encode()
                 )
                 return
@@ -40,7 +56,15 @@ def provider():
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(b'{"error":{"message":"fixture provider error"}}')
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "error": {
+                                "message": control.get("error_message", "fixture provider error")
+                            }
+                        }
+                    ).encode()
+                )
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -658,3 +682,175 @@ def test_service_failure_at_reserved_call_is_not_hidden_as_missing_submission(
     assert len(calls) == 2
     status = json.loads((tmp_path / "iteration-000001/status.json").read_text())
     assert status["status"] == "fatal"
+
+
+@pytest.mark.parametrize("status", [408, 429, 500, 502, 503, 504])
+def test_tokenizer_transient_retries_preserve_generation_and_tool_budget(
+    tmp_path, real_pi, provider, monkeypatch, status
+):
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control["steps"] = source_steps() + [valid_submission()]
+    control["tokenize_status"] = {1: status}
+    settings = runtime(real_pi, url)
+    settings["max_transient_retries"] = 3
+    result = PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
+    assert result.files == {"candidate.ts": "export default 2;"}
+    assert len(control["tokenize_calls"]) == 5
+    assert len(calls) == result.interaction["usage"]["provider_dispatches"] == 4
+    assert control["tokenize_calls"][0] == control["tokenize_calls"][1]
+
+
+@pytest.mark.parametrize("status,attempts", [(401, 1), (400, 1), (503, 4)])
+def test_tokenizer_retry_limit_and_permanent_errors(
+    tmp_path, real_pi, provider, monkeypatch, status, attempts
+):
+    from alphahebe.integrations.pi.session import PiSessionError
+
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control["tokenize_status"] = dict.fromkeys(range(1, 10), status)
+    settings = runtime(real_pi, url)
+    settings["max_transient_retries"] = 3
+    with pytest.raises(PiSessionError):
+        PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
+    assert len(control["tokenize_calls"]) == attempts
+    assert calls == []
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_remaining_context_overflow_compacts_once_and_preserves_tools(
+    tmp_path, real_pi, provider, monkeypatch, persistent
+):
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control["steps"] = source_steps() + [valid_submission()]
+    control["token_counts"] = {3: 131072}
+    if persistent:
+        control["token_counts"][5] = 131072
+    settings = runtime(real_pi, url)
+    settings.pop("max_tokens")
+    settings.pop("thinking_token_budget")
+    settings["output_budget"] = "remaining_context"
+    if persistent:
+        with pytest.raises(ProposalRejected, match="context_limit"):
+            PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
+    else:
+        result = PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
+        assert result.files == {"candidate.ts": "export default 2;"}
+        assert result.interaction["usage"]["provider_dispatches"] == 5
+    summaries = [body for body in calls if not body.get("tools")]
+    assert len(summaries) == 1
+    snapshot = json.loads((tmp_path / "iteration-000001/checkpoint.json").read_text())
+    assert [item["name"] for item in snapshot["tool_receipts"]].count("read_history") == 2
+    assert len(control["tokenize_calls"]) == (5 if persistent else 6)
+
+
+def test_matched_ale_enables_request_retries_for_each_model_role():
+    from pathlib import Path
+
+    recipe = json.loads(
+        (
+            Path(__file__).parents[3]
+            / "examples/text_opt_methods/harness_optimization/ale_matched.json"
+        ).read_text()
+    )
+    assert recipe["solver"]["runtime_settings"]["transient_retries"] == 3
+    assert recipe["gepa"]["reflection"]["max_transient_retries"] == 3
+    assert recipe["meta_harness"]["proposer"]["runtime"]["max_transient_retries"] == 3
+
+
+@pytest.mark.parametrize("overflow", ["counted", "provider"])
+def test_restored_tool_result_recovers_overflow_without_repeating_tool(
+    tmp_path, real_pi, provider, monkeypatch, overflow
+):
+    from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession, PiSessionError
+    from alphahebe.optimizer.contracts import OptimizerTool
+
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control["steps"] = [("read_evidence", {})]
+    settings = runtime(real_pi, url)
+    settings.pop("max_tokens")
+    settings.pop("thinking_token_budget")
+    settings["output_budget"] = "remaining_context"
+    session = PiOptimizerSession(PiOptimizerConfig(**settings))
+    executions, snapshots, events = [], [], []
+    tool = OptimizerTool(
+        "read_evidence",
+        "Read public evidence",
+        {"type": "object"},
+        lambda args: executions.append(args) or {"evidence": "public evidence " * 1800},
+    )
+
+    def interrupt(snapshot):
+        snapshots.append(json.loads(json.dumps(snapshot)))
+        if any(message["role"] == "toolResult" for message in snapshot["messages"]):
+            raise RuntimeError("Fixture checkpoint interruption")
+
+    with pytest.raises(PiSessionError, match="RuntimeError"):
+        session.run_durable(
+            "Inspect evidence",
+            system_prompt="Use public evidence",
+            skills=[],
+            tools=[tool],
+            on_checkpoint=interrupt,
+        )
+    if overflow == "counted":
+        control["token_counts"] = {len(control["tokenize_calls"]) + 1: 131072}
+    else:
+        control["status_by_call"] = {len(calls) + 1: 400}
+        control["error_message"] = "maximum context length exceeded"
+    result = session.run_durable(
+        "Inspect evidence",
+        system_prompt="Use public evidence",
+        skills=[],
+        tools=[tool],
+        checkpoint=snapshots[-1],
+        on_checkpoint=snapshots.append,
+        on_event=events.append,
+    )
+    assert result.text == "Done."
+    assert executions == [{}]
+    assert sum(event["type"] == "context_recovery" for event in events) == 1
+    assert sum(not body.get("tools") for body in calls) == 1
+    assert snapshots[-1]["phase"] == "completed"
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "timeout", "body_timeout"])
+def test_tokenizer_network_recovery_keeps_original_generation_payload(
+    tmp_path, real_pi, provider, monkeypatch, failure
+):
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control["steps"] = source_steps() + [valid_submission()]
+    settings = runtime(real_pi, url)
+    settings["max_transient_retries"] = 1
+    if failure == "disconnect":
+        control["tokenize_disconnect"] = [1]
+    else:
+        control["tokenize_body_delay" if failure == "body_timeout" else "tokenize_delay"] = {1: 0.5}
+        settings["request_timeout_seconds"] = 0.2
+    result = PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
+    assert result.files == {"candidate.ts": "export default 2;"}
+    assert len(calls) == 4
+    assert len(control["tokenize_calls"]) == 5
+
+
+@pytest.mark.parametrize("count,capacity", [(True, 262144), (-1, 262144), (1024, 65536)])
+def test_invalid_tokenizer_metadata_fails_without_retry_or_compaction(
+    tmp_path, real_pi, provider, monkeypatch, count, capacity
+):
+    from alphahebe.integrations.pi import PiSessionError
+
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    control.update(token_count=count, token_capacity=capacity)
+    settings = runtime(real_pi, url)
+    settings.pop("max_tokens")
+    settings.pop("thinking_token_budget")
+    settings.update(output_budget="remaining_context", max_transient_retries=3)
+    with pytest.raises(PiSessionError):
+        PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
+    assert calls == []
+    assert len(control["tokenize_calls"]) == 1
