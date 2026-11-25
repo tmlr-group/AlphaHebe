@@ -33,10 +33,13 @@ def test_unregistered_paths_cannot_be_loaded_as_skills(name: str) -> None:
 
 
 def test_all_packaged_skill_entrypoints_are_registered() -> None:
-    packaged = {
-        resource.name
-        for resource in files("alphahebe.skills").iterdir()
-        if resource.is_dir() and resource.joinpath("SKILL.md").is_file()
-    }
+    def entries(root, prefix=""):
+        for resource in root.iterdir():
+            if not resource.is_dir():
+                continue
+            name = prefix + resource.name
+            if resource.joinpath("SKILL.md").is_file():
+                yield name
+            yield from entries(resource, name + "/")
 
-    assert packaged == set(SKILL_NAMES)
+    assert set(entries(files("alphahebe.skills"))) == set(SKILL_NAMES)

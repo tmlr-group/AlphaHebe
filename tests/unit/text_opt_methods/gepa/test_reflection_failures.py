@@ -1,10 +1,13 @@
 """Provider failures must escape GEPA without another solver evaluation."""
 
+import json
 import sys
 
 import pytest
 
 from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.search.prompt.sampling import TaskSample
+from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.gepa import engine
 
 
@@ -99,3 +102,88 @@ def test_reflection_errors_and_budget_exit_remain_distinct(
         assert caught.value is error
     assert not continued
     assert len(reflection.at_failure) == 1
+
+
+class ObservedJSONReflection:
+    def __init__(self, results):
+        self.results = iter(results)
+        self.calls = []
+
+    def propose_observed_with_timeout(self, messages, *, timeout_s):
+        self.calls.append((messages, timeout_s))
+        value = next(self.results)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class PromptSolver:
+    def __init__(self):
+        self.prompts = []
+
+    def sample(self, system_prompt, problem):
+        self.prompts.append(system_prompt)
+        return TaskSample(completion=system_prompt)
+
+
+def optimize_json(tmp_path, solver, reflection):
+    return engine.optimize_text(
+        seed_text="seed",
+        trainset=[{"problem": "train"}],
+        valset=[{"problem": "validation"}],
+        task_llm=solver,
+        reflection_llm=reflection,
+        score_fn=lambda example, completion: (0.3 if completion == "seed" else 0.7, "feedback"),
+        budget=ComputeBudget(task_calls=10, reflection_calls=2, verify_calls=10, wall_time_s=None),
+        steps=2,
+        batch_size=1,
+        optimizer_config={"run_dir": str(tmp_path / "run"), "reflection_strategy": "json_prompt"},
+        run_identity={"test": "native-json-reflection"},
+    )
+
+
+def test_real_gepa_skips_exhausted_json_round_then_continues(tmp_path):
+    pytest.importorskip("gepa.optimize_anything")
+    solver = PromptSolver()
+    reflection = ObservedJSONReflection(
+        [
+            MessageLLMResult("", "exhausted", {"outcome": "no_proposal", "physical_attempts": 2}),
+            MessageLLMResult(
+                json.dumps({"prompt": "candidate"}), "complete", {"physical_attempts": 1}
+            ),
+        ]
+    )
+    best, details = optimize_json(tmp_path, solver, reflection)
+    assert best == "candidate"
+    assert len(reflection.calls) == 2
+    assert all(timeout is None for _, timeout in reflection.calls)
+    assert details["calls"] == {"task": 5, "reflection": 2, "verify": 5}
+    assert details["call_accounting"]["outcomes"]["reflection"]["known_physical_attempts"] == 3
+    assert details["json_prompt"]["observations"][0]["observations"][0]["outcome"] == "no_proposal"
+    assert "" not in solver.prompts
+
+
+def test_real_gepa_transport_failure_does_not_reenter_reflection_or_solve(tmp_path):
+    pytest.importorskip("gepa.optimize_anything")
+    solver = PromptSolver()
+    reflection = ObservedJSONReflection([ConnectionError("controlled provider failure")])
+    with pytest.raises(ConnectionError):
+        optimize_json(tmp_path, solver, reflection)
+    assert len(reflection.calls) == 1
+    assert solver.prompts == ["seed", "seed"]
+
+
+def test_real_gepa_rejects_bad_json_then_evaluates_only_valid_next_candidate(tmp_path):
+    pytest.importorskip("gepa.optimize_anything")
+    solver = PromptSolver()
+    reflection = ObservedJSONReflection(
+        [
+            MessageLLMResult('{"prompt":"a","prompt":"b"}', "invalid", {"physical_attempts": 1}),
+            MessageLLMResult('{"prompt":"candidate"}', "valid", {"physical_attempts": 1}),
+        ]
+    )
+    best, details = optimize_json(tmp_path, solver, reflection)
+    assert best == "candidate"
+    assert len(reflection.calls) == 2
+    assert set(solver.prompts) == {"seed", "candidate"}
+    assert details["json_prompt"]["observations"][0]["observations"][0]["outcome"] == "no_proposal"

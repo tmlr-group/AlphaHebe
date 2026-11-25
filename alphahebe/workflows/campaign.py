@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from dataclasses import asdict, replace
@@ -21,6 +22,8 @@ from alphahebe.control.improvement.tools import ImproverToolBackend
 from alphahebe.integrations.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
 from alphahebe.integrations.improver_pi.local import PiSdkRuntime
 from alphahebe.integrations.local_improver import LocalImproverRuntime
+from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.runs import RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity
 from alphahebe.runs.search_journal import SearchJournal
@@ -29,6 +32,92 @@ from alphahebe.workflows.adaptive import NumericImprovementJobs
 from alphahebe.workflows.improvement import ImproverCampaign
 from alphahebe.workflows.jobs import NumericJobs
 from alphahebe.workflows.numeric import executor, fixed_recipe
+
+
+def parse_campaign_config(value, *, base_dir=None):
+    """Compile the existing numeric capability without opening history or models."""
+    from alphahebe.workflows.fixed.config import _block, _json_data, _optimizer_model, _path, _text
+
+    data = _json_data(copy.deepcopy(value), "campaign")
+    keys = {
+        "repository",
+        "run_id",
+        "parent_version_id",
+        "optimizer",
+        "decision",
+        "budget",
+        "max_turns",
+    }
+    _block(data, "campaign", keys, keys - {"max_turns"})
+    base = Path(base_dir or ".").resolve()
+    data["repository"] = _path(data["repository"], "campaign.repository", base)
+    for name in ("run_id", "parent_version_id"):
+        _text(data[name], "campaign." + name)
+    data.setdefault("max_turns", 1)
+    if type(data["max_turns"]) is not int or data["max_turns"] != 1:
+        raise ValueError("The numeric campaign admits one decision session; max_turns must be 1")
+    for name in ("optimizer", "decision"):
+        data[name] = _optimizer_model(data[name], "campaign." + name, base)
+    data["budget"] = asdict(ImprovementBudget(**data["budget"]))
+    optimizer = _model(data["optimizer"])
+    decision = _model(data["decision"])
+    _validate_numeric_campaign(
+        optimizer, decision, ImprovementBudget(**data["budget"]), data["max_turns"]
+    )
+    return data
+
+
+def _model(value):
+    value = dict(value)
+    if value.get("runtime") == "bounded-chat":
+        return ChatOptimizerConfig(**value)
+    for key in ("sdk_path", "codex_auth_file"):
+        if value.get(key) is not None:
+            value[key] = Path(value[key])
+    return PiOptimizerConfig(**value)
+
+
+def run_campaign(config, *, output):
+    """Dispatch only the already supported numeric campaign capability."""
+    data = parse_campaign_config(config)
+    repository = Path(data["repository"])
+    if not (repository / "run.sqlite3").is_file():
+        raise FileNotFoundError("Campaign repository must be an existing run history")
+    return run_numeric_campaign(
+        RunRepository(repository),
+        data["run_id"],
+        data["parent_version_id"],
+        optimizer=_model(data["optimizer"]),
+        decision=_model(data["decision"]),
+        budget=ImprovementBudget(**data["budget"]),
+        max_turns=data["max_turns"],
+        output=Path(output),
+    )
+
+
+def _validate_numeric_campaign(optimizer, decision, budget, max_turns):
+    if type(max_turns) is not int or max_turns != 1:
+        raise ValueError("The numeric campaign admits one decision session; max_turns must be 1")
+    if not isinstance(budget, ImprovementBudget) or budget.target_measurements < 1:
+        raise ValueError("Numeric campaign budget must cover its initial measurement")
+    if budget.training_steps != 0:
+        raise ValueError("Numeric campaigns cannot admit training")
+    if (
+        not decision.base_url
+        or urlsplit(decision.base_url).hostname not in {"localhost", "127.0.0.1", "::1"}
+        or (
+            not isinstance(decision, ChatOptimizerConfig)
+            and (
+                decision.codex_auth_file is not None
+                or decision.http_proxy is not None
+                or not decision.isolate_process_group
+            )
+        )
+        or decision.timeout_seconds is None
+        or decision.timeout_seconds > 600
+    ):
+        raise ValueError("Numeric decision sessions require an owned bounded local runtime")
+    fixed_recipe(optimizer, output=Path("CAPABILITY_CHECK"), run_id="capability-check")
 
 
 class _Observations:
@@ -123,6 +212,7 @@ def run_numeric_campaign(
     decision,
     output: Path,
     budget: ImprovementBudget,
+    max_turns: int = 1,
     _optimizer_session_factory=None,
     _decision_session=None,
 ):
@@ -135,25 +225,7 @@ def run_numeric_campaign(
     session and job ledger. Model request caps belong to the selected transport
     profile; this function does not claim a tokenizer-independent request cap.
     """
-    if not isinstance(budget, ImprovementBudget) or budget.target_measurements < 1:
-        raise ValueError("Numeric campaign budget must cover its initial measurement")
-    if budget.training_steps != 0:
-        raise ValueError("Numeric campaigns cannot admit training")
-    if (
-        not decision.base_url
-        or urlsplit(decision.base_url).hostname not in {"localhost", "127.0.0.1", "::1"}
-        or (
-            not isinstance(decision, ChatOptimizerConfig)
-            and (
-                decision.codex_auth_file is not None
-                or decision.http_proxy is not None
-                or not decision.isolate_process_group
-            )
-        )
-        or decision.timeout_seconds is None
-        or decision.timeout_seconds > 600
-    ):
-        raise ValueError("Numeric decision sessions require an owned bounded local runtime")
+    _validate_numeric_campaign(optimizer, decision, budget, max_turns)
     parent, candidate = parent_configuration(repository, run_id, parent_version_id)
     output = Path(output).resolve()
     fixed_recipe(optimizer, output=output / "capability-check", run_id=run_id)
@@ -177,6 +249,7 @@ def run_numeric_campaign(
         runtime = PiSdkRuntime(
             decision, output / "decision.json", status_wait_seconds=600, _session=_decision_session
         )
+    runtime.validate_campaign_deadline()
     identity = {
         "schema": "alphahebe.numeric-campaign.v1",
         "run_id": run_id,
@@ -184,6 +257,7 @@ def run_numeric_campaign(
         "parent_digest": parent.artifact_digest,
         "implementation": implementation_identity(),
         "budget": asdict(budget),
+        "max_turns": max_turns,
     }
     lock = repository.root / "numeric-campaign-owners" / (digest(run_id) + ".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -192,10 +266,14 @@ def run_numeric_campaign(
         jobs = NumericJobs(repository, output / "jobs")
         store = NumericImprovementJobs(jobs, optimizer, _session_factory=_optimizer_session_factory)
         journal = SearchJournal(output / "campaign.json", identity)
+        deadline = time.time() + budget.wall_seconds
         baseline = journal.call(
             {"operation": "initial_measurement", "version_id": parent.version_id},
             lambda: executor()(
-                candidate, {"target": 2}, execution_id=run_id + "/initial", timeout_s=30
+                candidate,
+                {"target": 2},
+                execution_id=run_id + "/initial",
+                timeout_s=min(30, budget.wall_seconds),
             ),
         )
         observations = _Observations(repository, run_id, parent, baseline, journal.path, jobs)
@@ -208,7 +286,8 @@ def run_numeric_campaign(
             replace(budget, target_measurements=budget.target_measurements - 1),
         )
         observations.backend = backend
-        campaign = ImproverCampaign(backend, runtime, max_turns=1)
+        backend.bind_campaign(max_turns, deadline=deadline)
+        campaign = ImproverCampaign(backend, runtime, max_turns=max_turns)
         failure = None
         try:
             state = journal.call({"operation": "decision"}, lambda: asdict(campaign.run()))

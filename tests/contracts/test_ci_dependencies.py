@@ -14,8 +14,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FETCH = ROOT / "scripts/fetch_artifacts.py"
-MANIFEST = ROOT / "artifacts/combination.json"
-REGISTRY = ROOT / "artifacts/registry.json"
+MANIFEST = ROOT / "artifacts/ci-combination.json"
+REGISTRY = ROOT / "artifacts/ci-registry.json"
 SELECTED = {"alphacore", "alphacore-cli"}
 
 

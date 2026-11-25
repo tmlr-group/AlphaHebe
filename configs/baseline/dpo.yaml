@@ -1,0 +1,20 @@
+schema: alphahebe.baseline-unified.v1
+method: dpo
+mode: training
+artifact:
+  kind: model
+training:
+  backend: verl
+  checkpoint: /absolute/policy/checkpoint
+  preference_data: /absolute/preferences.parquet
+  reference_cache: /absolute/preferences-with-reference.parquet
+  reference_model: /absolute/reference/checkpoint
+  total_steps: 2
+  # Global batches count preference pairs; microbatches count flattened sequences.
+  train_batch_size: 1
+  micro_batch_size: 2
+  total_epochs: 2
+  seed: 23
+  # Must match reference-cache preparation (for example enable_thinking: false).
+  apply_chat_template_kwargs: {}
+  beta: 0.1

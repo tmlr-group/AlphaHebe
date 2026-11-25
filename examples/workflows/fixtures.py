@@ -73,6 +73,8 @@ class FixtureJobStore:
     set (the tool-failure scenario).
     """
 
+    supports_job_deadline = True
+
     def __init__(self, *script: ScriptedJob, status_error: str | None = None) -> None:
         self.script = script
         self.status_error = status_error
@@ -210,8 +212,13 @@ class ScriptedRuntime:
     turns: tuple[ScriptedTurn, ...]
     transcript: list[Mapping[str, object]] = field(default_factory=list)
     _turn_index: int = 0
+    supports_campaign_deadline = True
 
     def run_turn(self, instructions: str, tools: ToolClient, context) -> TurnResult:
+        import time
+
+        if context.get("deadline", float("inf")) <= time.monotonic():
+            raise TimeoutError("Fixture campaign deadline expired")
         if self._turn_index >= len(self.turns):
             return TurnResult(
                 final_text='{"action": "stop", "rationale": "fixture turns exhausted"}'
@@ -219,6 +226,8 @@ class ScriptedRuntime:
         turn = self.turns[self._turn_index]
         self._turn_index += 1
         for call in turn.calls:
+            if context.get("deadline", float("inf")) <= time.monotonic():
+                raise TimeoutError("Fixture campaign deadline expired")
             result = tools.call(call.tool, dict(call.arguments))
             self.transcript.append(
                 {"tool": call.tool, "arguments": dict(call.arguments), "result": result}

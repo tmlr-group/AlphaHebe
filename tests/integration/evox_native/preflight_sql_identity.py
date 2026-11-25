@@ -13,13 +13,12 @@ from pathlib import Path
 
 import psutil
 from alphadiana.benchmarks.evox import _codec as _evox_native_codec
-from alphadiana.benchmarks.evox.catalog import (
-    _evaluate_original,
-    validate_native_task,
-)
+from alphadiana.benchmarks.evox.catalog import validate_native_task
+from alphadiana.benchmarks.evox.scorer import _evaluate_original
 from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
+from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
 
 SOURCE = (
     "class Evolved:\n    def reorder(self, frame, **kwargs):\n        return frame.copy(), None\n"
@@ -36,7 +35,9 @@ def main():
         raise FileExistsError("Constructed probe evidence already exists; do not overwrite it")
     catalog_bytes = args.catalog.read_bytes()
     task = next(row for row in json.loads(catalog_bytes)["tasks"] if row["id"] == "llm_sql")
-    bound = validate_native_task(task, "search")
+    bound = validate_native_task(
+        resolve_catalog_task(task, args.catalog.resolve().parent), "search"
+    )
     args.output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (args.output.parent.parent / ".owner.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

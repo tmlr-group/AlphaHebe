@@ -37,7 +37,7 @@ from alphahebe.skills import SkillBundle
 from .checkpoint import checkpoint_usage, same_json, session_checkpoint
 
 _PACKAGE = "@earendil-works/pi-coding-agent"
-_VERSION = "0.85.1"
+_VERSION = "1.5.0"
 _MODULE_DIR = Path(__file__).parent
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _RESERVED_TOOLS = {"read", "bash", "edit", "write", "grep", "find", "ls", "powershell"}
@@ -62,6 +62,14 @@ class PiSessionInterrupted(PiSessionError, OptimizerSessionInterrupted):
     """The runtime stopped transiently; durable callers may resume its snapshot."""
 
 
+class PiModelOutputRejected(PiSessionError):
+    """The model exhausted an explicit budget or failed to submit complete output."""
+
+    def __init__(self, kind):
+        super().__init__(kind)
+        self.kind = kind
+
+
 @dataclass(frozen=True)
 class PiOptimizerConfig:
     provider: str
@@ -77,7 +85,7 @@ class PiOptimizerConfig:
     context_window: int | None = None
     max_tokens: int | None = None
     isolate_process_group: bool = True
-    request_timeout_seconds: float = 300
+    request_timeout_seconds: float | None = 300
     auto_compaction: bool = False
     max_request_bytes: int | None = None
     compaction_keep_recent_tokens: int = 20000
@@ -86,8 +94,60 @@ class PiOptimizerConfig:
     temperature: float | None = None
     top_p: float | None = None
     generation_seed: int | None = None
+    thinking_token_budget: int | None = None
+    compaction_reserve_tokens: int | None = None
+    max_model_calls: int | None = None
+    verify_context_tokens: bool = False
+    output_budget: str = "fixed"
+    thinking_format: str | None = None
+    thinking_level_map: dict | None = None
+    max_transient_retries: int = 0
+
+    top_k: int | None = None
+    sdk_version: str = _VERSION
+    sdk_lock_path: Path | None = None
 
     def __post_init__(self) -> None:
+        if self.sdk_version != _VERSION:
+            raise ValueError(f"Pi SDK must be exactly {_PACKAGE}@{_VERSION}")
+        if self.top_k is not None and (
+            type(self.top_k) is not int
+            or not 1 <= self.top_k <= 1000
+            or not self.base_url
+            or self.api != "openai-completions"
+        ):
+            raise ValueError("top_k requires a custom chat endpoint and integer in [1, 1000]")
+        if self.output_budget not in {"fixed", "remaining_context"}:
+            raise ValueError("Unsupported output_budget")
+        if self.output_budget == "remaining_context" and (
+            not self.verify_context_tokens
+            or self.max_tokens is not None
+            or self.context_window is None
+        ):
+            raise ValueError(
+                "remaining_context requires token verification and forbids fixed max_tokens"
+            )
+        if self.thinking_format not in {None, "chat-template"}:
+            raise ValueError("Unsupported thinking_format")
+        if self.thinking_format and (not self.base_url or self.api != "openai-completions"):
+            raise ValueError("chat-template thinking requires a custom chat endpoint")
+        if self.thinking_level_map is not None and (
+            not isinstance(self.thinking_level_map, dict)
+            or not self.base_url
+            or any(
+                key not in {"off", "minimal", "low", "medium", "high", "xhigh"}
+                or value is not None
+                and (not isinstance(value, str) or not value)
+                for key, value in self.thinking_level_map.items()
+            )
+        ):
+            raise ValueError("Invalid custom thinking_level_map")
+        if type(self.max_transient_retries) is not int or not 0 <= self.max_transient_retries <= 10:
+            raise ValueError("Invalid max_transient_retries")
+        if type(self.verify_context_tokens) is not bool or (
+            self.verify_context_tokens and (not self.base_url or self.api != "openai-completions")
+        ):
+            raise ValueError("verify_context_tokens requires a custom chat endpoint")
         if type(self.require_tool_call) is not bool:
             raise ValueError("require_tool_call must be a boolean")
         if type(self.auto_compaction) is not bool:
@@ -111,7 +171,7 @@ class PiOptimizerConfig:
             ("timeout_seconds", self.timeout_seconds),
             ("request_timeout_seconds", self.request_timeout_seconds),
         ):
-            if name == "timeout_seconds" and value is None:
+            if value is None:
                 continue
             if (
                 isinstance(value, bool)
@@ -120,8 +180,40 @@ class PiOptimizerConfig:
                 or value <= 0
             ):
                 raise ValueError(f"{name} must be finite and positive")
-        if self.request_timeout_seconds * 1000 > 2147483647:
+        if (
+            self.request_timeout_seconds is not None
+            and self.request_timeout_seconds * 1000 > 2147483647
+        ):
             raise ValueError("request_timeout_seconds exceeds the pinned SDK timer limit")
+        if self.request_timeout_seconds is None and (
+            not self.base_url or self.api != "openai-completions"
+        ):
+            raise ValueError("Unbounded provider requests require a custom OpenAI chat endpoint")
+        for name in ("thinking_token_budget", "compaction_reserve_tokens", "max_model_calls"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or value <= 0):
+                raise ValueError(f"{name} must be a positive integer or None")
+        if self.thinking_token_budget is not None and (
+            not self.base_url
+            or self.api != "openai-completions"
+            or self.thinking_level == "off"
+            or self.max_tokens is None
+            or self.thinking_token_budget >= self.max_tokens
+        ):
+            raise ValueError(
+                "thinking_token_budget requires a custom chat-template endpoint, "
+                "thinking and larger max_tokens"
+            )
+        if self.compaction_reserve_tokens is not None and (
+            not self.auto_compaction
+            or self.context_window is None
+            or self.compaction_reserve_tokens >= self.context_window
+            or self.compaction_keep_recent_tokens
+            >= self.context_window - self.compaction_reserve_tokens
+        ):
+            raise ValueError(
+                "compaction_reserve_tokens requires auto_compaction and room for recent context"
+            )
         for name, value, lower, upper in (
             ("temperature", self.temperature, 0, 2),
             ("top_p", self.top_p, 0, 1),
@@ -230,7 +322,7 @@ class PiOptimizerSession:
         return {
             "backend": "pi-sdk",
             "package": _PACKAGE,
-            "version": _VERSION,
+            "version": self.config.sdk_version,
             "bridge_sha256": hashlib.sha256((_MODULE_DIR / "bridge.mjs").read_bytes()).hexdigest(),
             "auth_bridge_sha256": hashlib.sha256(
                 (_MODULE_DIR / "auth.mjs").read_bytes()
@@ -242,7 +334,7 @@ class PiOptimizerSession:
                 (_MODULE_DIR / "codex_stream.mjs").read_bytes()
             ).hexdigest(),
             "runtime_lock_sha256": hashlib.sha256(
-                (_MODULE_DIR / "pnpm-lock.yaml").read_bytes()
+                Path(self.config.sdk_lock_path or _MODULE_DIR / "pnpm-lock.yaml").read_bytes()
             ).hexdigest(),
             "provider": self.config.provider,
             "model": self.config.model,
@@ -260,10 +352,28 @@ class PiOptimizerSession:
             "context_window": (self.config.context_window or 128000)
             if self.config.base_url
             else None,
-            "max_tokens": (self.config.max_tokens or 16384) if self.config.base_url else None,
+            "max_tokens": (
+                (
+                    self.config.context_window
+                    if self.config.output_budget == "remaining_context"
+                    else self.config.max_tokens
+                )
+                or 16384
+            )
+            if self.config.base_url
+            else None,
             "temperature": self.config.temperature,
             "top_p": self.config.top_p,
+            **({"top_k": self.config.top_k} if self.config.top_k is not None else {}),
             "generation_seed": self.config.generation_seed,
+            "thinking_token_budget": self.config.thinking_token_budget,
+            "compaction_reserve_tokens": self.config.compaction_reserve_tokens,
+            "max_model_calls": self.config.max_model_calls,
+            "verify_context_tokens": self.config.verify_context_tokens,
+            "output_budget": self.config.output_budget,
+            "thinking_format": self.config.thinking_format,
+            "thinking_level_map": self.config.thinking_level_map,
+            "max_transient_retries": self.config.max_transient_retries,
         }
 
     def run(
@@ -289,6 +399,9 @@ class PiOptimizerSession:
         on_checkpoint: Callable[[dict], None],
         checkpoint: dict | None = None,
         on_event: Callable[[dict], None] | None = None,
+        follow_up: str | None = None,
+        model_call_limit: int | None = None,
+        deadline: float | None = None,
     ) -> OptimizerSessionResult:
         """Resume finalized context and receipts; the caller durably stores snapshots.
 
@@ -296,6 +409,9 @@ class PiOptimizerSession:
         missing can run again, so its controller must reconcile its own durable
         receipt before repeating side effects. No exactly-once execution is claimed.
         ``controller_cursor`` is opaque metadata owned by that controller.
+        ``follow_up`` continues the same saved context, including a completed
+        session. Invocation limits/deadlines can only tighten the configured
+        budget; dispatch reservations remain cumulative across continuations.
         """
         if not callable(on_checkpoint):
             raise ValueError("run_durable requires a synchronous on_checkpoint callback")
@@ -307,6 +423,9 @@ class PiOptimizerSession:
             on_event=on_event,
             checkpoint=checkpoint,
             on_checkpoint=on_checkpoint,
+            follow_up=follow_up,
+            model_call_limit=model_call_limit,
+            deadline=deadline,
         )
 
     def _run(
@@ -319,7 +438,24 @@ class PiOptimizerSession:
         on_event,
         checkpoint=None,
         on_checkpoint=None,
+        follow_up=None,
+        model_call_limit=None,
+        deadline=None,
     ) -> OptimizerSessionResult:
+        if follow_up is not None and (
+            checkpoint is None or not isinstance(follow_up, str) or not follow_up.strip()
+        ):
+            raise ValueError("follow_up requires a saved checkpoint and nonempty text")
+        if model_call_limit is not None and (
+            self.config.max_model_calls is None
+            or type(model_call_limit) is not int
+            or not 0 < model_call_limit <= self.config.max_model_calls
+        ):
+            raise ValueError("model_call_limit must tighten the configured model-call budget")
+        if deadline is not None and (
+            type(deadline) not in (int, float) or not math.isfinite(deadline)
+        ):
+            raise ValueError("deadline must be a finite monotonic timestamp")
         if on_checkpoint is not None and self.config.require_tool_call:
             raise ValueError("require_tool_call is unavailable for durable sessions")
         if not prompt.strip() or not system_prompt.strip():
@@ -344,8 +480,20 @@ class PiOptimizerSession:
                 "skills": [{"name": s.name, "sha256": s.sha256} for s in skills],
                 "tools": [_tool_contract(t) for t in tools],
             }
+            preamble = "\n".join(
+                [
+                    system_prompt,
+                    *[
+                        f"\n<alphahebe-skill name={json.dumps(s.name, ensure_ascii=False)} "
+                        f'sha256="{s.sha256}">\n'
+                        f"{s.instructions}\n</alphahebe-skill>"
+                        for s in skills
+                    ],
+                ]
+            )
+            binding["sdk_preamble_sha256"] = hashlib.sha256(preamble.encode()).hexdigest()
             state = session_checkpoint(checkpoint, binding)
-            if state["phase"] == "completed":
+            if state["phase"] == "completed" and follow_up is None:
                 result = state["result"]
                 event = {"type": "result", **result, "restored": True}
                 if on_event:
@@ -360,6 +508,12 @@ class PiOptimizerSession:
                         "tools": names,
                     },
                 )
+            if follow_up is not None:
+                state["phase"] = "running"
+                state.pop("result", None)
+            limit = model_call_limit or self.config.max_model_calls
+            if limit is not None and state["provider_dispatches"] >= limit:
+                raise PiModelOutputRejected("call_limit")
         node = self._node_path()
         sdk = self._sdk_path()
         credential = self._credential()
@@ -375,6 +529,9 @@ class PiOptimizerSession:
 
         def record(event: dict) -> None:
             safe = _redact(event, credential)
+            if state is not None and safe.get("type") == "model_dispatch":
+                state["provider_dispatches"] = safe["call"]
+                save()  # Reserve durably before ACK permits provider transport.
             if state is not None and safe.get("type") == "context_snapshot":
                 state["pi_entries"] = safe["entries"]
                 state["pi_entries_message_count"] = len(state["messages"])
@@ -426,13 +583,17 @@ class PiOptimizerSession:
                 "top_p": self.config.top_p,
                 "generation_seed": self.config.generation_seed,
                 "sdk_path": str(sdk),
+                "sdk_version": self.config.sdk_version,
+                "top_k": self.config.top_k,
                 "workspace": workspace,
                 "durable": state is not None,
                 "session_id": state["session_id"] if state is not None else None,
                 "rendered_system_prompt_sha256": state.get("rendered_system_prompt_sha256")
                 if state is not None
                 else None,
-                "request_timeout_ms": max(1, math.ceil(self.config.request_timeout_seconds * 1000)),
+                "request_timeout_ms": 0
+                if self.config.request_timeout_seconds is None
+                else max(1, math.ceil(self.config.request_timeout_seconds * 1000)),
                 "messages": state["messages"] if state is not None else [],
                 "pi_entries": state.get("pi_entries") if state is not None else None,
                 "pi_entries_message_count": state.get("pi_entries_message_count", 0)
@@ -441,6 +602,17 @@ class PiOptimizerSession:
                 "auto_compaction": self.config.auto_compaction,
                 "max_request_bytes": self.config.max_request_bytes,
                 "compaction_keep_recent_tokens": self.config.compaction_keep_recent_tokens,
+                "thinking_token_budget": self.config.thinking_token_budget,
+                "compaction_reserve_tokens": self.config.compaction_reserve_tokens,
+                "max_model_calls": self.config.max_model_calls,
+                "model_call_limit": model_call_limit,
+                "model_calls_used": state["provider_dispatches"] if state is not None else 0,
+                "follow_up": follow_up,
+                "verify_context_tokens": self.config.verify_context_tokens,
+                "output_budget": self.config.output_budget,
+                "thinking_format": self.config.thinking_format,
+                "thinking_level_map": self.config.thinking_level_map,
+                "max_transient_retries": self.config.max_transient_retries,
             }
             save()
             record({"type": "session_requested", "identity": self.identity})
@@ -455,7 +627,16 @@ class PiOptimizerSession:
                     start_new_session=self.config.isolate_process_group,
                 )
                 try:
-                    return self._exchange(process, payload, tools, events, record, state, save)
+                    return self._exchange(
+                        process,
+                        payload,
+                        tools,
+                        events,
+                        record,
+                        state,
+                        save,
+                        deadline,
+                    )
                 except (PiSessionError, TimeoutError):
                     raise
                 except Exception as exc:
@@ -518,8 +699,29 @@ class PiOptimizerSession:
             raise PiSessionError(
                 "Pi SDK is not installed; install the pinned runtime package"
             ) from None
-        if manifest.get("name") != _PACKAGE or manifest.get("version") != _VERSION:
-            raise PiSessionError(f"Pi SDK must be exactly {_PACKAGE}@{_VERSION}")
+        version = self.config.sdk_version
+        if manifest.get("name") != _PACKAGE or manifest.get("version") != version:
+            raise PiSessionError(f"Pi SDK must be exactly {_PACKAGE}@{version}")
+        if self.config.sdk_lock_path:
+            lock = Path(self.config.sdk_lock_path).resolve()
+            key = f"node_modules/{_PACKAGE}"
+            if path != (lock.parent / key).resolve():
+                raise PiSessionError("Pi SDK and lock must name the same installation")
+            try:
+                packages = json.loads(lock.read_bytes())["packages"]
+                installed = json.loads(
+                    (lock.parent / "node_modules/.package-lock.json").read_bytes()
+                )["packages"]
+                entry = installed[key]
+                valid = (
+                    entry["version"] == version
+                    and entry["integrity"]
+                    and all(packages.get(name) == item for name, item in installed.items())
+                )
+            except (OSError, KeyError, ValueError, TypeError, AttributeError) as exc:
+                raise PiSessionError("Cannot verify the external Pi SDK lock") from exc
+            if not valid:
+                raise PiSessionError("Installed Pi SDK differs from the selected lock")
         return path
 
     def _credential(self) -> str:
@@ -537,7 +739,9 @@ class PiOptimizerSession:
             raise PiSessionError(
                 "Cannot read a valid Codex access token from codex_auth_file"
             ) from None
-        credential_window = self.config.timeout_seconds or self.config.request_timeout_seconds
+        credential_window = (
+            self.config.timeout_seconds or self.config.request_timeout_seconds or 300
+        )
         if expires <= time.time() + credential_window + 300:
             raise PiSessionError(
                 "Codex access token expires before the session deadline; refresh login"
@@ -545,14 +749,36 @@ class PiOptimizerSession:
         return token
 
     def _exchange(
-        self, process, payload, tools, events, record, state=None, save=lambda: None
+        self,
+        process,
+        payload,
+        tools,
+        events,
+        record,
+        state=None,
+        save=lambda: None,
+        controller_deadline=None,
     ) -> OptimizerSessionResult:
         deadline = (
             None
             if self.config.timeout_seconds is None
             else time.monotonic() + self.config.timeout_seconds
         )
+        if controller_deadline is not None:
+            deadline = (
+                controller_deadline if deadline is None else min(deadline, controller_deadline)
+            )
+        dispatches = payload["model_calls_used"]
         messages: queue.Queue = queue.Queue()
+
+        def remaining_time():
+            if deadline is None:
+                return None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                record({"type": "session_failed", "error_type": "timeout"})
+                raise TimeoutError("Pi optimizer session exceeded its deadline")
+            return remaining
 
         def read_messages() -> None:
             for line in iter(process.stdout.readline, b""):
@@ -563,6 +789,7 @@ class PiOptimizerSession:
         started = False
 
         def send(message: Mapping) -> None:
+            remaining_time()
             try:
                 process.stdin.write((json.dumps(message, allow_nan=False) + "\n").encode())
                 process.stdin.flush()
@@ -577,12 +804,8 @@ class PiOptimizerSession:
         handlers = {tool.name: tool.handler for tool in tools}
         calls: set[str] = set()
         while True:
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                record({"type": "session_failed", "error_type": "timeout"})
-                raise TimeoutError("Pi optimizer session exceeded its deadline")
             try:
-                line = messages.get(timeout=remaining)
+                line = messages.get(timeout=remaining_time())
             except queue.Empty:
                 record({"type": "session_failed", "error_type": "timeout"})
                 raise TimeoutError("Pi optimizer session exceeded its deadline") from None
@@ -599,6 +822,23 @@ class PiOptimizerSession:
                 if state is not None:
                     state["rendered_system_prompt_sha256"] = event["system_prompt_sha256"]
                     save()
+            if kind == "model_dispatch":
+                if (
+                    not started
+                    or event.get("call") != dispatches + 1
+                    or not isinstance(event.get("id"), str)
+                    or any(
+                        bound is not None and event["call"] > bound
+                        for bound in (self.config.max_model_calls, payload["model_call_limit"])
+                    )
+                ):
+                    raise PiSessionError("Invalid Pi provider dispatch reservation")
+                record(event)
+                dispatches += 1
+                send(
+                    {"type": "model_dispatch_ack", "id": event["id"], "result": {"recorded": True}}
+                )
+                continue
             if kind == "tool_call":
                 call_id, name, arguments = (
                     event.get("id"),
@@ -654,8 +894,16 @@ class PiOptimizerSession:
                 event["usage"] = checkpoint_usage(
                     state["messages"], event["usage"], state.get("pi_entries", [])
                 )
+                event["usage"]["provider_dispatches"] = state["provider_dispatches"]
             record(event)
             if kind == "error":
+                if event.get("rejection_kind") in {
+                    "truncated",
+                    "no_submission",
+                    "call_limit",
+                    "context_limit",
+                }:
+                    raise PiModelOutputRejected(event["rejection_kind"])
                 if started and event.get("interrupted") is True:
                     raise PiSessionInterrupted(
                         "Pi model session failed after a transient request interruption"
@@ -665,9 +913,11 @@ class PiOptimizerSession:
                 if not started:
                     raise PiSessionError("Pi returned a result before session initialization")
                 process.stdin.close()
-                process.wait(
-                    timeout=None if deadline is None else max(0.01, deadline - time.monotonic())
-                )
+                try:
+                    process.wait(timeout=remaining_time())
+                except subprocess.TimeoutExpired:
+                    record({"type": "session_failed", "error_type": "timeout"})
+                    raise TimeoutError("Pi optimizer session exceeded its deadline") from None
                 if process.returncode:
                     if process.returncode < 0:
                         raise PiSessionInterrupted(

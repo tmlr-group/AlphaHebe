@@ -16,11 +16,11 @@ export function applyCodexThinking(config, model, payload) {
 
 export async function createFixedModelRuntime(config, credential) {
   const manifest = JSON.parse(await readFile(join(config.sdk_path, "package.json"), "utf8"));
-  if (manifest.name !== "@earendil-works/pi-coding-agent" || manifest.version !== "0.85.1") {
+  if (manifest.name !== "@earendil-works/pi-coding-agent" || manifest.version !== "1.5.0") {
     throw new Error("Unexpected Pi SDK version");
   }
   const { ModelRuntime } = await import(pathToFileURL(join(config.sdk_path, "dist/index.js")));
-  if (config.http_proxy) {
+  if (config.http_proxy || config.request_timeout_ms === 0) {
     const { applyHttpProxySettings, configureHttpDispatcher } = await import(
       pathToFileURL(join(config.sdk_path, "dist/core/http-dispatcher.js"))
     );
@@ -39,6 +39,10 @@ export async function createFixedModelRuntime(config, credential) {
       models: [{ id: config.model, name: config.model,
         reasoning: config.thinking_level !== "off", input: ["text"],
         contextWindow: config.context_window, maxTokens: config.max_tokens,
+        ...(config.thinking_level_map != null ? { thinkingLevelMap: config.thinking_level_map } : {}),
+        ...(config.thinking_token_budget != null || config.thinking_format === "chat-template" ? { compat: {
+          supportsDeveloperRole: false, supportsReasoningEffort: false,
+        } } : {}),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
     });
   }

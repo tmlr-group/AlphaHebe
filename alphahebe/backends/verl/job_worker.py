@@ -123,9 +123,14 @@ def run_job(body: dict) -> None:
     else:
         from alphahebe.backends.verl.grpo import run_request
 
+        method = request.algorithm
+        settings = (
+            {} if method == "grpo" else {"algorithm": method, method: request.to_dict()[method]}
+        )
         native = run_request(
             {
                 **common,
+                **settings,
                 "sampling_plan": asdict(plan),
                 "training_envelope": asdict(envelope),
                 "max_prompt_tokens": request.max_prompt_tokens,
@@ -144,11 +149,18 @@ def run_job(body: dict) -> None:
             }
             for step in range(1, request.total_steps + 1)
         ]
-        data_digests = [item["batch_sha256"] for item in native["rounds"]]
-        sampling_paths = [
-            native_output / "sampling" / f"step-{item['step']}" / "batch.json"
-            for item in native["rounds"]
-        ]
+        data_digests = []
+        sampling_paths = []
+        for item in native["rounds"]:
+            round_dir = native_output / "sampling" / f"step-{item['step']}"
+            captures = (
+                item["captures"]
+                if request.codapo is not None
+                else [{"batch_path": "batch.json", "batch_sha256": item["batch_sha256"]}]
+            )
+            for capture in captures:
+                data_digests.append(capture["batch_sha256"])
+                sampling_paths.append(round_dir / capture["batch_path"])
     if (
         native["status"] != "complete"
         or native["algorithm"] != request.algorithm
@@ -170,14 +182,16 @@ def run_job(body: dict) -> None:
             path
             for step in range(1, request.total_steps + 1)
             for path in (
-                native_output / "sampling" / f"step-{step}" / "batch.json",
                 native_output / "sampling" / f"step-{step}" / "identity.json",
                 native_output / f"numeric-step-{step}.npz",
             )
         ]
     )
-    if request.algorithm == "grpo":
+    if request.algorithm != "sft":
+        retained_paths.extend(sampling_paths)
         retained_paths.append(native_output / "ray-runtime.json")
+    if request.algorithm == "rewardflow":
+        retained_paths.extend(path.parent / "rewardflow.json" for path in sampling_paths)
     retained = [
         asdict(
             CheckpointFile(

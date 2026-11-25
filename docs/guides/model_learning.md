@@ -26,6 +26,30 @@ SFT now requires explicit harness configuration and trajectory selection; see
 data lineage and capability limits. The numerical ledger below describes the
 earlier baseline implementation, not a substitute for testing these changes.
 
+[CoDaPO](codapo.md) uses the same on-policy trainer and Diana sampling boundary.
+
+## Apple Silicon SFT
+
+The optional `apple-metal-sft` profile runs text-only, single-device SFT on
+PyTorch MPS. `alphahebe.improvement_service.api.run_apple_metal_sft` accepts a
+hash-bound `SFTDataset` and a verified local Hugging Face safetensors checkpoint.
+The profile supports unsharded checkpoints up to 50 million tensor elements,
+training batches up to 16 MiB, and optional `[rank, alpha]` LoRA with rank up to
+64. It publishes a full safetensors checkpoint and a JSON receipt in a new
+output directory. The pinned Torch build requires Python 3.11 or newer. This
+profile was verified on Python 3.13.
+
+A cancellation callback is checked before optimizer steps. On cancellation the
+owned output directory retains the original request and batch plus optimizer,
+model, and RNG state. Resume with the same request and `resume=True`. Keep the
+output directory under the control of the training caller. Recovery uses the
+most recent cooperative cancellation point.
+
+With the profile and compatible Core, Apollo and Diana wheels installed, run
+the [offline acceptance example](../../examples/model_opt_methods/verify_apple_metal_sft.py)
+to generate a tiny model locally, train it, load both checkpoints through Core
+for Apollo execution, and score the saved answers with Diana.
+
 ## Ownership
 
 - AlphaHebe chooses algorithm, training tasks, group size, sampling settings,
@@ -86,6 +110,9 @@ a final answer after all tool interactions. Budget-truncated OpenCode calls are
 rejected, not treated as complete episodes.
 
 ## Native sampling verification
+
+Follow the [offline evaluator runbook](native-diana-evaluator.md) to prepare the
+pinned Diana wheel, score a synthetic task and repeat a CPU capture.
 
 The offline `examples/model_opt_methods/verify_sampling.py` smoke creates a tiny
 Llama/tokenizer locally, then runs the real pinned Diana worker twice in fresh

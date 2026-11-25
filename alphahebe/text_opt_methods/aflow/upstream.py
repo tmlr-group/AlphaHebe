@@ -22,6 +22,10 @@ class AFlowAdapterError(RuntimeError):
     """The trusted upstream checkout or one of its proposals is incompatible."""
 
 
+class AbortAFlowDispatch(BaseException):
+    """Carry a failed durable dispatch through upstream's round recovery."""
+
+
 @dataclass(frozen=True, slots=True)
 class AFlowUpstream:
     """Loaded official AFlow types plus a digest of their source."""
@@ -106,13 +110,13 @@ def load_upstream_aflow(root: str | Path) -> AFlowUpstream:
     if not isinstance(root, (str, Path)):
         raise TypeError("aflow_root must be a path")
     source = Path(root).expanduser().resolve()
-    source_digest = _aflow_source_digest(source)
+    source_digest = aflow_source_digest(source)
     with _official_modules(source):
         try:
             optimizer = importlib.import_module("scripts.optimizer")
             formatter = importlib.import_module("scripts.formatter")
             graph_utils = importlib.import_module("scripts.optimizer_utils.graph_utils")
-            if _aflow_source_digest(source) != source_digest:
+            if aflow_source_digest(source) != source_digest:
                 raise AFlowAdapterError("AFlow source changed while it was being loaded")
             return AFlowUpstream(
                 optimizer_module=optimizer,
@@ -125,7 +129,9 @@ def load_upstream_aflow(root: str | Path) -> AFlowUpstream:
             raise AFlowAdapterError(f"could not load official AFlow components: {exc}") from exc
 
 
-def _aflow_source_digest(root: Path) -> str:
+def aflow_source_digest(root: str | Path) -> str:
+    """Fingerprint the source consumed by the official optimizer."""
+    root = Path(root).expanduser().resolve()
     scripts = root / "scripts"
     if not scripts.is_dir():
         raise AFlowAdapterError(f"aflow_root has no scripts directory: {root}")
@@ -250,6 +256,8 @@ def run_official_optimizer(upstream: AFlowUpstream, optimizer, mode: str) -> Non
     module.asyncio = tracked_asyncio
     try:
         optimizer.optimize(mode)
+    except AbortAFlowDispatch as exc:
+        raise exc.__cause__ from None
     finally:
         module.asyncio = original_asyncio
         for loop in tracked_asyncio.created_loops:

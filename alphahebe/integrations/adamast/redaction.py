@@ -9,7 +9,8 @@ _SECRET_ASSIGNMENT = re.compile(
 _BEARER_TOKEN = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
 _PROVIDER_TOKEN = re.compile(r"\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b")
 _PRIVATE_PATH = re.compile(
-    r"(?<![A-Za-z0-9_])(?:/(?:home|data\d*|tmp)/[^\s'\"`]+|[A-Za-z]:\\Users\\[^\s'\"`]+)"
+    r"(?<![A-Za-z0-9_])(?:/(?:home|data\d*|tmp|Users|(?:private/)?var/folders|private/tmp)/"
+    r"[^\s'\"`]+|[A-Za-z]:\\Users\\[^\s'\"`]+)"
 )
 
 

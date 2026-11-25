@@ -56,7 +56,22 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
         monkeypatch.setenv("NCCL_P2P_DISABLE", existing)
     monkeypatch.setattr(device, "auto_set_device", lambda c: events.append(("device", c)))
     monkeypatch.setattr(reward, "migrate_legacy_reward_impl", lambda c: c)
-    monkeypatch.setattr(ray, "remote", lambda **kw: lambda cls: (kw, cls))
+    real_remote = ray.remote
+
+    def remote(*args, **kwargs):
+        # verl also uses @ray.remote during lazy imports. Intercept only the
+        # driver launch exercised here, after leaving upstream decorators intact.
+        if not args and kwargs == {"num_cpus": 1}:
+
+            def decorate(cls):
+                if cls is HFTaskRunner:
+                    return kwargs, cls
+                return real_remote(**kwargs)(cls)
+
+            return decorate
+        return real_remote(*args, **kwargs)
+
+    monkeypatch.setattr(ray, "remote", remote)
     monkeypatch.setattr(parent, "run_ppo", lambda c, **kw: events.append(("run", c, kw)))
     run_hf_training(config)
     assert events[0] == ("verified", None)

@@ -77,6 +77,23 @@ programs require a separately reviewed Diana sandbox/harness integration.
 
 ## Evaluation and evidence
 
+### Pi workspace submissions for official ALE-Bench
+
+For a standalone Pi Podman solver that writes `solution.cpp`, set
+`workspace_output_file: solution.cpp` in its agent config. When composing a
+baseline or optimization recipe, Hebe explicitly binds
+`scorer_config.submission_source: workspace` before recording the evaluation
+identity. Response-based recipes are unchanged. If you construct an
+`EvaluationEnvelope` yourself, set the workspace source explicitly; a frozen
+envelope is never rewritten at dispatch.
+
+The current Diana pin includes the file-capable scorer from
+[AlphaDiana PR #327](https://example.invalid/private-reference).
+Use a matching Pi image and explicitly instruct the solver to write
+`solution.cpp`: file capture in this Diana version does not change the solver
+prompt. Before official measurements, verify that the exact configuration
+writes that file. The pin update does not publish or qualify a Pi image.
+
 ### Explicit untimed diagnostic runs
 
 Programmatic Diana bindings accept `EvaluationEnvelope(timeout_seconds=None)`

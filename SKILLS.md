@@ -1,6 +1,6 @@
 # Shared development skills
 
-The [canonical Core guide](https://example.invalid/private-reference) and complete references are pinned at `5a7bf834463a7199ec4219a0bcae116c4c1101a6`. The local [inventory](.agents/core-skills.json) records their hashes. Read the chosen full workflow and the target repository's own rules.
+The seven development skills load the shared AlphaCore bundle pinned in [core-skills.json](.agents/core-skills.json).
 
 - [0-propose-action](.agents/skills/0-propose-action/SKILL.md)
 - [1-raise-issue](.agents/skills/1-raise-issue/SKILL.md)
@@ -11,3 +11,9 @@ The [canonical Core guide](https://example.invalid/private-reference) and comple
 - [6-run-evaluation](.agents/skills/6-run-evaluation/SKILL.md)
 
 This bundle relocation does not adopt Apollo policy here, change runtime dependency pins, initialize scientific submodules or modify product agent skills. Existing task authorization remains in force. Historical entry names, where present, forward to the corresponding shared workflow or reference.
+
+## Resolve the pinned Core bundle
+
+Read `.agents/core-skills.json` at the target Git root. Use its `repository` and full commit `revision` with the Core-relative path from the entry you opened or the manifest's `guide` field. A local Core checkout must match the manifest repository and contain the pinned commit. Read the exact file with `git -C <core-checkout> show <revision>:<core-path>`.
+
+With GitHub access, load the same file at `https://github.com/<repository>/blob/<revision>/<core-path>`. Verify file bytes against their SHA-256 entries in `files` where listed. Resolve relative references from the Core file's directory at the same commit. Report an unavailable or mismatched bundle. Apply policy and validation commands from the target repository.

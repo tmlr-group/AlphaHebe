@@ -8,7 +8,6 @@ promotion, final auditing, exports and recovery retain their existing owners.
 
 from __future__ import annotations
 
-import copy
 import json
 import sys
 from contextlib import closing
@@ -26,6 +25,7 @@ from alphadiana.harness.native_program import NativeProgramConfig, NativePythonR
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
+from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task, resolve_native_path
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.pi_source_target import (
     PiSourceTargetDianaExecutor,
@@ -67,49 +67,6 @@ from alphahebe.workflows.fixed.diana import (
 from alphahebe.workflows.fixed.task import require_keys
 
 _HARNESS_FIELDS = {"system_prompt", "stages", "submit_description"}
-_TASK_PATHS = {
-    "source_repository",
-    "seed_file",
-    "evaluator_file",
-    "evaluator_tree",
-    "official_config",
-}
-_BINDING_PATHS = {"evaluator_file", "evaluator_tree"}
-
-
-def _path(value, base):
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError("Native recipe paths must be nonempty strings")
-    path = Path(value).expanduser()
-    return str((path if path.is_absolute() else base / path).resolve())
-
-
-def _asset_paths(task, base):
-    """Only execution-owned paths are resolved; descriptive metadata is not a knob."""
-    task = copy.deepcopy(task)
-    for key in _TASK_PATHS:
-        if key in task:
-            task[key] = _path(task[key], base)
-    task["helper_files"] = {
-        key: _path(value, base) for key, value in task.get("helper_files", {}).items()
-    }
-
-    def binding(value):
-        for key in _BINDING_PATHS:
-            if key in value:
-                value[key] = _path(value[key], base)
-        if "data_files" in value:
-            value["data_files"] = {
-                _path(key, base): sha for key, sha in value["data_files"].items()
-            }
-        for key in ("DATA_ROOT", "ARC_TASK_FILE"):
-            if key in value.get("evaluator_env", {}):
-                value["evaluator_env"][key] = _path(value["evaluator_env"][key], base)
-
-    binding(task)
-    for value in task.get("mode_bindings", {}).values():
-        binding(value)
-    return task
 
 
 def pi_native_executor(*, output_root, envelope, model, execution_context):
@@ -321,19 +278,21 @@ def create_pi_native_program_task(config, context):
             raise ValueError("Native mutable_paths must uniquely select declared harness fields")
         agent = candidate["agent"]
         if isinstance(agent, str):
-            agent = yaml.load(Path(_path(agent, config.base_dir)).read_text(), Loader=_RecipeLoader)
+            agent = yaml.load(
+                Path(resolve_native_path(agent, config.base_dir)).read_text(), Loader=_RecipeLoader
+            )
         setup_name = "harness_candidate"
         setup_values = {"agent": validate_target_artifact(agent), "mutable_paths": paths}
     else:
         setup_name = "source_harness_candidate"
         setup_values = {
-            "workspace": _path(candidate["workspace"], config.base_dir),
+            "workspace": resolve_native_path(candidate["workspace"], config.base_dir),
             "revision": candidate["revision"],
             "mutable_files": candidate["mutable_files"],
             "model": config.models["target"],
             "harness": asdict(harness),
         }
-    catalog_path = Path(_path(options["catalog"], config.base_dir))
+    catalog_path = Path(resolve_native_path(options["catalog"], config.base_dir))
     catalog = json.loads(catalog_path.read_text())
     if (
         not isinstance(catalog, dict)
@@ -352,7 +311,7 @@ def create_pi_native_program_task(config, context):
     matches = [row for row in rows if row["id"] == options["benchmark"]]
     if len(matches) != 1:
         raise ValueError("Selected benchmark is absent from the native catalog")
-    task = _asset_paths(matches[0], catalog_path.parent)
+    task = resolve_catalog_task(matches[0], catalog_path.parent)
     for authority in ("search", "promotion"):
         validate_native_task(task, authority)
     has_audit = "final_held_out" in task.get("mode_bindings", {})

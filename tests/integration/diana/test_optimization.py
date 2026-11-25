@@ -133,6 +133,34 @@ def test_split_overlap_rejected_before_output_creation(tmp_path):
     assert not (tmp_path / "absent").exists()
 
 
+def test_outer_budget_counts_real_samples_and_reflection_without_charging_replay(
+    tmp_path, model_endpoint
+):
+    pytest.importorskip("gepa")
+    endpoint, requests = model_endpoint
+    config = configuration(endpoint)
+    config["run_budget"] = {
+        "search_measurements": 6,
+        "promotion_measurements": 2,
+        "reflection_calls": 4,
+    }
+    model = Reflection()
+    output = tmp_path / "outer-budget"
+    result = run(config, output, reflection=model)
+    reserved = result["run_budget"]["reserved"]
+    assert reserved["search_measurements"] + reserved["promotion_measurements"] == len(requests)
+    assert reserved["promotion_measurements"] == 2
+    assert reserved["reflection_calls"] == len(model.calls)
+    before = len(requests), len(model.calls)
+    assert run(config, output, reflection=model, resume=True) == result
+    assert (len(requests), len(model.calls)) == before
+    changed = copy.deepcopy(config)
+    changed["run_budget"]["reflection_calls"] += 1
+    with pytest.raises(ValueError, match="identity"):
+        run(changed, output, reflection=model, resume=True)
+    assert (len(requests), len(model.calls)) == before
+
+
 def test_aggregate_gepa_reflection_retains_original_tasks_and_excludes_private_feedback(
     tmp_path, model_endpoint
 ):
@@ -370,6 +398,32 @@ def test_ale_bench_split_accepts_public_search_and_private_promotion():
     search, promotion = _envelopes(ale_configuration("public", "private"))
     assert search.configuration["scorer_config"]["evaluation_mode"] == "public"
     assert promotion.configuration["scorer_config"]["evaluation_mode"] == "private"
+
+
+@pytest.mark.parametrize("artifact_kind", ["configuration", "source"])
+def test_pi_ale_optimization_envelopes_bind_workspace_without_changing_split(artifact_kind):
+    from alphahebe.integrations.diana.optimize import _envelopes
+
+    recipe = ale_configuration("public", "private")
+    recipe["artifact"] = {
+        "kind": artifact_kind,
+        "agent": {"name": "pi", "config": {"workspace_output_file": "solution.cpp"}},
+    }
+    bound = _envelopes(recipe)
+    for key, mode, envelope in zip(
+        ("search", "promotion"), ("public", "private"), bound, strict=True
+    ):
+        settings = recipe[key]["configuration"]["scorer_config"]
+        assert "submission_source" not in settings
+        assert envelope.configuration["scorer_config"] == {
+            **settings,
+            "evaluation_mode": mode,
+            "submission_source": "workspace",
+        }
+        settings["submission_source"] = "workspace"
+    assert [envelope.public_identity() for envelope in bound] == [
+        envelope.public_identity() for envelope in _envelopes(recipe)
+    ]
 
 
 def test_ale_bench_split_rejects_matching_modes_and_problem_drift():

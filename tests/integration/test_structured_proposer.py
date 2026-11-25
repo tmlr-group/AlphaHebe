@@ -87,9 +87,12 @@ def model(monkeypatch):
                 ],
             )
 
-    import openai
+    original = module.StructuredChatCodeProposer.__init__
 
-    monkeypatch.setattr(openai, "OpenAI", Model)
+    def inject(self, **kwargs):
+        original(self, **kwargs, client=Model())
+
+    monkeypatch.setattr(module.StructuredChatCodeProposer, "__init__", inject)
     return Model
 
 
@@ -219,13 +222,19 @@ def test_real_chat_transport_sends_no_tools_and_records_response(tmp_path, reque
                 base_url=f"http://127.0.0.1:{server.server_port}/v1",
                 api_key_env="HEBE_TEST_KEY",
                 timeout_seconds=10,
+                enable_thinking=False,
+                reasoning_effort="low",
             )
             result = selected.propose(request_data)
         finally:
             server.shutdown()
             thread.join()
     assert result.parent == "baseline"
+    assert selected.identity["execution"] == "owned-http-process-v1"
     assert len(calls) == 1
+    assert calls[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert calls[0]["reasoning_effort"] == "low"
+    assert "extra_body" not in calls[0]
     assert "tools" not in calls[0] and "tool_choice" not in calls[0]
     assert json.loads(calls[0]["messages"][1]["content"])["population"] == request_data.population
 

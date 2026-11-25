@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -174,10 +175,10 @@ class PairedPreferenceDataset(Dataset):
 
     @staticmethod
     def _token_ids(value: Any) -> list[int]:
+        if isinstance(value, Mapping):
+            value = value["input_ids"]
         if isinstance(value, torch.Tensor):
             value = value.detach().cpu().tolist()
-        if isinstance(value, dict):
-            value = value["input_ids"]
         if value and isinstance(value[0], list):
             if len(value) != 1:
                 raise ValueError("Tokenizer returned an unexpected batched chat template result")
