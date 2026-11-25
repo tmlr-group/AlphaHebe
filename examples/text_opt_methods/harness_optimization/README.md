@@ -144,6 +144,25 @@ python -m alphahebe.integrations.diana.benchmarks.ale_matched "$recipe" \
   --sdk-lock-path "$PI_SDK_LOCK_PATH"
 ```
 
+### Recover an interrupted baseline
+
+Keep the original output intact. If Diana recorded a failed baseline with a
+contiguous prefix of completed public rounds, run the same command into a
+**new output directory**, adding `--resume-baseline-from OLD_OUTPUT` and
+`--resume-baseline-receipt-sha256 SHA256`. The digest is from the original
+`OLD_OUTPUT/measurement-00/diana/<run_id>.jsonl` receipt. The configuration,
+official task and source digests must match; a new relay address or rebuilt
+solver image is recorded explicitly in the lineage. Check the original image
+and judge/data bindings before using a rebuilt image for a formal comparison.
+
+Diana seeds a fresh Pi session from the last completed round's `solution.cpp`
+(if there was a submission) and public feedback, then starts at the next round.
+It does not re-solve or re-judge the imported rounds, replay an interrupted Pi
+session, or restore unrelated workspace files. The original partial attempt is
+still part of the run's cost. The new summary reports reused versus newly run
+rounds separately. A completed baseline/private audit or already-started outer
+search cannot be recovered with this flag.
+
 ## Historical SkyDiscover recipes
 
 This example contains Pi optimization configurations for SkyDiscover ALE-Bench and selected SkyDiscover scientific problems:
