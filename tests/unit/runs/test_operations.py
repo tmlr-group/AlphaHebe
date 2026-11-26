@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from alphahebe import (
     ArtifactPayload,
     ReproductionReport,
@@ -89,6 +91,32 @@ def test_export_is_portable_and_does_not_overwrite(tmp_path: Path) -> None:
         pass
     else:
         raise AssertionError("export must not overwrite an existing destination")
+
+
+def test_export_rejects_existing_dangling_destination_link(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path / "history")
+    version, _ = _execution(repository)
+    missing = tmp_path / "missing"
+    destination = tmp_path / "export"
+    destination.symlink_to(missing, target_is_directory=True)
+
+    with pytest.raises(FileExistsError, match="must not already exist"):
+        export_artifact(repository, version.version_id, destination)
+
+    assert destination.readlink() == missing
+    assert not missing.exists()
+
+
+def test_export_keeps_the_resolved_parent_directory(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path / "history")
+    version, _ = _execution(repository)
+    parent = tmp_path / "real"
+    parent.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(parent, target_is_directory=True)
+
+    expected = (parent / "export").resolve()
+    assert export_artifact(repository, version.version_id, alias / "export") == expected
 
 
 def test_prepare_replay_creates_linked_pending_execution(tmp_path: Path) -> None:
