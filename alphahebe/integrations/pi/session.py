@@ -56,19 +56,26 @@ def _tool_contract(tool: OptimizerTool) -> dict[str, Any]:
 
 
 def _bridge_message_json(payload: Mapping) -> str:
-    canonical = deterministic_json.dumps(payload)
-    if not payload.get("pi_entries"):
-        return canonical
+    entries = payload.get("pi_entries")
+    if not entries:
+        return deterministic_json.dumps(payload)
 
     # Checkpoints sort object keys, but Pi renders prompt sections in insertion
     # order. Restore the two validated sections at the SDK boundary.
-    restored = json.loads(canonical)
-    for entry in restored["pi_entries"]:
-        message = entry.get("message") if entry["type"] == "message" else entry.get("systemMessage")
+    restored = []
+    ordered_sections = []
+    for entry in entries:
+        field = "message" if entry["type"] == "message" else "systemMessage"
+        message = entry.get(field)
         if isinstance(message, dict) and message.get("role") == "system":
             sections = message["sections"]
-            message["sections"] = {"preamble": sections["preamble"], "cwd": sections["cwd"]}
-    return json.dumps(restored, allow_nan=False, separators=(",", ":"))
+            ordered = {"preamble": sections["preamble"], "cwd": sections["cwd"]}
+            ordered_sections.append(ordered)
+            entry = {**entry, field: {**message, "sections": ordered}}
+        restored.append(entry)
+    return deterministic_json.dumps(
+        {**payload, "pi_entries": restored}, preserve_key_order_for=ordered_sections
+    )
 
 
 class PiSessionError(RuntimeError):
