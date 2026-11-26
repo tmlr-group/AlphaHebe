@@ -1,0 +1,11 @@
+include INSTALL.md
+include docs/assets/alphahebe-logo.png
+include docs/architecture/public-interfaces.md
+include docs/guides/quickstart.md
+include configs/baseline/agent_driven.yaml
+include examples/workflows/fixed/numeric.yaml
+include examples/workflows/fixed/numeric_demo.py
+include examples/workflows/fixtures.py
+include examples/workflows/improver_agent_fixture.py
+include scripts/run_baseline.py
+prune tests
