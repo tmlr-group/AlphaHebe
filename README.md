@@ -10,7 +10,7 @@ evidence, and records which version was retained or promoted. Use it to run a
 fixed optimization recipe, control a measured adaptive campaign, or train and
 evaluate a new checkpoint through an explicitly selected backend.
 
-[Workflows](#how-it-fits-together) · [Quick start](#quick-start) · [Installation](INSTALL.md) · [Documentation](docs/README.md) · [Repository layout](#repository-layout) · [Development](DEVELOPMENT.md)
+[Workflows](#how-it-fits-together) · [Quick start](#quick-start) · [Installation](INSTALL.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Documentation](docs/README.md) · [Repository layout](#repository-layout) · [Development](DEVELOPMENT.md)
 
 ## How it fits together
 

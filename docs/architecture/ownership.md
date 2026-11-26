@@ -4,6 +4,8 @@ The dependency direction is methods and workflows toward neutral artifact,
 search, control, evidence and run records, with external execution behind selected
 integration/backend ports. Core provides mechanisms; Diana owns evaluation truth
 and native capture; Apollo owns its separately versioned native runtime.
+The [public interface index](public-interfaces.md) lists provider and consumer
+entry points.
 
 | Runtime owner | Responsibility | Boundary and migration |
 | --- | --- | --- |
