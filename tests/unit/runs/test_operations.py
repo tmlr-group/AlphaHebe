@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import errno
 import json
+import multiprocessing
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,9 +18,10 @@ from alphahebe import (
     inspect_run,
     prepare_replay,
 )
+from alphahebe.runs import operations
 
 
-def _execution(repository: RunRepository):  # noqa: ANN202
+def _execution(repository: RunRepository, content: bytes = b"portable"):  # noqa: ANN202
     repository.create_run("run-1", {"method": "fixture"})
     attempt = repository.record_attempt(
         run_id="run-1",
@@ -28,7 +33,7 @@ def _execution(repository: RunRepository):  # noqa: ANN202
         run_id="run-1",
         attempt_id=attempt.attempt_id,
         payload=ArtifactPayload(
-            b"portable",
+            content,
             "prompt",
             "fixture",
             "text/plain",
@@ -117,6 +122,134 @@ def test_export_keeps_the_resolved_parent_directory(tmp_path: Path) -> None:
 
     expected = (parent / "export").resolve()
     assert export_artifact(repository, version.version_id, alias / "export") == expected
+
+
+@pytest.mark.parametrize("kind", ["directory", "file", "symlink"])
+def test_external_destination_created_after_validation_is_preserved(tmp_path, monkeypatch, kind):
+    repository = RunRepository(tmp_path / "history")
+    version, _ = _execution(repository)
+    destination = tmp_path / "export"
+    missing = tmp_path / "missing"
+    write = operations._durable_write
+    claimed = []
+
+    def write_then_claim(path, content):
+        write(path, content)
+        if path.name == "manifest.json":
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import sys; from pathlib import Path; path = Path(sys.argv[1]); "
+                    "{'directory': path.mkdir, 'file': lambda: path.write_bytes(b'other'), "
+                    "'symlink': lambda: path.symlink_to(sys.argv[3])}[sys.argv[2]]()",
+                    str(destination),
+                    kind,
+                    str(missing),
+                ],
+                check=True,
+                timeout=10,
+            )
+            claimed.append(destination.lstat().st_ino)
+
+    monkeypatch.setattr(operations, "_durable_write", write_then_claim)
+    with pytest.raises(FileExistsError, match="must not already exist"):
+        export_artifact(repository, version.version_id, destination)
+    assert claimed == [destination.lstat().st_ino]
+    if kind == "directory":
+        assert list(destination.iterdir()) == []
+    elif kind == "file":
+        assert destination.read_bytes() == b"other"
+    else:
+        assert destination.readlink() == missing
+        assert not missing.exists()
+    assert list(tmp_path.glob(".export-*")) == []
+
+
+def _publish_after_both_have_staged(root, version_id, destination, barrier):
+    write = operations._durable_write
+
+    def synchronized_write(path, content):
+        write(path, content)
+        if path.name == "manifest.json":
+            barrier.wait(timeout=10)
+
+    operations._durable_write = synchronized_write
+    try:
+        export_artifact(RunRepository(root), version_id, destination)
+    except FileExistsError:
+        raise SystemExit(17) from None
+
+
+def test_two_processes_publish_at_most_one_complete_export(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    barrier = context.Barrier(2)
+    destination = tmp_path / "export"
+    writers = []
+    for name in ("one", "two"):
+        repository = RunRepository(tmp_path / name)
+        version, _ = _execution(repository, name.encode())
+        process = context.Process(
+            target=_publish_after_both_have_staged,
+            args=(repository.root, version.version_id, destination, barrier),
+        )
+        writers.append((process, version, name))
+
+    try:
+        for process, _, _ in writers:
+            process.start()
+        for process, _, _ in writers:
+            process.join(timeout=15)
+        assert all(process.exitcode is not None for process, _, _ in writers)
+        assert sorted(process.exitcode for process, _, _ in writers) == [0, 17]
+        _, winner, name = next(writer for writer in writers if writer[0].exitcode == 0)
+        assert (destination / "payload.bin").read_bytes() == name.encode()
+        manifest = json.loads((destination / "manifest.json").read_text())
+        assert manifest["version"]["artifact_digest"] == winner.artifact_digest
+        assert list(tmp_path.glob(".export-*")) == []
+    finally:
+        for process, _, _ in writers:
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=5)
+
+
+def test_export_without_exclusive_rename_fails_safely(tmp_path, monkeypatch):
+    repository = RunRepository(tmp_path / "history")
+    version, _ = _execution(repository)
+    destination = tmp_path / "export"
+    monkeypatch.setattr(operations.ctypes, "CDLL", lambda *_args, **_kwargs: object())
+
+    with pytest.raises(OSError, match="does not support atomic exclusive") as error:
+        export_artifact(repository, version.version_id, destination)
+    assert error.value.errno == errno.ENOTSUP
+    assert not destination.exists()
+    assert list(tmp_path.glob(".export-*")) == []
+
+
+@pytest.mark.parametrize("phase", ["staging", "parent"])
+def test_export_sync_failure_preserves_publication_boundary(tmp_path, monkeypatch, phase):
+    repository = RunRepository(tmp_path / "history")
+    version, _ = _execution(repository)
+    destination = tmp_path / "export"
+    sync = operations._fsync_directory
+
+    def fail_selected_sync(path):
+        if (path == tmp_path) == (phase == "parent"):
+            raise OSError(errno.EIO, "simulated directory sync failure")
+        sync(path)
+
+    monkeypatch.setattr(operations, "_fsync_directory", fail_selected_sync)
+    with pytest.raises(OSError, match="simulated directory sync failure"):
+        export_artifact(repository, version.version_id, destination)
+    if phase == "staging":
+        assert not destination.exists()
+    else:
+        assert (destination / "payload.bin").read_bytes() == b"portable"
+        manifest = json.loads((destination / "manifest.json").read_text())
+        assert manifest["version"]["artifact_digest"] == version.artifact_digest
+    assert list(tmp_path.glob(".export-*")) == []
 
 
 def test_prepare_replay_creates_linked_pending_execution(tmp_path: Path) -> None:
