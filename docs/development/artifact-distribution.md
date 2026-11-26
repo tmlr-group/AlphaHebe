@@ -17,10 +17,13 @@ adds the exact Diana wheel named by this manifest. Use the matching offline
 bundle supplied by your operator. The packaged Diana pin and trusted file
 anchor govern evaluator admission independently of transport.
 
-The active `hebe-diana-admission-20261126` profile pairs Diana 0.2.4 at
-`c6387b5d415d382927c2087c976d3bbcf776b7a0` with Core 0.1.4. The Mac operator
+The active `mac-arm64-coverage-closeout-20261126-c64c15f` profile pairs Diana 0.2.4 at
+`2133a5cc84ee6aa19bbce31b7d1b3be6ca1a61d9` with Core 0.1.4. The Mac operator
 approved this combination for local offline use. Use the bundle manifest that
 matches this profile. The registry tags reserve names for future publication.
+
+For historical replay with Diana 0.2.4 at `c6387b5d415d382927c2087c976d3bbcf776b7a0`, retain the
+`hebe-diana-admission-20261126` offline bundle and its recorded Hebe revision.
 
 For historical replay with the Diana 0.2.3 pin at `4387460b`, retain the
 `apollo-pi-skydiscover-runtime-20261125` bundle and use the Hebe revision and
@@ -41,7 +44,7 @@ validation profile to establish Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
-Obtain the matching `hebe-diana-admission-20261126` offline bundle. Its
+Obtain the matching `mac-arm64-coverage-closeout-20261126-c64c15f` offline bundle. Its
 `manifest.json` must match `artifacts/ci-combination.json`, and
 `package_combination.py` must match the validator hash in `artifacts/ci-registry.json`.
 For the core profile, the `wheels/` directory only needs the Core and CLI wheels
@@ -96,7 +99,7 @@ Set `ALPHAHEBE_TEST_ARTIFACT_BUNDLE` to an approved bundle to run the offline
 consumer tests with actual selected wheels:
 
 ```sh
-ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/hebe-diana-admission-20261126 \
+ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/mac-arm64-coverage-closeout-20261126-c64c15f \
   python -m pytest tests/contracts/test_ci_dependencies.py -q -rs
 ```
 

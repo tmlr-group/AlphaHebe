@@ -29,12 +29,12 @@ uv cache ahead of time.
 
 ## Prepare the current CI bundle
 
-Obtain the `hebe-diana-admission-20261126` offline bundle. For this profile it
+Obtain the `mac-arm64-coverage-closeout-20261126-c64c15f` offline bundle. For this profile it
 needs `manifest.json`, `package_combination.py`, and the Core, CLI, and Diana
 wheels listed in [the CI manifest](../../artifacts/ci-combination.json). The
 [registry descriptor](../../artifacts/ci-registry.json) pins the manifest and
 validator bytes. The active Diana revision is
-`c6387b5d415d382927c2087c976d3bbcf776b7a0` (Diana 0.2.4) and needs Core 0.1.4. Do not use
+`2133a5cc84ee6aa19bbce31b7d1b3be6ca1a61d9` (Diana 0.2.4) and needs Core 0.1.4. Do not use
 these instructions to relabel the
 [earlier validation record](../validation/2026-11-15-native-diana-evaluator.md).
 
