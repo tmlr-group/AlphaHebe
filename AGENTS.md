@@ -59,8 +59,7 @@ See [ownership](docs/architecture/ownership.md), [development](DEVELOPMENT.md) a
 - For packaging/provider changes, verify actual installed wheels and exact provenance,
   including source/wheel drift and worker identity rejection where affected. Isolated
   child interpreters must resolve the same candidate and approved providers.
-- Bind evidence to the final candidate and environment; report commands, results,
-  failures and skips. Keep CI enabled and report it separately: CI completion is not a
-  delivery gate and missing CI credentials do not waive applicable local checks.
+- Bind evidence to the final candidate and environment. Run the applicable local
+  checks and report commands, results, failures and skips.
 - Preserve user changes and existing history; never force-push or rewrite history.
   Publish, merge, upgrade providers or start experiments only within the task's authority.
