@@ -21,6 +21,7 @@ class SearchJournal:
         self.path = path
         self.cursor = 0
         self._terminal_consumed = False
+        self._write_failed = False
         if path.exists():
             if not resume:
                 raise FileExistsError("Search journal exists; use explicit resume")
@@ -34,14 +35,23 @@ class SearchJournal:
         else:
             if resume:
                 raise FileNotFoundError("Search resume journal is missing")
-            self.state = {"identity": identity, "calls": []}
-            self._save()
+            self._commit({"identity": identity, "calls": []})
 
-    def _save(self):
+    def _assert_usable(self) -> None:
+        if self._write_failed:
+            raise RunPersistenceError("Search journal write failed; reopen before continuing")
+
+    def _commit(self, state: dict) -> None:
         try:
-            write_json(self.path, {"state": self.state, "digest": digest(self.state)})
-        except OSError as error:
-            raise RunPersistenceError(str(error)) from error
+            write_json(self.path, {"state": state, "digest": digest(state)})
+        except BaseException as error:
+            # A write can fail after replacement but before directory sync. Reopen
+            # to observe the durable state before replaying or dispatching a call.
+            self._write_failed = True
+            if isinstance(error, OSError):
+                raise RunPersistenceError(str(error)) from error
+            raise
+        self.state = state
 
     def call(
         self,
@@ -58,6 +68,7 @@ class SearchJournal:
         unresolved external side effect. The owner validates that recovery; this
         journal validates the matching request and the JSON result before saving.
         """
+        self._assert_usable()
         if reconcile is not None and not callable(reconcile):
             raise TypeError("Search reconciler must be callable")
         request = json.loads(json.dumps(request, allow_nan=False))
@@ -83,20 +94,21 @@ class SearchJournal:
         if "terminal" in self.state:
             raise RuntimeError("Completed search journal cannot dispatch new calls")
         record = {"request": request, "status": "pending"}
-        calls.append(record)
-        self._save()
+        self._commit({**self.state, "calls": [*calls, record]})
         result = execute()
         return self._complete_call(record, result)
 
     def _complete_call(self, record: dict, result: object) -> object:
         # Round-trip also rejects non-JSON results before they can be replayed.
         result = json.loads(json.dumps(result, allow_nan=False))
-        record.update(status="complete", result=result)
-        self._save()
+        calls = self.state["calls"].copy()
+        calls[self.cursor] = {**record, "status": "complete", "result": result}
+        self._commit({**self.state, "calls": calls})
         self.cursor += 1
         return json.loads(json.dumps(result))
 
     def finish(self):
+        self._assert_usable()
         if self.cursor != len(self.state["calls"]):
             raise ValueError("Search replay ended before consuming its recorded calls")
 
@@ -116,12 +128,13 @@ class SearchJournal:
             call["status"] != "complete" for call in self.state["calls"]
         ):
             raise ValueError("Terminal search result requires complete calls and a mapping")
-        self.state["terminal"] = json.loads(json.dumps(result, allow_nan=False))
-        self._save()
+        terminal = json.loads(json.dumps(result, allow_nan=False))
+        self._commit({**self.state, "terminal": terminal})
         self._terminal_consumed = True
 
     def replay_result(self) -> dict | None:
         """Consume a sealed method journal without rerunning its control flow."""
+        self._assert_usable()
         if "terminal" not in self.state:
             return None
         self._validate_terminal()
