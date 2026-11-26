@@ -1207,21 +1207,55 @@ def merge_cli(config: dict, overrides: dict) -> dict:
 class _UniqueKeyLoader(yaml.SafeLoader):
     """Reject repeated mapping keys instead of letting the last one win."""
 
-    _RESOLVED_BY_FLATTEN = {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}
+    _MERGE = "tag:yaml.org,2002:merge"
+    _VALUE = "tag:yaml.org,2002:value"
+    _RESOLVED_BY_FLATTEN = {_MERGE, _VALUE}
 
     def __init__(self, stream):
         super().__init__(stream)
-        # SafeConstructor.flatten_mapping mutates mapping nodes in place and
-        # even recurses into merge values, so an anchored block may already be
-        # flattened when it is reached a second time through an alias or
-        # another merge. Scanning each node exactly once, before anything can
-        # have flattened it, keeps legal explicit-over-merge overrides working
-        # while still rejecting real duplicates on first sight.
+        # Flattening mutates mapping nodes and recurses into merge values.
+        # Scan each node before flattening to distinguish explicit duplicates
+        # from valid overrides when an anchor is reused.
         self._duplicate_scanned: set[int] = set()
 
     def construct_mapping(self, node, deep=False):
         self._reject_duplicate_keys(node, deep=deep)
         return super().construct_mapping(node, deep)
+
+    def flatten_mapping(self, node):
+        # Preserve merge precedence across PyYAML versions (yaml/pyyaml#953).
+        # A previously flattened anchor can contain an inherited and an
+        # explicit key with the same value. Keep the higher-precedence pair
+        # when deduplicating repeated key-node references.
+        local = []
+        blocks = []
+        for key, value in node.value:
+            if key.tag == self._MERGE:
+                if isinstance(value, yaml.SequenceNode):
+                    blocks.extend(reversed(value.value))
+                else:
+                    blocks.append(value)
+            else:
+                if key.tag == self._VALUE:
+                    key.tag = "tag:yaml.org,2002:str"
+                local.append((key, value))
+        node.value = local
+        if not blocks:
+            return
+        inherited = {}
+        for block in blocks:
+            if not isinstance(block, yaml.MappingNode):
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    f"expected a mapping for merging, but found {block.id}",
+                    block.start_mark,
+                )
+            self.flatten_mapping(block)
+            for key, value in block.value:
+                inherited.pop(key, None)
+                inherited[key] = value
+        node.value = [*inherited.items(), *local]
 
     def _reject_duplicate_keys(self, node, deep=False):
         if id(node) in self._duplicate_scanned:
@@ -1231,11 +1265,11 @@ class _UniqueKeyLoader(yaml.SafeLoader):
         for key_node, value_node in node.value:
             if key_node.tag in self._RESOLVED_BY_FLATTEN:
                 # Merge (<<:) and value (=) keys are resolved by
-                # SafeConstructor.flatten_mapping during the real construction;
+                # flatten_mapping during the real construction;
                 # flatten never calls construct_mapping on the merged block, so
                 # scan its own keys here, with a per-block seen set (explicit
                 # keys legally override merged ones and are not duplicates).
-                if key_node.tag == "tag:yaml.org,2002:merge":
+                if key_node.tag == self._MERGE:
                     blocks = (
                         value_node.value
                         if isinstance(value_node, yaml.SequenceNode)

@@ -542,9 +542,7 @@ class PiOptimizerSession:
                 safe = {
                     "type": "context_snapshot",
                     "entry_count": len(safe["entries"]),
-                    "sha256": hashlib.sha256(
-                        deterministic_json.bytes(safe["entries"])
-                    ).hexdigest(),
+                    "sha256": hashlib.sha256(deterministic_json.bytes(safe["entries"])).hexdigest(),
                 }
             events.append(safe)
             if state is not None and safe.get("type") == "pi_event":

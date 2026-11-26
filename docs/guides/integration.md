@@ -8,8 +8,8 @@ AlphaHebe method → bounded artifact mutation → AlphaDiana Runner → native 
                                independent promotion → selected version / history
 ```
 
-Core `artifacts`, `search`, `methods`, `control`, `evidence` and `runs` are provider
-neutral. Diana-specific imports live only at integration boundaries
+Hebe's `artifacts`, `search`, `text_opt_methods`, `model_opt_methods`, `control`,
+`evidence` and `runs` are provider-neutral. Diana-specific imports live at integration boundaries
 (`integrations/diana`, and `integrations/improver_pi` for the improver's Pi
 runtime, which uses Diana's versioned public native port). Optimizer-model
 reflection/proposal traffic can use `integrations/openai.py`; that transport does
@@ -50,7 +50,8 @@ Credentials are referenced by environment-variable **names** in an evaluator-own
 `EvaluationEnvelope.credential_env`, for example `api_key: OPENAI_API_KEY`. A scorer
 that calls a separate service uses `EvaluationEnvelope.scorer_credential_env`.
 Values are injected into a private launch request and that request is removed on
-exit. Never put credentials in candidate config or source files. Unknown evaluator
+exit. Missing required credentials fail before a new execution directory is created.
+Never put credentials in candidate config or source files. Unknown evaluator
 settings fail through Diana's native configuration rather than being ignored. See
 [benchmark integrations](benchmarks.md) for the protected HLE judge path.
 

@@ -1139,6 +1139,33 @@ def test_yaml_accepts_anchor_used_as_value_then_merge(tmp_path) -> None:
     assert loaded["two"] == {"x": 5}
 
 
+def test_yaml_nested_merges_keep_sequence_and_local_precedence(tmp_path) -> None:
+    path = tmp_path / "precedence.yaml"
+    path.write_text(
+        "defaults: &defaults {x: 1, y: 2}\n"
+        "first: &first {<<: *defaults, x: 5}\n"
+        "second: &second {x: 9, y: 8, z: 7}\n"
+        "first_wins: {<<: [*first, *second]}\n"
+        "explicit_wins: {<<: [*first, *second], y: 6}\n"
+        "empty_merge: {<<: [], x: 1}\n"
+    )
+
+    loaded = read_yaml(path)
+
+    assert loaded["first_wins"] == {"x": 5, "y": 2, "z": 7}
+    assert loaded["explicit_wins"] == {"x": 5, "y": 6, "z": 7}
+    assert loaded["empty_merge"] == {"x": 1}
+
+
+@pytest.mark.parametrize("merge_value", ["42", "[{x: 1}, 42]"])
+def test_yaml_rejects_nonmapping_merge_sources(tmp_path, merge_value) -> None:
+    path = tmp_path / "invalid-merge.yaml"
+    path.write_text(f"configuration: {{<<: {merge_value}, x: 5}}\n")
+
+    with pytest.raises(SpecificationError, match="expected a mapping for merging"):
+        read_yaml(path)
+
+
 def test_dead_num_samples_copy_in_benchmark_config_is_rejected() -> None:
     """benchmark.config.num_samples is consumed by nothing; the structured
     benchmark.num_samples governs sampling and coverage derivation."""

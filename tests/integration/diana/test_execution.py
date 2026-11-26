@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -919,6 +920,8 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
     def fake_popen(argv, **kwargs):
         captured["argv"] = list(argv)
         captured["env"] = dict(kwargs["env"])
+        request = Path(argv[-2])
+        captured["request_mode"] = stat.S_IMODE(request.stat().st_mode)
         raise RuntimeError("launch-probe")
 
     monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
@@ -939,6 +942,22 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
     assert captured["argv"][0] == sys.executable
     assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "5"
     assert "LD_LIBRARY_PATH" not in captured["env"]
+    assert captured["request_mode"] == 0o600
+    assert not list(executor.root.rglob("request.json"))
+
+
+@pytest.mark.parametrize("field", ["credential_env", "scorer_credential_env"])
+def test_executor_missing_credential_leaves_no_execution(tmp_path, monkeypatch, field):
+    name = "ALPHAHEBE_TEST_REQUIRED_CREDENTIAL"
+    monkeypatch.delenv(name, raising=False)
+    executor = DianaExecutor(
+        tmp_path / "private",
+        EvaluationEnvelope(dict(envelope().configuration), **{field: {"api_key": name}}),
+    )
+    payload = DianaAgentConfigCodec().dump(material("http://127.0.0.1:1/v1"))
+    with pytest.raises(ValueError, match=name):
+        executor.execute(payload, candidate_id="missing-credential")
+    assert list(executor.root.iterdir()) == []
 
 
 def test_executor_rejects_invalid_runtime_selection(tmp_path):
@@ -950,15 +969,18 @@ def test_executor_rejects_invalid_runtime_selection(tmp_path):
         DianaExecutor(tmp_path / "dup-gpu", envelope(), gpu="3,3")
 
 
-def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path):
-    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
-    monkeypatch.delenv("NO_PROXY", raising=False)
+@pytest.mark.parametrize("proxy_key", ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"])
+def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path, proxy_key):
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(proxy_key, "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", "offline.example,127.0.0.1")
     monkeypatch.delenv("no_proxy", raising=False)
     executor = DianaExecutor(tmp_path / "x", envelope(), python=None, gpu="5")
     env = executor._launch_environment()
-    assert env["HTTP_PROXY"] == "http://proxy.example:3128"
-    for name in ("NO_PROXY", "no_proxy"):
-        assert set(env[name].split(",")) >= {"localhost", "127.0.0.1", "::1"}
+    assert env[proxy_key] == "http://proxy.example:3128"
+    assert env["NO_PROXY"].split(",") == ["offline.example", "127.0.0.1", "localhost", "::1"]
+    assert env["no_proxy"] == env["NO_PROXY"]
 
 
 def test_hle_dataset_token_reaches_only_hle_execution_worker(monkeypatch, tmp_path):

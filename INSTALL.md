@@ -11,7 +11,7 @@ provenance checks.
 | Goal | First-party wheel selection | Package and runtime requirements |
 | --- | --- | --- |
 | Python artifact or history APIs | `alphacore,alphahebe` | `alphahebe` and its base dependencies. |
-| Fixed recipe, unified plan and fixture Quickstart | `alphacore,alphacore-cli,alphahebe` | `alphahebe[cli]` and the current checkout for source-distributed recipes and programs. |
+| Fixed recipe, unified plan and fixture Quickstart | `alphacore,alphacore-cli,alphahebe` | `alphahebe[cli]` and the source assets that match the installed Hebe wheel. |
 | Standalone numeric fixed or adaptive job | Core and Hebe. Add Core CLI for commands. | Bounded decision and optimizer endpoints. The Pi route requires Node and its pinned SDK. GEPA requires its pinned helper source. See the [improvement service](docs/guides/improvement-service.md). |
 | Diana evaluation or native capture | Select the exact Core and Diana providers from `artifacts/ci-combination.json`. Add its CLI wheel for commands. | `.[diana]` plus the selected harness dependencies and workload assets. Hebe verifies Diana's installed package against its pin and trusted file anchor. [Provider provenance](docs/development/package-provenance.md) |
 | Apple Silicon SFT | Core and Hebe for the trainer. Follow the example's additional provider selection for checkpoint consumption and scoring. | `apple-metal-sft`, Python 3.11+, MPS and a local verified checkpoint and batch. [MPS profile](docs/guides/model_learning.md#apple-silicon-sft) |
@@ -20,7 +20,7 @@ provenance checks.
 ## Create a clean Quickstart environment
 
 Set the profile in the same Bash shell you will use for the examples.
-The fixture uses the CLI profile. The default includes Core and CLI, with the approved Hebe wheel as the basis for the editable installation below.
+The fixture uses the CLI profile with approved Core, CLI and Hebe wheels.
 
 <!-- quickstart-check: hebe-profile -->
 ```bash
@@ -35,21 +35,20 @@ Bash shell from this checkout.
 
 Check the Core receipt for the selected wheels and a validated status.
 
-For the current unified baseline script and its matching source, replace
-only the installed Hebe wheel in this dedicated environment. Verify imports
-and package requirements before running.
+Verify the wheel installation before using the matching recipes and examples.
+Run the following commands in the same environment.
 
-<!-- quickstart-check: hebe-editable -->
+<!-- quickstart-check: hebe-installed -->
 ```sh
-uv pip install --python "$VIRTUAL_ENV/bin/python" --no-deps -e .
 python -m pip check
-python -I -c 'import alphahebe; print(alphahebe.__file__)'
+python -I -c 'from alphacore.identity import measure_package; import alphahebe; assert measure_package(alphahebe, "alphahebe")["record_verified"]; print(alphahebe.__file__)'
 ```
 
-Expect `No broken requirements found.` and an import from this checkout.
+Expect `No broken requirements found.` and a path inside the new environment.
 The standalone library path can use `alpha_packages=alphacore,alphahebe`
 and `alpha_requirements=(alphahebe)`. Continue to the
 [Quickstart](docs/guides/quickstart.md) for commands and result checks.
+Use the separate [development workflow](DEVELOPMENT.md) for editable source tests.
 
 ## Select a trusted Diana or training provider
 

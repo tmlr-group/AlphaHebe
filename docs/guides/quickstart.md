@@ -1,10 +1,9 @@
 # Validate and inspect a first Hebe run
 
 Use the [CLI Quickstart profile](../../INSTALL.md#create-a-clean-quickstart-environment).
-For the unified plan and example programs below, install the current Hebe
-checkout as shown there. These commands need the Core, CLI and Hebe packages,
-PyYAML and the checked-out recipes. The plan compiler and scripted decisions
-require no Diana wheel, Node runtime, model endpoint or training device.
+These commands use installed Core, CLI and Hebe wheels, PyYAML, and the recipes
+and examples from the matching Hebe source revision. The plan compiler and
+scripted decisions run without a model endpoint or training device.
 
 ## Validate a fixed recipe
 
@@ -25,7 +24,7 @@ configuration. The output file is created by the shell redirection.
 
 <!-- quickstart-check: hebe-plan -->
 ```sh
-python scripts/run_baseline.py validate \
+python -I scripts/run_baseline.py validate \
   --config configs/baseline/agent_driven.yaml \
   --output "$quick_root/plan"
 
@@ -71,16 +70,12 @@ end in `stop`. Tool failure, budget exhaustion and plan revision end in
 the journals through the history reader. The decisions and measurements are
 scripted fixtures.
 
-The fixed validator, unified plan check and five scenarios were exercised in
-a fresh macOS arm64 Python 3.13 environment using reviewed Core and CLI wheels
-and editable Hebe.
-
 ## Troubleshoot and continue
 
 | Symptom | What to check |
 | --- | --- |
 | `No module named alphacore_cli` | The fixed workflow command uses the Core CLI. Install the CLI profile, then check `python -m pip show alphacore-cli` in the active environment. |
-| `No module named examples` or recipe file missing | Run the source-distributed examples from the Hebe checkout used for the editable installation. The examples and top-level configs ship with the source tree. |
+| `No module named examples` or recipe file missing | Run the examples from the root of their matching source distribution or checkout. |
 | Plan validation reports a setting belongs to a different owner | Check `method`, `mode` and the chosen `pipeline` or `campaign`. Use the owning section for budgets and controls. [Configuration reference](../baseline-migration.md#independent-configuration-owners) |
 | Output belongs to another resolved plan | Use a fresh `--output` for an independent run. For an intentionally resumed optimization, check that workload's identity and checkpoints before dispatch. |
 | A live Diana run rejects the provider | Verify both the wheel identity and the trusted package files against this checkout's admitted provider. [Diana provenance](../development/package-provenance.md) |
