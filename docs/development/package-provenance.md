@@ -6,23 +6,21 @@ registry and preserve timeout propagation rather than copying a provider tree.
 Hebe records the actual Core content digest from the first use of shared code.
 
 The default installation uses independent first-party wheels. The current
-Diana CI profile uses `artifacts/ci-combination.json` and its matching
+Diana offline profile uses `artifacts/ci-combination.json` and its matching
 `artifacts/ci-registry.json`. Follow the [offline evaluator runbook](../guides/native-diana-evaluator.md)
 to prepare the provider subset and run the installed evaluator and sampler.
 The canonical `package_combination.py` validator checks wheel hashes, package
 ownership and archive contents. Runtime admission separately checks the
 installed Diana bytes. The older `artifacts/combination.json` identifies its
 original release. Ordinary dependencies are provisioned for each profile.
-See the [artifact distribution guide](artifact-distribution.md) for CI staging
+See the [artifact distribution guide](artifact-distribution.md) for offline preparation
 and the [installation guide](../../INSTALL.md) for other profiles.
 
 The base Hebe API does not require Diana. Selecting `diana` declares the provider
 dependency, while the reviewed manifest and Hebe's anchor establish its identity.
 Source revisions in that manifest must be published and the matching artifacts
-accessible in the approved offline bundle. Hosted CI still requires approved
-bundle staging on its fresh runner; local validation does not establish that
-staging or any registry publication. Current offline consumption needs no
-additional first-party repository or package token.
+accessible in the approved offline bundle. A local validation run covers that
+bundle and the installed providers in its recorded environment.
 
 ## Verified evaluation
 
