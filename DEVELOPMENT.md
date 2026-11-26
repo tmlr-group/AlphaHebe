@@ -49,7 +49,6 @@ external effect did not occur. Old module aliases are removed in 0.2. Historical
 approved environment. Canonical JSON histories remain readable; no path migration
 reinterprets old code hashes or grants extra provider access.
 
-Report hosted CI separately under Hebe's own policy. Acceptance requires actual
-local/final-artifact evidence, and Linux/NVIDIA qualification remains distinct
-from Mac readiness. Do not close the issue while required stage/profile gates
-remain unresolved.
+Acceptance requires local and final-artifact evidence. Linux/NVIDIA
+qualification remains distinct from Mac readiness. Do not close the issue
+while required stage/profile gates remain unresolved.

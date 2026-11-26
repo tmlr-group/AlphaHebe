@@ -207,7 +207,7 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 ├── third_party/          Pinned verl and attribution for adapted source
 ├── docs/                 Guides, architecture, migrations and evidence
 ├── .agents/              Shared development workflow bindings
-├── .github/              CI, artifact workflows and contribution templates
+├── .github/              Artifact publication workflow
 └── pyproject.toml        Distribution, optional profiles and packaged resources
 ```
 
