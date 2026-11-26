@@ -60,3 +60,14 @@ records with the [improvement service](../guides/improvement-service.md).
 Replaying an execution requires the original evaluator envelope, a compatible
 verified provider and the retained candidate. A new provider pin creates a
 new execution binding. Existing JSON histories remain readable.
+
+`export_artifact(repository, version_id, destination)` publishes the complete
+portable artifact directory with an exclusive same-filesystem rename. Existing
+files, directories, and final symlinks are preserved and cause `FileExistsError`,
+including when another writer creates the destination during staging.
+The destination filesystem must support the macOS `RENAME_EXCL` or Linux
+`RENAME_NOREPLACE` rename. Other configurations fail with `ENOTSUP` and remove
+the incomplete staging directory. If the final parent sync fails after
+publication, the complete export can already be visible. Inspect it before
+retrying. See [Core's storage boundary](https://example.invalid/private-reference)
+for the shared file-publication and durability conventions.
