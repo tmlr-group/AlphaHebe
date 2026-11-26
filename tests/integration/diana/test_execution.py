@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -919,6 +920,8 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
     def fake_popen(argv, **kwargs):
         captured["argv"] = list(argv)
         captured["env"] = dict(kwargs["env"])
+        request = Path(argv[-2])
+        captured["request_mode"] = stat.S_IMODE(request.stat().st_mode)
         raise RuntimeError("launch-probe")
 
     monkeypatch.setattr(execution_module.subprocess, "Popen", fake_popen)
@@ -939,6 +942,22 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
     assert captured["argv"][0] == sys.executable
     assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "5"
     assert "LD_LIBRARY_PATH" not in captured["env"]
+    assert captured["request_mode"] == 0o600
+    assert not list(executor.root.rglob("request.json"))
+
+
+@pytest.mark.parametrize("field", ["credential_env", "scorer_credential_env"])
+def test_executor_missing_credential_leaves_no_execution(tmp_path, monkeypatch, field):
+    name = "ALPHAHEBE_TEST_REQUIRED_CREDENTIAL"
+    monkeypatch.delenv(name, raising=False)
+    executor = DianaExecutor(
+        tmp_path / "private",
+        EvaluationEnvelope(dict(envelope().configuration), **{field: {"api_key": name}}),
+    )
+    payload = DianaAgentConfigCodec().dump(material("http://127.0.0.1:1/v1"))
+    with pytest.raises(ValueError, match=name):
+        executor.execute(payload, candidate_id="missing-credential")
+    assert list(executor.root.iterdir()) == []
 
 
 def test_executor_rejects_invalid_runtime_selection(tmp_path):

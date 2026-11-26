@@ -421,7 +421,6 @@ class DianaExecutor:
             native_settings = None
         execution_id = uuid.uuid4().hex
         destination = self.root / execution_id
-        destination.mkdir(mode=0o700)
         request_path, result_path = destination / "request.json", destination / "result.json"
         request = {
             "agent": material,
@@ -452,11 +451,14 @@ class DianaExecutor:
                 )
             scorer_credentials[field_name] = value
         request["scorer_credentials"] = scorer_credentials
-        with request_path.open("x") as output:
-            output.write(canonical_bytes(request).decode())
+        request_body = canonical_bytes(request)
         process_env = self._launch_environment(for_execution=True)
         interpreter = str(self.python) if self.python is not None else sys.executable
+        destination.mkdir(mode=0o700)
         try:
+            descriptor = os.open(request_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(request_body)
             if material["name"] in {"hebe_pi", "hebe_deepseek"}:
                 from alphahebe.integrations.diana._internal.native_training import record_execution
 
