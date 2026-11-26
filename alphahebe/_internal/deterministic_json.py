@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterable
 
 
 def _scalar_key(value: object) -> str:
@@ -37,8 +38,12 @@ def _float(value: float) -> str:
     return rendered
 
 
-def dumps(value: object) -> str:
-    """Return canonical JSON text with sorted keys and fixed float formatting."""
+def dumps(value: object, *, preserve_key_order_for: Iterable[dict] = ()) -> str:
+    """Encode JSON with sorted keys and fixed float formatting.
+
+    External transports can keep insertion order for explicitly selected objects.
+    """
+    ordered_objects = {id(item) for item in preserve_key_order_for}
     active: set[int] = set()
     chunks: list[str] = []
 
@@ -76,7 +81,8 @@ def dumps(value: object) -> str:
             active.add(identity)
             try:
                 converted = [(_scalar_key(key), child) for key, child in item.items()]
-                converted.sort(key=lambda pair: pair[0])
+                if identity not in ordered_objects:
+                    converted.sort(key=lambda pair: pair[0])
                 keys = [key for key, _child in converted]
                 if len(set(keys)) != len(keys):
                     raise ValueError("JSON object keys collide after conversion")
