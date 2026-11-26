@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +26,26 @@ from tests.unit.experiments.test_baseline_config import ALE_NONE, ale_model_arm
 
 IMAGE = "sha256:" + "0" * 64
 BASE = "http://127.0.0.1:8000/v1"
+
+
+def test_baseline_script_prefers_installed_package(tmp_path: Path) -> None:
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    original = Path(__file__).resolve().parents[3] / "scripts" / "run_baseline.py"
+    script = shutil.copyfile(original, scripts / original.name)
+    adjacent = tmp_path / "alphahebe"
+    adjacent.mkdir()
+    (adjacent / "__init__.py").write_text("raise AssertionError('source shadowed installation')\n")
+
+    result = subprocess.run(
+        [sys.executable, "-I", str(script), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "validate" in result.stdout
 
 
 def resolved_none_config() -> dict:
