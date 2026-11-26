@@ -132,6 +132,8 @@ class EvaluationEnvelope:
         }
 
 
+_PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
+
 _WORKER_ENV_KEYS = {
     "PATH",
     "HOME",
@@ -146,11 +148,8 @@ _WORKER_ENV_KEYS = {
     # Egress transport configuration: workers fetch pinned benchmark datasets
     # (HF Hub) and must traverse the same proxy as the caller. NO_PROXY keeps
     # loopback endpoints (the local serving adapter) direct.
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
+    *_PROXY_ENV_KEYS,
     "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
     "no_proxy",
 }
 
@@ -267,15 +266,14 @@ class DianaExecutor:
             env["CUDA_VISIBLE_DEVICES"] = self.gpu
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
-        if "HTTP_PROXY" in env or "http_proxy" in env:
+        if any(name in env for name in _PROXY_ENV_KEYS):
             # Forwarded proxies must never capture loopback traffic; workers
             # talk to colocated serving endpoints with bearer credentials.
-            loopback = "localhost,127.0.0.1,::1"
-            for name in ("NO_PROXY", "no_proxy"):
-                parts = [part for part in env.get(name, "").split(",") if part]
-                env[name] = ",".join(
-                    parts + [entry for entry in loopback.split(",") if entry not in parts]
-                )
+            loopback = ("localhost", "127.0.0.1", "::1")
+            for name, other in (("NO_PROXY", "no_proxy"), ("no_proxy", "NO_PROXY")):
+                existing = env.get(name, env.get(other, ""))
+                parts = [part for part in existing.split(",") if part]
+                env[name] = ",".join(parts + [entry for entry in loopback if entry not in parts])
         return env
 
     def _probe_worker_identity(self) -> tuple[dict, dict, dict]:

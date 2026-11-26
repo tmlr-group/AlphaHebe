@@ -950,15 +950,18 @@ def test_executor_rejects_invalid_runtime_selection(tmp_path):
         DianaExecutor(tmp_path / "dup-gpu", envelope(), gpu="3,3")
 
 
-def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path):
-    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
-    monkeypatch.delenv("NO_PROXY", raising=False)
+@pytest.mark.parametrize("proxy_key", ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"])
+def test_executor_proxy_forward_keeps_loopback_direct(monkeypatch, tmp_path, proxy_key):
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(proxy_key, "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", "offline.example,127.0.0.1")
     monkeypatch.delenv("no_proxy", raising=False)
     executor = DianaExecutor(tmp_path / "x", envelope(), python=None, gpu="5")
     env = executor._launch_environment()
-    assert env["HTTP_PROXY"] == "http://proxy.example:3128"
-    for name in ("NO_PROXY", "no_proxy"):
-        assert set(env[name].split(",")) >= {"localhost", "127.0.0.1", "::1"}
+    assert env[proxy_key] == "http://proxy.example:3128"
+    assert env["NO_PROXY"].split(",") == ["offline.example", "127.0.0.1", "localhost", "::1"]
+    assert env["no_proxy"] == env["NO_PROXY"]
 
 
 def test_hle_dataset_token_reaches_only_hle_execution_worker(monkeypatch, tmp_path):
