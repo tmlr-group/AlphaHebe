@@ -880,10 +880,15 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             }
             if not isinstance(provider, str) or provider not in providers:
                 raise ValueError("Proposer kind must be codex, structured_chat or pi")
-            if provider == "pi" and prompt_mutation is None and target["name"] in {
-                "pi",
-                "opencode",
-            }:
+            if (
+                provider == "pi"
+                and prompt_mutation is None
+                and target["name"]
+                in {
+                    "pi",
+                    "opencode",
+                }
+            ):
                 settings["api_reference"] = target["name"]
             proposer = providers[provider](workspace=private / "proposer", **settings)
         proposer_identity = proposer.identity

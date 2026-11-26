@@ -65,9 +65,7 @@ def test_prompt_and_tool_serialization_are_sha_stable():
     first = _rendered_digest(_owner(), state)
     second = _rendered_digest(_owner(), state)
     assert first == second
-    assert deterministic_json.dumps({"b": 1.0, "a": 0.1}) == (
-        '{"a":0.10000000000000001,"b":1.0}'
-    )
+    assert deterministic_json.dumps({"b": 1.0, "a": 0.1}) == ('{"a":0.10000000000000001,"b":1.0}')
     with pytest.raises(ValueError, match="Out of range"):
         deterministic_json.dumps({"score": float("nan")})
     with pytest.raises(ValueError, match="Out of range"):

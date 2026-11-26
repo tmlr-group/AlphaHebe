@@ -132,6 +132,8 @@ class EvaluationEnvelope:
         }
 
 
+_PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
+
 _WORKER_ENV_KEYS = {
     "PATH",
     "HOME",
@@ -146,11 +148,8 @@ _WORKER_ENV_KEYS = {
     # Egress transport configuration: workers fetch pinned benchmark datasets
     # (HF Hub) and must traverse the same proxy as the caller. NO_PROXY keeps
     # loopback endpoints (the local serving adapter) direct.
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
+    *_PROXY_ENV_KEYS,
     "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
     "no_proxy",
 }
 
@@ -267,15 +266,14 @@ class DianaExecutor:
             env["CUDA_VISIBLE_DEVICES"] = self.gpu
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
-        if "HTTP_PROXY" in env or "http_proxy" in env:
+        if any(name in env for name in _PROXY_ENV_KEYS):
             # Forwarded proxies must never capture loopback traffic; workers
             # talk to colocated serving endpoints with bearer credentials.
-            loopback = "localhost,127.0.0.1,::1"
-            for name in ("NO_PROXY", "no_proxy"):
-                parts = [part for part in env.get(name, "").split(",") if part]
-                env[name] = ",".join(
-                    parts + [entry for entry in loopback.split(",") if entry not in parts]
-                )
+            loopback = ("localhost", "127.0.0.1", "::1")
+            for name, other in (("NO_PROXY", "no_proxy"), ("no_proxy", "NO_PROXY")):
+                existing = env.get(name, env.get(other, ""))
+                parts = [part for part in existing.split(",") if part]
+                env[name] = ",".join(parts + [entry for entry in loopback if entry not in parts])
         return env
 
     def _probe_worker_identity(self) -> tuple[dict, dict, dict]:
@@ -423,7 +421,6 @@ class DianaExecutor:
             native_settings = None
         execution_id = uuid.uuid4().hex
         destination = self.root / execution_id
-        destination.mkdir(mode=0o700)
         request_path, result_path = destination / "request.json", destination / "result.json"
         request = {
             "agent": material,
@@ -454,11 +451,14 @@ class DianaExecutor:
                 )
             scorer_credentials[field_name] = value
         request["scorer_credentials"] = scorer_credentials
-        with request_path.open("x") as output:
-            output.write(canonical_bytes(request).decode())
+        request_body = canonical_bytes(request)
         process_env = self._launch_environment(for_execution=True)
         interpreter = str(self.python) if self.python is not None else sys.executable
+        destination.mkdir(mode=0o700)
         try:
+            descriptor = os.open(request_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(request_body)
             if material["name"] in {"hebe_pi", "hebe_deepseek"}:
                 from alphahebe.integrations.diana._internal.native_training import record_execution
 
