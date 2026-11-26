@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import json
 import os
+import sys
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
@@ -50,7 +53,7 @@ def export_artifact(
     version_id: str,
     destination: str | Path,
 ) -> Path:
-    """Atomically export one portable provider-native payload and public manifest."""
+    """Atomically export a portable payload and manifest to an unoccupied path."""
 
     requested = Path(destination)
     target = requested.parent.resolve() / requested.name
@@ -74,16 +77,19 @@ def export_artifact(
         },
     }
     temporary = Path(tempfile.mkdtemp(prefix=f".{target.name}-", dir=target.parent))
+    published = False
     try:
         _durable_write(temporary / "payload.bin", payload.content)
         _durable_write(
             temporary / "manifest.json",
             (json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode(),
         )
-        os.replace(temporary, target)
+        _fsync_directory(temporary)
+        _publish_directory(temporary, target)
+        published = True
         _fsync_directory(target.parent)
     finally:
-        if temporary.exists():
+        if not published and temporary.exists():
             for child in temporary.iterdir():
                 child.unlink()
             temporary.rmdir()
@@ -114,6 +120,41 @@ def _durable_write(path: Path, content: bytes) -> None:
         stream.write(content)
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def _publish_directory(staged: Path, target: Path) -> None:
+    """Rename a staged sibling only while its destination is unoccupied."""
+    unsupported = "filesystem does not support atomic exclusive artifact directory publication"
+    libc = ctypes.CDLL(None, use_errno=True)
+    source_path, target_path = os.fsencode(staged), os.fsencode(target)
+    try:
+        if sys.platform == "darwin":
+            rename = libc.renamex_np
+            rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+            arguments = (source_path, target_path, 0x00000004)  # RENAME_EXCL
+        elif sys.platform == "linux":
+            rename = libc.renameat2
+            rename.argtypes = (
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_uint,
+            )
+            arguments = (-100, source_path, -100, target_path, 1)  # AT_FDCWD, RENAME_NOREPLACE
+        else:
+            raise OSError(errno.ENOTSUP, unsupported, target)
+    except AttributeError as exc:
+        raise OSError(errno.ENOTSUP, unsupported, target) from exc
+
+    if rename(*arguments) == 0:
+        return
+    error = ctypes.get_errno()
+    if error in {errno.EEXIST, errno.ENOTEMPTY}:
+        raise FileExistsError(error, "artifact export destination must not already exist", target)
+    if error in {errno.ENOSYS, errno.ENOTSUP, errno.EINVAL}:
+        raise OSError(errno.ENOTSUP, unsupported, target)
+    raise OSError(error, os.strerror(error), target)
 
 
 def _fsync_directory(path: Path) -> None:
