@@ -1,8 +1,8 @@
-# Verified provider artifacts in Hebe CI
+# Verified provider artifacts for Hebe
 
-Hebe CI consumes approved provider wheels rather than checking out private Core
-or Diana source. `artifacts/combination.json` binds package versions, exact source
-revisions and wheel SHA-256 values. `artifacts/registry.json` binds the reviewed
+Hebe validation consumes approved provider wheels. `artifacts/combination.json`
+binds package versions, exact source revisions and wheel SHA-256 values.
+`artifacts/registry.json` binds the reviewed
 common validation tool and reserves provider-owned GHCR image references. Those
 references are unpublished transport placeholders for this offline delivery;
 they are not evidence of available registry artifacts. With the required
@@ -11,8 +11,8 @@ local wheels before exposing installation constraints. It does not install packa
 
 The checked-in publication artifacts identify a historical release. The
 current checkout uses `artifacts/ci-combination.json` and
-`artifacts/ci-registry.json` for CI provider preparation. The core, Pi and
-optional-method jobs select `alphacore,alphacore-cli`. The Diana integration job
+`artifacts/ci-registry.json` for offline provider preparation. The core, Pi and
+optional-method profiles select `alphacore,alphacore-cli`. The Diana integration profile
 adds the exact Diana wheel named by this manifest. Use the matching offline
 bundle supplied by your operator. The packaged Diana pin and trusted file
 anchor govern evaluator admission independently of transport.
@@ -26,36 +26,18 @@ For historical replay with the Diana 0.2.3 pin at `4387460b`, retain the
 `apollo-pi-skydiscover-runtime-20261125` bundle and use the Hebe revision and
 manifest recorded with that run.
 
-## Offline GitHub Actions inputs
+## Artifact verification and publication
 
-Consumer CI requires a preprovisioned approved offline bundle. Set the manual
-`artifact_bundle` workflow input or the repository variable
-`ALPHAHEBE_ARTIFACT_BUNDLE` to its absolute path **on the selected runner**.
-The input is passed through an environment variable, and every provider step
-requires the directory before invoking the shared fetcher with `--bundle`.
-Missing inputs fail preparation; there is no registry fallback or successful skip.
-Consumer jobs use only `contents: read`; no package token, registry login,
-private provider source checkout or first-party submodule is involved.
+Each provider owner produces its own approved offline artifacts. Source-build
+reproducibility evidence belongs to the approved artifact production and
+combination records. Install ordinary Python and npm dependencies separately
+using the selected profile.
 
-The workflow still selects GitHub-hosted `ubuntu-latest`. Those fresh runners do
-not preserve a path on the operator's Mac or Linux server. Merely setting the
-input or variable does not stage a bundle. Hosted CI remains blocked until an
-approved staging mechanism supplies that exact bundle to each job. This change
-does not add a downloader, token or self-hosted runner. Keep local acceptance
-and CI status separate, and do not claim these jobs passed without their runs.
-
-Each provider owner produces its own approved offline artifacts. Hebe's workflow
-does not publish or rebuild those providers. Source-build reproducibility evidence
-belongs to the separately approved artifact production and combination records.
-Ordinary Python and npm dependencies still use their existing installation paths;
-artifact distribution does not make those dependencies fully offline.
-
-Hebe's artifact verification workflow builds only its own manifest-selected
-approved wheel when its configured main-branch paths change. Registry image creation,
-authentication and push require an explicit manual `publish_registry=true` dispatch on main; the default
-is false. These optional future publication steps are not invoked by current
-offline delivery. A reviewed manifest promotion changes the approved artifact
-combination; it does not publish a GHCR image or grant Linux runtime acceptance.
+When enabled, Hebe's artifact verification workflow builds its own
+manifest-selected wheel when its configured main-branch paths change. Registry
+image creation, authentication and push require a manual dispatch on main
+with `publish_registry=true`. The default is false. Use the separate platform
+validation profile to establish Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
@@ -98,17 +80,15 @@ wheel URLs and must be regenerated after moving a bundle. The
 [offline evaluator runbook](../guides/native-diana-evaluator.md) gives the exact
 three-provider install, scoring and sampling commands.
 
-The candidate exemption removes only Hebe's released-wheel constraint so CI can
-test the current source. Every other Alpha package remains bound to an exact
+The candidate exemption removes Hebe's released-wheel constraint so these checks
+exercise the current source. Every other Alpha package remains bound to an exact
 local wheel or a deliberately unavailable path. Keep these constraints on all
 subsequent pip commands; removing them would allow unintended first-party
 resolution. Verify the fetch receipt before installation. Wheel download and
 integrity checks do not establish GPU, native training, simulator or model
 acceptance.
 
-The checked-in workflow uses this explicit `--bundle` route. Its selected bundle
-must match `artifacts/ci-combination.json` exactly. Keep the manifest, validator
-and fetch receipt with the wheels.
+Keep the manifest, validator and fetch receipt with the wheels.
 
 ## Local consumer validation
 
@@ -122,7 +102,5 @@ ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/hebe-diana-admission-20261126 \
 
 The tests exercise a second offline fetch, isolated pip installation under the
 emitted constraints, refusal of unselected providers, and wheel tampering. Tests
-that require real artifacts report an explicit skip when no bundle is supplied;
-invalid-input and workflow-contract checks remain available without it. CI sets
-the variable to its verified fetch output. A local offline pass does not claim
-that hosted CI has a staged bundle or that private GHCR publication is configured.
+that require real artifacts report an explicit skip when no bundle is supplied.
+Invalid-input and publication workflow checks run in either case.
