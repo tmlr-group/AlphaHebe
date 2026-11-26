@@ -16,14 +16,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if find_spec("alphahebe") is None:
+    # Preserve direct invocation from a source checkout without shadowing an
+    # independent installed candidate.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from alphahebe.experiments.config import merge_cli, read_yaml  # noqa: E402
 from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan  # noqa: E402
