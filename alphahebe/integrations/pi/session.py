@@ -55,6 +55,22 @@ def _tool_contract(tool: OptimizerTool) -> dict[str, Any]:
     return contract
 
 
+def _bridge_message_json(payload: Mapping) -> str:
+    canonical = deterministic_json.dumps(payload)
+    if not payload.get("pi_entries"):
+        return canonical
+
+    # Checkpoints sort object keys, but Pi renders prompt sections in insertion
+    # order. Restore the two validated sections at the SDK boundary.
+    restored = json.loads(canonical)
+    for entry in restored["pi_entries"]:
+        message = entry.get("message") if entry["type"] == "message" else entry.get("systemMessage")
+        if isinstance(message, dict) and message.get("role") == "system":
+            sections = message["sections"]
+            message["sections"] = {"preamble": sections["preamble"], "cwd": sections["cwd"]}
+    return json.dumps(restored, allow_nan=False, separators=(",", ":"))
+
+
 class PiSessionError(RuntimeError):
     """A failed session is not a successful optimization result."""
 
@@ -790,7 +806,7 @@ class PiOptimizerSession:
         def send(message: Mapping) -> None:
             remaining_time()
             try:
-                process.stdin.write((deterministic_json.dumps(message) + "\n").encode())
+                process.stdin.write((_bridge_message_json(message) + "\n").encode())
                 process.stdin.flush()
             except BrokenPipeError:
                 if started:
