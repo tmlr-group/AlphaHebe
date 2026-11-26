@@ -5,6 +5,7 @@ import json
 import pytest
 
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe.runs.errors import RunPersistenceError
 from alphahebe.runs.search_journal import SearchJournal
 
 
@@ -55,6 +56,60 @@ def test_pending_reconciliation_reuses_durable_result_without_repeating_dispatch
     ) == {"candidate": "measured"}
     assert calls == ["dispatch", "recover"]
     assert path.read_bytes() == saved
+
+
+def test_failed_call_write_requires_reopening_and_reconciling(tmp_path, monkeypatch):
+    path = tmp_path / "calls.json"
+    identity = {"run": "fixture"}
+    request = {"call": 1}
+    journal = SearchJournal(path, identity)
+    dispatches = []
+
+    def fail_write(*_args):
+        raise OSError("disk full")
+
+    def execute():
+        dispatches.append(request)
+        monkeypatch.setattr("alphahebe.runs.search_journal.write_json", fail_write)
+        return {"score": 1}
+
+    with pytest.raises(RunPersistenceError, match="disk full"):
+        journal.call(request, execute)
+    assert journal.state["calls"][0]["status"] == "pending"
+    assert json.loads(path.read_text())["state"]["calls"][0]["status"] == "pending"
+    with pytest.raises(RunPersistenceError, match="reopen"):
+        journal.call(request, lambda: pytest.fail("must not repeat the dispatch"))
+
+    monkeypatch.setattr("alphahebe.runs.search_journal.write_json", write_json)
+    resumed = SearchJournal(path, identity, resume=True)
+    assert resumed.call(
+        request,
+        lambda: pytest.fail("must not repeat the dispatch"),
+        reconcile=lambda recorded: {"request": recorded, "result": {"score": 1}},
+    ) == {"score": 1}
+    assert dispatches == [request]
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_failed_terminal_write_does_not_expose_unconfirmed_result(tmp_path, monkeypatch, replaced):
+    path = tmp_path / "calls.json"
+    journal = SearchJournal(path, {})
+    result = {"selected": "candidate"}
+
+    def fail_write(*args):
+        if replaced:
+            write_json(*args)
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("alphahebe.runs.search_journal.write_json", fail_write)
+        with pytest.raises(RunPersistenceError, match="disk full"):
+            journal.complete(result)
+
+    assert "terminal" not in journal.state
+    with pytest.raises(RunPersistenceError, match="reopen"):
+        journal.replay_result()
+    assert SearchJournal(path, {}, resume=True).replay_result() == (result if replaced else None)
 
 
 @pytest.mark.parametrize("use_reconciler", [False, True])
