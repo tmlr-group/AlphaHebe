@@ -83,6 +83,19 @@ def test_tool_result_path_has_no_bare_json_dumps():
     assert '{"type": "tool_result", "id": call_id, "name": name, "result": result}' in source
 
 
+def test_deterministic_json_preserves_only_explicit_object_order():
+    ordered = {"z": 0.1, "a": 1.0}
+    payload = {"restored": ordered, "ordinary": dict(ordered)}
+    assert deterministic_json.dumps(payload, preserve_key_order_for=[ordered]) == (
+        '{"ordinary":{"a":1.0,"z":0.10000000000000001},'
+        '"restored":{"z":0.10000000000000001,"a":1.0}}'
+    )
+    assert deterministic_json.dumps(payload) == (
+        '{"ordinary":{"a":1.0,"z":0.10000000000000001},'
+        '"restored":{"a":1.0,"z":0.10000000000000001}}'
+    )
+
+
 def test_evidence_paging_hysteresis_uses_consecutive_observations():
     policy = EvidencePagingPolicy(
         char_budget=100,

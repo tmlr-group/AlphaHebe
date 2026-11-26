@@ -1328,6 +1328,7 @@ def test_real_pi_resumes_interrupted_tool_round_without_repeating_completed_tool
     real_pi,
     model_server,
     monkeypatch,
+    tmp_path,
 ):
     url, requests, _ = model_server
     monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
@@ -1363,7 +1364,16 @@ def test_real_pi_resumes_interrupted_tool_round_without_repeating_completed_tool
             tools=[tool],
             on_checkpoint=interrupt,
         )
-    checkpoint = snapshots[-1]
+    checkpoint_path = tmp_path / "pi-checkpoint.json"
+    checkpoint_path.write_text(json.dumps(snapshots[-1], sort_keys=True), encoding="utf-8")
+    checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    assert checkpoint["schema"] == "alphahebe.pi-session.v1"
+    system_message = next(
+        entry["message"]
+        for entry in checkpoint["pi_entries"]
+        if entry.get("message", {}).get("role") == "system"
+    )
+    assert list(system_message["sections"]) == ["cwd", "preamble"]
     if boundary != "message":
         assert len(requests) == 1
     else:
