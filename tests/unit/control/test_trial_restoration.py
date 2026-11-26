@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe import ExecutionEvidence, RunRepository
+from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control.controller import TrialBudgetExceeded, _MeteredSearchTrials
@@ -324,11 +325,13 @@ def test_task_batch_restore_rebuilds_feedback_and_consumes_leaf_receipts(
     calls = list(lifecycle.leaf.calls)
     if missing_tail:
         # Simulate an interrupted second occurrence without a canonical result.
-        tail = original.journal.state["calls"][-1]
+        saved = json.loads(original.journal.path.read_text())
+        tail = saved["state"]["calls"][-1]
         tail["status"] = "pending"
         del tail["result"]
         original._receipt_path(tail["request"]).unlink()
-        original.journal._save()
+        saved["digest"] = digest(saved["state"])
+        write_json(original.journal.path, saved)
     resumed, restored, collector = batch_trials(True)
     journal_bytes = collector.journal.path.read_bytes()
     recovered = resumed.reconcile_trial(lifecycle.config, candidate_id="baseline", batch=batch)

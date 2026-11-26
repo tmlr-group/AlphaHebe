@@ -52,8 +52,9 @@ def export_artifact(
 ) -> Path:
     """Atomically export one portable provider-native payload and public manifest."""
 
-    target = Path(destination).resolve()
-    if target.exists():
+    requested = Path(destination)
+    target = requested.parent.resolve() / requested.name
+    if target.is_symlink() or target.exists():
         raise FileExistsError("artifact export destination must not already exist")
     target.parent.mkdir(parents=True, exist_ok=True)
     version = repository.get_version(version_id)
