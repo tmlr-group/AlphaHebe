@@ -61,9 +61,7 @@ def test_reference_retry_prompt_is_injected_with_bounded_budget():
     assert "Existing public draft remains available" in prompt
 
 
-def test_unread_reference_retries_with_injected_document_not_hard_rejection(
-    tmp_path, monkeypatch
-):
+def test_unread_reference_retries_with_injected_document_not_hard_rejection(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "alphahebe.integrations.pi.proposer.check_proposal_source",
         lambda files, attempt, node, deadline: [

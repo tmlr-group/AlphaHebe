@@ -80,8 +80,7 @@ def api_reference_gate(reference: APIReference | None, proposed_files, read_docu
     if reference is None:
         return None
     api_files = any(
-        PurePosixPath(filename).suffix in {".js", ".ts", ".mjs"}
-        for filename in proposed_files
+        PurePosixPath(filename).suffix in {".js", ".ts", ".mjs"} for filename in proposed_files
     )
     if not api_files:
         return None
