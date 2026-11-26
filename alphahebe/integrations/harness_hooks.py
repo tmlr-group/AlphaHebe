@@ -11,9 +11,7 @@ _INVALID_PI_APIS = (
     "setSystemPrompt",
     "system",
 )
-_PI_API_USE = re.compile(
-    r"\bpi\s*\.\s*(" + "|".join(map(re.escape, _INVALID_PI_APIS)) + r")\b"
-)
+_PI_API_USE = re.compile(r"\bpi\s*\.\s*(" + "|".join(map(re.escape, _INVALID_PI_APIS)) + r")\b")
 
 _GUIDANCE = {
     "pi": """Target: Pi (0.85.1 / 1.5.0 extension API). To append solver guidance:
@@ -52,7 +50,7 @@ def invalid_pi_extension_api(source: str) -> str | None:
         return None
     return (
         f"Pi 1.5.0 has no pi.{match.group(1)} API. Append guidance from a "
-        'before_agent_start handler by returning '
+        "before_agent_start handler by returning "
         '{ systemPrompt: event.systemPrompt + "\\n\\n" + guidance }. '
         "No ALE trial was run."
     )
