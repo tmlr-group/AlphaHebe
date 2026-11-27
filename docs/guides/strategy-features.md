@@ -12,7 +12,8 @@ or evaluator call. Every iteration records its effective feature combination.
 | Search | Agent or coverage parent selection; complete/epoch-shuffled/seeded-shuffle batches; frontier reduction; strict-improvement or exploration admission; lineage merge scheduling. | Search preflight, sampling, population eligibility, paired admission and merges. |
 
 Revision policy, score composition, task bindings and final promotion retain
-their existing authorities. Features do not grant new files, data, model calls,+credentials or evaluation access. Diagnosis records hypotheses; mutation submits
+their existing authorities. Features do not grant new files, data, model calls,
+credentials or evaluation access. Diagnosis records hypotheses; mutation submits
 artifacts; acceptance returns measured observations; search applies decisions.
 
 ## Interface and choices

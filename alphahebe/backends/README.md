@@ -15,6 +15,6 @@ The verl backend is grouped into `runtime/`, `on_policy/`, `offline/`,
 in the stable `alphahebe.backends.verl.configs` package; pin and resource owners
 remain explicit. Backend directory names do not grant execution authority.
 
-Custom Megatron architecture and converter demonstrations live under
-[tests/fixtures/legacy_examples/model_opt_methods/megatron](../../tests/fixtures/legacy_examples/model_opt_methods/megatron/),
-so importing production registries does not register example plugins.
+Custom Megatron architectures and converters are explicitly registered by the caller.
+Production registry imports do not register demonstration plugins. See the
+[Megatron interfaces](megatron/README.md) for the current extension points.

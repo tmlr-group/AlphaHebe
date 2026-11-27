@@ -1,5 +1,3 @@
-> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../../../docs/guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
-
 # Configurable pipelines
 
 Run a complete recipe with `python -m alphahebe.workflows.fixed recipe.yaml`.
@@ -19,7 +17,7 @@ Relative declared paths and Python binding paths belong to the YAML directory.
 Factory arguments remain literal values; `inject` explicitly supplies context
 objects. Factories are trusted application code, never proposed candidate code.
 
-The [optimization modules](../../../docs/architecture/optimization-modules.md) separate
+The [optimization modules](../../../docs/architecture/ownership.md) separate
 diagnosis, mutation and acceptance under a search scheduler. YAML composition,
 task adapters, execution, receipts and recovery retain their shared infrastructure
 owners. Both numeric/source objectives and classification objectives use these
@@ -51,30 +49,27 @@ Deterministic classification grading has no judge-model setting.
 - `workflow`: numeric observations with caller-owned dataset, candidate and
   executor factories. The executor returns a finite `score` and JSON `evidence`
   for each occurrence/repeat. It receives only public inputs. This supports a
-  single repeated objective, unbounded scores, and minimizing metrics. See
-  `tests/fixtures/legacy_examples/workflows/fixed/numeric.yaml` and its deterministic demonstration binding.
+  single repeated objective, unbounded scores, and minimizing metrics.
 - `classification`: labeled datasets or JSONL field mappings, source workspace
   setup, executor factory and runtime/model identity bindings. Public inputs
   reach the target; labels and authorized training guidance reach reflection
   after execution. Existing setup return tuples can be mapped with explicit
-  `returns` indices. See `tests/fixtures/legacy_examples/workflows/fixed/classification.yaml`.
+  `returns` indices.
 - `diana`: configured per-task immutable evaluation envelopes and executor
   bindings over the existing Diana collectors, artifact materialization and
   protected promotion controls. Benchmark-specific scoring stays in its
-  existing integration. See `tests/fixtures/legacy_examples/workflows/fixed/diana.yaml`.
+  existing integration.
 - `pi-native-program`: a Pi harness generates Python programs, executed in native
   macOS Seatbelt or Linux bubblewrap/seccomp isolation and scored by the original
   verifier. Currently binds prepared
   EvoX catalog entries, with independent optimizer/target models. Reuses Diana
-  search, protected promotion, selected export and post-selection audit. See
-  `tests/fixtures/legacy_examples/workflows/fixed/pi-native-program.yaml` (both roles use medium thinking) and
-  [native settings](../../../docs/guides/pi-native-program-recipes.md).
+  search, protected promotion, selected export and post-selection audit.
+  See the [integration boundaries](../../../docs/guides/integration.md).
   For editable Pi application modules instead of the three declarative fields,
-  use `candidate.kind: source` with `tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml`;
-  [source settings](../../../docs/guides/pi-source-program-recipes.md) describe the separate
+  use `candidate.kind: source` with an explicitly prepared source binding and a separate
   credential-free Node sandbox and trusted model broker.
 - `model`: SFT/GRPO recipes, bound trainer, training evaluator and independent
-  promotion evaluator. See `tests/fixtures/legacy_examples/workflows/fixed/model.yaml`; real checkpoint
+  promotion evaluator. Real checkpoint
   and backend bindings must be supplied by the caller.
 - `factory`: an explicitly imported application factory returning the canonical
   `WorkflowTask` or `ModelTask`. It receives only explicitly injected context.
