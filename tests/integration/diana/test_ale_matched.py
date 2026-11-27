@@ -62,6 +62,32 @@ def test_meta_harness_uses_same_solver_budget_and_public_selection(tmp_path):
     assert_matched_result(result, tmp_path)
 
 
+def test_full_measurement_budget_rejects_new_candidates_and_reuses_receipts(tmp_path, monkeypatch):
+    def exercise_budget(prompt, measurements, _proposer, _objective):
+        first = measurements.read(prompt, "first extension")
+        measurements.read(prompt, "second extension")
+
+        with pytest.raises(RuntimeError, match="only baseline and two candidates"):
+            measurements.read(prompt, "unadmitted extension")
+
+        assert measurements.read(prompt, "first extension") == first
+        return {}
+
+    monkeypatch.setattr(ale_matched, "_meta_search", exercise_budget)
+    result, invocations = run_arm(tmp_path, "meta_harness", Proposer(), missing_candidate=False)
+
+    assert [extension for _, extension, _ in invocations] == [
+        None,
+        "first extension",
+        "second extension",
+    ]
+    paths = ["measurement-00", "measurement-01", "measurement-02"]
+    assert [row["path"] for row in result["measurements"]] == paths
+    assert sorted(path.name for path in (tmp_path / "arm").glob("measurement-*")) == paths
+    assert result["measurement_requests"] == 5
+    assert_matched_result(result, tmp_path)
+
+
 def run_arm(tmp_path, method, model, *, missing_candidate, missing_baseline=False):
     recipe = ale_matched._validated_recipe(RECIPE)
     invocations = []

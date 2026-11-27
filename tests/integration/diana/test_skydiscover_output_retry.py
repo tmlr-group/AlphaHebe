@@ -56,6 +56,57 @@ class Reflection:
         return MessageLLMResult(next(self.outputs), "", {"physical_attempts": 1})
 
 
+def test_measurement_resumes_reserved_slot_at_budget_limit(monkeypatch, tmp_path):
+    monkeypatch.setattr(matched, "OUTER_STEPS", 1)
+    identity = {"fixture": "interrupted-comparison"}
+    checkpoint = tmp_path / "measurements.json"
+    evaluations = []
+
+    class InterruptingMeasurement(Measurement):
+        def measure(self, root, *, slots, prompt):
+            entries = matched.read_json(checkpoint)["entries"]
+            assert root.name == f"measurement-{entries.index(digest(prompt)):02d}"
+            request = (prompt, root.name)
+            evaluations.append(request)
+            if prompt == "candidate" and evaluations.count(request) == 1:
+                raise ConnectionError("evaluator interrupted")
+            return super().measure(root, slots=slots, prompt=prompt)
+
+    measurements = matched.Measurements(
+        tmp_path, InterruptingMeasurement(retry_solver_output=True), "gepa", identity
+    )
+    baseline = measurements.read("seed")
+    with pytest.raises(ConnectionError, match="evaluator interrupted"):
+        measurements.read("candidate")
+    assert matched.read_json(checkpoint) == {
+        "identity": identity,
+        "entries": [digest("seed"), digest("candidate")],
+    }
+    assert not (tmp_path / "measurement-01" / "public.json").exists()
+
+    resumed = matched.Measurements(
+        tmp_path, InterruptingMeasurement(retry_solver_output=True), "gepa", identity
+    )
+    assert not resumed.seen("candidate")
+    with pytest.raises(RuntimeError, match="measurement budget"):
+        resumed.read("fresh candidate")
+    candidate = resumed.read("candidate")
+    assert resumed.seen("candidate")
+    assert resumed.read("candidate") == candidate
+    assert resumed.read("seed") == baseline
+    assert resumed.finished() == [baseline, candidate]
+    assert [
+        matched.read_json(tmp_path / f"measurement-{index:02d}" / "public.json")
+        for index in range(2)
+    ] == [baseline, candidate]
+    assert evaluations == [
+        ("seed", "measurement-00"),
+        ("candidate", "measurement-01"),
+        ("candidate", "measurement-01"),
+        ("seed", "measurement-00"),
+    ]
+
+
 @pytest.mark.parametrize("retry_limit", [None, 2, 1])
 def test_gepa_uses_same_logical_round_until_prompt_admission(monkeypatch, tmp_path, retry_limit):
     retry = retry_limit is not None
