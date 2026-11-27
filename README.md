@@ -45,6 +45,12 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 | `third_autocorr_ineq` | ↓ | 1.486614 ± 0.032071 | 1.474862 ± 0.011285 | 1.480848 ± 0.012800 | 1.652726 ± 0.300748 | **1.469186 ± 0.009868** | 1.654457 ± 0.299626 |
 | `sums_diffs_finite_sets` | ↑ | 1.114154 ± 0.007985 | 1.109678 ± 0.000234 | 1.110197 ± 0.000807 | 1.115747 ± 0.008409 | **1.116794 ± 0.006292** | 1.112915 ± 0.003982 |
 
+### AlphaApollo + Pi RSI
+
+![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
+
+Results will be added here when available.
+
 ## Installation
 
 Installation uses Conda and a matching source checkout or sdist. Python must match the selected profile (**3.10+**, with **3.12** shown below). Public package qualification is pending; installation currently uses a supplied **verified wheelhouse and hash-locked profile**.
