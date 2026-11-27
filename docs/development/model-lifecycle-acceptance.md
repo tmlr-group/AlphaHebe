@@ -87,8 +87,8 @@ waits for an observed live container inside Core's owned callback, before final
 reaping. Their actual run, the six other native consumer cases, final installed
 full suites and the two destination GPU recipes remain separate gates.
 
-Unchanged DPO, Megatron and Apollo-native implementation bodies retain their
-explicit CPU tensor/admission, installed import/alias/resource and provider
-composition obligations. This applicability decision grants no new native/GPU
+DPO and Megatron retain their explicit CPU tensor/admission, installed
+import/alias/resource and provider composition obligations. This applicability
+decision grants no new native/GPU
 qualification and does not close research issues 51–54 or pending Linux isolation
 checks.
