@@ -3,7 +3,8 @@
 The dependency direction is methods and workflows toward neutral artifact,
 search, control, evidence and run records, with external execution behind selected
 integration/backend ports. Core provides mechanisms, Diana owns evaluation and
-native capture, and Apollo can provide tools for the matched Pi benchmark.
+native capture, and Apollo can provide tools for the matched Pi benchmark or
+completed native trajectories through an explicitly selected receiving adapter.
 The [public interface index](public-interfaces.md) lists provider and consumer
 entry points.
 
@@ -22,6 +23,7 @@ entry points.
 | `backends.megatron`, `backends.huggingface` | Independent pretraining/conversion and the admitted Apple Silicon SFT path | Example plugins live under `examples/model_opt_methods/megatron` |
 | `integrations.providers`, `bindings`, `improver` | Model transports, artifact adapters and improvement transports | Provider credentials, artifact mutation and campaign state have separate owners |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
+| `integrations.apollo` | Completed native trajectories projected onto Hebe's existing training batch | Lazy public API v1 adapter; no Apollo sampler, trainer or task recipes |
 | `integrations.diana.runtime` | Evaluator envelopes, worker isolation, provenance and replay | Root pin and anchor are the trusted provider resources |
 | `integrations.diana.harnesses` | Source, prompt and Pi artifact execution | Registered agent names and evidence formats retain their contracts |
 | `integrations.diana.optimization` | Existing method composition, feedback and diagnosis | Text optimization algorithms remain under `text_opt_methods/` |
