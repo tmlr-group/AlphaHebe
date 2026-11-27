@@ -11,8 +11,7 @@ The packaged Diana pin and trusted anchor govern evaluator admission separately.
 
 The earlier approved publication combination is preserved under
 [canonical-only 0.2](../validation/package-profiles/canonical-only-0.2/README.md).
-The publication workflow continues to select that historical combination;
-relocation does not upgrade its pins or make it the current evaluator profile.
+That historical combination does not replace the current evaluator profile.
 Registry references reserve transport names and do not prove published images
 are available. With the required `--bundle` input, `scripts/fetch_artifacts.py`
 copies and validates selected local wheels before exposing installation
@@ -30,18 +29,14 @@ For historical replay with the Diana 0.2.3 pin at `4387460b`, retain the
 `apollo-pi-skydiscover-runtime-20261125` bundle and use the Hebe revision and
 manifest recorded with that run.
 
-## Artifact verification and publication
+## Provider artifacts
 
-Each provider owner produces its own approved offline artifacts. Source-build
-reproducibility evidence belongs to the approved artifact production and
-combination records. Install ordinary Python and npm dependencies separately
-using the selected profile.
-
-When enabled, Hebe's artifact verification workflow builds its own
-manifest-selected wheel when its configured main-branch paths change. Registry
-image creation, authentication and push require a manual dispatch on main
-with `publish_registry=true`. The default is false. Use the separate platform
-validation profile to establish Linux runtime acceptance.
+Each provider owner supplies its independently qualified wheels and matching
+offline bundle. Hebe retains the installer-side subset and integrity checks;
+it no longer ships the internal artifact publisher or registry publication
+workflow. Install ordinary Python and npm dependencies separately for the
+selected profile. Use the separate platform validation profile to establish
+Linux runtime acceptance.
 
 ## Offline or pre-provisioned runner
 
@@ -107,4 +102,4 @@ ALPHAHEBE_TEST_ARTIFACT_BUNDLE=/approved/mac-arm64-coverage-closeout-20261126-c6
 The tests exercise a second offline fetch, isolated pip installation under the
 emitted constraints, refusal of unselected providers, and wheel tampering. Tests
 that require real artifacts report an explicit skip when no bundle is supplied.
-Invalid-input and publication workflow checks run in either case.
+Invalid-input checks run in either case.

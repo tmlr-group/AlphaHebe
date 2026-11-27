@@ -45,25 +45,13 @@ source-only documents; both must match their own trusted layouts. Python and
 dependency versions may differ across explicit worker environments and are
 recorded as the worker's actual identity.
 
-To prepare a reviewed pin update, build a wheel from the selected clean Diana
-checkout, then run:
-
-```bash
-python scripts/freeze_diana_provenance.py \
-  --source /path/to/trusted/alphadiana \
-  --wheel /path/to/built/alphadiana-0.1.1-py3-none-any.whl \
-  --pin alphahebe/integrations/diana/pin.json \
-  --output alphahebe/integrations/diana/provenance-anchor.json
-```
-
-The generator verifies every wheel package member against a tracked Git blob,
-rejects omitted Python modules and never changes the pin itself. The source path
-must be an explicit standalone checkout at the selected clean revision. Review
-the pin, generated anchor and approved package combination together, then test
-source and clean-wheel execution, drift rejection, old history reading and
-explicit replay refusal on changed
-identities. Updating a pin is a new runtime identity; existing evidence must not
-be relabeled.
+Release installations use the committed pin and trust anchor. A provider upgrade
+requires a separately reviewed clean source revision, matching wheel, complete
+source/wheel file maps and approved package combination. Validate source and
+clean-wheel execution, drift rejection, old history reading and explicit replay
+refusal on changed identities before accepting that new combination. Existing
+evidence must not be relabeled as a different runtime identity. The internal
+anchor-generation utility is no longer shipped by Hebe.
 
 ## Development snapshots
 
