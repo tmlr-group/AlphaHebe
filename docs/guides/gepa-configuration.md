@@ -2,7 +2,7 @@
 
 GEPA 通用配置结构示例，使用 Qwen3.8-27B，展示十轮请求的写法；需要快速链路检查时可降为两轮。路径、模型服务和 benchmark 参数由运行者填写。
 
-#38 / #39 的正式实验请使用 [harness optimization 运行说明](../../examples/skydiscover_math_optimization/PROTOCOLS.md)及其逐任务 YAML：这些模板请求二十轮优化，并规定各自的预算、运行时和评估设置。不要将本页的通用 process 示例当作正式实验预设。实际完成轮数受评估次数和预算限制，须以运行记录为准。
+#38 / #39 的正式实验请使用 [harness optimization 运行说明](https://example.invalid/private-reference)及其逐任务 YAML：这些模板请求二十轮优化，并规定各自的预算、运行时和评估设置。不要将本页的通用 process 示例当作正式实验预设。实际完成轮数受评估次数和预算限制，须以运行记录为准。
 
 ```yaml
 schema: alphahebe.baseline-experiment.v1

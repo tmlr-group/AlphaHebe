@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import subprocess
 from dataclasses import asdict
 from types import SimpleNamespace
 
@@ -169,24 +168,6 @@ def test_ale_named_scorer_without_matching_benchmark_requires_trust(tmp_path):
             source_file="solver.py",
             trusted_source=False,
         )
-
-
-def test_example_rejects_git_output_before_loading_benchmark_or_spending(
-    tmp_path, pi_circle_example
-):
-    workspace = tmp_path / "checkout"
-    workspace.mkdir()
-    subprocess.run(["git", "init", "-q", str(workspace)], check=True)
-    with pytest.raises(ValueError, match="outside active Git worktree"):
-        pi_circle_example.run(
-            SimpleNamespace(
-                trust_generated_code=True,
-                iterations=1,
-                evaluation_timeout=10,
-                output=workspace / "runs" / "experiment",
-            )
-        )
-    assert not (workspace / "runs").exists()
 
 
 def test_source_submission_excludes_credentials(tmp_path):

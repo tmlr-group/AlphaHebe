@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Source-level Pi harness optimization
 
 The `pi-native-program` YAML adapter supports two distinct candidate forms:

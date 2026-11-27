@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Five-method componentization and single-problem adoption plan
 
 Status: implementation and evaluation plan, updated 2026-11-10; no implementation
