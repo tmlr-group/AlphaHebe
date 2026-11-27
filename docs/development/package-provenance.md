@@ -14,7 +14,7 @@ ownership and archive contents. Runtime admission separately checks the
 installed Diana bytes. The older `docs/validation/package-profiles/canonical-only-0.2/combination.json` identifies its
 original release. Ordinary dependencies are provisioned for each profile.
 See the [artifact distribution guide](artifact-distribution.md) for offline preparation
-and the [installation guide](../../INSTALL.md) for other profiles.
+and the [installation guide](../guides/installation.md) for other profiles.
 
 The base Hebe API does not require Diana. Selecting `diana` declares the provider
 dependency, while the reviewed manifest and Hebe's anchor establish its identity.

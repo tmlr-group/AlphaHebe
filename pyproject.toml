@@ -36,7 +36,7 @@ include = ["alphahebe*"]
 exclude = ["alphahebe.integrations.pi.node_modules", "alphahebe.integrations.pi.node_modules.*"]
 
 [tool.setuptools]
-license-files = ["LICENSE", "NOTICE.txt", "third_party/licenses/*.txt"]
+license-files = ["LICENSE", "third_party/NOTICE.txt", "third_party/licenses/*.txt"]
 
 [tool.setuptools.package-data]
 "*" = ["README.md"]

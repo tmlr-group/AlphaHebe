@@ -5,7 +5,7 @@ description: Implement, repair, refactor, or finish an existing change through i
 
 # Implement and deliver a change
 
-Read the target Git root's `AGENTS.md`, `DEVELOPMENT.md` and `tests/README.md` (or the target repository's validation guide when working cross-repository). Use the target repository's adopted policy and actual commands. If policy is absent or not adopted, follow existing rules and report the gap; do not install policy or relax protections as an incidental fix.
+Read the target Git root's `AGENTS.md`, `docs/development/README.md` and `tests/README.md` (or the target repository's validation guide when working cross-repository). Use the target repository's adopted policy and actual commands. If policy is absent or not adopted, follow existing rules and report the gap; do not install policy or relax protections as an incidental fix.
 
 ## Continue from the actual state
 
@@ -15,7 +15,7 @@ Inspect the failure or requested behavior, canonical owner, callers and tests. F
 
 ## Choose the integration route
 
-Classify the **whole pending range** from current target main to candidate head under `DEVELOPMENT.md`, including earlier branch commits. Use semantics, not filenames, line count or only the latest commit. Any protected-contract change makes the combined candidate B; split only independently valid changes.
+Classify the **whole pending range** from current target main to candidate head under `docs/development/README.md`, including earlier branch commits. Use semantics, not filenames, line count or only the latest commit. Any protected-contract change makes the combined candidate B; split only independently valid changes.
 
 - A: author validation and self-check suffice under the adopted policy. Do not add ordinary human review, mandatory issue/PR, or repeated AI review. Current server requirements still apply.
 - B: prepare one independent human review with the policy's response/decision deadlines. AI findings, assignment and reviewer silence are not human approval. Required approval is a merge gate, not a reason to leave implementation or PR preparation unfinished.
@@ -40,7 +40,7 @@ Stage only task files and create focused commits when requested by the delivery 
 
 Use normal fast-forward publication or the server's permitted PR route. Never force-push main, disable checks or bypass protection. If a write result is uncertain, inspect remote state before retrying. After two identical failures with no new evidence, change approach or report the concrete blocker rather than expanding permissions or looping.
 
-For cross-repository work follow `DEVELOPMENT.md` dependency rules: publish the compatible provider first, pin exact consumer dependencies, verify the actual nested checkout and record the tested combination. Do not initialize or upgrade a runtime dependency solely to install development skills. Restore a failing main using the policy's recovery route within authorization; irreversible data migrations need their specified recovery procedure.
+For cross-repository work follow `docs/development/README.md` dependency rules: publish the compatible provider first, pin exact consumer dependencies, verify the actual nested checkout and record the tested combination. Do not initialize or upgrade a runtime dependency solely to install development skills. Restore a failing main using the policy's recovery route within authorization; irreversible data migrations need their specified recovery procedure.
 
 ## Hand off an independent PR review
 

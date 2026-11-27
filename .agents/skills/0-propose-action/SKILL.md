@@ -5,7 +5,7 @@ description: Propose evidence-based contribution options when a developer wants 
 
 # Propose contribution options
 
-Help a contributor choose worthwhile work. Read the target repository's `AGENTS.md` and relevant roadmap or project guidance. Use `SKILLS.md` for entry-point boundaries and `DEVELOPMENT.md` for policy; these paths refer to the target Git root.
+Help a contributor choose worthwhile work. Read the target repository's `AGENTS.md` and relevant roadmap or project guidance. Use `SKILLS.md` for entry-point boundaries and `docs/development/README.md` for policy; these paths refer to the target Git root.
 
 ## Ground the choices
 

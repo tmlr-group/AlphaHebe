@@ -9,7 +9,7 @@ do not need this optional training engine.
 Use the isolated Python/CUDA environment selected by the
 [training profile](baselines.md). Install its declared native dependencies and
 the approved Hebe and Diana wheels through the
-[package installation procedure](../../INSTALL.md). A source checkout alone
+[package installation procedure](installation.md). A source checkout alone
 does not supply Torch, CUDA, FlashAttention, Ray or the selected rollout engine.
 
 ## Fetch the pinned source

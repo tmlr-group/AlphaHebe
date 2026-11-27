@@ -5,7 +5,7 @@ description: Run and report reproducible system evaluations, full benchmarks, re
 
 # Run an evaluation
 
-Read the target repository's `AGENTS.md`, `DEVELOPMENT.md`, relevant benchmark/runbook, and `tests/README.md` (or the target repository's validation guide). Use the [evaluation protocol](../_shared/evaluation-protocol.md) to prepare and report the actual run. Resolve commands and environments from the target repository; do not invent a shared benchmark runner or assume another repository's installation is suitable.
+Read the target repository's `AGENTS.md`, `docs/development/README.md`, relevant benchmark/runbook, and `tests/README.md` (or the target repository's validation guide). Use the [evaluation protocol](../_shared/evaluation-protocol.md) to prepare and report the actual run. Resolve commands and environments from the target repository; do not invent a shared benchmark runner or assume another repository's installation is suitable.
 
 ## Select the question and scope
 

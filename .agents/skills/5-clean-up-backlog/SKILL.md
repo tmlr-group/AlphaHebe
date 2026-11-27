@@ -5,7 +5,7 @@ description: Triage existing issues, PRs, and branches to identify actual blocke
 
 # Clean up the work queue
 
-Read the target repository's `AGENTS.md` and `DEVELOPMENT.md`, especially review deadlines, branch cleanup, recovery, and cross-repository dependencies. Begin from the requested repositories and time window; state inventory coverage and observation time.
+Read the target repository's `AGENTS.md` and `docs/development/README.md`, especially review deadlines, branch cleanup, recovery, and cross-repository dependencies. Begin from the requested repositories and time window; state inventory coverage and observation time.
 
 ## Find what is actually waiting
 
@@ -35,7 +35,7 @@ For branch deletion, age and the absence of an open PR are insufficient. Compare
 
 ## Complete authorized integration
 
-Queue cleanup does not waive landing gates. Before an authorized merge, classify the entire target-main-to-candidate range, check final-candidate evidence using `DEVELOPMENT.md` and `tests/README.md` (or the target repository's validation guide), obtain required independent human approval for class B, and honor current server rules. Recheck changes introduced by synchronization; never force-push main or weaken checks. PR creation or assignment alone does not authorize merge.
+Queue cleanup does not waive landing gates. Before an authorized merge, classify the entire target-main-to-candidate range, check final-candidate evidence using `docs/development/README.md` and `tests/README.md` (or the target repository's validation guide), obtain required independent human approval for class B, and honor current server rules. Recheck changes introduced by synchronization; never force-push main or weaken checks. PR creation or assignment alone does not authorize merge.
 
 After any main publication, follow [post-merge checks](../_shared/post-merge-checks.md) on the actual integration SHA before reporting full completion or closing remaining acceptance work. If integration or a remote mutation has an uncertain result, read current state before retrying. After two identical failures without new evidence, change approach or report the specific blocker rather than looping or expanding permissions.
 

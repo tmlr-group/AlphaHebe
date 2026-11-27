@@ -431,7 +431,7 @@ the candidate's claimed sum or score is not trusted. No candidate-controlled
 pickle is deserialized on the host. This differs from the upstream Docker
 example's raw-sum score, so results must state which backend was used.
 
-Prepare the [approved independent-wheel environment](../../INSTALL.md)
+Prepare the [approved independent-wheel environment](installation.md)
 with `cli`, `diana` and `evox-problems` in its dependency profile. Add `dev` only
 when running the development checks. The installed Diana package must match
 Hebe's reviewed pin and anchor. Node.js must satisfy the runtime manifest.

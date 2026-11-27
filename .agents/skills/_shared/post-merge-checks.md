@@ -1,6 +1,6 @@
 # Verify main after integration
 
-Apply after **every** authorized merge or direct-main push, regardless of the active workflow. This is the procedure for `DEVELOPMENT.md` section 5.4. A PR-only task reports this phase as not applicable yet; it must not merge merely to test this procedure.
+Apply after **every** authorized merge or direct-main push, regardless of the active workflow. This is the procedure for `docs/development/README.md` section 5.4. A PR-only task reports this phase as not applicable yet; it must not merge merely to test this procedure.
 
 ## Identify what landed
 
@@ -10,7 +10,7 @@ Apply after **every** authorized merge or direct-main push, regardless of the ac
 
 ## Select real quick checks
 
-Use the target repository's `DEVELOPMENT.md`, `tests/README.md` (or validation guide), and existing commands. A few minutes is an optimization goal, not a claim that a universal smoke script exists.
+Use the target repository's `docs/development/README.md`, `tests/README.md` (or validation guide), and existing commands. A few minutes is an optimization goal, not a claim that a universal smoke script exists.
 
 | Integration impact | Minimum evidence to select |
 | --- | --- |
@@ -25,6 +25,6 @@ Choose applicable checks rather than invoking every row. Required expensive vali
 
 Record integrated SHA, environment, commands or CI run links, results, elapsed time and uncovered paths. Smoke establishes the tested minimum path; it does not establish full benchmark coverage or research improvement.
 
-On failure, state **merged, validation failed/pending**. Distinguish a code regression from an environment problem, identify an actual owner or unassigned handoff and prioritize restoring the affected main capability. Follow the authorized precise-revert/minimal-fix path in `DEVELOPMENT.md`; never force-push, delete data, weaken a check or assume an irreversible migration can be reverted. Verify the restored state.
+On failure, state **merged, validation failed/pending**. Distinguish a code regression from an environment problem, identify an actual owner or unassigned handoff and prioritize restoring the affected main capability. Follow the authorized precise-revert/minimal-fix path in `docs/development/README.md`; never force-push, delete data, weaken a check or assume an irreversible migration can be reverted. Verify the restored state.
 
 Issue acceptance is not complete while required validation fails or remains pending. If an issue auto-closed, reopen it or link a regression task when authorized; otherwise report the specific follow-up needed. A merged PR remains merged. Close only accepted issue scope, and delete branches only with cleanup authorization and verified preservation/dependency checks. Do not infer deployment authority from a successful merge.
