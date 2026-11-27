@@ -33,7 +33,7 @@ implementations are grouped by their responsibility.
 | Diagnose public search feedback | [optimization/diagnosis.py](optimization/diagnosis.py), [optimization/search_feedback.py](optimization/search_feedback.py) |
 
 The [text optimization examples](../../../examples/) contain method shell launchers.
-Callers supply deployment, budgets and scoring through the unified configuration.
+Shell recipes embed budgets and scoring; environment variables select deployment.
 The baseline CLI resolves upstream task assets with its
 [SkyDiscover catalog](../../../scripts/skydiscover_catalog.py).
 Specialized matched campaigns and their recovery entry points are retired.
