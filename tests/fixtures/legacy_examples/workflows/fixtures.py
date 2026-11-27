@@ -15,7 +15,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.admission import ToolError
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     ImprovementJob,
     ImprovementPlan,
     JobUsage,
@@ -23,8 +24,7 @@ from alphahebe.optimization.control.improvement.contracts import (
     MethodPrerequisite,
     Observation,
 )
-from alphahebe.optimization.control.improvement.tools import ToolError
-from alphahebe.optimization.search.decision import ToolClient, TurnResult
+from alphahebe.optimization.lifecycle.contracts.runtime import ToolClient, TurnResult
 
 
 @dataclass

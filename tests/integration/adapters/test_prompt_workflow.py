@@ -12,9 +12,9 @@ from alphahebe.artifacts import (
 )
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.integrations.bindings.prompt_workflow import PromptFileAdapter, PromptWorkflowAdapter
-from alphahebe.optimization.control import WorkflowOptimizationController
 from alphahebe.optimization.evidence import ExecutionEvidence, PostcheckDeadlineCollector
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
 
 
 def _provider_digest(text):

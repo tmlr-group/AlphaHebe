@@ -9,16 +9,16 @@ from pathlib import Path
 import pytest
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
-from alphahebe.optimization.control.model import ModelOptimizationController
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.methods.model.sft.selection import SFTSelection
-from alphahebe.optimization.search.model.sampling import SamplingPlan
-from alphahebe.optimization.search.model.training import (
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,
     TrainingCost,
 )
+from alphahebe.optimization.lifecycle.model import ModelOptimizationController
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.history import RunHistory
 from alphahebe.runs.models import export_model, load_exported_model, resolve_exported_model

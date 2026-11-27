@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.optimization.search.compute import ComputeBudget
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
 from alphahebe.workflows.baselines.config import MODEL_ALGORITHMS
 from alphahebe.workflows.baselines.unified import (
     OPTIMIZATION_METHODS,

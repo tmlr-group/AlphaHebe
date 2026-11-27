@@ -8,7 +8,7 @@ from alphahebe.integrations.bindings.classification_search import (
     RepeatedClassificationTrials,
     compact_classification_feedback,
 )
-from alphahebe.optimization.search.batches import SearchBatch
+from alphahebe.optimization.lifecycle.contracts.batches import SearchBatch
 
 
 def examples():

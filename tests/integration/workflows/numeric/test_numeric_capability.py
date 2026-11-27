@@ -6,13 +6,13 @@ from dataclasses import replace
 import pytest
 
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.admission import ImproverToolBackend
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     DataReference,
     ImprovementBudget,
     ImprovementPlan,
     ValidationPlan,
 )
-from alphahebe.optimization.control.improvement.tools import ImproverToolBackend
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
 from alphahebe.workflows.numeric.jobs import NumericJobs

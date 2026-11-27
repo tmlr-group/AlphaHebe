@@ -13,12 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.admission import ImproverToolBackend, ToolServer
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     ExecutionReference,
     ImprovementBudget,
     Observation,
 )
-from alphahebe.optimization.control.improvement.tools import ImproverToolBackend, ToolServer
 from alphahebe.workflows.improvement import ImproverCampaign, replay_campaign
 from tests.fixtures.legacy_examples.workflows.fixtures import (
     FixtureJobStore,

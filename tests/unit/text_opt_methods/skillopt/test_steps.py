@@ -4,9 +4,9 @@ import json
 
 import pytest
 
+from alphahebe.optimization.lifecycle.budget import ComputeBudget, ComputeBudgetExceeded
 from alphahebe.optimization.methods.text.skillopt.optimizer import optimize_text
 from alphahebe.optimization.methods.text.skillopt.steps import SkillOptSteps
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded
 
 
 class Task:
@@ -142,9 +142,9 @@ def test_component_receipts_reject_tampering_and_double_consumption(tmp_path):
         steps.merge(analysis, batch_size=1)
     other = SkillOptSteps(Adapter())
     analysis = other.analyze([{"id": "item", "hard": 0}], "seed", tmp_path, seed=0)
+    from alphahebe.optimization.lifecycle._internal.prompt_metering import MeteredLLM
+    from alphahebe.optimization.lifecycle.budget import ComputeMeter
     from alphahebe.optimization.methods.text.skillopt.optimizer import _bridge_optimizer_model
-    from alphahebe.optimization.search.compute import ComputeMeter
-    from alphahebe.optimization.search.prompt.metering import MeteredLLM
 
     with _bridge_optimizer_model(
         MeteredLLM(Reflection(), ComputeMeter(ComputeBudget()), "reflection")

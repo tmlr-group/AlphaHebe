@@ -11,13 +11,13 @@ from alphahebe import ExecutionEvidence, RunRepository
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.optimization.control.controller import TrialBudgetExceeded, _MeteredSearchTrials
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
 from alphahebe.optimization.evidence import ExecutionCost, SearchTrialFeedback
 from alphahebe.optimization.evidence.search import SearchNoSubmission
-from alphahebe.optimization.search import TrialBudget
-from alphahebe.optimization.search.batches import SearchBatch
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.batches import SearchBatch
+from alphahebe.optimization.lifecycle.controller import TrialBudgetExceeded, _MeteredSearchTrials
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
 from alphahebe.runs import RepositoryError
 from alphahebe.runs.search_journal import SearchJournal
 
@@ -298,7 +298,7 @@ def test_completed_failed_evidence_cannot_restore_a_fabricated_zero_score(lifecy
 def test_task_batch_restore_rebuilds_feedback_and_consumes_leaf_receipts(
     lifecycle, split, missing_tail
 ):
-    from alphahebe.optimization.control.batching import TaskBatchCollector
+    from alphahebe.optimization.lifecycle.evaluation.batching import TaskBatchCollector
 
     projections = []
 

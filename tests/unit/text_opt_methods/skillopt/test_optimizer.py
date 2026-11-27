@@ -10,7 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
+from alphahebe.optimization.lifecycle.budget import (
+    ComputeBudget,
+    ComputeBudgetExceeded,
+    ComputeMeter,
+)
 
 RUN_IDENTITY = {"test_endpoint": "fake-skillopt"}
 

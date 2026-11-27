@@ -29,7 +29,7 @@ from alphahebe.integrations.diana.runtime.provenance import (
 )
 from alphahebe.integrations.diana.training.batch_sampling import project_training_batch
 from alphahebe.integrations.diana.training.sampling import sample_with_diana
-from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 
 
 class DianaCollector:

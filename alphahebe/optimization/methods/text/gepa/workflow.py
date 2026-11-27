@@ -14,10 +14,10 @@ from dataclasses import asdict, replace
 
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
+from alphahebe.optimization.lifecycle.contracts.prompt import TaskSample
 from alphahebe.optimization.methods.text.gepa.engine import optimize_text
-from alphahebe.optimization.search.compute import ComputeBudget
-from alphahebe.optimization.search.prompt.sampling import TaskSample
-from alphahebe.optimization.search.sampling import MessageLLMResult
 
 
 class GEPAWorkflowOptimizer:

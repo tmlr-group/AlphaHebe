@@ -110,7 +110,7 @@ def test_publication_resolution_preserves_explicit_content_audits(bundle):
 def test_training_admission_does_not_rehash_weights(bundle, monkeypatch, algorithm):
     from alphahebe.backends.verl.offline import sft
     from alphahebe.backends.verl.on_policy import grpo
-    from alphahebe.optimization.search.model.sampling import SamplingPlan
+    from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 
     checkpoint = capture_checkpoint(bundle)
 

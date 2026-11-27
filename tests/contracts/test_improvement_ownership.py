@@ -14,9 +14,9 @@ import alphahebe
 @pytest.mark.parametrize(
     "owner",
     [
-        "optimization.control.improvement.contracts",
-        "optimization.control.improvement.serialization",
-        "optimization.control.improvement.tools",
+        "optimization.lifecycle.contracts.improvement",
+        "optimization.lifecycle.contracts.serialization",
+        "optimization.lifecycle.admission",
         "workflows.improvement",
     ],
 )
@@ -28,7 +28,7 @@ def test_canonical_owners_are_real_modules(owner):
 
 @pytest.mark.parametrize("name", ["ToolClient", "ImproverRuntime", "TurnResult"])
 def test_runtime_contract_pickle_resolves_to_neutral_owner(name):
-    from alphahebe.optimization.search import decision
+    from alphahebe.optimization.lifecycle.contracts import runtime as decision
     from alphahebe.workflows import improvement
 
     value = getattr(decision, name)
@@ -40,13 +40,13 @@ def test_runtime_contract_pickle_resolves_to_neutral_owner(name):
 
 
 def test_plan_class_and_wire_schema_remain_exact():
-    from alphahebe.optimization.control.improvement.contracts import (
+    from alphahebe.optimization.lifecycle.contracts.improvement import (
         IMPROVER_CONTRACT_SCHEMA,
         ImprovementPlan,
     )
 
     assert (
-        pickle.loads(b"calphahebe.optimization.control.improvement.contracts\nImprovementPlan\n.")
+        pickle.loads(b"calphahebe.optimization.lifecycle.contracts.improvement\nImprovementPlan\n.")
         is ImprovementPlan
     )
     assert IMPROVER_CONTRACT_SCHEMA == "alphahebe.improver-contract.v1"
@@ -71,7 +71,7 @@ class Forbid(importlib.abc.MetaPathFinder):
         } or fullname.startswith(('alphahebe.workflows', 'alphahebe.improver')):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())
-from alphahebe.optimization.search.decision import ToolClient, TurnResult
+from alphahebe.optimization.lifecycle.contracts.runtime import ToolClient, TurnResult
 from alphahebe.integrations.improver import pi as local
 from alphahebe.integrations.improver import local as local_improver
 from alphahebe.integrations.providers.bounded_chat import ChatOptimizerSession
@@ -82,7 +82,7 @@ assert local_improver.ToolClient is pi_podman.ToolClient is ToolClient
 assert local_improver.TurnResult is pi_podman.TurnResult is TurnResult
 assert issubclass(local.PiSdkRuntime, local_improver.LocalImproverRuntime)
 assert callable(ChatOptimizerSession)
-from alphahebe.optimization.control.improvement import contracts, serialization
+from alphahebe.optimization.lifecycle.contracts import improvement as contracts, serialization
 assert contracts.IMPROVER_CONTRACT_SCHEMA == 'alphahebe.improver-contract.v1'
 """,
             root,

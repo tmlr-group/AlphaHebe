@@ -19,8 +19,8 @@ import yaml
 
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
-from alphahebe.optimization.optimizer.features import parse_features
-from alphahebe.optimization.search.scoring import ScoringConfig
+from alphahebe.optimization.lifecycle.selection.scoring import ScoringConfig
+from alphahebe.optimization.lifecycle.strategies import parse_features
 
 _SCHEMA = "alphahebe.pipeline.v1"
 _PI_KEYS = {field.name for field in fields(PiOptimizerConfig)}
@@ -557,7 +557,7 @@ def parse_pipeline_config(value, *, base_dir=None):
         raise PipelineConfigError("candidate.kind=model requires search.method=model, exclusively")
     if candidate["kind"] != "model":
         if features is None:
-            from alphahebe.optimization.optimizer.legacy import GEPASearchConfig, compile_legacy
+            from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig, compile_legacy
 
             legacy_batch = GEPASearchConfig(
                 ("declared-train",),
@@ -589,7 +589,7 @@ def parse_pipeline_config(value, *, base_dir=None):
         for key in ("extra_size", "module_selector", "use_merge"):
             search["batches"].pop(key)
     if "skill_bindings" in data:
-        from alphahebe.optimization.search.revisions import RevisionSearchConfig
+        from alphahebe.optimization.lifecycle.revisions import RevisionSearchConfig
         from alphahebe.optimization.skills.bindings import compile_bindings
 
         if candidate["kind"] == "model" or search["controller_session_rollover"]:

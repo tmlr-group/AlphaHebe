@@ -16,9 +16,9 @@ from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
 from alphahebe.optimization.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.optimization.search.compute import ComputeBudget
-from alphahebe.optimization.search.prompt.sampling import TaskSample
-from alphahebe.optimization.search.trials import TrialBudget
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
+from alphahebe.optimization.lifecycle.contracts.prompt import TaskSample
+from alphahebe.optimization.lifecycle.contracts.trials import TrialBudget
 from examples._shared.identity import experiment_source_digest
 from examples.ale_bench.rounds import measure_harness
 
@@ -425,9 +425,9 @@ def main():
         identity["baseline_recovery"] = recovery.origin
     settings = recipe[args.method]
     if args.method == "gepa":
+        from alphahebe.integrations.providers.gepa_provenance import backend_identity
         from alphahebe.integrations.providers.openai import OpenAIMessageLLM
         from alphahebe.optimization.methods.text.gepa.engine import validate_options
-        from alphahebe.optimization.methods.text.gepa.provenance import backend_identity
 
         ComputeBudget.from_config(settings["budget"])
         validate_options(settings["engine"], batch_size=1)

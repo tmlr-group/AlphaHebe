@@ -5,10 +5,10 @@ import copy
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.optimization.optimizer.search import WorkflowSearch
-from alphahebe.optimization.optimizer.text_edits import TextEditPolicy, resolve_edit_policy
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import RevisionSearchConfig, TrialBudget
+from alphahebe.optimization.lifecycle.contracts import RevisionSearchConfig, TrialBudget
+from alphahebe.optimization.lifecycle.proposal.text_edits import TextEditPolicy, resolve_edit_policy
+from alphahebe.optimization.lifecycle.selection.workflow import WorkflowSearch
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 
 BEFORE = {
     "instructions.txt": "Keep identity.\nCheck time.\nCheck location.\n",
@@ -218,7 +218,7 @@ def test_ordered_configuration_audit_matches_normalized_artifact(method, change)
     from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
     from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
     from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
-    from alphahebe.optimization.optimizer.gepa import GEPASearchConfig, GEPAToolState
+    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig, GEPAToolState
 
     if method == "gepa":
         pytest.importorskip("gepa")

@@ -65,7 +65,7 @@ for Apollo execution, and score the saved answers with Diana.
   serializable, relocatable manifests. All load files are checksummed; missing,
   extra, changed and symlinked files are rejected. Weight retention is external:
   exporting a manifest alone does not back up the weights.
-- `search/model/sampling.py`: bounded sampling plans, native
+- `lifecycle/contracts/sampling.py`: bounded sampling plans, native
   token turns and complete group validation. Both algorithms reject missing,
   duplicate or stale samples; GRPO additionally requires multiple samples and
   aligned behavior log probabilities.
@@ -195,9 +195,9 @@ partial costs remain unavailable. Protected evaluation costs remain separate.
 
 The public model-learning path consists of:
 
-- `search/model/training.py`: neutral training request, checkpoint steps and a
+- `lifecycle/contracts/training.py`: neutral training request, checkpoint steps and a
   checksummed training receipt. It imports no trainer, GPU or evaluator package.
-- `control/model.py`: records baseline and training execution, commits candidate
+- `lifecycle/model.py`: records baseline and training execution, commits candidate
   checkpoints with parent lineage, then applies the existing independent promotion
   gate. A failed or cancelled trainer never selects a candidate. Repeated calls
   with the same run identity refuse to train again; automatic resume is unsupported.
@@ -240,11 +240,11 @@ The example creates local tiny weights; it is not a pretrained-model downloader.
 The general Python entry is:
 
 ```python
-from alphahebe.optimization.control.model import ModelOptimizationController
+from alphahebe.optimization.lifecycle.model import ModelOptimizationController
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.runs import RunRepository
-from alphahebe.optimization.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
 
 # baseline: captured ModelCheckpoint; plan: SamplingPlan bound to that checkpoint.
 # training_envelope and heldout_envelope: separately authorized EvaluationEnvelope.

@@ -87,9 +87,9 @@ not silently substituted for the paired GEPA objective.
 Compose existing per-example collectors with the generic batch adapter:
 
 ```python
-from alphahebe.optimization.control.batching import TaskBatchCollector
-from alphahebe.optimization.optimizer.batched import BatchSearchConfig
-from alphahebe.optimization.optimizer.features import parse_features
+from alphahebe.optimization.lifecycle.evaluation.batching import TaskBatchCollector
+from alphahebe.optimization.lifecycle.selection.batched import BatchSearchConfig
+from alphahebe.optimization.lifecycle.strategies import parse_features
 
 # Each value is (existing_leaf_collector, authorized_training_projection).
 # A projection accepts ExecutionEvidence and supplies necessary input, target,
@@ -122,7 +122,7 @@ records. Agent-controlled search now saves each tool and measurement separately;
 interrupted sessions reconstruct the committed search state and, with a
 checkpointed runtime, continue the saved conversation. A measurement with unknown
 completion still requires a verified execution receipt, not an automatic rerun.
-See [the recovery contracts](../../alphahebe/optimization/optimizer/README.md).
+See [the recovery contracts](../../alphahebe/optimization/methods/agent/README.md).
 
 When batch leaves own the durable journals, `TaskBatchCollector.reconcile` peeks
 at every ordered occurrence before consuming any receipt. Repeated occurrences

@@ -10,8 +10,8 @@ from alphahebe.integrations.pi.proposer import (
     _reference_retry_prompt,
 )
 from alphahebe.integrations.providers.api_references import api_reference, api_reference_gate
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalRequest
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
 
 
 def test_pi_reference_is_packaged_complete_and_prompt_summarized():

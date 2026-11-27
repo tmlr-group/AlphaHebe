@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.optimization.search.model.sampling import TokenTurn
+from alphahebe.optimization.lifecycle.contracts.sampling import TokenTurn
 
 
 @pytest.fixture(autouse=True)
