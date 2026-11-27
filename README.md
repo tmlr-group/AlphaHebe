@@ -159,11 +159,12 @@ endpoint prepared, configuration validation checks the selected recipe without
 calling a model or evaluator:
 
 ```bash
-PYTHON=/absolute/env/bin/python PI_BIN=/absolute/path/to/pi \
-  bash examples/ale_bench/run_gepa.sh validate
+export PYTHON=/absolute/env/bin/python
+export PI_BIN=/absolute/path/to/pi
+bash examples/ale_bench/run_gepa.sh validate
 ```
 
-The same script starts the experiment with its embedded settings:
+In the same shell, start the experiment with the same environment and embedded settings:
 
 ```bash
 bash examples/ale_bench/run_gepa.sh
