@@ -30,10 +30,12 @@ restriction on AlphaHebe.
 
 ## Model-using Python workflows
 
-Wrap `DockerSourceRunner` in `ServiceSourceRunner`. Bind named `HostService`
-callbacks outside the candidate, with an explicit identity for model/provider,
-settings and request schema. A callback validates the entire untrusted payload
-and enforces the supplied transport timeout. Endpoints, credentials, scorer
+The [source-service example](../../examples/integrations/service_source_smoke.py)
+wraps the installed `DockerSourceRunner` in its example-local `ServiceSourceRunner`.
+Bind named `HostService` callbacks outside the candidate, with an explicit
+identity for model/provider, settings and request schema. A callback validates
+the entire untrusted payload and enforces the supplied transport timeout.
+Endpoints, credentials, scorer
 answers and tool implementations with host privileges never come from candidates.
 
 Candidate code uses `from hebe_services import call`, then
@@ -88,10 +90,10 @@ consumer-specific configuration/evidence, not framework code.
 
 ## Linux execution without Docker
 
-`NamespacePythonRunner(NamespaceProgramConfig(runtime=...))` is an alternative
-bounded Python-function backend for `DockerSourceRunner` and the same controlled
-service protocol. The latter's existing class name does not require a Docker
-backend. No daemon, root login, package installation or writable cgroup is needed.
+The source-service example can use `NamespacePythonRunner` with a
+`NamespaceProgramConfig` instead of the Docker backend. It runs bounded Python
+functions with the same controlled service protocol. No daemon, root login,
+package installation or writable cgroup is needed.
 The tested platform is Linux x86-64 with unprivileged user/mount/PID/network/IPC/UTS
 namespaces, util-linux `unshare`/`setpriv`, `mount`/`chroot`, and libseccomp 2.5.
 Missing facilities fail; there is no ordinary-process fallback.

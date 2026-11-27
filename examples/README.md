@@ -19,6 +19,11 @@ constructed decisions and job outcomes. It does not qualify adaptive model
 execution. `improver_agent_live` uses a live decision provider with a fixture job
 store and also does not establish real numeric optimization.
 
+The [improver](workflows/improver_agent_live.py) and
+[source-service](integrations/service_source_smoke.py) examples keep their
+dedicated runtime helpers beside their entry points. These helpers are included
+with the source examples.
+
 Actual numeric composition uses `improvement_service.api.NumericJobs` or
 `run_numeric_campaign`, canonical `workflows.numeric` factories, and one durable
 `RunRepository`. The [service guide](../docs/guides/improvement-service.md) describes

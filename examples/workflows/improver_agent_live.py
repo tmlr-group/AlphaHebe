@@ -22,9 +22,9 @@ from pathlib import Path
 
 from alphahebe.control.improvement.contracts import ImprovementBudget
 from alphahebe.control.improvement.tools import ImproverToolBackend, ToolServer
-from alphahebe.integrations.codex_loopback import CodexLoopback
-from alphahebe.integrations.improver_pi import PiPodmanRuntime, container_loopback_url
 from alphahebe.workflows.improvement import ImproverCampaign, replay_campaign
+from examples.workflows._improver_demo.codex_loopback import CodexLoopback
+from examples.workflows._improver_demo.pi_podman import PiPodmanRuntime, container_loopback_url
 from examples.workflows.fixtures import (
     FixtureJobStore,
     FixtureObservationSource,
