@@ -33,11 +33,10 @@
   from independent promotion evidence; preserve immutable artifacts, their digests,
   lineage, replay identities and historical records.
 - Put training algorithms/data semantics in `model_opt_methods` and optional engines
-  in `backends/verl` or `backends/megatron`. Keep Apollo adaptation in `integrations/apollo`;
-  only `integrations/apollo/runtime.py` may import `alphaapollo.native_runtime`.
-- Keep Diana-backed sampling/evaluation and Apollo-native episode training separate
-  and optional. Provider-neutral Hebe optimization and ordinary Diana-backed evaluation
-  must not require Apollo or trainer dependencies.
+  in `backends/verl` or `backends/megatron`. Keep Diana-backed sampling and evaluation
+  optional. Keep provider-neutral optimization and ordinary Diana evaluation free of
+  Apollo and trainer dependencies. The matched SkyDiscover Apollo + Pi profile uses
+  a separate Apollo tool provider process through the Diana benchmark integration.
 - Put shared private primitives in `_internal/`. Use canonical imports without hidden
   forwarding modules, import hooks or `sys.modules` aliases. Preserve stable wire formats;
   read historical pickles in their original approved environment; retain implementation identity.

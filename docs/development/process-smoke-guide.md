@@ -73,7 +73,7 @@ git submodule status --recursive
 git status --short
 ```
 
-仅 SFT/GRPO 需要同时交付和安装固定的 Apollo/verl。记录实际 commit；不要使用 `git submodule update --remote` 或改用依赖仓库最新 main。
+此处的 SFT/GRPO 训练使用 Hebe 固定的 verl。记录实际 commit；不要使用 `git submodule update --remote` 或改用依赖仓库最新 main。
 如团队改用更晚 commit，明确宣布新的统一基准，重新记录 pins；不要把旧结果自动算作新 HEAD 的结果。
 
 ### 3.2 准备隔离环境
@@ -86,7 +86,7 @@ python -m pip install --config-settings editable_mode=compat -e './alphadiana[ag
 python -m pip install '.[diana,ale-bench,evox-problems,gepa]'
 ```
 
-- 训练环境严格按 `docs/guides/model_learning.md` 和 `docs/guides/baselines.md` 的 isolated trainer profile 安装 Apollo、Apollo 固定的 verl、Torch/vLLM/Transformers 等。不要把这个 pip 命令当作完整 GPU 环境安装器，也不要盲目升级现有共享环境。
+- 训练环境按 `docs/guides/model_learning.md` 和 `docs/guides/baselines.md` 的 isolated trainer profile 安装 Hebe 固定的 verl、Torch/vLLM/Transformers 等。不要把这个 pip 命令当作完整 GPU 环境安装器，也不要盲目升级现有共享环境。
 - 35B 四卡参考运行使用 Torch 2.10.0、Transformers 5.12.1、vLLM 0.19.1、FP32 Torch reference GDN。当前官方 verl 的依赖声明要求 Transformers <5.11，与这个历史实跑组合存在版本范围冲突；必须保留 resolver/pip check 的报告，不能宣称依赖检查全绿。用独立环境核对 actual trainer/FlashAttention 导入和真实训练，不改第三方声明来隐藏冲突。其他组合未自动获得兼容性保证。
 - `training.python` 和 `training.harness_config.inference_python` 填本机环境的绝对 Python 路径；非交互 SSH 不要依赖 Conda 自动激活。
 - 检查安装/import origins 和 exact pin identity。构造 preflight 失败时先解决身份/依赖问题，不要关闭 provenance 检查。
@@ -197,7 +197,7 @@ GEPA/Meta-Harness 支持受身份约束的 `--resume`；SFT/GRPO/none 不支持�
 
 ```text
 Test ID / owner / machine:
-Hebe SHA / Diana SHA / Apollo SHA / verl SHA / evaluator revision:
+Hebe SHA / Diana SHA / verl SHA / evaluator revision:
 GPU type / IDs / count / available disk:
 Harness runtime=process / Pi or DeepSeek native versions / executable path:
 Exact command + resolved YAML + spec digest:

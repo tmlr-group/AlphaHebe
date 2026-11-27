@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe._internal.json_file import canonical
-from alphahebe.integrations.apollo import skydiscover as apollo
+from alphahebe.integrations.diana.benchmarks import skydiscover_apollo_pi as apollo
 from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _solve
 
 

@@ -32,7 +32,6 @@ from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.jobs import VerlTrainingBackend
 from alphahebe.backends.verl.hf_training import run_hf_training
-from alphahebe.backends.verl.native_training import run_native_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
@@ -58,29 +57,17 @@ def _imported_modules(path: Path) -> tuple[str, ...]:
     return tuple(modules)
 
 
-def test_apollo_imports_are_limited_to_the_versioned_optional_runtime_port() -> None:
+def test_hebe_has_no_in_process_apollo_imports() -> None:
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in _ALPHAHEBE_ROOT.rglob("*.py")
         if any(
-            (module == "alphaapollo" or module.startswith("alphaapollo."))
-            and not (
-                path.relative_to(_ALPHAHEBE_ROOT).as_posix() == "integrations/apollo/runtime.py"
-                and module == "alphaapollo.native_runtime"
-            )
+            module == "alphaapollo" or module.startswith("alphaapollo.")
             for module in _imported_modules(path)
         )
     ]
 
     assert violations == []
-
-
-def test_apollo_rollout_consumer_uses_verl_row_builder() -> None:
-    consumer = _ALPHAHEBE_ROOT / "integrations/apollo/on_policy/rollout/reasoning_consumer.py"
-    imports = _imported_modules(consumer)
-
-    assert "alphahebe.backends.verl.rollout_tensors" in imports
-    assert "alphahebe.integrations.apollo.adapters.rollout_tensors" not in imports
 
 
 def test_search_does_not_import_concrete_methods() -> None:
@@ -139,6 +126,9 @@ def test_removed_ambiguous_modules_do_not_return() -> None:
         "structured.py",
         "_repository",
         "control/history.py",
+        "integrations/apollo",
+        "backends/verl/native_training.py",
+        "backends/verl/configs/native",
     )
 
     assert [path for value in removed if (path := _ALPHAHEBE_ROOT / value).exists()] == []

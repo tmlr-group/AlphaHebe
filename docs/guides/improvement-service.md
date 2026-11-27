@@ -24,7 +24,6 @@ Application callers can use these stable names:
 | --- | --- |
 | `run_off_policy(config)` | Existing normalized, provenance-checked offline SFT/DPO entry |
 | `run_hf_training(config)` | Existing HF rollout training entry |
-| `run_native_training(config)` | Optional Apollo-native training through the verl backend |
 | `run_pretraining(*, extra_args_provider, program_start_time=None)` | Existing Megatron entry; caller supplies CLI selectors |
 | `prepare_reference_cache(...)` | Existing frozen DPO reference-cache creation signature |
 | `get_checkpoint_converter(name)` | Existing named/custom converter registry and export contracts |
@@ -40,8 +39,6 @@ Application callers can use these stable names:
 
 `training_config_resource("off_policy")` and `training_config_resource("hf")`
 return `pkg://alphahebe.backends.verl.configs`.
-`training_config_resource("native")` returns
-`pkg://alphahebe.backends.verl.configs.native`.
 The application retains its default recipe, argument parsing and documented
 legacy recipe aliases. The resource query does not authorize a job or verify
 native dependencies. Unsupported profiles raise an error; they never select a

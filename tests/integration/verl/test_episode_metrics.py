@@ -3,8 +3,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.apollo import on_policy
-
 np = pytest.importorskip("numpy")
 compute_episode_metrics = import_module("alphahebe.backends.verl.metrics").compute_episode_metrics
 
@@ -28,8 +26,6 @@ def test_tool_call_counts_weight_each_trajectory_equally(as_batch: bool) -> None
 
 
 def test_legacy_episode_metrics_remain_available() -> None:
-    assert on_policy.metrics.compute_episode_metrics is compute_episode_metrics
-    assert on_policy.compute_episode_metrics is compute_episode_metrics
     assert compute_episode_metrics({"tool_call_count": [1, 3]}) == {"episode/tool_call_count": 2.0}
 
     metadata = {"traj_uid": ["long", "short", "long"], "success": [True, False, True]}

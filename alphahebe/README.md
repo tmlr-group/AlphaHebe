@@ -2,8 +2,8 @@
 
 The independent runtime integration is described in [the root README](../README.md)
 and [provider integration](../docs/guides/integration.md). Ordinary optimization and
-Diana evaluation require no AlphaApollo package. Diana is an optional installed
-provider; the separately configured Apollo-native training integration is optional.
+Diana evaluation require no AlphaApollo package. The matched SkyDiscover Apollo +
+Pi profile uses a separate tool provider process.
 
 See the [canonical ownership map](../docs/architecture/ownership.md),
 [installation profiles](../INSTALL.md) and [test map](../tests/README.md) for the
