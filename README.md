@@ -1,8 +1,6 @@
-# AlphaHebe
+# <img src="docs/assets/alphahebe-logo.png" alt="" width="44" align="absmiddle"> AlphaHebe
 
-<img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="120">
-
-**AlphaHebe optimizes agent harnesses and models using task feedback.**
+AlphaHebe optimizes agent harnesses and models using task feedback.
 
 - **Harness and model optimization.** Supports prompts, skills, workflows, code and checkpoints.
 - **Measured search.** Compares candidates within a compute budget.

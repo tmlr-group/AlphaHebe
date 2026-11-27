@@ -13,7 +13,6 @@ Run the source CLI with `python scripts/run_baseline.py --help`.
 Current [source examples](../../../examples) are self-contained shell launchers.
 Each embeds a unified recipe, accepts deployment/settings overrides and feeds the
 recipe to the generic CLI over stdin. The generic CLI also accepts config files.
-These standalone defaults do not reproduce retired matched experiment arms.
 The [benchmark guide](../../../docs/guides/benchmarks.md) documents task sources
 and the [configuration reference](../../../docs/reference/configuration.md)
 describes ownership and budgets.

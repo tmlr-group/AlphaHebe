@@ -44,8 +44,8 @@ harness optimization.
 ## Source layout
 
 `examples/` holds shell recipes; `scripts/run_baseline.py` compiles and dispatches
-them. Tests are grouped into unit, contract and integration profiles. Migration
-JSON files support layout consumers, not historical design guidance.
+them. Tests are grouped into unit, contract and integration profiles. Source-layout
+JSON maps resolve file and module paths for tools.
 
 See [artifact history](version-history.md), [execution boundaries](public-interfaces.md)
 and [development](../development/README.md).

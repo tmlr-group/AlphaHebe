@@ -18,6 +18,5 @@ The numeric capability is an existing product contract with a fixed objective;
 its limits and receipt schemas remain explicit. It is kept together so its
 policy does not spread into the general workflow framework.
 
-Python factories use their canonical module paths. Historical JSON records can
-still be inspected; resuming a history bound to a previous Python source layout
-requires that original frozen environment.
+Use canonical module paths for Python factories. Inspect JSON records through the
+history API; resume only with the implementation and environment recorded by the run.
