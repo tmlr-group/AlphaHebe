@@ -1,87 +1,70 @@
-# Install a reviewed package profile
+# Install a compatible package set
 
-Hebe's base Python API needs Core and PyYAML. Diana, Apollo, model-training
-engines and the command application are optional. The matched SkyDiscover
-example uses Apollo tools with Pi. Select an approved combination
-from Core's compatibility register and retain its manifest, local wheels and
-validation receipt. Version ranges do not replace exact artifact or runtime
-provenance checks.
+## Current availability
 
-## Choose an installation
+A verified public AlphaHebe/Core/CLI/Diana/Apollo distribution combination is not
+yet available. The public AlphaHebe and AlphaCore repository destinations do not
+currently provide the source/artifacts needed for this installation. This guide
+does not claim that `pip install alphahebe` from a public index produces a usable
+current environment. Public repository names alone are not dependency identities.
 
-| Goal | First-party wheel selection | Package and runtime requirements |
+The steps below are for a **supplied, independently verified wheelhouse and lock
+file**. Obtain the release artifacts before running them. A maintainer must first
+qualify their publicly retrievable sources, wheel hashes, ordinary dependencies
+and selected platform. Do not substitute private source URLs with public URLs
+while retaining commits that do not exist there.
+
+## Select only the required components
+
+| Route | First-party packages | Additional prerequisites |
 | --- | --- | --- |
-| Python artifact or history APIs | `alphacore,alphahebe` | `alphahebe` and its base dependencies. |
-| Fixed recipe, unified plan and fixture Quickstart | `alphacore,alphacore-cli,alphahebe` | `alphahebe[cli]` and the source assets that match the installed Hebe wheel. |
-| Standalone numeric fixed or adaptive job | Core and Hebe. Add Core CLI for commands. | Bounded decision and optimizer endpoints. The Pi route requires Node and its pinned SDK. GEPA requires its pinned helper source. See the [improvement service](improvement-service.md). |
-| Diana evaluation or native capture | Select the exact Core and Diana providers from `docs/reference/package-profiles/ci-combination.json`. Add its CLI wheel for commands. | `.[diana]` plus the selected harness dependencies and workload assets. Hebe verifies Diana's installed package against its pin and trusted file anchor. [Provider provenance](../development/package-provenance.md) |
-| Apple Silicon SFT | Core and Hebe for the trainer. Follow the example's additional provider selection for checkpoint consumption and scoring. | `apple-metal-sft`, Python 3.11+, MPS and a local verified checkpoint and batch. [MPS profile](model_learning.md#apple-silicon-sft) |
-| Linux/NVIDIA training | The approved provider combination for the selected training route. | Follow [model learning](model_learning.md) and the [independent pinned verl installation](verl-installation.md). Diana-backed training also requires the declared Diana sampling profile. |
+| Artifact/history API | Core, Hebe | PyYAML and the release's ordinary dependency lock |
+| CLI improvement operations | Above plus Core CLI | CLI must resolve `alphahebe.api`, API version 1 |
+| Native evaluation / harness optimization | Above plus Diana | Hebe's exact Diana pin and trusted file anchor; harness, task assets and an authorized model endpoint |
+| Apollo trajectory projection | Core, Hebe, Apollo | Native-runtime API version 1, completed token-native results and caller-authorized scores |
+| Fixed Pi + Apollo tools | Hebe `apollo-tools` extra; separate measured Apollo wheel environment with its `mcp` extra | Explicit interpreter/package digest and an admitted tool sandbox; never an automatic fallback |
+| Model training | Selected packages above | Backend-specific engine, checkpoint/data, device and native dependency profile |
 
-## Create a clean Quickstart environment
+Version ranges in `pyproject.toml` express dependency bounds, not approval of every
+combination. Two builds with the same version may expose different interfaces.
+See [compatibility requirements](../reference/compatibility.md).
 
-Set the profile in the same Bash shell you will use for the examples.
-The fixture uses the CLI profile with approved Core, CLI and Hebe wheels.
+## Install from verified local artifacts
 
-<!-- quickstart-check: hebe-profile -->
+Use a fresh environment. Set `ALPHA_WHEELHOUSE` to the verified wheel directory and
+`ALPHA_REQUIREMENTS` to a hash-locked requirements file for the chosen profile.
+The file must include all transitive dependencies, not just Alpha packages.
+
 ```bash
-alpha_packages=alphacore,alphacore-cli,alphahebe
-alpha_requirements=('alphahebe[cli]')
-```
-
-Use the [AlphaCore installation guide](https://example.invalid/private-reference)
-to set the reviewed Core checkout, matching wheelhouse and manifest. With
-the package selection above, [install the selected profile](https://example.invalid/private-reference)
-in the same Bash shell. Check the Core receipt for the selected wheels and
-a validated status.
-
-Verify the wheel installation before using the matching recipes and examples.
-Run the following commands in the same environment.
-
-<!-- quickstart-check: hebe-installed -->
-```sh
+python3 -m venv .venv
+. .venv/bin/activate
+: "${ALPHA_WHEELHOUSE:?Set the verified wheelhouse}"
+: "${ALPHA_REQUIREMENTS:?Set the complete hash-locked requirements file}"
+python -m pip install --no-index --find-links "$ALPHA_WHEELHOUSE"   --require-hashes -r "$ALPHA_REQUIREMENTS"
 python -m pip check
-python -I -c 'from alphacore.identity import measure_package; import alphahebe; assert measure_package(alphahebe, "alphahebe")["record_verified"]; print(alphahebe.__file__)'
+python -I -c 'import alphahebe; from alphahebe import api; assert api.IMPROVEMENT_SERVICE_API_VERSION == 1; print(alphahebe.__file__)'
 ```
 
-Expect `No broken requirements found.` and a path inside the new environment.
-The standalone library path can use `alpha_packages=alphacore,alphahebe`
-and `alpha_requirements=(alphahebe)`. For the
-[Quickstart](quickstart.md), take the Hebe source commit from
-`packages.alphahebe.source.revision` in the selected manifest. Run the examples
-from that checkout or its matching source distribution with the wheel
-environment active. Use the [development workflow](../development/README.md) for
-editable source tests.
+Run the final checks from outside the source checkout as well. For the CLI route,
+verify an actual improvement command resolves the same installed Hebe, rather
+than relying only on `--help`. For Diana, additionally run:
 
-## Select a trusted Diana or training provider
+```bash
+python -I -c 'from alphahebe.integrations.diana.runtime.provenance import verify_runtime; print(verify_runtime())'
+```
 
-Use the [verified Diana evaluator runbook](native-diana-evaluator.md)
-for a clean offline install, exact-match scoring and native sampling. See
-[verified provider artifacts](../development/artifact-distribution.md) for bundle staging. This checkout needs Core 0.1.2 or later
-within the supported 0.1 range. The older `docs/validation/package-profiles/canonical-only-0.2/combination.json` binds
-Core 0.1.1 for the canonical-only release. The source and Diana CI profile
-uses `docs/reference/package-profiles/ci-combination.json`. Use that file and its matching registry
-document when preparing the current evaluator bundle. The approved mac-metal
-subset used in the offline Quickstart covers Core and CLI with the selected
-Hebe installation. Its Diana wheel is from a different profile.
+Hebe's packaged `pin.json` and `provenance-anchor.json` must admit the selected
+Diana build. Do not edit those files to make an unrelated wheel pass. Artifact
+digest verification and installed provider verification are separate checks.
 
-The shared exported constraints bind all Alpha names, including refusal for
-unselected providers. Apply those constraints when installing extras or ordinary
-profile dependencies; do not resolve private Alpha names from a public index.
-A candidate source override is a development action, not an approved release.
-Follow the [shared offline candidate route](https://example.invalid/private-reference)
-when changing more than one first-party package.
+## Source assets and optional backends
 
-A local Pi endpoint does not install or download a model. Its configuration must
-name the endpoint, model, SDK/Node, output/request limits and local credential
-variable explicitly. The [issue-69 ledger](../development/issue-69-baseline.md)
-separates actual bounded numeric evidence from pending final-combination checks.
-The tiny CUDA update/reload profile has its own Linux/NVIDIA acceptance
-requirements. Use the Apple Silicon SFT guide for the separate MPS profile.
+The wheel contains the Python package, runtime skills, Pi/OpenCode proposal API
+resources, backend configuration and licenses. It does not contain the shell
+launchers or development test fixtures. Use the matching source distribution or
+source tree for `scripts/run_baseline.py` and `examples/`.
 
-Existing package guides and the previous combination remain available for exact
-reproduction. Use [package provenance](../development/package-provenance.md) for trust and
-read/replay refusal, [the archived installation recipe](../archive/readme-before-final-layout.md#install) for the
-historical approved profile, and [development instructions](../development/README.md) for a
-new isolated source checkout. Do not initialize a Diana submodule or add a
-preserved old nested checkout to `PYTHONPATH`.
+Choose the [model learning](model_learning.md) and [verl](verl-installation.md)
+profiles before installing native engines. Installation does not allocate a GPU,
+start a model service or authorize an experiment. Keep the exact installed
+environment and source assets used by a run for its recovery.

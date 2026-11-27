@@ -1,12 +1,46 @@
-include docs/guides/installation.md
-include docs/assets/alphahebe-logo.png
+# Current manual only. See private docs/_publication/manifest.json for the Git-doc selection.
+include docs/README.md
+include docs/architecture/ownership.md
 include docs/architecture/public-interfaces.md
-include docs/guides/quickstart.md
-include scripts/run_baseline.py
-recursive-include docs/reference/package-profiles *.json *.md
-recursive-include docs/validation/package-profiles *.json *.md
-include docs/guides/verl-installation.md
+include docs/architecture/version-history.md
+include docs/assets/alphahebe-logo.png
 include docs/development/README.md
+include docs/development/publishing-docs.md
+include docs/guides/agent-driven-optimization.md
+include docs/guides/baselines.md
+include docs/guides/benchmarks.md
+include docs/guides/history-and-recovery.md
+include docs/guides/installation.md
+include docs/guides/integration.md
+include docs/guides/model_learning.md
+include docs/guides/quickstart.md
+include docs/guides/strategy-features.md
+include docs/guides/text-edit-policy.md
+include docs/guides/text-optimization.md
+include docs/guides/training-rationale.md
+include docs/guides/verl-installation.md
+include docs/migrations/canonical-only-0.2.json
+include docs/migrations/repository-layout.json
+include docs/migrations/rsi-lifecycle.json
+include docs/reference/README.md
+include docs/reference/compatibility.md
+include docs/reference/configuration.md
+include docs/reference/methods.md
+include docs/reference/public-api.md
+include docs/reference/validation.md
+include docs/release-notes.md
+include scripts/run_baseline.py
+include scripts/skydiscover_catalog.py
 recursive-include examples *.sh
 prune tests
-include scripts/skydiscover_catalog.py
+# Keep contributor guidance with its links; executable tests remain source-only.
+include AGENTS.md
+include CLAUDE.md
+include SKILLS.md
+recursive-include .agents *.md
+include tests/README.md
+include tests/profiles/README.md
+prune docs/_publication
+prune docs/reference/package-profiles
+prune docs/validation
+prune docs/archive
