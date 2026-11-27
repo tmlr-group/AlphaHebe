@@ -11,7 +11,7 @@ skills, workflows, source artifacts and model weights. Fixed recipes and bounded
 agent-driven workflows share versioned artifacts, budgets and durable history.
 The outcome can be an improved candidate or a decision to retain the baseline.
 
-[Installation](#install) · [Quick start](#quick-start) · [Methods](#method-families) · [Documentation](docs/README.md) · [Public API](docs/reference/public-api.md)
+[Installation](#install) · [Quick start](#quick-start) · [Methods](#method-families) · [Results](#preliminary-optimization-results) · [Documentation](docs/README.md) · [Public API](docs/reference/public-api.md)
 
 [Lifecycle](#improvement-lifecycle) · [Workflows](#how-it-fits-together) · [Repository layout](#repository-layout) · [Development](docs/development/README.md)
 
@@ -116,6 +116,72 @@ Not every algorithm has a generic unified CLI route. ComBEE is an explicit GEPA
 reflection strategy; a method name does not establish upstream parity or
 scientific gains. Supported artifacts, parameters, native dependencies and
 continuation behavior are described in the [method reference](docs/reference/methods.md).
+
+## Preliminary optimization results
+
+Snapshot: **27 November 2026, 22:47 Hong Kong time**. These tables use completed
+runs from one retry-enabled batch: **36/54 Pi-only** and **31/54 Apollo + Pi** runs.
+Ongoing runs and earlier batches are excluded; update this snapshot as more runs finish.
+
+Each cell is the **mean of the best valid score from each completed seed**;
+`(n/3)` counts completed seeds out of seeds 0, 1 and 2. `—` means none completed.
+All included runs consumed their 18 logical solve slots and their selected
+programs passed a final same-task rejudge. Scores below are from search;
+final rejudge scores are recorded separately. Partial cells may use different
+seed sets and are not final rankings.
+
+Both settings use Qwen3.8-27B-FP8, Pi 1.5.0 and the original judges at
+SkyDiscover revision `700711ec4c37d0be677456f66d38461310c0bcf8`.
+The fixed harness evolves one solution over 18 consecutive rounds. Hebe measures
+the initial harness and up to five proposed harnesses, with three consecutive
+solution rounds per harness, restarting each harness from the same seed program.
+Each solver attempt allows 16 tool calls and 18 assistant turns, with no
+whole-solve wall-clock deadline. Solver and proposer each allow up to 10 extra
+attempts for invalid or missing output. Equal logical solve budgets do not imply
+equal total model calls, tokens or runtime.
+
+### Pi-only
+
+Pi uses its native tools. The first row keeps the harness fixed; the other rows
+use Hebe to optimize it.
+
+| Method | Circle Packing: radius sum ↑ | Third autocorrelation: C₃ ↓ | Sums/differences of finite sets: C₆ ↑ |
+| --- | ---: | ---: | ---: |
+| Fixed harness | 2.62033 (3/3) | 1.52185 (3/3) | 1.10995 (1/3) |
+| GEPA | 2.58650 (2/3) | 1.49505 (3/3) | 1.11423 (2/3) |
+| Meta-Harness | 2.60980 (3/3) | 1.48057 (3/3) | — |
+| AFlow | 2.58577 (2/3) | 1.46965 (3/3) | — |
+| SkillOpt | 2.60930 (2/3) | 1.46456 (3/3) | 1.12128 (1/3) |
+| TextGrad | 2.57972 (2/3) | 1.48919 (3/3) | — |
+
+### Apollo + Pi
+
+Pi receives AlphaApollo tools. The fixed control and all Hebe methods use this
+same tool setting.
+
+| Method | Circle Packing: radius sum ↑ | Third autocorrelation: C₃ ↓ | Sums/differences of finite sets: C₆ ↑ |
+| --- | ---: | ---: | ---: |
+| Fixed harness | 2.59612 (2/3) | 1.49774 (3/3) | — |
+| GEPA | 2.59087 (3/3) | 1.47290 (3/3) | — |
+| Meta-Harness | 2.60743 (3/3) | 1.47785 (2/3) | — |
+| AFlow | 2.59839 (2/3) | 1.47920 (3/3) | — |
+| SkillOpt | 2.57831 (3/3) | 1.46482 (3/3) | 1.11596 (1/3) |
+| TextGrad | 2.61584 (1/3) | 1.47470 (2/3) | — |
+
+C₃ is complete for every Pi-only method. Among methods with all three seeds
+complete, SkillOpt has the lowest mean C₃ in both settings: 3.76% lower than
+fixed Pi and 2.20% lower than fixed Apollo + Pi. These are descriptive
+three-seed results, not claims of statistical significance or a new best single-run score.
+
+For partial cells, two completed seeds are 0 and 1, except Apollo + Pi TextGrad
+on C₃ (0 and 2). Single-seed cells use seed 0 for Pi-only C₆, seed 2 for
+Apollo + Pi TextGrad on Circle Packing, and seed 1 for Apollo + Pi SkillOpt on C₆.
+Apollo + Pi GEPA on C₃ includes one exhausted, unscored solver slot at seed 0
+and a parent-harness fallback after proposer exhaustion at seed 2. Those slots
+consume their logical budgets; fresh solves under the fallback parent are
+counted, and no score is invented for the unscored slot.
+
+[Task definitions and scoring](docs/guides/benchmarks.md)
 
 ## Install
 
