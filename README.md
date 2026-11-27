@@ -10,7 +10,7 @@ evidence, and records which version was retained or promoted. Use it to run a
 fixed optimization recipe, control a measured adaptive campaign, or train and
 evaluate a new checkpoint through an explicitly selected backend.
 
-[Installation](INSTALL.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](docs/development/README.md)
+[Installation](INSTALL.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](DEVELOPMENT.md)
 
 [Workflows](#how-it-fits-together) · [Repository layout](#repository-layout)
 
@@ -205,7 +205,8 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 ├── tests/                Unit, contract and integration checks, fixtures and profiles
 ├── third_party/          Third-party licenses and attribution
 ├── docs/                 Guides, development, package-profile references and evidence
-├── .agents/              Shared development workflow bindings
+├── .agents/              Local development workflow skills and shared references
+├── .claude/              Claude Code skill symlink -> ../.agents/skills
 ├── .github/              Artifact publication workflow
 └── pyproject.toml        Distribution, optional profiles and packaged resources
 ```
@@ -226,7 +227,7 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 
 ## Develop and validate
 
-Use [Development](docs/development/README.md) and the [test map](tests/README.md) for source,
+Use [Development](DEVELOPMENT.md) and the [test map](tests/README.md) for source,
 installed-provider and platform checks. When an operation spawns child
 interpreters, those children must resolve the same candidate and approved
 providers. A source test and a separately installed wheel check exercise

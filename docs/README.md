@@ -103,7 +103,7 @@ documents do not establish completed implementation or confirmed improvement.
 | Find the source owner and wheel resources | [Runtime ownership](architecture/ownership.md), [module map](../alphahebe/README.md), [integration directory](../alphahebe/integrations/README.md) |
 | Integrate AlphaDiana evaluation or native capture | [Offline evaluator and sampling runbook](guides/native-diana-evaluator.md), [provider integration](guides/integration.md), [AlphaDiana contract](architecture/diana-integration-contract.md), [package provenance](development/package-provenance.md) |
 | Integrate Pi transport or Apollo tools | [Pi SDK bridge](../alphahebe/integrations/pi/README.md), [SkyDiscover Apollo + Pi](../examples/text_opt_methods/harness_optimization/README.md#apollo--pi-setting-for-the-matched-runner) |
-| Select a source, installed or platform check | [Development](development/README.md), [test map](../tests/README.md), [process smoke guide](development/process-smoke-guide.md), [acceptance profiles](../tests/profiles/README.md) |
+| Select a source, installed or platform check | [Development](../DEVELOPMENT.md), [test map](../tests/README.md), [process smoke guide](development/process-smoke-guide.md), [acceptance profiles](../tests/profiles/README.md) |
 | Update old imports, methods or recipes | [AlphaHebe 0.2 migration](migrations/canonical-only-0.2.md), [repository layout](migrations/repository-layout.md), [method migration](migrations/method-migration.md), [learning migration](migrations/learning-migration.md) |
 
 ## Validation and historical records
