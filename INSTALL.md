@@ -50,7 +50,7 @@ and `alpha_requirements=(alphahebe)`. For the
 [Quickstart](docs/guides/quickstart.md), take the Hebe source commit from
 `packages.alphahebe.source.revision` in the selected manifest. Run the examples
 from that checkout or its matching source distribution with the wheel
-environment active. Use the [development workflow](docs/development/README.md) for
+environment active. Use the [development workflow](DEVELOPMENT.md) for
 editable source tests.
 
 ## Select a trusted Diana or training provider
@@ -82,6 +82,6 @@ requirements. Use the Apple Silicon SFT guide for the separate MPS profile.
 Existing package guides and the previous combination remain available for exact
 reproduction. Use [package provenance](docs/development/package-provenance.md) for trust and
 read/replay refusal, [the archived installation recipe](docs/archive/readme-before-final-layout.md#install) for the
-historical approved profile, and [development instructions](docs/development/README.md) for a
+historical approved profile, and [development instructions](DEVELOPMENT.md) for a
 new isolated source checkout. Do not initialize a Diana submodule or add a
 preserved old nested checkout to `PYTHONPATH`.
