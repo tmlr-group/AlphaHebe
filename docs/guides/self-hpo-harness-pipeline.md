@@ -46,8 +46,8 @@ SelfHPORunner.run
 | Harness 选择 | 同文件 `HarnessSearchResult.selected` |
 | 轮次与持久化 | `alphahebe/model_opt_methods/self_hpo/rounds.py::SelfHPORunner.run/_commit` |
 | 训练 hard set | 同文件 `HardTaskHistory.observe` |
-| 原版采样适配 | `alphahebe/model_opt_methods/self_hpo/runtime.py::DianaHarnessSampler.sample` |
-| 原版训练证据适配 | 同文件 `read_training_batches` |
+| 原版采样适配 | `alphahebe/integrations/diana/training/self_hpo.py::DianaHarnessSampler.sample` |
+| 原版训练证据适配 | `alphahebe/model_opt_methods/self_hpo/runtime.py::read_training_batches` |
 | 原版接口 CPU 采样验证 | `examples/model_opt_methods/verify_self_hpo.py` |
 
 runner 不再要求训练器增加 `training_batches` 方法，仅调用原版公开接口。
@@ -57,9 +57,9 @@ Hard set 只观察真实 P-step 训练证据，排除曾成功的任务，未知
 
 | 原版限制及位置 | 上游验收条件 |
 | --- | --- |
-| `integrations/diana/sampling.py::DianaTrainingSampler.sample` 明确拒绝 OpenCode 的 GRPO checkpoint 采样 | 为固定 policy 的 H-step 提供公开、可验证的原生采样入口；保留完整独立分组、token、log-probability 和评分身份 |
-| `integrations/diana/opencode_training.py::validate_task` 拒绝 sandbox；`training/rollout.py::register_live_opencode` 未向 episode 转交 sandbox | OpenCode 直接复用 Diana 的 SWE sandbox/session 及 Podman 生命周期，保留任务隔离和官方 scorer |
-| `backends/verl/jobs.py::VerlTrainingBackend.validate_request` 限定 GRPO harness；`training/sampling.py::sample_with_diana` 的自定义绑定仅支持 RewardFlow | 为 GRPO 提供公开 live-token 插件契约，或直接补齐内置 OpenCode/SWE 路径；不得改用另一算法冒充 GRPO |
+| `integrations/diana/training/batch_sampling.py::DianaTrainingSampler.sample` 明确拒绝 OpenCode 的 GRPO checkpoint 采样 | 为固定 policy 的 H-step 提供公开、可验证的原生采样入口；保留完整独立分组、token、log-probability 和评分身份 |
+| `integrations/diana/models/opencode.py::validate_task` 拒绝 sandbox；`training/rollout.py::register_live_opencode` 未向 episode 转交 sandbox | OpenCode 直接复用 Diana 的 SWE sandbox/session 及 Podman 生命周期，保留任务隔离和官方 scorer |
+| `backends/verl/runtime/jobs.py::VerlTrainingBackend.validate_request` 限定 GRPO harness；`training/sampling.py::sample_with_diana` 的自定义绑定仅支持 RewardFlow | 为 GRPO 提供公开 live-token 插件契约，或直接补齐内置 OpenCode/SWE 路径；不得改用另一算法冒充 GRPO |
 
 上游还需在同一路径验证 Qwen3.5-9B / Transformers 5.9.0 / vLLM 0.24.0
 的配置与原生概率一致性，并保证失败时保留终态证据及清理所属资源。

@@ -219,7 +219,7 @@ def test_native_adapter_resolves_its_deferred_paths_with_constructed_boundaries(
 ):
     pytest.importorskip("psutil")
     pytest.importorskip("alphadiana.benchmarks.base")
-    from alphahebe.workflows.fixed import pi_native_program as native
+    from alphahebe.workflows.fixed.tasks import pi_native_program as native
 
     data = source_recipe()
     path = save_recipe(directories.recipes, data)

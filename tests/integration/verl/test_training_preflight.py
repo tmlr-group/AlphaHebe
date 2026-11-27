@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.backends.verl import provenance
+from alphahebe.backends.verl.runtime import provenance
 
 
 @pytest.mark.parametrize("algorithm", ["sft", "grpo"])

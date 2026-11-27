@@ -45,7 +45,7 @@ from alphahebe.backends.megatron import adapters, archs, base, main_pretrain, to
 assert callable(main_pretrain.main_entry)
 assert base.Registry('fixture').names() == []
 assert tokenizers.get_tokenizer('null').name == 'null'
-assert set(archs.ARCHS.names()) == {'gpt', 'bert', 'causal_mlp', 'example_custom', 'myarch'}
+assert set(archs.ARCHS.names()) == {'gpt', 'bert', 'causal_mlp'}
 """
     subprocess.run([sys.executable, "-c", script], check=True, capture_output=True, text=True)
 

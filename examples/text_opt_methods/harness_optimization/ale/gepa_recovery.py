@@ -10,14 +10,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.revision_evidence import (
+from alphahebe.integrations.bindings.source_search import validate_prompt_text
+from alphahebe.integrations.diana.benchmarks.ale_bench import (
     _FINISH_REASONS,
     _finite,
     _judged_round,
     _public_costs,
     public_rounds,
 )
-from alphahebe.integrations.source_search import validate_prompt_text
 from examples.text_opt_methods.harness_optimization.ale.recovery import (
     _TASK_KEYS,
     _owned_file,

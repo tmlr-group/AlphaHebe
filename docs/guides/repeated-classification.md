@@ -1,6 +1,6 @@
 # Repeated classification search
 
-`integrations.classification_search.RepeatedClassificationTrials` executes each
+`integrations.bindings.classification_search.RepeatedClassificationTrials` executes each
 requested task occurrence `repeats` times, without reusing model outcomes. Each
 callback receives only candidate source and a deep copy of the public input;
 private labels and human guidance join the feedback after execution.

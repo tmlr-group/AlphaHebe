@@ -21,21 +21,24 @@ from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.ale_bench import (
-    ALEBenchTrainingFeedback,
-)
-from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
-from alphahebe.integrations.diana.source_submission import (
-    SourceSubmissionDianaExecutor,
-)
-from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.integrations.source import (
+from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
     SourceWorkspaceMaterializer,
 )
-from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.integrations.bindings.source_search import SourceFileAdapter
+from alphahebe.integrations.diana.benchmarks.ale_bench import (
+    ALEBenchTrainingFeedback,
+)
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.harnesses.source_submission import (
+    SourceSubmissionDianaExecutor,
+)
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    EvaluationEnvelope,
+)
+from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository
@@ -88,7 +91,7 @@ def _envelope(problem_id: str, language: str, mode: str, timeout: float) -> Eval
         },
         imports=(
             "alphadiana.benchmarks.ale_bench",
-            "alphahebe.integrations.diana.source_submission",
+            "alphahebe.integrations.diana.harnesses.source_submission",
         ),
         timeout_seconds=timeout,
     )

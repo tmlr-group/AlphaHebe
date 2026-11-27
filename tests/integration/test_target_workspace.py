@@ -3,8 +3,8 @@
 import pytest
 
 from alphahebe.artifacts.errors import CandidateValidationError
-from alphahebe.integrations.source import SourceTree
-from alphahebe.integrations.target_workspace import TargetWorkspace
+from alphahebe.integrations.bindings.source import SourceTree
+from alphahebe.integrations.bindings.target_workspace import TargetWorkspace
 
 
 def scope(**kwargs):

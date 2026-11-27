@@ -94,7 +94,7 @@ python -m pip install '.[diana,ale-bench,evox-problems,gepa]'
 安装后，在评测和训练环境中分别执行：
 
 ```bash
-python -c 'from alphahebe.integrations.diana.provenance import verify_runtime; print(verify_runtime())'
+python -c 'from alphahebe.integrations.diana.runtime.provenance import verify_runtime; print(verify_runtime())'
 ```
 
 ### 3.3 原生 harness、模型、评测器

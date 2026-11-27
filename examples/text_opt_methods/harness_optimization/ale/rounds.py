@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.revision_evidence import _finite, _verdict, public_rounds
+from alphahebe.integrations.diana.benchmarks.ale_bench import _finite, _verdict, public_rounds
 
 
 def _private_audit(record, public, *, task_id):
@@ -44,7 +44,7 @@ def _private_audit(record, public, *, task_id):
 def measure_harness(config, *, audit_path: Path | None = None):
     """Run fresh native Pi; return only public evidence, optionally write a private audit."""
 
-    from alphahebe.integrations.diana.provenance import verify_runtime
+    from alphahebe.integrations.diana.runtime.provenance import verify_runtime
 
     verify_runtime()
     from alphadiana.workflows.runner import Runner

@@ -11,18 +11,18 @@ if find_spec("omegaconf") is None:
     pytest.skip("Optional configuration integration requires omegaconf", allow_module_level=True)
 from omegaconf import OmegaConf
 
-from alphahebe.backends.verl.off_policy import main_entry, normalize_training_namespace
+from alphahebe.backends.verl.offline.off_policy import main_entry, normalize_training_namespace
 
 
 def test_legacy_dpo_dispatch_never_falls_back_to_sft(monkeypatch):
-    from alphahebe.backends.verl import provenance
+    from alphahebe.backends.verl.runtime import provenance
 
     events = []
     monkeypatch.setattr(provenance, "verify_runtime", lambda: events.append("verified"))
     parent = types.ModuleType("verl.trainer.sft_trainer")
     parent.auto_set_device = lambda config: events.append("device")
     parent.run_sft = lambda config: pytest.fail("legacy DPO selected SFT")
-    dpo = types.ModuleType("alphahebe.backends.verl.dpo")
+    dpo = types.ModuleType("alphahebe.backends.verl.offline.dpo")
     dpo.run_dpo = lambda config: events.append(config.alphahebe.dpo.beta)
     monkeypatch.setitem(sys.modules, parent.__name__, parent)
     monkeypatch.setitem(sys.modules, dpo.__name__, dpo)

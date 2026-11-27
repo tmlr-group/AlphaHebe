@@ -138,7 +138,7 @@ not arbitrary added/deleted files. Preserve these explicit capability limits.
 Some text adapters feed algorithm-side zero penalties for invalid samples/scoring
 errors. Preserve the underlying execution status: penalties are not valid measured
 zero scores. Record intentional contract repairs separately from equivalence tests.
-The [measurement observation adapter](../../alphahebe/integrations/diana/measurement_observation.py)
+The [measurement observation adapter](../../alphahebe/integrations/diana/runtime/measurement_observation.py)
 has unresolved trace references marked unavailable; use or qualify a readable
 authorized projection. A stored URI alone does not prove Hebe read a trace.
 
@@ -154,7 +154,7 @@ endpoint/tool-call/reasoning compatibility checks.
 | OpenCode | Pinned Diana has native `opencode` with prompt, agent Markdown, and skill-folder inputs. | Prompt only initially. | Fixed-model optimization entrypoint, artifact/measurement binding, actual injection checks; source and full packages remain later work. |
 
 The [baseline CLI](../../scripts/run_baseline.py) only lists Pi/DeepSeek, and
-[Diana optimization](../../alphahebe/integrations/diana/optimize.py) directly
+[Diana optimization](../../alphahebe/integrations/diana/optimization/optimize.py) directly
 accepts GEPA/AFlow/Meta-Harness. Five registry names do not mean fifteen integrated
 method-target combinations. Reuse ordinary Diana OpenCode execution; harness
 optimization does not require its checkpoint/GPU training path. Check fields are

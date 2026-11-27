@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.huggingface import (
+from alphahebe.integrations.bindings.huggingface import (
     capture_checkpoint,
     load_checkpoint,
     resolve_checkpoint,
@@ -108,7 +108,8 @@ def test_publication_resolution_preserves_explicit_content_audits(bundle):
 
 @pytest.mark.parametrize("algorithm", ["sft", "grpo"])
 def test_training_admission_does_not_rehash_weights(bundle, monkeypatch, algorithm):
-    from alphahebe.backends.verl import grpo, sft
+    from alphahebe.backends.verl.offline import sft
+    from alphahebe.backends.verl.on_policy import grpo
     from alphahebe.search.model.sampling import SamplingPlan
 
     checkpoint = capture_checkpoint(bundle)

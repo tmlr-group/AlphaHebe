@@ -16,7 +16,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.optimize import run
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 from examples.integrations.native_harness import fixture_server, git, module_source
 
@@ -206,7 +206,7 @@ def main():
             [
                 sys.executable,
                 "-m",
-                "alphahebe.integrations.diana.replay",
+                "alphahebe.integrations.diana.runtime.replay",
                 str(output / "history"),
                 summary["selected_execution"],
                 str(output / "private/promotion.json"),

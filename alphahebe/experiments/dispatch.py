@@ -46,7 +46,7 @@ def _budget(plan, context=None, output=None):
 
 def _reflection(settings):
     from alphahebe.experiments.runner import _public_endpoint
-    from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
     value = dict(settings)
     if "name" in value:
@@ -75,9 +75,9 @@ def _reflection(settings):
 def _proposer(settings, *, base_dir):
     """Validate the selected existing proposer without starting its runtime."""
     from alphahebe.experiments.runner import _public_endpoint
-    from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.pi.proposer import PiCodeProposer
-    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+    from alphahebe.integrations.providers.codex import CodexProposer
+    from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 
     value = copy.deepcopy(dict(settings))
     kind = value.pop("kind", "codex")
@@ -157,14 +157,17 @@ def _native_composition(plan):
 
     from alphahebe.experiments.config import load_spec
     from alphahebe.experiments.runner import _agent_material, _envelope_kwargs, _source_revision
-    from alphahebe.integrations.diana.native import validate_target_config
-    from alphahebe.integrations.diana.optimize import (
+    from alphahebe.integrations.diana.harnesses.pi_workflow import (
+        PI_WORKFLOW_KEY,
+        split_pi_workflow_agent,
+    )
+    from alphahebe.integrations.diana.optimization.optimize import (
         OPTIMIZER_OPTION_FIELDS,
         _aflow_policy,
         _envelopes,
         _task_inventory,
     )
-    from alphahebe.integrations.diana.pi_workflow import PI_WORKFLOW_KEY, split_pi_workflow_agent
+    from alphahebe.integrations.diana.runtime.native import validate_target_config
 
     artifact = plan.artifact
     workflow = artifact.get("workflow")
@@ -315,7 +318,7 @@ def _native_composition(plan):
         if type(options["steps"]) is not int or options["steps"] < 0:
             raise UnifiedSpecificationError("GEPA steps must be a nonnegative integer")
     if "diagnosis" in options:
-        from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
+        from alphahebe.integrations.diana.optimization.diagnosis import diagnosis_configuration
 
         diagnosis_configuration(options["diagnosis"])
     if plan.method == "meta_harness":
@@ -331,7 +334,7 @@ def _native_composition(plan):
             raise UnifiedSpecificationError("Meta-Harness requires baseline plus iteration trials")
         source = artifact["source"]
         if source["entrypoint"].endswith(".txt"):
-            from alphahebe.integrations.diana.prompt_harness import validate_prompt_target
+            from alphahebe.integrations.diana.harnesses.prompt_harness import validate_prompt_target
 
             if "prompt" in artifact:
                 raise UnifiedSpecificationError(
@@ -373,7 +376,7 @@ def _native_composition(plan):
             config[authority]["configuration"].setdefault("task_retries", 0)
     _envelopes(config)
     if plan.run_budget:
-        from alphahebe.integrations.diana.optimize import validate_run_budget
+        from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
 
         validate_run_budget(config)
     if plan.method == "aflow":
@@ -392,7 +395,7 @@ def _native_composition(plan):
         if plan.search["max_trials"] < 2 * options.get("validation_rounds", 1):
             raise UnifiedSpecificationError("AFlow requires incumbent and child trial capacity")
     if plan.method in {"textgrad", "skillopt"}:
-        from alphahebe.integrations.diana.prompt_workflow import validate_options
+        from alphahebe.integrations.diana.optimization.prompt_workflow import validate_options
 
         validate_options(plan.method, options)
         cfg = search["configuration"]
@@ -468,7 +471,7 @@ def prepare_plan(plan, output=None):
                 f"Agent mode controls belong to pipeline, not {sorted(duplicate)}"
             )
         if plan.campaign:
-            from alphahebe.workflows.campaign import parse_campaign_config
+            from alphahebe.workflows.numeric.campaign import parse_campaign_config
 
             return "campaign", parse_campaign_config(plan.campaign, base_dir=Path(plan.base_dir))
         return "agent", parse_pipeline_config(plan.pipeline, base_dir=Path(plan.base_dir))
@@ -570,7 +573,7 @@ def run_plan(plan, output, *, context=None, resume=False):
 
         result = run_dpo(config)
     elif route == "native":
-        from alphahebe.integrations.diana.optimize import run
+        from alphahebe.integrations.diana.optimization.optimize import run
 
         result = run(config, root / "native", resume=resume)
     elif route == "agent":
@@ -578,7 +581,7 @@ def run_plan(plan, output, *, context=None, resume=False):
 
         result = run_pipeline(config)
     elif route == "campaign":
-        from alphahebe.workflows.campaign import run_campaign
+        from alphahebe.workflows.numeric.campaign import run_campaign
 
         result = run_campaign(config, output=root / "campaign")
     else:

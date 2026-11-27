@@ -11,3 +11,6 @@ include examples/workflows/fixtures.py
 include examples/workflows/improver_agent_fixture.py
 include scripts/run_baseline.py
 prune tests
+recursive-include examples/model_opt_methods/diagnostics *.py
+recursive-include examples/model_opt_methods/megatron *.py *.md
+recursive-include examples/validation/evox_native *.py

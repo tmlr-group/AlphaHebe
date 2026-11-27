@@ -20,7 +20,7 @@ from alphahebe.experiments.unified import (
 @pytest.fixture(autouse=True)
 def target_preflight(monkeypatch):
     """Composition tests inspect the public call; integration tests use Diana."""
-    from alphahebe.integrations.diana import native
+    from alphahebe.integrations.diana.runtime import native
 
     calls = []
 
@@ -163,7 +163,7 @@ def test_native_direct_envelopes_supply_sampling_without_unified_override():
 
 
 def test_dispatch_constructs_native_bridge_without_callbacks(tmp_path, monkeypatch):
-    import alphahebe.integrations.diana.optimize as native
+    import alphahebe.integrations.diana.optimization.optimize as native
 
     observed = []
     monkeypatch.setattr(
@@ -359,7 +359,7 @@ def test_direct_envelopes_use_canonical_frozen_target_guards(config_override):
 def test_budgeted_prompt_adapters_use_the_explicit_task_inventory(
     benchmark, search_tasks, promotion_tasks, method
 ):
-    from alphahebe.integrations.diana.optimize import validate_run_budget
+    from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
 
     raw = native_config(method)
     for authority, tasks in (("search", search_tasks), ("promotion", promotion_tasks)):
@@ -408,7 +408,7 @@ def test_invalid_transport_option_fails_before_output(value, tmp_path):
 
 
 def test_measurement_concurrency_and_timeout_reach_real_envelope_owner():
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     raw = native_config()
     raw["measurement"].update(concurrency=3, timeout_seconds=17)
@@ -526,7 +526,7 @@ def test_run_budget_is_independent_and_freezes_provider_retry_capacity():
 
 
 def test_numeric_campaign_reuses_actual_parser_and_dispatch_owner(tmp_path, monkeypatch):
-    import alphahebe.workflows.campaign as owner
+    import alphahebe.workflows.numeric.campaign as owner
 
     model = {
         "provider": "local",
@@ -579,7 +579,7 @@ def test_option_ledger_covers_canonical_training_and_transport_fields():
 
     from alphahebe.experiments.config import TrainingSpec
     from alphahebe.experiments.unified import option_ledger
-    from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
     keys = {row["key"] for row in option_ledger()}
     assert {"training." + item.name for item in fields(TrainingSpec)} <= keys

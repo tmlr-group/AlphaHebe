@@ -2,8 +2,8 @@
 
 from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.prompt_workflow import PromptFileAdapter
+from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
+from alphahebe.integrations.bindings.prompt_workflow import PromptFileAdapter
 
 
 def setup(repository, run_id):

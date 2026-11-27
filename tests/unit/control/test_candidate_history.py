@@ -12,13 +12,9 @@ from alphahebe.control.candidate_history import CandidateHistory
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
-from alphahebe.integrations.source import (
-    SourceMutationPolicy,
-    SourceSelector,
-    SourceTree,
-)
-from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.integrations.bindings.source import SourceMutationPolicy, SourceSelector, SourceTree
+from alphahebe.integrations.bindings.source_search import SourceFileAdapter
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import IdempotencyConflict, RunRepository

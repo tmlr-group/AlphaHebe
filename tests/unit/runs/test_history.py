@@ -405,7 +405,7 @@ def test_performance_direction_is_explicit(repository):
 
 
 def test_source_mode_only_changes_are_visible(repository):
-    from alphahebe.integrations.source import (
+    from alphahebe.integrations.bindings.source import (
         SourceMutationPolicy,
         SourceSelector,
         SourceTree,

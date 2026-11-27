@@ -55,11 +55,11 @@ for name in (
 @pytest.mark.parametrize(
     ("public", "module", "attribute"),
     [
-        ("run_off_policy", "alphahebe.backends.verl.off_policy", "main_entry"),
-        ("run_hf_training", "alphahebe.backends.verl.hf_training", "run_hf_training"),
+        ("run_off_policy", "alphahebe.backends.verl.offline.off_policy", "main_entry"),
+        ("run_hf_training", "alphahebe.backends.verl.on_policy.hf_training", "run_hf_training"),
         ("run_apple_metal_sft", "alphahebe.backends.huggingface.sft", "run_request"),
         ("run_pretraining", "alphahebe.backends.megatron.main_pretrain", "main_entry"),
-        ("NumericJobs", "alphahebe.workflows.jobs", "NumericJobs"),
+        ("NumericJobs", "alphahebe.workflows.numeric.jobs", "NumericJobs"),
         ("run_pipeline", "alphahebe.workflows.fixed.runtime", "run_pipeline"),
         ("RunRepository", "alphahebe.runs", "RunRepository"),
         ("RunHistory", "alphahebe.runs.history", "RunHistory"),
@@ -128,7 +128,7 @@ def test_apple_metal_sft_rejects_unbounded_inputs(tmp_path, monkeypatch, lora, m
 def test_read_reconcile_cancel_reopen_preserves_one_original_job_without_dispatch(
     tmp_path, monkeypatch
 ):
-    from alphahebe.workflows import jobs as owner
+    from alphahebe.workflows.numeric import jobs as owner
 
     monkeypatch.setattr(
         owner.subprocess, "Popen", lambda *a, **kw: pytest.fail("unexpected dispatch")
@@ -161,7 +161,7 @@ def test_read_reconcile_cancel_reopen_preserves_one_original_job_without_dispatc
 
 
 def test_training_admission_exception_remains_exact_through_public_port(monkeypatch):
-    from alphahebe.backends.verl import provenance
+    from alphahebe.backends.verl.runtime import provenance
 
     failure = RuntimeError("unapproved native source")
 

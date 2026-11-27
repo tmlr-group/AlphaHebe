@@ -14,9 +14,9 @@ from alphahebe.control.improvement.contracts import (
 from alphahebe.control.improvement.tools import ImproverToolBackend
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.runs import RunRepository
-from alphahebe.workflows.adaptive import NumericImprovementJobs
-from alphahebe.workflows.jobs import NumericJobs
-from alphahebe.workflows.numeric import configuration_adapter
+from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
+from alphahebe.workflows.numeric.jobs import NumericJobs
+from alphahebe.workflows.numeric.objective import configuration_adapter
 
 
 class Admitted(Exception):

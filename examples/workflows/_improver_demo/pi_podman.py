@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from alphahebe.integrations.local_improver import SYSTEM_PROMPT
+from alphahebe.integrations.improver.local import SYSTEM_PROMPT
 from alphahebe.search.decision import ToolClient, TurnResult
 
 _TEMPLATE = Path(__file__).with_name("extension_template.ts")
@@ -57,7 +57,7 @@ class PiPodmanRuntime:
         # "host" is only an explicit caller choice, never an automatic fallback.
         # It shares the host namespace and must be recorded as an isolation
         # deviation by the application selecting it.
-        from alphahebe.integrations.diana.native import native_harness
+        from alphahebe.integrations.diana.runtime.native import native_harness
 
         self._request_config = {
             "image": image,
@@ -79,7 +79,7 @@ class PiPodmanRuntime:
     ) -> TurnResult:
         from alphacore.execution.container_runtime.podman_cli import PodmanCLI
 
-        from alphahebe.integrations.diana.native import native_harness
+        from alphahebe.integrations.diana.runtime.native import native_harness
 
         native = native_harness()
         runtime = PodmanCLI()

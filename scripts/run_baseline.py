@@ -34,10 +34,24 @@ from alphahebe.experiments.unified import (  # noqa: E402
     compile_config,
     write_plan,
 )
-from alphahebe.integrations.diana.skydiscover_tasks import (  # noqa: E402
-    benchmark_for_task,
-    static_tasks,
-)
+
+
+def _task_catalog():
+    """Load the optional source recipe only for SkyDiscover-specific CLI flags."""
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "examples/text_opt_methods/harness_optimization/skydiscover/tasks.py"
+    )
+    if not path.is_file():
+        raise UnifiedSpecificationError("SkyDiscover flags require the repository source examples")
+    spec = spec_from_file_location("hebe_skydiscover_catalog", path)
+    if spec is None or spec.loader is None:
+        raise UnifiedSpecificationError(f"Cannot load SkyDiscover catalog {path}")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -72,7 +86,7 @@ def _compile(args: argparse.Namespace):
     if args.skydiscover_task is not None:
         if args.skydiscover_root is None:
             raise UnifiedSpecificationError("--skydiscover-task requires --skydiscover-root")
-        benchmark = benchmark_for_task(args.skydiscover_root, args.skydiscover_task)
+        benchmark = _task_catalog().benchmark_for_task(args.skydiscover_root, args.skydiscover_task)
         if "algorithm" in raw:
             if args.benchmark is not None:
                 raise UnifiedSpecificationError("--skydiscover-task replaces --benchmark")
@@ -113,7 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "list-skydiscover":
-            print(json.dumps(static_tasks(args.skydiscover_root), indent=2, sort_keys=True))
+            print(
+                json.dumps(
+                    _task_catalog().static_tasks(args.skydiscover_root), indent=2, sort_keys=True
+                )
+            )
             return 0
         if args.command == "report":
             report_path = args.output.resolve() / "experiment.json"

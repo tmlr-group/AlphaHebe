@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.optimize import run
 
 REVISION = "3101c7d5072418e28b9008a6636bde82a006892c"
 HASHES = {
@@ -181,7 +181,7 @@ def main():
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.replay",
+            "alphahebe.integrations.diana.runtime.replay",
             str(output / "run/history"),
             result["selected_execution"],
             str(output / "run/private/promotion.json"),

@@ -7,8 +7,8 @@ import pytest
 from alphahebe.control.candidate_history import CandidateHistory
 from alphahebe.control.controller import _MeteredSearchTrials
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.integrations.source import SourceTree
-from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.integrations.bindings.source import SourceTree
+from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.optimizer.acceptance import BatchAcceptance
 from alphahebe.optimizer.mutation import BatchMutation
 from alphahebe.optimizer.search import WorkflowSearch

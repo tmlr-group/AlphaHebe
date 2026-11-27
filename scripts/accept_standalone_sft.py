@@ -169,7 +169,7 @@ def prepare(output, profile_path=PROFILE):
     if len(dataset) != 4 or not all(0 < count <= 64 for count in supervision):
         raise ValueError("Pinned SFT dataset must supervise all four bounded rows")
     OmegaConf.save(config, output / "training-config.yaml", resolve=True)
-    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
     checkpoint = capture_checkpoint(output / "model")
     report = {
@@ -206,7 +206,7 @@ def verify_prepared(output):
     published_weights = {}
     if "model_checkpoint" in report:
         from alphahebe.artifacts.model import ModelCheckpoint
-        from alphahebe.integrations.huggingface import resolve_checkpoint
+        from alphahebe.integrations.bindings.huggingface import resolve_checkpoint
 
         checkpoint = replace(
             ModelCheckpoint.from_dict(report["model_checkpoint"]),
@@ -458,7 +458,7 @@ def run(output, gpu):
         raise RuntimeError("One-shot acceptance cannot resume or reuse checkpoint output")
     providers = installed_providers()
     device = admit_gpu(gpu)
-    from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
+    from alphahebe.backends.verl.runtime.provenance import preflight_training, verify_runtime
 
     runtime = verify_runtime()
     # Explicit prerequisite probe: actual FlashAttention/trainer imports, not an

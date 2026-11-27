@@ -23,7 +23,7 @@ evaluate a new checkpoint through an explicitly selected backend.
 
 Solid arrows show requests or data handoffs. The dashed arrow points to
 AlphaCore, the shared runtime foundation. Choose the exact package and provider
-profile for the route you run. [Route inventory](docs/baseline-capability-matrix.md)
+profile for the route you run. [Route inventory](docs/reference/baseline-capability-matrix.md)
 
 ### Optimize a harness
 
@@ -129,7 +129,7 @@ also have a dedicated profile with installed-provider provenance checks.
 1. **Resolve and bind.** A fixed recipe, method, or adaptive campaign binds
    the target, allowed edits or training recipe, evaluator, and compute
    limits. The resolved plan records the selected route and which component
-   owns each option. [Baseline configuration](docs/baseline-migration.md) ·
+   owns each option. [Baseline configuration](docs/guides/baseline-migration.md) ·
    [Improvement service](docs/guides/improvement-service.md)
 2. **Measure and select.** Search operates on admitted evidence and immutable
    candidate versions. Record failed or uncertain executions separately from
@@ -152,7 +152,7 @@ also have a dedicated profile with installed-provider provenance checks.
 | Model weights and checkpoints | SFT, DPO, GRPO, CoDaPO, RewardFlow, and OPD. Backend and data requirements depend on the method. |
 | Choice of improvement actions | Fixed workflows and bounded adaptive campaigns select among admitted operations. |
 
-Check the [route inventory](docs/baseline-capability-matrix.md) for supported
+Check the [route inventory](docs/reference/baseline-capability-matrix.md) for supported
 method, target, and artifact combinations.
 
 ## Install

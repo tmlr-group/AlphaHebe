@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture(scope="module")
 def sandbox():
-    from alphahebe.integrations._linux_sandbox import LinuxSandbox
+    from alphahebe.integrations._internal._linux_sandbox import LinuxSandbox
 
     return LinuxSandbox()
 
@@ -106,7 +106,7 @@ console.log(JSON.stringify({thread:thread===7,network,
 
 
 def test_sandbox_identity_is_stable_across_independent_builds(sandbox):
-    from alphahebe.integrations._linux_sandbox import LinuxSandbox
+    from alphahebe.integrations._internal._linux_sandbox import LinuxSandbox
 
     other = LinuxSandbox()
     assert sandbox.identity == other.identity
@@ -122,7 +122,7 @@ def test_broad_software_grant_is_rejected(sandbox, tmp_path):
 
 
 def test_missing_linux_prerequisite_fails_closed(monkeypatch):
-    from alphahebe.integrations import _linux_sandbox
+    from alphahebe.integrations._internal import _linux_sandbox
 
     monkeypatch.setattr(_linux_sandbox.shutil, "which", lambda _: None)
     with pytest.raises(RuntimeError, match="bubblewrap and a C compiler"):

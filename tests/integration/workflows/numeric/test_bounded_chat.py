@@ -13,12 +13,12 @@ from alphahebe.control.improvement.contracts import (
     ImprovementPlan,
     ValidationPlan,
 )
-from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
 from alphahebe.runs import RunRepository
-from alphahebe.workflows.adaptive import NumericImprovementJobs
-from alphahebe.workflows.campaign import read_numeric_campaign, run_numeric_campaign
-from alphahebe.workflows.jobs import NumericJobs
-from alphahebe.workflows.numeric import configuration_adapter
+from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
+from alphahebe.workflows.numeric.campaign import read_numeric_campaign, run_numeric_campaign
+from alphahebe.workflows.numeric.jobs import NumericJobs
+from alphahebe.workflows.numeric.objective import configuration_adapter
 
 
 def optimizer_flow():

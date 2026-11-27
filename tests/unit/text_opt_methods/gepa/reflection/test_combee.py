@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("gepa")
 
-from alphahebe.integrations.openai import OpenAIMessageLLM, TransportCapabilities
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM, TransportCapabilities
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
 from alphahebe.text_opt_methods.gepa.reflection.combee import (

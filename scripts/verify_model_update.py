@@ -25,7 +25,7 @@ if find_spec("alphahebe") is None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from alphahebe._internal.json_file import write_json  # noqa: E402
-from alphahebe.integrations.huggingface import load_checkpoint  # noqa: E402
+from alphahebe.integrations.bindings.huggingface import load_checkpoint  # noqa: E402
 from alphahebe.runs.models import load_exported_model  # noqa: E402
 
 

@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, replace
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.search.model.sampling import TrainingBatch
 from alphahebe.search.model.training import ModelTrainingRequest, ModelTrainingResult
 

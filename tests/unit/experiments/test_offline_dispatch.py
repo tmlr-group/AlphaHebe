@@ -41,7 +41,7 @@ def test_existing_checkpoints_never_authorize_rerun(tmp_path, monkeypatch):
 
 
 def test_unknown_training_keeps_dispatch_marker(tmp_path, monkeypatch):
-    import alphahebe.backends.verl.off_policy as backend
+    import alphahebe.backends.verl.offline.off_policy as backend
 
     launch_env(monkeypatch)
     calls = []
@@ -60,7 +60,7 @@ def test_unknown_training_keeps_dispatch_marker(tmp_path, monkeypatch):
 
 
 def test_backend_without_checkpoint_cannot_report_success(tmp_path, monkeypatch):
-    import alphahebe.backends.verl.off_policy as backend
+    import alphahebe.backends.verl.offline.off_policy as backend
 
     launch_env(monkeypatch)
     monkeypatch.setattr(backend, "main_entry", lambda _: None)

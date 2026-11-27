@@ -20,7 +20,7 @@ from alphacore.storage import FileLease, read_bytes, sync_directory
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset
 
 _MAX_MODEL_ELEMENTS = 50_000_000

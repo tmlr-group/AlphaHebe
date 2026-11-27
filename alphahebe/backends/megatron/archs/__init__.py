@@ -5,16 +5,10 @@ Select the model architecture with ``--arch`` (an AlphaHebe arg added in
 
 * ``--arch gpt`` (default): the standard args-driven dense GPT (Qwen/Llama-style) —
   :class:`alphahebe.backends.megatron.archs.gpt.GPTArch`.
-* ``--arch example_custom``: the runnable skeleton
-  :class:`alphahebe.backends.megatron.archs.example_custom.ExampleCustomArch`
-  (dense-GPT placeholder).
-* ``--arch myarch``: pipeline-demo custom decoder
-  :class:`alphahebe.backends.megatron.archs.myarch.MyArch` (decoder-only; topology
-  via launch args; flows through the generic ``decoder`` converter to HF/RL).
 * ``--arch custom:<module>:<Class>``: import ``<module>.<Class>``, instantiate it, and use it
   as the model builder. The class MUST subclass
   :class:`alphahebe.backends.megatron.base.BaseModelBuilder`. See
-  ``example_custom.py``.
+  the source examples in ``examples/model_opt_methods/megatron/architectures``.
 
 This covers the PRETRAIN side only. Converting a custom arch's mcore checkpoint to
 HuggingFace (for the RL env) is a separate, per-arch step — register a
@@ -39,9 +33,7 @@ def get_model_builder(name: str) -> BaseModelBuilder:
 from alphahebe.backends.megatron.archs import (  # noqa: E402,F401
     bert,
     causal_mlp,
-    example_custom,
     gpt,
-    myarch,
 )
 
 __all__ = ["ARCHS", "get_model_builder"]

@@ -9,7 +9,7 @@ import pytest
 
 from alphahebe.control.controller import _MeteredSearchTrials
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.integrations.source import SourceTree
+from alphahebe.integrations.bindings.source import SourceTree
 from alphahebe.optimizer.acceptance import BatchAcceptance
 from alphahebe.optimizer.search import WorkflowSearch
 from alphahebe.runs import RunRepository

@@ -101,8 +101,8 @@ def test_outer_counter_refuses_invalid_units(value):
 
 
 def test_native_promotion_and_retry_capacity_checked_before_execution(tmp_path):
-    from alphahebe.integrations.diana.optimize import run
-    from tests.integration.diana.test_optimization import Reflection, configuration
+    from alphahebe.integrations.diana.optimization.optimize import run
+    from tests.integration.diana.optimization.test_optimization import Reflection, configuration
 
     config = configuration("http://unused")
     config["search"]["configuration"]["task_retries"] = 2

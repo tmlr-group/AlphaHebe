@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("torch")
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.backends.verl.sft_dataset import NativeTokenDataset
+from alphahebe.backends.verl.offline.sft_dataset import NativeTokenDataset
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
 

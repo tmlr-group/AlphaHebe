@@ -97,7 +97,7 @@ def cached_preferences(tmp_path):
 
 
 def test_controls_reach_actual_native_config(cached_preferences, tmp_path):
-    from alphahebe.backends.verl.dpo import _validate_config_objective
+    from alphahebe.backends.verl.offline.dpo import _validate_config_objective
     from alphahebe.experiments.dispatch import prepare_plan
     from alphahebe.experiments.unified import compile_config
 

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.container_source import DockerSourceRunner
+from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
 
 
 class Capture:
@@ -47,7 +47,7 @@ def test_real_container_executes_changed_workflow_and_tool_modules():
     image = os.environ.get("ALPHAHEBE_SOURCE_TEST_IMAGE")
     if not image:
         pytest.skip("Requires explicit local immutable container image")
-    from alphahebe.integrations.diana.container_program import (
+    from alphahebe.integrations.diana.runtime.container_program import (
         ContainerProgramConfig,
         DockerPythonRunner,
     )

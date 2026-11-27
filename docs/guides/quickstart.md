@@ -50,7 +50,7 @@ PY
 | `capability-matrix.json` and `option-ledger.json` | Supported route inventory and ownership of configuration options. |
 
 This stage compiles a plan. It does not dispatch the optimizer or publish an
-experiment result. Use [baseline configuration](../baseline-migration.md) for
+experiment result. Use [baseline configuration](baseline-migration.md) for
 the appropriate `run` and `report` commands after choosing a real workload.
 
 ## Run the scripted improvement walkthrough
@@ -76,7 +76,7 @@ scripted fixtures.
 | --- | --- |
 | `No module named alphacore_cli` | The fixed workflow command uses the Core CLI. Install the CLI profile, then check `python -m pip show alphacore-cli` in the active environment. |
 | `No module named examples` or recipe file missing | Run the examples from the root of their matching source distribution or checkout. |
-| Plan validation reports a setting belongs to a different owner | Check `method`, `mode` and the chosen `pipeline` or `campaign`. Use the owning section for budgets and controls. [Configuration reference](../baseline-migration.md#independent-configuration-owners) |
+| Plan validation reports a setting belongs to a different owner | Check `method`, `mode` and the chosen `pipeline` or `campaign`. Use the owning section for budgets and controls. [Configuration reference](baseline-migration.md#independent-configuration-owners) |
 | Output belongs to another resolved plan | Use a fresh `--output` for an independent run. For an intentionally resumed optimization, check that workload's identity and checkpoints before dispatch. |
 | A live Diana run rejects the provider | Verify both the wheel identity and the trusted package files against this checkout's admitted provider. [Diana provenance](../development/package-provenance.md) |
 
@@ -84,4 +84,4 @@ For live optimization, select the supported method/target pair and prepare its
 evaluator and engine. Inspect the run history for measured trials and a
 recorded selection or promotion outcome. For training, use the selected
 device and backend profile and check its published checkpoint and receipt.
-[Route inventory](../baseline-capability-matrix.md) · [Improvement service](improvement-service.md) · [Model learning](model_learning.md)
+[Route inventory](../reference/baseline-capability-matrix.md) · [Improvement service](improvement-service.md) · [Model learning](model_learning.md)

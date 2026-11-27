@@ -13,10 +13,7 @@ from alphahebe.artifacts import (
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.evidence import ExecutionEvidence, PostcheckDeadlineCollector
-from alphahebe.integrations.prompt_workflow import (
-    PromptFileAdapter,
-    PromptWorkflowAdapter,
-)
+from alphahebe.integrations.bindings.prompt_workflow import PromptFileAdapter, PromptWorkflowAdapter
 from alphahebe.search import TrialBudget
 
 

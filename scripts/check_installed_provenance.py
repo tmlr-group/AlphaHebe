@@ -25,7 +25,7 @@ def main() -> None:
     from alphacore.identity import measure_package
 
     import alphahebe
-    from alphahebe.integrations.diana.provenance import verify_runtime
+    from alphahebe.integrations.diana.runtime.provenance import verify_runtime
 
     identities = {}
     for module in (alphacore, alphadiana, alphahebe):

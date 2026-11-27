@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from alphahebe.backends.verl.export_precision import preserve_export_precision
+from alphahebe.backends.verl.checkpoints.export_precision import preserve_export_precision
 
 
 @pytest.mark.parametrize("sharded", [False, True])

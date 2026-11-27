@@ -72,9 +72,9 @@ class Forbid(importlib.abc.MetaPathFinder):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())
 from alphahebe.search.decision import ToolClient, TurnResult
-from alphahebe.integrations.improver_pi import local
-from alphahebe.integrations import local_improver
-from alphahebe.integrations.bounded_chat import ChatOptimizerSession
+from alphahebe.integrations.improver import pi as local
+from alphahebe.integrations.improver import local as local_improver
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerSession
 assert 'examples' not in sys.modules
 sys.path.append(sys.argv[2])
 from examples.workflows._improver_demo import pi_podman

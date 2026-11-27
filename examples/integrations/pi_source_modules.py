@@ -16,18 +16,15 @@ from alphahebe._internal.json_file import digest, write_json
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
-from alphahebe.integrations.diana.container_program import (
+from alphahebe.integrations.bindings.source import SourceTree, SourceWorkspaceMaterializer
+from alphahebe.integrations.bindings.target_workspace import TargetWorkspace
+from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.runtime.container_program import (
     ContainerProgramConfig,
     DockerPythonRunner,
 )
-from alphahebe.integrations.diana.container_source import DockerSourceRunner
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.integrations.source import (
-    SourceTree,
-    SourceWorkspaceMaterializer,
-)
-from alphahebe.integrations.target_workspace import TargetWorkspace
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository

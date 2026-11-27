@@ -24,7 +24,7 @@ pytest.importorskip("verl")
 def test_rewardflow_binds_success_and_terminal_observations_to_real_turns(mode):
     pytest.importorskip("networkx")
     from alphahebe.artifacts.model import PolicyIdentity
-    from alphahebe.backends.verl.rewardflow import prepare_rewardflow
+    from alphahebe.backends.verl.on_policy.rewardflow import prepare_rewardflow
     from alphahebe.search.model.sampling import SamplingPlan
 
     policy = PolicyIdentity("a" * 64, "b" * 64, "c" * 64)
@@ -93,7 +93,7 @@ def test_opd_composes_native_config_and_shared_pool(tmp_path):
     from verl.utils.config import omega_conf_to_dataclass
 
     from alphahebe.artifacts.model import ModelCheckpoint
-    from alphahebe.backends.verl.opd import opd_overrides, shared_pool
+    from alphahebe.backends.verl.on_policy.opd import opd_overrides, shared_pool
     from alphahebe.search.model.sampling import SamplingPlan
 
     for name in ("config.json", "tokenizer.json", "template", "model.safetensors"):
@@ -194,7 +194,7 @@ def token_batch():
     "failure", [None, "partial wake", "rpc", "wrong target", "timeout", "cancel"]
 )
 def test_opd_scores_exact_tokens_and_cleans_up(failure):
-    from alphahebe.backends.verl.opd import score_teacher
+    from alphahebe.backends.verl.on_policy.opd import score_teacher
 
     first = Replica(sleep_error=failure == "rpc")
     second = Replica(wake_error=failure == "partial wake")
