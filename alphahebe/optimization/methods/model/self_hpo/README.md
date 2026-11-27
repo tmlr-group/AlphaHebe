@@ -39,5 +39,4 @@ adapter rejects SWE sandbox training. OpenCode/SWE GRPO and multi-round native
 training are not qualified by method unit tests or a CPU sampling probe.
 Use the [model learning guide](../../../../../docs/guides/model_learning.md) and
 [compatibility requirements](../../../../../docs/reference/compatibility.md)
-before choosing a backend. Historical demonstration scripts are not part of the
-distributed examples.
+before choosing a backend.

@@ -1,9 +1,8 @@
-# Optimize text, skills, workflows and source
+# Text, skill, workflow and source optimization
 
-Choose the mutable artifact first, then the method. A method proposes changes;
-the evaluator measures them. Selection and independent promotion are recorded
-separately. The [unified runner](baselines.md) preserves each method's native
-implementation and does not silently replace it with an agent session.
+Choose the mutable artifact, then its method. The [unified runner](baselines.md)
+uses each method's native implementation; evaluation and independent promotion
+remain separate from proposals.
 
 | Method | Mutable material | Configuration and limits |
 | --- | --- | --- |
@@ -16,12 +15,9 @@ implementation and does not silently replace it with an agent session.
 
 ## GEPA and ComBEE
 
-GEPA's engine lives in `alphahebe.optimization.methods.text.gepa`. It binds task
-sampling, reflection and evaluation to the selected artifact/trial adapters.
-Requested steps are bounded by trial, call and time budgets. The returned final
-artifact must be supported by recorded measurements.
-
-The following is an **option fragment**, to add to an otherwise valid GEPA recipe:
+GEPA binds task sampling, reflection and evaluation to artifact/trial adapters,
+subject to call, trial and time budgets. Add this **option fragment** to a valid
+GEPA recipe to select ComBEE:
 
 ```yaml
 optimizer:
@@ -33,31 +29,25 @@ optimizer:
       require_concurrent_transport: true
 ```
 
-ComBEE duplicates/shards feedback and uses Map/Reduce reflection. Transport
-concurrency, logical call accounting and actual provider requests remain separate.
-Adaptive batch control needs its own recorded timing and state. Do not infer
-parallel execution or efficiency gains from selecting this option. Use the
-engine's validator for supported keys and compatible transport capabilities.
+ComBEE duplicates/shards feedback for Map/Reduce reflection. Concurrency requires
+transport support; adaptive batch control is separately configured. Logical calls
+and physical requests are counted separately. See [engine parameters](../reference/methods.md).
 
 ## Source and workflow changes
 
-Meta-Harness receives a clean independent source workspace. Declare the editable
-entrypoint and keep judge inputs outside it. A syntactically valid replacement or
-successful local compile is not a benchmark score. `structured_chat` is an
-explicit proposer option where supported; it does not waive artifact validation.
+Meta-Harness needs a clean independent workspace and declared editable entrypoint,
+with judge inputs kept outside. The optional `structured_chat` proposer still
+requires artifact validation and measured scores.
 
-AFlow requires its upstream implementation and content identity. Its mutable
-paths are an allowlist, not permission to change evaluators, budgets or task
-populations. Keep upstream source and completed search records for supported
-continuation.
+AFlow needs its upstream implementation and digest. Mutable paths exclude
+evaluators, budgets and task populations. Retain upstream source and search
+records for supported continuation.
 
 ## Agent-guided choices
 
-To have an agent select admitted actions and strategies, use the separate
-[agent optimization](agent-driven-optimization.md) route. Runtime skills guide
-decisions; lifecycle tools still own budgets, source validation and evaluation.
-Do not equate native GEPA, a GEPA-inspired strategy feature set and a skill-driven
-agent merely because their reflection prompts are similar.
+Use [agent optimization](agent-driven-optimization.md) for skill-guided decisions.
+Native methods, strategy features and agent sessions are distinct routes.
+Lifecycle tools enforce budgets, artifact validation and evaluation in the agent route.
 
-See [method APIs](../reference/methods.md), [edit policy](text-edit-policy.md),
-[benchmark launchers](benchmarks.md) and [recovery](history-and-recovery.md).
+See [edit policy](text-edit-policy.md), [launchers](benchmarks.md) and
+[recovery](history-and-recovery.md).

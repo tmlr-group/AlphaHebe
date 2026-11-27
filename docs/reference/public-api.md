@@ -3,7 +3,6 @@
 Frontends load `alphahebe.api`, whose `IMPROVEMENT_SERVICE_API_VERSION` is 1.
 Operations resolve lazily to existing owners, preserving their signatures and
 exceptions. Importing the port does not start a provider or allocate a trainer.
-Do not load the retired `alphahebe.improvement_service.api` path.
 
 | Operation family | Exported names |
 | --- | --- |

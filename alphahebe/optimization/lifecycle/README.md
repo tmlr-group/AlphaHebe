@@ -32,23 +32,20 @@ their existing method packages and optional engines remain in `alphahebe.backend
 
 Updating the improver is a separate outer operation that changes a versioned
 improvement strategy or implementation. The existing Agent driver consumes its
-bound skills; reorganizing it does not introduce a self-modifying improver.
+bound skills without modifying its own implementation.
 
 Independent audit belongs outside the search loop: a separately authorized
 workflow evaluates frozen versions through Diana on sealed tasks. Existing
 protected promotion checks retain their original scope; they are not relabeled
 as a full scientific audit of recursive improvement. Protected item-level
-evidence never enters proposal feedback. No empty meta/audit packages are reserved.
+evidence never enters proposal feedback.
 
-## Migration and recovery
+## Compatibility and recovery
 
-[The migration record](../../../docs/migrations/rsi-lifecycle.json) names every
-moved file and module. The old `optimization.control`, `optimization.search` and
-`optimization.optimizer` paths are removed without forwarding packages or import
-hooks. The top-level SDK and `alphahebe.api` remain the public application entry
-points; configuration keys, operation names and wire schemas keep their meaning.
+Use the top-level SDK or `alphahebe.api` for application operations. Canonical
+module paths are listed above; source tooling can consult the
+[module map](../../../docs/migrations/rsi-lifecycle.json).
 
-Historical records and their implementation identities are not rewritten.
-Implementation-bound old resumes and Python pickles require their frozen original
-environment. New runs retain the same budget, uncertain-effect reconciliation,
-receipt validation and session recovery behavior at the canonical new locations.
+Resume and Python pickle loading require the implementation and environment
+recorded with the run. Preserve record identities, reconcile uncertain effects,
+and validate receipts before restoring sessions.
