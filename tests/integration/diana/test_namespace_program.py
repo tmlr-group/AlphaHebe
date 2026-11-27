@@ -10,13 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.diana import namespace_program
 from alphahebe.integrations.diana.container_source import DockerSourceRunner
-from alphahebe.integrations.diana.namespace_program import (
+from examples.integrations._service_source_demo import namespace_program
+from examples.integrations._service_source_demo.namespace_program import (
     NamespaceProgramConfig,
     NamespacePythonRunner,
 )
-from alphahebe.integrations.diana.service_source import HostService, ServiceSourceRunner
+from examples.integrations._service_source_demo.service_source import (
+    HostService,
+    ServiceSourceRunner,
+)
 
 
 @pytest.fixture
@@ -275,7 +278,7 @@ def test_killing_owner_terminates_namespace_processes(runner, tmp_path):
         return children
 
     code = (
-        "from alphahebe.integrations.diana.namespace_program import "
+        "from examples.integrations._service_source_demo.namespace_program import "
         "NamespaceProgramConfig, NamespacePythonRunner; "
         f"runner=NamespacePythonRunner(NamespaceProgramConfig({runner.config.runtime!r}, "
         "timeout_seconds=60)); "
@@ -283,6 +286,7 @@ def test_killing_owner_terminates_namespace_processes(runner, tmp_path):
     )
     owner = subprocess.Popen(
         [sys.executable, "-c", code],
+        cwd=Path(__file__).resolve().parents[3],
         env={**os.environ, "TMPDIR": str(tmp_path)},
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

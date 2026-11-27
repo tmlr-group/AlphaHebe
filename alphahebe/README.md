@@ -5,7 +5,8 @@ and [provider integration](../docs/guides/integration.md). Ordinary optimization
 Diana evaluation require no AlphaApollo package. The matched SkyDiscover Apollo +
 Pi profile uses a separate tool provider process.
 
-See the [canonical ownership map](../docs/architecture/ownership.md),
+See the [integration directory](integrations/README.md),
+[canonical ownership map](../docs/architecture/ownership.md),
 [installation profiles](../INSTALL.md) and [test map](../tests/README.md) for the
 current source, installed-resource and acceptance boundaries.
 
@@ -42,12 +43,9 @@ current source, installed-resource and acceptance boundaries.
 - `workflows/improvement.py`, `campaign.py`: decision orchestration and actual
   numeric adaptive composition. `workflows/jobs.py` and `adaptive.py` use the
   existing run repository for durable owned jobs and measured outcomes.
-- `integrations/codex_loopback.py`: OpenAI-compatible loopback serving
-  GPT-5.6 (default reasoning effort xhigh) over the locally authenticated
-  Codex account.
-- `integrations/improver_pi/`: Pi as the improver runtime — restricted-tool
-  extension template and the disposable Podman session runner reusing the
-  pinned Diana native-harness image.
+- `integrations/improver_pi/local.py`: local Pi SDK runtime for adaptive
+  campaigns. The [Podman improver example](../examples/workflows/improver_agent_live.py)
+  keeps its disposable runner and Codex loopback under `examples/`.
 - `integrations/contracts.py`: provider-neutral materializer/executor composition contracts.
 - `model_opt_methods/dpo/`: sigmoid objective, causal pair/mask semantics and
   preference/reference identity. These method semantics allocate no verl trainer.

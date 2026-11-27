@@ -15,15 +15,15 @@ from alphahebe.integrations.diana.container_program import (
     DockerPythonRunner,
 )
 from alphahebe.integrations.diana.container_source import DockerSourceRunner
-from alphahebe.integrations.diana.namespace_program import (
-    NamespaceProgramConfig,
-    NamespacePythonRunner,
-)
-from alphahebe.integrations.diana.service_source import HostService, ServiceSourceRunner
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.pi.target import HARNESS_SCHEMA, TargetPiRunner
 from alphahebe.integrations.source import SourceTree
 from alphahebe.integrations.target_workspace import TargetWorkspace
+
+if __package__:
+    from ._service_source_demo import namespace_program, service_source
+else:
+    from _service_source_demo import namespace_program, service_source
 
 
 def main():
@@ -68,14 +68,20 @@ def main():
         return {"answer": result.answer}
 
     backend = (
-        NamespacePythonRunner(NamespaceProgramConfig(str(args.namespace_runtime)))
+        namespace_program.NamespacePythonRunner(
+            namespace_program.NamespaceProgramConfig(str(args.namespace_runtime))
+        )
         if args.namespace_runtime is not None
         else DockerPythonRunner(ContainerProgramConfig(args.image))
     )
     runtime = DockerSourceRunner(backend)
-    runner = ServiceSourceRunner(
+    runner = service_source.ServiceSourceRunner(
         runtime,
-        {"model": HostService({"session": session.identity, "contract": "public-text-v1"}, invoke)},
+        {
+            "model": service_source.HostService(
+                {"session": session.identity, "contract": "public-text-v1"}, invoke
+            )
+        },
         max_calls=2,
         on_event=events.append,
     )
