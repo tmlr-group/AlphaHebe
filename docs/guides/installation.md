@@ -1,20 +1,10 @@
-# Install a compatible package set
+# Installation
 
-## Current availability
+A verified public package combination is not yet published. These instructions
+require a supplied **verified wheelhouse and complete hash-locked requirements
+file**. See [compatibility](../reference/compatibility.md) for release requirements.
 
-A verified public AlphaHebe/Core/CLI/Diana/Apollo distribution combination is not
-yet available. The public AlphaHebe and AlphaCore repository destinations do not
-currently provide the source/artifacts needed for this installation. This guide
-does not claim that `pip install alphahebe` from a public index produces a usable
-current environment. Public repository names alone are not dependency identities.
-
-The steps below are for a **supplied, independently verified wheelhouse and lock
-file**. Obtain the release artifacts before running them. A maintainer must first
-qualify their publicly retrievable sources, wheel hashes, ordinary dependencies
-and selected platform. Do not substitute private source URLs with public URLs
-while retaining commits that do not exist there.
-
-## Select only the required components
+## Select components
 
 | Route | First-party packages | Additional prerequisites |
 | --- | --- | --- |
@@ -25,15 +15,10 @@ while retaining commits that do not exist there.
 | Fixed Pi + Apollo tools | Hebe `apollo-tools` extra; separate measured Apollo wheel environment with its `mcp` extra | Explicit interpreter/package digest and an admitted tool sandbox; never an automatic fallback |
 | Model training | Selected packages above | Backend-specific engine, checkpoint/data, device and native dependency profile |
 
-Version ranges in `pyproject.toml` express dependency bounds, not approval of every
-combination. Two builds with the same version may expose different interfaces.
-See [compatibility requirements](../reference/compatibility.md).
+## Install verified artifacts
 
-## Install from verified local artifacts
-
-Use a fresh environment. Set `ALPHA_WHEELHOUSE` to the verified wheel directory and
-`ALPHA_REQUIREMENTS` to a hash-locked requirements file for the chosen profile.
-The file must include all transitive dependencies, not just Alpha packages.
+Set `ALPHA_WHEELHOUSE` to the wheel directory and `ALPHA_REQUIREMENTS` to the lock
+file, including transitive dependencies. Use a fresh environment:
 
 ```bash
 python3 -m venv .venv
@@ -45,26 +30,21 @@ python -m pip check
 python -I -c 'import alphahebe; from alphahebe import api; assert api.IMPROVEMENT_SERVICE_API_VERSION == 1; print(alphahebe.__file__)'
 ```
 
-Run the final checks from outside the source checkout as well. For the CLI route,
-verify an actual improvement command resolves the same installed Hebe, rather
-than relying only on `--help`. For Diana, additionally run:
+Repeat the installed checks outside the source checkout. For the CLI route,
+verify an actual improvement command resolves the same Hebe installation. For Diana:
 
 ```bash
 python -I -c 'from alphahebe.integrations.diana.runtime.provenance import verify_runtime; print(verify_runtime())'
 ```
 
-Hebe's packaged `pin.json` and `provenance-anchor.json` must admit the selected
-Diana build. Do not edit those files to make an unrelated wheel pass. Artifact
-digest verification and installed provider verification are separate checks.
+The Diana wheel must match the packaged pin and trusted anchor; do not alter them
+to admit another build. Version ranges alone do not establish compatibility.
 
-## Source assets and optional backends
+## Source assets and backends
 
-The wheel contains the Python package, runtime skills, Pi/OpenCode proposal API
-resources, backend configuration and licenses. It does not contain the shell
-launchers or development test fixtures. Use the matching source distribution or
-source tree for `scripts/run_baseline.py` and `examples/`.
+The wheel includes Python code, runtime skills, proposal API resources, backend
+configuration and licenses. Shell launchers require the matching sdist or source
+tree; development tests require the full source checkout.
 
-Choose the [model learning](model_learning.md) and [verl](verl-installation.md)
-profiles before installing native engines. Installation does not allocate a GPU,
-start a model service or authorize an experiment. Keep the exact installed
-environment and source assets used by a run for its recovery.
+Prepare the selected [training](model_learning.md) or [verl](verl-installation.md)
+profile separately. Retain the installed environment and source assets for recovery.

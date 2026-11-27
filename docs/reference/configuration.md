@@ -1,10 +1,8 @@
-# Configuration and budget ownership
+# Configuration and budgets
 
-Use `alphahebe.baseline-unified.v1` with `scripts/run_baseline.py`. The
-[Quickstart](../guides/quickstart.md) points to the complete recipes embedded in
-the distributed shell scripts. The generic CLI also accepts a caller-owned YAML
-file; the shell launchers reject an external `--config` and accept `--set` instead.
-The Python compiler and selected method/provider validators are authoritative.
+Use `alphahebe.baseline-unified.v1` with `scripts/run_baseline.py`.
+[Shell recipes](../guides/quickstart.md) accept `--set`; file-based recipes use the
+generic CLI's `--config`. The compiler and selected provider validators own validation.
 
 | Section | Principal fields | Contract |
 | --- | --- | --- |
@@ -20,21 +18,18 @@ The Python compiler and selected method/provider validators are authoritative.
 | Agent composition | `pipeline` or `campaign` | Exactly one owner; campaign limits belong to `campaign.budget` |
 | Training | backend-specific data/checkpoint/trainer settings | Separate engine admission and native sampling requirements |
 
-An output cap includes reasoning when the provider counts it as generated tokens;
-it does not reserve a final-answer region. Solver per-call tokens, reflection
-tokens, context size, tool timeout, episode timeout and the outer run deadline are
-different controls. Raising one does not repair missing output in another stage.
+## Token and execution limits
 
-An explicitly declared method `budgets.output_tokens` is a shared upper ceiling
-for solver/reflection completions on supported native prompt routes. A reflection
-transport's own declared limit is otherwise separate. `optimizer.reflection` and
-`internal_models.reflection` are alternative authorities, not mergeable layers.
+- Output caps include reasoning when the provider counts it; no final-answer
+  region is reserved. Solver tokens, reflection tokens, context, tool/episode
+  timeouts and outer deadlines are separate controls.
+- On supported native prompt routes, explicit `budgets.output_tokens` is a shared
+  ceiling for solver/reflection completions. The reflection transport also has
+  its own cap. `optimizer.reflection` and `internal_models.reflection` are
+  alternative authorities, not merged layers.
+- Method call counts do not count every physical interaction inside an episode.
+  Search trials exclude independent promotion. Preserve retry/unknown-effect
+  receipts; releasing a reservation does not prove non-execution.
 
-Method sampler/verifier counts are not every physical tool/model interaction
-inside an episode. Full search trials exclude additional independent promotion.
-Retries and unknown outcomes need their original durable records; a released
-reservation is not proof that external work never happened.
-
-`--set` values use YAML types. Duplicate YAML keys, unsupported fields and ambiguous
-declared owners are errors. Avoid copying fields between methods just because
-their names look similar. Resolve and inspect a plan before allocation.
+`--set` values use YAML types. Duplicate keys, unsupported fields and conflicting
+owners are errors. Inspect the resolved plan before allocation.

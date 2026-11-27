@@ -1,9 +1,7 @@
-# Model learning and checkpoint selection
+# Model learning
 
-Hebe separates algorithm/data semantics from training engines and evaluation.
-Algorithms live under `alphahebe.optimization.methods.model`; optional engines
-live under `backends.verl`, `backends.megatron` and `backends.huggingface`.
-Installing the base library does not install or qualify every trainer.
+Algorithms and data semantics live in `alphahebe.optimization.methods.model`;
+optional training engines live in `backends.verl`, `megatron` and `huggingface`.
 
 | Method | Inputs and semantics | Execution prerequisites / supported scope |
 | --- | --- | --- |
@@ -15,59 +13,40 @@ Installing the base library does not install or qualify every trainer.
 | OPD | Explicit on-policy distillation configuration | Admitted student/teacher and execution profile; not an implicit teacher replacement for SFT |
 | Self-HPO | Alternating harness, diagnosis and model-update phases | Phase-owned sampling/training/evaluation and a runtime adapter; no automatic benchmark or GPU allocation |
 
-The [method reference](../reference/methods.md) identifies current Python owners.
-Use backend-specific configuration resources and API operations; these names are
-not all interchangeable values in the unified baseline CLI.
+See [method APIs](../reference/methods.md). Each route has its own configuration;
+not every algorithm is a unified baseline CLI option.
 
 ## Native training data
 
-`SamplingPlan`, `TrainingSample`, `TokenTurn` and `TrainingBatch` live in
+Use `SamplingPlan`, `TrainingSample`, `TokenTurn` and `TrainingBatch` from
 `alphahebe.optimization.lifecycle.contracts.sampling`. Bind checkpoint content,
-tokenizer/template identity, task IDs, sample groups and requested sampling
-settings. Capture original token IDs rather than re-tokenizing displayed text.
-SFT can accept absent behavior logprobs where its contract allows; on-policy
-consumers reject incomplete probability evidence. Validate the batch for the
-chosen algorithm before training.
+tokenizer/template identity, tasks, groups and sampling settings. Capture original
+token IDs rather than re-tokenizing text. Validate the batch for the chosen algorithm:
+SFT may allow absent behavior logprobs; on-policy consumers require complete evidence.
 
-Diana owns native sampling/evaluation when selected. Apollo's optional adapter
-receives completed native-runtime trajectories and caller-supplied scores; it does
-not run tasks or grant training permission. See [integrations](integration.md).
+Diana can provide native sampling/evaluation. Apollo projects completed trajectories
+with caller-supplied scores; see [integrations](integration.md).
 
-## Engines and checkpoint handling
+## Engines and checkpoints
 
-For verl, use the [independent pinned checkout](verl-installation.md), the
-appropriate CUDA/Torch/runtime profile and the packaged Hydra recipe selected
-through `alphahebe.api.training_config_resource`. Declare the trainer interpreter,
-device allocation, data and output before launching. Megatron pretraining and
-conversion have their own entrypoints and native dependencies.
-
-Apple Silicon SFT is a separate optional route through
-`alphahebe.api.run_apple_metal_sft`. It requires the `apple-metal-sft` dependency
-profile, a compatible local model, MPS and an authorized batch. Its validation
-does not establish CUDA/verl support or model quality.
-
-Offline DPO consumes an explicit parquet file and a matching reference cache,
-not just a directory. With a correctly configured DPO recipe and native profile,
-the unified adapter requires the supported single-rank distributed invocation:
+- **verl:** use the [pinned checkout](verl-installation.md), matching CUDA/Torch
+  profile and `alphahebe.api.training_config_resource` recipe. Declare the trainer
+  interpreter, devices, data and output. Megatron has separate conversion/pretraining entrypoints.
+- **Apple Silicon SFT:** `alphahebe.api.run_apple_metal_sft` requires the
+  `apple-metal-sft` profile, a compatible local model, MPS and an authorized batch.
+- **Offline DPO:** supply a parquet file, matching reference cache and configured
+  DPO recipe. Its unified adapter requires single-rank distributed invocation:
 
 ```bash
 python -m torch.distributed.run --standalone --nproc-per-node=1   scripts/run_baseline.py run --config dpo.yaml --output runs/dpo-001
 ```
 
-This command starts training; a recipe, native prerequisites and resource
-authorization are required. It is not an installation check. Unknown prior
-dispatch must be reconciled, not silently retrained.
+This command launches training and requires the native profile and allocated
+resources. Reconcile any unknown prior dispatch before rerunning.
 
-## Verify each stage
+## Verification
 
-Validate data/group identity; execute the selected update; check actual parameter
-changes and finite metrics; reload the exported checkpoint in a fresh consumer;
-then measure baseline/candidate quality on the declared independent workload.
-Keep rejected candidates distinct from the selected checkpoint. A successful
-reload is not a performance improvement.
-
-Definition-only test fixtures are not sampling or training CLIs. No current user
-command runs a retired fixture to claim six samples or a generated evidence
-report. Use the selected runtime's maintained API and
-[validation requirements](../reference/validation.md); retain original raw
-evidence privately.
+Check batch identity, actual parameter changes and finite metrics; reload the
+exported checkpoint in a fresh consumer, then independently compare quality.
+Keep rejected exports distinct from the selected checkpoint. Reload success alone
+does not show improvement. See [validation scope](../reference/validation.md).
