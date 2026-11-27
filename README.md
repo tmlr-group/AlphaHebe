@@ -166,7 +166,7 @@ harness, data, and device requirements. [Installation profiles](docs/guides/inst
 Install the selected [CLI/provider profile](docs/guides/installation.md), then choose a task from the [text optimization experiment index](examples/README.md).
 
 ```sh
-bash examples/circle_packing/run_gepa.sh --help
+bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh --help
 ```
 
 The task README lists the model endpoints, upstream assets and runtime requirements. Help does not start an experiment.

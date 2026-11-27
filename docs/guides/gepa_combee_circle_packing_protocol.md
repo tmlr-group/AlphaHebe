@@ -58,7 +58,7 @@ gh pr checkout 335
 git rev-parse HEAD
 python -m pip install -e '.[alphahebe-gepa]'
 podman build -t alphaapollo-circle-packing:py311 \
-  -f examples/circle_packing/Containerfile .
+  -f examples/skydiscover_math_optimization/circle_packing/Containerfile .
 
 export MODEL_BASE_URL=http://127.0.0.1:18081/v1
 export ALPHAAPOLLO_API_KEY='replace-with-endpoint-credential'

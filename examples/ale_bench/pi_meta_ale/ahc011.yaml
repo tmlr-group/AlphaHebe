@@ -198,7 +198,7 @@ harness:
       >List of shared images</a>\n\n{sample example}\n\n\n    Problem constraints:\n    time_limit=3.0 memory_limit=1073741824\n"
     runtime: podman
   source:
-    workspace: ../../_shared/pi_extension_baseline
+    workspace: ../seed_harness
     entrypoint: candidate.ts
 model:
   name: Qwen/Qwen3.8-27B

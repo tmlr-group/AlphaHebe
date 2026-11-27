@@ -95,9 +95,9 @@ built, fixed image; the integration never installs candidate dependencies during
 ## Constructed optimization example
 
 ```bash
-python examples/_shared/native_harness.py --agent pi --kind source \
+python tests/fixtures/native_harness.py --agent pi --kind source \
   --image sha256:<image-id> --fixture --output runs/pi-source
-python examples/_shared/native_harness.py --agent deepseek_harness --kind source \
+python tests/fixtures/native_harness.py --agent deepseek_harness --kind source \
   --image sha256:<image-id> --fixture --output runs/deepseek-source
 ```
 

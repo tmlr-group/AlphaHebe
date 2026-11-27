@@ -1,3 +1,5 @@
+> Historical profile: its standalone marker example is retired. Use the [ALE](../../examples/ale_bench/README.md) or [SkyDiscover math](../../examples/skydiscover_math_optimization/README.md) entrypoints for current experiments. The commands below require the [original source revision](https://example.invalid/private-reference).
+
 # Bounded native Meta-Harness smoke
 
 `tests/fixtures/legacy_examples/method_templates/smoke_meta_harness.yaml` runs the existing Meta-Harness source
@@ -11,7 +13,7 @@ Prepare a standalone clean Git workspace with exactly one tracked source file:
 
 ```sh
 META_WORKSPACE=$(mktemp -d)
-cp examples/_shared/pi_extension_baseline/meta_native.ts "$META_WORKSPACE/solver.ts"
+cp <original-source>/examples/_shared/pi_extension_baseline/meta_native.ts "$META_WORKSPACE/solver.ts"
 git -C "$META_WORKSPACE" init
 git -C "$META_WORKSPACE" add solver.ts
 git -C "$META_WORKSPACE" commit -m 'Freeze native Meta-Harness smoke source'
