@@ -32,7 +32,7 @@ from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.jobs import VerlTrainingBackend
 from alphahebe.backends.verl.hf_training import run_hf_training
-from alphahebe.integrations.apollo.training import run_native_training
+from alphahebe.backends.verl.native_training import run_native_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 
@@ -73,6 +73,14 @@ def test_apollo_imports_are_limited_to_the_versioned_optional_runtime_port() -> 
     ]
 
     assert violations == []
+
+
+def test_apollo_rollout_consumer_uses_verl_row_builder() -> None:
+    consumer = _ALPHAHEBE_ROOT / "integrations/apollo/on_policy/rollout/reasoning_consumer.py"
+    imports = _imported_modules(consumer)
+
+    assert "alphahebe.backends.verl.rollout_tensors" in imports
+    assert "alphahebe.integrations.apollo.adapters.rollout_tensors" not in imports
 
 
 def test_search_does_not_import_concrete_methods() -> None:
