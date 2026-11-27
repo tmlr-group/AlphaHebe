@@ -78,19 +78,19 @@ for Apollo execution, and score the saved answers with Diana.
 - `integrations/diana/models/harness.py`: actual stateless text-only local model
   sampling with native tokens and temperature-softmax log probabilities. Diana
   dispatches groups; per-task/sample generators avoid shared random state.
-- `integrations/huggingface.py`: verified full safetensors loading, without hub
+- `integrations/bindings/huggingface.py`: verified full safetensors loading, without hub
   downloads, remote code, pickle weights, or implicit adapter merging.
-- `backends/verl/sft.py` and `sft_dataset.py`: a torchrun entry (one
+- `backends/verl/offline/sft.py` and `sft_dataset.py`: a torchrun entry (one
   process per selected GPU) delegating to the native verl SFT trainer and its custom
   dataset hook. Native token
   boundaries/loss masks are retained, truncation is rejected. Native file-logger
   metrics establish each completed step.
-- `backends/verl/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
+- `backends/verl/on_policy/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
   configuration. `grpo_runner.py` composes Hebe's stepwise trainer with native
   verl advantage/loss/update operations, exporting the actor checkpoint after every update.
 - `integrations/diana/training/sampling.py`: the one-shot cancellable Diana
   worker owns task dispatch, independent samples and scoring.
-- `backends/verl/diana_collector.py`: supplies the synchronized trainer's token
+- `backends/verl/rollouts/diana_collector.py`: supplies the synchronized trainer's token
   client and assembles the scored trajectories into verl rollout batches.
   Each next round verifies the previous checkpoint's durable manifest; native
   publication identity and content identity are both retained, not conflated.
@@ -166,7 +166,7 @@ tool samples and complete synchronous groups on explicitly selected GPUs. It
 does not support partial or stale rollout, a KL/reference model, or training
 resume; unsupported paths fail closed.
 
-The entry point is `python -m alphahebe.backends.verl.grpo request.json`;
+The entry point is `python -m alphahebe.backends.verl.on_policy.grpo request.json`;
 the example writes a complete request and resolved configuration. Select an idle
 GPU with `CUDA_VISIBLE_DEVICES` explicitly. It starts its own local Ray cluster,
 never attaches to a user's cluster, and records its short socket/log directory
@@ -201,7 +201,7 @@ The public model-learning path consists of:
   checkpoints with parent lineage, then applies the existing independent promotion
   gate. A failed or cancelled trainer never selects a candidate. Repeated calls
   with the same run identity refuse to train again; automatic resume is unsupported.
-- `backends/verl/jobs.py` and `job_worker.py`: bounded optional Python
+- `backends/verl/runtime/jobs.py` and `job_worker.py`: bounded optional Python
   process and private job composition. SFT data collection runs in Diana; GRPO
   uses the live Diana collector. The ordinary Hebe process need not install torch,
   Torch, Ray or verl. The explicit trainer Python must contain the pinned runtime.
@@ -241,7 +241,7 @@ The general Python entry is:
 
 ```python
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.backends.verl.jobs import VerlTrainingBackend
+from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.training import ModelTrainingRequest
@@ -360,7 +360,7 @@ environment; they do not certify that full native CUDA profile. Source, YAML and
 JSON changes all affect Hebe implementation identity. New backend bindings use
 provider `verl`, so old Apollo-bound search histories cannot silently resume.
 
-Offline DPO dispatch lives under `alphahebe.backends.verl.off_policy`. Its
+Offline DPO dispatch lives under `alphahebe.backends.verl.offline.off_policy`. Its
 method objective and reference-data contract live in `model_opt_methods.dpo`;
 verl dataset/collation and trainer allocation live in `backends.verl`. The
 old `integrations.verl` leaves are removed in 0.2. The packaged
@@ -434,7 +434,7 @@ remain differentiable. Each subsequent rollout records fresh choices from the
 updated policy; expert selection is not fixed across training rounds.
 
 `integrations/diana/serving/route_capture.py` contains the scoped vLLM 0.19.1 hybrid KV
-route-buffer correction. `backends/verl/replay_engine.py` uses verl's
+route-buffer correction. `backends/verl/engines/replay_engine.py` uses verl's
 explicit engine extension point. Neither changes the pinned upstream checkouts.
 Token/call evidence and the differentiable replay operation live in
 `backends/verl/_internal/`.

@@ -5,10 +5,10 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from alphahebe.backends.verl.jobs import VerlTrainingBackend
+from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.integrations.huggingface import capture_checkpoint
 from alphahebe.search.model.training import ModelTrainingRequest
 
 

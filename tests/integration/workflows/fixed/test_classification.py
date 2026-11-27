@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.classification_search import LabeledExample
+from alphahebe.integrations.bindings.classification_search import LabeledExample
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.search import RevisionSearchConfig, TrialBudget
 from alphahebe.search.batches import SearchBatch
-from alphahebe.workflows.fixed.classification import create_classification_task
 from alphahebe.workflows.fixed.config import load_pipeline_config, parse_pipeline_config
 from alphahebe.workflows.fixed.task import resolve_callable
+from alphahebe.workflows.fixed.tasks.classification import create_classification_task
 
 EXAMPLES = Path(__file__).parents[4] / "examples/workflows/fixed"
 CALLS = []
@@ -257,7 +257,7 @@ def test_nested_frozen_identity_projection_refuses_reasoning_override(tmp_path):
 
 def test_missing_effective_model_identity_fails_before_measurement(tmp_path, monkeypatch):
     value = recipe(tmp_path)
-    from alphahebe.workflows.fixed import classification
+    from alphahebe.workflows.fixed.tasks import classification
 
     original = classification.call_factory
 
@@ -431,7 +431,8 @@ def test_optimizer_lifecycle_uses_configured_classification_binding(tmp_path, ge
 def test_feedback_source_change_invalidates_execution_identity(tmp_path):
     source = tmp_path / "feedback.py"
     body = (
-        "from alphahebe.integrations.classification_search import compact_classification_feedback\n"
+        "from alphahebe.integrations.bindings.classification_search "
+        "import compact_classification_feedback\n"
         "def bind():\n    return compact_classification_feedback\n"
     )
     source.write_text(body)

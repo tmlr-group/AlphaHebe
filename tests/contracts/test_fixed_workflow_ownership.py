@@ -17,15 +17,20 @@ from alphahebe._internal.bindings import factory_identity
     "leaf", ["classification", "config", "model", "runtime", "task", "workflow"]
 )
 def test_fixed_modules_have_their_canonical_source_owner(leaf):
-    module = importlib.import_module("alphahebe.workflows.fixed." + leaf)
-    assert Path(module.__file__).as_posix().endswith("workflows/fixed/" + leaf + ".py")
+    group = "tasks." if leaf in {"classification", "model", "workflow"} else ""
+    module = importlib.import_module("alphahebe.workflows.fixed." + group + leaf)
+    assert (
+        Path(module.__file__)
+        .as_posix()
+        .endswith("workflows/fixed/" + group.replace(".", "/") + leaf + ".py")
+    )
 
 
 @pytest.mark.parametrize("leaf", ["diana", "pi_native_program"])
 def test_optional_fixed_modules_have_their_canonical_source_owner(leaf):
     pytest.importorskip("alphadiana")
-    module = importlib.import_module("alphahebe.workflows.fixed." + leaf)
-    assert Path(module.__file__).as_posix().endswith("workflows/fixed/" + leaf + ".py")
+    module = importlib.import_module("alphahebe.workflows.fixed.tasks." + leaf)
+    assert Path(module.__file__).as_posix().endswith("workflows/fixed/tasks/" + leaf + ".py")
 
 
 @pytest.mark.parametrize(

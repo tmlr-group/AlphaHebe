@@ -3,7 +3,7 @@ import copy
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.classification_search import (
+from alphahebe.integrations.bindings.classification_search import (
     LabeledExample,
     RepeatedClassificationTrials,
     compact_classification_feedback,

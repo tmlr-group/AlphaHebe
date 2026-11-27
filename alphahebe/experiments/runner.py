@@ -497,11 +497,11 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
 
 
 def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
-    from alphahebe.backends.verl.jobs import VerlTrainingBackend
+    from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
     from alphahebe.control.model import ModelOptimizationController
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
     from alphahebe.integrations.diana.models.config import ModelHarnessConfig
     from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
-    from alphahebe.integrations.huggingface import capture_checkpoint
     from alphahebe.model_opt_methods.sft.selection import SFTSelection
     from alphahebe.search.model.sampling import SamplingPlan
     from alphahebe.search.model.training import ModelTrainingRequest

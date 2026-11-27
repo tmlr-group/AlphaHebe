@@ -4,7 +4,9 @@ from types import SimpleNamespace
 import pytest
 
 np = pytest.importorskip("numpy")
-compute_episode_metrics = import_module("alphahebe.backends.verl.metrics").compute_episode_metrics
+compute_episode_metrics = import_module(
+    "alphahebe.backends.verl.rollouts.metrics"
+).compute_episode_metrics
 
 
 @pytest.mark.parametrize("as_batch", [False, True])

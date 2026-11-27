@@ -10,6 +10,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
+from alphahebe.integrations.bindings.source import SourceTree
+from alphahebe.integrations.bindings.target_workspace import TargetWorkspace
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
 from alphahebe.integrations.diana.runtime.container_program import (
     ContainerProgramConfig,
@@ -17,8 +19,6 @@ from alphahebe.integrations.diana.runtime.container_program import (
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.pi.target import HARNESS_SCHEMA, TargetPiRunner
-from alphahebe.integrations.source import SourceTree
-from alphahebe.integrations.target_workspace import TargetWorkspace
 
 if __package__:
     from ._service_source_demo import namespace_program, service_source

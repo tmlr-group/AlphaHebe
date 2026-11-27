@@ -350,7 +350,7 @@ def test_meta_harness_rejects_non_repositories_and_enclosing_repositories(tmp_pa
 
 def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch) -> None:
     """GRPO uses the native single-turn sampler; SFT keeps the checkpoint harness."""
-    import alphahebe.backends.verl.jobs as jobs
+    import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
@@ -375,7 +375,7 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
 
     monkeypatch.setattr(runner_module, "export_model", stub_export)
     monkeypatch.setattr(
-        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+        "alphahebe.integrations.bindings.huggingface.capture_checkpoint", lambda path: checkpoint
     )
 
     wiring = {}
@@ -529,7 +529,7 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
     tmp_path, monkeypatch
 ) -> None:
     """Retained/rejected gates must not leave a rejected model as the deliverable."""
-    import alphahebe.backends.verl.jobs as jobs
+    import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
@@ -553,7 +553,7 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
 
     monkeypatch.setattr(runner_module, "export_model", stub_export)
     monkeypatch.setattr(
-        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+        "alphahebe.integrations.bindings.huggingface.capture_checkpoint", lambda path: checkpoint
     )
 
     class StubEvaluator:
@@ -646,7 +646,7 @@ def test_evaluation_arm_counts_tasks_separately_from_samples(tmp_path, monkeypat
 
 def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, monkeypatch) -> None:
     """A max_tasks cap below the frozen split inventory is rejected loudly."""
-    import alphahebe.backends.verl.jobs as jobs
+    import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
 
     constructions = {"trainer": 0}
@@ -672,7 +672,7 @@ def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, mo
         template_files=("tokenizer.json",),
     )
     monkeypatch.setattr(
-        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+        "alphahebe.integrations.bindings.huggingface.capture_checkpoint", lambda path: checkpoint
     )
     config = ale_model_arm("sft", checkpoint=checkpoint_directory)
     config["benchmark"]["config"]["problem_ids"] = ["ahc027", "ahc026", "ahc025"]

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.text_opt_methods.skillopt.optimizer import optimize_text
 

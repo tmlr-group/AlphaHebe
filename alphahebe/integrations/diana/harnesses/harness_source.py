@@ -12,10 +12,10 @@ from pathlib import Path
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
+from alphahebe.integrations.bindings.source import SourceWorkspaceMaterializer
+from alphahebe.integrations.bindings.source_search import PromptSourceMutation
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.source import SourceWorkspaceMaterializer
-from alphahebe.integrations.source_search import PromptSourceMutation
 
 
 class HarnessSourceDianaExecutor(DianaExecutor):

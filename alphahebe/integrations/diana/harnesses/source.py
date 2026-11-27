@@ -12,15 +12,15 @@ from pathlib import Path
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactVersion, PromptPatch, RolePromptTarget
-from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
-from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.source import (
+from alphahebe.integrations.bindings.source import (
     SourceMutation,
     SourceMutationPolicy,
     SourceSelector,
     SourceTree,
     SourceWorkspaceMaterializer,
 )
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.runs import RunRepository
 
 

@@ -15,7 +15,7 @@ from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.integrations.source_search import validate_prompt_text
+from alphahebe.integrations.bindings.source_search import validate_prompt_text
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
 from alphahebe.search.trials import TrialBudget
@@ -425,7 +425,7 @@ def main():
         identity["baseline_recovery"] = recovery.origin
     settings = recipe[args.method]
     if args.method == "gepa":
-        from alphahebe.integrations.openai import OpenAIMessageLLM
+        from alphahebe.integrations.providers.openai import OpenAIMessageLLM
         from alphahebe.text_opt_methods.gepa.engine import validate_options
         from alphahebe.text_opt_methods.gepa.provenance import backend_identity
 

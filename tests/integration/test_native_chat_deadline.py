@@ -9,8 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from alphahebe.integrations.openai import OpenAIMessageLLM
-from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
@@ -172,7 +172,7 @@ def test_native_reflection_delivers_template_thinking_to_actual_http_peer(thinki
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_redirect_never_dispatches_again_or_forwards_credential(status):
-    from alphahebe.integrations._chat_request import request_json
+    from alphahebe.integrations._internal._chat_request import request_json
 
     calls = []
 
@@ -212,7 +212,7 @@ def test_redirect_never_dispatches_again_or_forwards_credential(status):
 
 
 def test_native_ambient_all_proxy_routes_only_the_declared_request(monkeypatch):
-    from alphahebe.integrations._chat_request import request_json
+    from alphahebe.integrations._internal._chat_request import request_json
 
     for key in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
         monkeypatch.delenv(key, raising=False)

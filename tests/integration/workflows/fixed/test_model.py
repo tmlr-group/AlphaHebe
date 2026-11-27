@@ -12,7 +12,7 @@ from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.model import AgentModelOptimizer
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.fixed.config import PipelineConfigError, load_pipeline_config
-from alphahebe.workflows.fixed.model import create_model_task
+from alphahebe.workflows.fixed.tasks.model import create_model_task
 
 _BINDINGS = """
 import hashlib

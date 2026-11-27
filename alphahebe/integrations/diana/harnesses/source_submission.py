@@ -17,13 +17,13 @@ from alphadiana.harness.base import Agent, AgentResponse
 from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe._internal.deadline import Deadline
+from alphahebe.integrations.bindings.source import SourceSelector, SourceWorkspaceMaterializer
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.integrations.diana.runtime.container_program import (
     ContainerProgramConfig,
     DockerPythonRunner,
 )
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.source import SourceSelector, SourceWorkspaceMaterializer
 
 
 class SourceSubmissionAgent(Agent):

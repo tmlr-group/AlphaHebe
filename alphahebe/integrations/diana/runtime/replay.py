@@ -9,14 +9,14 @@ from pathlib import Path
 
 import yaml
 
-from alphahebe.integrations.diana.harnesses.source import SourceDianaExecutor
-from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
-from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.source import (
+from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
     SourceWorkspaceMaterializer,
 )
+from alphahebe.integrations.diana.harnesses.source import SourceDianaExecutor
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.runs import RunRepository
 from alphahebe.runs.records import ReproductionReport, ReproductionStatus
 

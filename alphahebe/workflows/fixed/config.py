@@ -17,8 +17,8 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
 from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
 from alphahebe.optimizer.features import parse_features
 from alphahebe.search.scoring import ScoringConfig
 

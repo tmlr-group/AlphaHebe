@@ -35,10 +35,10 @@ pytest.importorskip("safetensors")
 from safetensors.torch import load_file
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.backends.verl import jobs
+from alphahebe.backends.verl.runtime import jobs
+from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
 from alphahebe.search.model.training import ModelTrainingRequest
@@ -107,7 +107,7 @@ def _child_observations(output):
     assert observed["mock_only"] is True
     assert (
         Path(observed["worker_source"])
-        == (SOURCE / "alphahebe/backends/verl/job_worker.py").resolve()
+        == (SOURCE / "alphahebe/backends/verl/runtime/job_worker.py").resolve()
     )
     assert observed["cwd"] == str(output)
     assert observed["cuda_visible_devices"] == "2,4"

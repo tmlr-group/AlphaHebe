@@ -195,7 +195,7 @@ Unavailable token/call measurements remain marked unavailable.
 
 ```bash
 ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
-  python -m pytest tests/integration/diana/test_native_harness.py -q
+  python -m pytest tests/integration/diana/harnesses/test_native_harness.py -q
 ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
   python -m pytest tests -q -rs
 ruff check alphahebe tests examples scripts

@@ -1,35 +1,34 @@
 # Integration directory
 
-Start with the provider or boundary you need. The modules below connect Hebe's
-optimization and training workflows to their selected runtime, evaluator, or
-artifact format.
+Integrations adapt an external provider or a versioned artifact to Hebe's
+existing contracts. Task rules and experiment settings belong to examples.
 
-| What you need | Where to start |
+| Boundary | Start here |
 | --- | --- |
-| Find a Diana adapter by responsibility | [Diana directory index](diana/README.md) |
-| Submit an evaluation, read its evidence, or replay it | [Diana execution](diana/runtime/execution.py), [worker](diana/runtime/worker.py), [replay](diana/runtime/replay.py), and [provider verification](diana/runtime/provenance.py) |
-| Check whether a candidate changes a harness request | [Harness source adapter](diana/harnesses/harness_source.py) and its internal [preflight](diana/_internal/harness_preflight.py) and [extension helpers](diana/_internal/harness_hooks.py) |
-| Submit retained source or adapt benchmark feedback | [Source submission](diana/harnesses/source_submission.py), [ALE-Bench](diana/benchmarks/ale_bench.py), and [EvoX](diana/benchmarks/evox.py) |
-| Serve a checkpoint or capture native tokens | [Diana serving adapters](diana/serving/) |
-| Find the matched ALE-Bench or SkyDiscover workflow | [ALE-Bench example](../../examples/text_opt_methods/harness_optimization/ale/) and [SkyDiscover example](../../examples/text_opt_methods/harness_optimization/skydiscover/). The [matched recipes](../../examples/text_opt_methods/harness_optimization/README.md) describe the Pi and optional Apollo tool profiles. |
-| Capture scored trajectories for model training | [Diana capture](diana/training/capture.py) and [sampling](diana/training/batch_sampling.py). The [verl collector](../backends/verl/diana_collector.py) assembles the resulting training batches. |
-| Generate and apply an optimizer proposal through Pi | [Pi SDK bridge](pi/README.md), [proposer](pi/proposer.py), [session and resume](pi/session.py), and [campaign runtime](improver_pi/local.py). The [versioned API references](api_docs/) are proposal inputs. |
-| Call a different model or diagnosis provider | [OpenAI-compatible transport](openai.py), [Codex proposer](codex.py), [bounded local chat](bounded_chat.py), or [AdaMAST diagnosis](adamast/backend.py) |
-| Bind an artifact to a workflow | [Configuration](configuration_search.py), [source](source_search.py), [classification](classification_search.py), and [Hugging Face checkpoints](huggingface.py) |
+| Evaluator, native capture, checkpoint harness or serving runtime | [Diana directory index](diana/README.md) |
+| Optimizer reflection/proposal transport | [providers/openai.py](providers/openai.py), [Codex](providers/codex.py), [bounded local chat](providers/bounded_chat.py), [structured chat](providers/structured_chat.py) |
+| Artifact materialization and feedback | [bindings/](bindings/): [configuration](bindings/configuration_search.py), [source](bindings/source_search.py), [classification](bindings/classification_search.py), [prompt workflow](bindings/prompt_workflow.py), [checkpoint format](bindings/huggingface.py) |
+| Pinned Pi SDK and target identity | [Pi bridge](pi/README.md), [proposer](pi/proposer.py), [session and resume](pi/session.py), [target identity](pi/target_identity.py) |
+| Multi-turn improvement transport | [improver/pi.py](improver/pi.py) and [local adapter](improver/local.py) |
+| Optional evidence-backed diagnosis provider | [AdaMAST](adamast/backend.py) |
+| Exact versioned proposal API resources | [api_docs/](api_docs/), loaded through [providers/api_references.py](providers/api_references.py) |
+| Private request and process-isolation helpers | [_internal/](_internal/) |
 
-The [ownership map](../../docs/architecture/ownership.md) describes the handoff
-between providers, Hebe workflows, and training backends. Diana owns benchmark
-execution and scoring. Hebe uses the returned evidence to select candidates or
-prepare training input.
+Diana owns benchmark execution and scoring. Hebe uses its returned evidence for
+candidate selection and training input. The [verl collector](../backends/verl/rollouts/diana_collector.py)
+assembles validated token batches; training execution belongs to
+[backends](../backends/README.md). Self-HPO's Diana sampling port is in
+[diana/training/self_hpo.py](diana/training/self_hpo.py).
 
-The baseline CLI lists and selects SkyDiscover tasks through the
-[experiment task catalog](../experiments/skydiscover_tasks.py).
+The [ALE-Bench](../../examples/text_opt_methods/harness_optimization/ale/) and
+[SkyDiscover](../../examples/text_opt_methods/harness_optimization/skydiscover/)
+examples own matched experiment rules and task catalogs. Their
+[recipe index](../../examples/text_opt_methods/harness_optimization/README.md)
+describes the optional Apollo tool profile. The baseline CLI's SkyDiscover catalog
+is [an example-owned adapter](../../examples/text_opt_methods/harness_optimization/skydiscover/tasks.py).
 
-## Source examples
-
-The [improver demo](../../examples/workflows/improver_agent_live.py) keeps its
-Codex loopback, Podman runner, and extension template beside its entry point.
-The [source-service demo](../../examples/integrations/service_source_smoke.py)
-keeps its host-service and Linux namespace helpers beside its entry point.
-Both sets of helpers live with the repository's source examples. See the
-[example catalog](../../examples/README.md) for execution requirements.
+The [improver](../../examples/workflows/improver_agent_live.py) and
+[source-service](../../examples/integrations/service_source_smoke.py)
+demonstrations keep their disposable runtime helpers beside their entry points.
+See [examples](../../examples/README.md) and the
+[ownership map](../../docs/architecture/ownership.md) for their execution scope.

@@ -18,8 +18,8 @@ from alphahebe._internal.json_file import digest
 from alphahebe.evidence import ExecutionEvidence
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.runs import RunRepository
-from alphahebe.workflows.fixed import pi_native_program as module
 from alphahebe.workflows.fixed.runtime import run_pipeline
+from alphahebe.workflows.fixed.tasks import pi_native_program as module
 from tests.integration.pi.test_session import real_pi as real_pi
 from tests.integration.workflows.fixed.test_pi_native_program import (
     PRIVATE_SENTINEL,

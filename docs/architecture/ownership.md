@@ -13,18 +13,20 @@ entry points.
 | `runs/` | Transactional histories, durable job reservations, receipts and read/reconciliation | Existing records remain readable; changed executable identities refuse continuation |
 | `control.improvement` | Plans, observation/capability schemas, admission and accounting | Canonical contract modules; old `improver` paths removed |
 | `search.decision` | Neutral runtime/tool/result protocols | Existing public objects remain identical |
-| `workflows.fixed` | Declarative recipe compilation and fixed execution | Canonical command `python -m alphahebe.workflows.fixed` |
-| `workflows.improvement`, `campaign` | Adaptive decision orchestration and numeric composition | Old `improver.session` removed |
-| `workflows.jobs`, `adaptive` | Real owned numeric job adapter and measured capability projection | No fabricated training continuation or second job database |
+| `workflows.fixed` | Declarative recipe configuration, dispatch and execution | Canonical command `python -m alphahebe.workflows.fixed`; task composers live in `fixed.tasks` |
+| `workflows.improvement`, `optimize_anything` | Generic adaptive decisions and bounded frontend composition | State and trial authorities remain with their existing owners |
+| `workflows.numeric` | Admitted numeric objective, jobs, capability projection and campaign composition | `objective`, `jobs`, `adaptive` and `campaign` share this owner; private worker/publication code stays beneath `_internal` |
 | `text_opt_methods/` | Concrete TextGrad, GEPA/ComBEE, SkillOpt, Meta-Harness and AFlow algorithms | Old `methods` imports removed |
 | `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
-| `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Old framework integration trees and commands removed |
+| `backends.verl` | Native training execution and trainer/data adapters | `runtime`, `on_policy`, `offline`, `rollouts`, `checkpoints` and `engines` group distinct responsibilities |
+| `backends.megatron`, `backends.huggingface` | Independent pretraining/conversion and the admitted Apple Silicon SFT path | Example plugins live under `examples/model_opt_methods/megatron` |
+| `integrations.providers`, `bindings`, `improver` | Model transports, artifact adapters and improvement transports | Provider credentials, artifact mutation and campaign state have separate owners |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
 | `integrations.diana.runtime` | Evaluator envelopes, worker isolation, provenance and replay | Root pin and anchor are the trusted provider resources |
 | `integrations.diana.harnesses` | Source, prompt and Pi artifact execution | Registered agent names and evidence formats retain their contracts |
 | `integrations.diana.optimization` | Existing method composition, feedback and diagnosis | Text optimization algorithms remain under `text_opt_methods/` |
 | `integrations.diana.models` | Checkpoint-bound evaluation and native harness selection | Runtime adapters implement the checkpoint contract |
-| `integrations.diana.training` | Native capture and trainer-owned sampling adapters | Training backends consume validated token batches |
+| `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `model_opt_methods.self_hpo` |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
 | `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
 | [Matched harness optimization examples](../../examples/text_opt_methods/harness_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
@@ -44,9 +46,9 @@ skills, Diana pin and anchor, and licenses.
 Source-only examples, baseline presets and validation scripts are indexed
 separately; moving code does not imply those assets are installed applications.
 
-For the qualified dense Qwen GDN profile, `backends.verl.qwen_gdn` owns the
+For the qualified dense Qwen GDN profile, `backends.verl.engines.qwen_gdn` owns the
 actor's differentiable normalization, effective FP32 dtype checks and engine registration.
-`backends.verl.lora_checkpoint` owns the FP32 FSDP2 adapter-only HF export; it
+`backends.verl.checkpoints.lora_checkpoint` owns the FP32 FSDP2 adapter-only HF export; it
 filters frozen parameters before the collective gather.
 `integrations.diana.serving.gdn_precision` owns the selected vLLM packed-decode worker.
 `integrations.diana.serving.fp32_gdn` and `serving.fp32_lora` own the explicit FP32 serving adapters.
@@ -61,6 +63,9 @@ resource settings shared by the training launcher and owned checkpoint server.
   source, child-process and final installed validation.
 - [Examples](../../examples/README.md) distinguish constructed walkthroughs,
   actual numeric jobs and optional provider/trainer paths.
+- [Workflow composition](../../alphahebe/workflows/README.md),
+  [integration boundaries](../../alphahebe/integrations/README.md) and
+  [training backends](../../alphahebe/backends/README.md) index their internal owners.
 - [Baseline presets](../../configs/baselines) retain their inputs and existing
   `scripts/run_baseline.py` entry; do not rewrite them as new acceptance evidence.
 - [Documentation index](../README.md) separates current guides, migration records

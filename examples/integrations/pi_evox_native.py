@@ -31,7 +31,7 @@ from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
+from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
 from alphahebe.integrations.diana.harnesses.pi_target import (
     PiTargetDianaExecutor,

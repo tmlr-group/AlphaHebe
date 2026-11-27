@@ -22,7 +22,7 @@ from alphahebe.integrations.diana.runtime.artifacts import (
     DianaAgentConfigCodec,
     validate_configuration_candidate,
 )
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.compute import ComputeBudget

@@ -17,12 +17,12 @@ from pathlib import Path
 
 from verify_sampling import create_tiny_checkpoint
 
-from alphahebe.backends.verl.jobs import VerlTrainingBackend
+from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.control.model import ModelOptimizationController
+from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.runs import RunRepository
 from alphahebe.runs.models import export_model, resolve_exported_model

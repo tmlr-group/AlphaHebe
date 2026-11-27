@@ -6,6 +6,10 @@ reading credentials, or running a model. Adapter capability checks happen when
 the task is composed, before the optimizer starts. Validation alone is not an
 execution or an experiment result.
 
+`config.py`, `runtime.py` and `task.py` own recipe parsing, dispatch and shared
+task contracts. Task-specific composition belongs to `tasks/`; the dispatcher
+loads only the selected composer.
+
 The recipe separates seven decisions: run ownership, model roles, task and
 metric, mutable candidate, execution, search, and final acceptance. Public
 fields are strict; adapter options are validated by the selected adapter.
@@ -144,7 +148,7 @@ versions; the new schema does not rewrite old checkpoints or journals.
 ## Explicit bounded chat optimizer
 
 The optional `alphahebe[bounded-chat]` extra provides `ChatOptimizerConfig` and
-`ChatOptimizerSession` in `alphahebe.integrations.bounded_chat`. The optimizer
+`ChatOptimizerSession` in `alphahebe.integrations.providers.bounded_chat`. The optimizer
 block can select it explicitly:
 
 ```yaml

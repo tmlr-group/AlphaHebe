@@ -485,7 +485,7 @@ def _capabilities(
         "sft": "alphahebe.model_opt_methods.sft",
         "grpo": "alphahebe.model_opt_methods.grpo",
         "codapo": "alphahebe.model_opt_methods.codapo",
-        "dpo": "alphahebe.backends.verl.off_policy",
+        "dpo": "alphahebe.backends.verl.offline.off_policy",
         "gepa": "alphahebe.text_opt_methods.gepa",
         "meta_harness": "alphahebe.text_opt_methods.meta_harness",
         "textgrad": "alphahebe.text_opt_methods.textgrad",
@@ -1019,9 +1019,9 @@ def option_ledger() -> list[dict[str, Any]]:
 
     from alphahebe.experiments.config import BenchmarkSpec, ModelSpec, TrainingSpec
     from alphahebe.experiments.offline import DPO_CONTROL_BINDINGS
-    from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
-    from alphahebe.integrations.openai import OpenAIMessageLLM
     from alphahebe.integrations.pi import PiOptimizerConfig
+    from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
+    from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
     rows.extend(
         (

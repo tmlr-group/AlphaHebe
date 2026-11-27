@@ -9,13 +9,13 @@ import pytest
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.source import (
+from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
     SourceTree,
     SourceWorkspaceMaterializer,
 )
-from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal

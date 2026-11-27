@@ -342,7 +342,7 @@ def run_fixed(repository, adapter, parent, jobs, store, optimizer, output, repor
         ImprovementPlan,
         ValidationPlan,
     )
-    from alphahebe.workflows.numeric import fixed_recipe
+    from alphahebe.workflows.numeric.objective import fixed_recipe
 
     run_id = "fixed"
     plan = ImprovementPlan(
@@ -423,10 +423,10 @@ def run_fixed(repository, adapter, parent, jobs, store, optimizer, output, repor
 def run_adaptive(repository, adapter, parent, optimizer, decision, output, report):
     from alphahebe.control.improvement.contracts import ImprovementBudget
     from alphahebe.control.improvement.tools import campaign_journal_path, parse_journal
-    from alphahebe.workflows.adaptive import NumericImprovementJobs
-    from alphahebe.workflows.campaign import read_numeric_campaign, run_numeric_campaign
-    from alphahebe.workflows.jobs import NumericJobs
-    from alphahebe.workflows.numeric import fixed_recipe
+    from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
+    from alphahebe.workflows.numeric.campaign import read_numeric_campaign, run_numeric_campaign
+    from alphahebe.workflows.numeric.jobs import NumericJobs
+    from alphahebe.workflows.numeric.objective import fixed_recipe
 
     run_id = "adaptive"
     campaign_output = output / "campaign"
@@ -871,9 +871,9 @@ def main():
             raise ValueError("Admitted model alias is absent from the live endpoint")
         from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
         from alphahebe.runs import RunRepository
-        from alphahebe.workflows.adaptive import NumericImprovementJobs
-        from alphahebe.workflows.jobs import NumericJobs
-        from alphahebe.workflows.numeric import configuration_adapter
+        from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
+        from alphahebe.workflows.numeric.jobs import NumericJobs
+        from alphahebe.workflows.numeric.objective import configuration_adapter
 
         urls = {}
         for role in ("optimizer", "decision") if args.profile == "adaptive" else ("optimizer",):
@@ -896,7 +896,7 @@ def main():
             thread.start()
             urls[role] = f"http://127.0.0.1:{server.server_port}/v1"
         if args.transport == "bounded-chat":
-            from alphahebe.integrations.bounded_chat import (
+            from alphahebe.integrations.providers.bounded_chat import (
                 ChatOptimizerConfig,
                 ChatOptimizerSession,
             )

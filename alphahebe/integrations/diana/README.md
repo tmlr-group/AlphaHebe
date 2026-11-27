@@ -34,10 +34,10 @@ implementations are grouped by their responsibility.
 
 The [ALE and SkyDiscover examples](../../../examples/text_opt_methods/harness_optimization/)
 own their task lists, experiment budgets, recipes and campaign recovery.
-The baseline CLI uses the [experiment task catalog](../../experiments/skydiscover_tasks.py).
+The baseline CLI uses the [experiment task catalog](../../../examples/text_opt_methods/harness_optimization/skydiscover/tasks.py).
 Diana owns benchmark definitions and scoring. Hebe consumes the resulting
 evidence to select candidates and prepare training input. The
-[verl collector](../../backends/verl/diana_collector.py) assembles training batches.
+[verl collector](../../backends/verl/rollouts/diana_collector.py) assembles training batches.
 
 Private preparation and capture helpers live in [_internal/](_internal/).
 In particular, [harness_preflight.py](_internal/harness_preflight.py) checks

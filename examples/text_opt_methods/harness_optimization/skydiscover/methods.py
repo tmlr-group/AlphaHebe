@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.source_search import validate_prompt_text
+from alphahebe.integrations.bindings.source_search import validate_prompt_text
 from alphahebe.search.errors import OutputRetryExhausted
 
 from .matched import (

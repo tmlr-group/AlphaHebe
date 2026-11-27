@@ -217,7 +217,7 @@ def test_ordered_configuration_audit_matches_normalized_artifact(method, change)
 
     from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
     from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-    from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
+    from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
     from alphahebe.optimizer.gepa import GEPASearchConfig, GEPAToolState
 
     if method == "gepa":

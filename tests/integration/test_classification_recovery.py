@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 import pytest
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.integrations.classification_search import (
+from alphahebe.integrations.bindings.classification_search import (
     LabeledExample,
     RepeatedClassificationTrials,
 )

@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from alphacore.storage import FileLease, LeaseBusyError
 
-from alphahebe.integrations import local_improver as local
-from alphahebe.integrations.improver_pi import PiSdkRuntime
+from alphahebe.integrations.improver import local as local
+from alphahebe.integrations.improver.pi import PiSdkRuntime
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 
@@ -341,9 +341,9 @@ class Block(importlib.abc.MetaPathFinder):
         forbidden = {'alphadiana', 'alphaapollo', 'torch', 'transformers', 'examples'}
         assert name.split('.')[0] not in forbidden, name
 sys.meta_path.insert(0,Block())
-from alphahebe.integrations.improver_pi import PiSdkRuntime
+from alphahebe.integrations.improver.pi import PiSdkRuntime
 assert callable(PiSdkRuntime)
-assert 'alphahebe.integrations.improver_pi.runner' not in sys.modules
+assert 'alphahebe.integrations.improver.runner' not in sys.modules
 """
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, timeout=10

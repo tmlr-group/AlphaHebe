@@ -5,7 +5,7 @@ from dataclasses import asdict
 import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.backends.verl.grpo import run_request
+from alphahebe.backends.verl.on_policy.grpo import run_request
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -74,7 +74,7 @@ def test_native_composition_aligns_multiturn_precision_before_launch(tmp_path, m
     torch = pytest.importorskip("torch")
     from omegaconf import OmegaConf
 
-    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
     checkpoint = capture_checkpoint(model)
     value = request()
@@ -129,7 +129,7 @@ def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, 
     torch = pytest.importorskip("torch")
     from omegaconf import OmegaConf
 
-    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
     checkpoint = capture_checkpoint(model)
     value = request()
@@ -215,7 +215,7 @@ def test_native_two_gpu_composition_before_launch(tmp_path, monkeypatch, dtype, 
 def test_live_collector_keeps_declared_harness_imports(tmp_path):
     pytest.importorskip("ray")
     pytest.importorskip("verl")
-    from alphahebe.backends.verl.diana_collector import DianaCollector
+    from alphahebe.backends.verl.rollouts.diana_collector import DianaCollector
     from alphahebe.integrations.diana.models.config import ModelHarnessConfig
     from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
@@ -244,7 +244,7 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
     transformers = pytest.importorskip("transformers")
     from omegaconf import OmegaConf
 
-    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
     model = tmp_path / "model"
     config = transformers.Qwen3_5Config(
@@ -323,7 +323,7 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
         expected = "hebe_qwen_fp32" if dtype == "float32" else "hebe_qwen_gdn"
         assert kwargs["runtime_env"]["env_vars"]["VERL_ENGINE_VENDOR"] == expected
         assert kwargs["runtime_env"]["worker_process_setup_hook"] == (
-            "alphahebe.backends.verl.grpo.prepare_qwen_worker"
+            "alphahebe.backends.verl.on_policy.grpo.prepare_qwen_worker"
         )
         raise BeforeLaunch
 
@@ -331,7 +331,9 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
     with pytest.raises(BeforeLaunch):
         run_request(value)
     resolved = OmegaConf.load(tmp_path / "native/resolved-config.yaml")
-    assert resolved.actor_rollout_ref.model.external_lib == "alphahebe.backends.verl.qwen_gdn"
+    assert (
+        resolved.actor_rollout_ref.model.external_lib == "alphahebe.backends.verl.engines.qwen_gdn"
+    )
     worker = resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls
     if dtype == "float32":
         assert worker == "alphahebe.integrations.diana.serving.fp32_gdn.FP32GDNWorker"
@@ -354,7 +356,7 @@ def test_lora_step_reuses_its_publication_without_a_second_weight_scan(tmp_path,
     from omegaconf import OmegaConf
 
     from alphahebe.artifacts.model import ModelCheckpoint
-    from alphahebe.backends.verl import grpo_runner
+    from alphahebe.backends.verl.on_policy import grpo_runner
 
     baseline = tmp_path / "baseline"
     baseline.mkdir()
@@ -392,7 +394,7 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from alphahebe.backends.verl import diana_collector as module
+    from alphahebe.backends.verl.rollouts import diana_collector as module
     from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
     from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 

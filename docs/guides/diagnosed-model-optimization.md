@@ -61,7 +61,7 @@ backend contracts; do not declare incompatible recipes as if they shared one.
 
 ```python
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.backends.verl.jobs import VerlTrainingBackend
+from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.models.evaluation import (
     DianaModelEvaluator, DianaModelSearchEvaluator,
 )

@@ -25,6 +25,7 @@ from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest
+from alphahebe.integrations.bindings.source import SourceWorkspaceMaterializer
 from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
 from alphahebe.integrations.diana.harnesses.pi_target import (
     _config_record,
@@ -35,7 +36,6 @@ from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetRunner
-from alphahebe.integrations.source import SourceWorkspaceMaterializer
 
 _AGENT_NAME = "hebe_pi_source_target"
 _TRACE_SCHEMA = "alphahebe.pi-source-execution-trace.v1"

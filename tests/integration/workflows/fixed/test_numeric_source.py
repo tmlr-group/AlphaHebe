@@ -167,7 +167,7 @@ def test_yaml_numeric_source_packing_has_no_classification_requirement(tmp_path)
             "kind": "source",
             "options": {
                 "setup": {
-                    "factory": "alphahebe.workflows.fixed.diana:source_candidate",
+                    "factory": "alphahebe.workflows.fixed.tasks.diana:source_candidate",
                     "kwargs": {
                         "workspace": str(active),
                         "revision": git("rev-parse", "HEAD"),

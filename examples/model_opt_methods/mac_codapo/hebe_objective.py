@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from verl import DataProto
 
-from alphahebe.backends.verl.codapo import CoDaPOLearning
+from alphahebe.backends.verl.on_policy.codapo import CoDaPOLearning
 from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 
 

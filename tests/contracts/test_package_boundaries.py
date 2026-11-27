@@ -32,11 +32,11 @@ for group in (
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
-from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
+from alphahebe.integrations.bindings.prompt_workflow import PromptWorkflowAdapter
 from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.backends.verl.jobs import VerlTrainingBackend
-from alphahebe.backends.verl.hf_training import run_hf_training
+from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
+from alphahebe.backends.verl.on_policy.hf_training import run_hf_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
 

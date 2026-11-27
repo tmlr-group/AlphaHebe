@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.backends.verl import jobs
+from alphahebe.backends.verl.runtime import jobs
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.model_opt_methods.codapo import CoDaPOConfig
@@ -294,7 +294,7 @@ def test_sft_missing_harness_fails_without_creating_job(tmp_path):
 
 
 def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monkeypatch):
-    from alphahebe.backends.verl import job_worker
+    from alphahebe.backends.verl.runtime import job_worker
 
     request, backend = request_and_backend(tmp_path)
     request = replace(request, data_selection=SFTSelection("score_threshold", score_threshold=2))
@@ -345,7 +345,7 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
 def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorithm, legacy_receipt):
     """Constructed trainers exercise worker → receipt → backend, not GPU numerics."""
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
-    from alphahebe.backends.verl import job_worker
+    from alphahebe.backends.verl.runtime import job_worker
 
     request, backend = request_and_backend(tmp_path)
     request = replace(
@@ -432,7 +432,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     # Patch the supported historical export's actual function. The old and
     # canonical modules share this object; replacing only a sys.modules key
     # would not substitute the backend's explicitly owned import.
-    from alphahebe.backends.verl import grpo
+    from alphahebe.backends.verl.on_policy import grpo
 
     def run_on_policy(body):
         if algorithm == "codapo":
@@ -480,7 +480,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
 
 
 def test_dependency_preflight_failure_does_not_start_sampling(tmp_path, monkeypatch):
-    from alphahebe.backends.verl import job_worker, provenance
+    from alphahebe.backends.verl.runtime import job_worker, provenance
 
     request, backend = request_and_backend(tmp_path)
     output = tmp_path / "preflight-job"

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.bounded_chat import (
+from alphahebe.integrations.providers.bounded_chat import (
     ChatOptimizerConfig,
     ChatOptimizerSession,
     ChatSessionError,
@@ -419,7 +419,7 @@ def test_config_rejects_invalid_or_credential_bearing_inputs(tmp_path, change):
 
 def test_fixed_recipe_round_trips_explicit_chat_config_without_loading_engines(tmp_path):
     from alphahebe.workflows.fixed.config import parse_pipeline_config
-    from alphahebe.workflows.numeric import fixed_recipe
+    from alphahebe.workflows.numeric.objective import fixed_recipe
 
     config = ChatOptimizerConfig(
         model="fixture",

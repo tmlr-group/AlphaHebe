@@ -9,7 +9,6 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
-from alphahebe.integrations.api_references import api_reference_gate, optional_api_reference
 from alphahebe.integrations.pi.checkpoint import checkpoint_usage
 from alphahebe.integrations.pi.session import (
     PiModelOutputRejected,
@@ -18,7 +17,11 @@ from alphahebe.integrations.pi.session import (
     PiSessionError,
     PiSessionInterrupted,
 )
-from alphahebe.integrations.structured_chat import check_proposal_source, parse_proposal
+from alphahebe.integrations.providers.api_references import (
+    api_reference_gate,
+    optional_api_reference,
+)
+from alphahebe.integrations.providers.structured_chat import check_proposal_source, parse_proposal
 from alphahebe.optimizer.contracts import OptimizerTool
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRejected
 

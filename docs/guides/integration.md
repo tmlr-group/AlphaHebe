@@ -12,7 +12,7 @@ Hebe's `artifacts`, `search`, `text_opt_methods`, `model_opt_methods`, `control`
 `evidence` and `runs` are provider-neutral. Diana-specific imports live at integration boundaries
 (`integrations/diana`, and `integrations/improver_pi` for the improver's Pi
 runtime, which uses Diana's versioned public native port). Optimizer-model
-reflection/proposal traffic can use `integrations/openai.py`; that transport does
+reflection/proposal traffic can use `integrations/providers/openai.py`; that transport does
 not run target agents or replace Diana's evaluator.
 
 ## Configuration-based targets
@@ -44,7 +44,7 @@ search and promotion collectors. AFlow never receives evaluator configuration.
 Install `.[aflow]` and provide an unmodified official checkout at
 `3f457218fc716093fe53f6df8a5d5e6379d66346` via `aflow_root`. To reproduce the offline
 upstream smoke, set `ALPHAHEBE_AFLOW_ROOT` to that checkout and run
-`python -m pytest tests/integration/diana/test_aflow.py -q`.
+`python -m pytest tests/integration/diana/optimization/test_aflow.py -q`.
 
 Credentials are referenced by environment-variable **names** in an evaluator-owned
 `EvaluationEnvelope.credential_env`, for example `api_key: OPENAI_API_KEY`. A scorer

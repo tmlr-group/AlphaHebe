@@ -127,7 +127,7 @@ def test_capped_training_cannot_accept_uncapped_alternate_step_key(tmp_path):
 
 
 def test_campaign_parser_reuses_model_options_and_keeps_budgets_separate(tmp_path):
-    from alphahebe.workflows.campaign import parse_campaign_config
+    from alphahebe.workflows.numeric.campaign import parse_campaign_config
 
     model = {
         "provider": "local",

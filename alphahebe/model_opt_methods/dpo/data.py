@@ -28,7 +28,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from alphahebe.integrations.huggingface import capture_checkpoint
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
 REF_CHOSEN_COLUMN = "ref_logprob_chosen"
 REF_REJECTED_COLUMN = "ref_logprob_rejected"

@@ -7,7 +7,7 @@ import runpy
 import threading
 from pathlib import Path
 
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
 ROOT = Path(__file__).resolve().parents[1]
 

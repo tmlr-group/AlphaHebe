@@ -526,7 +526,7 @@ def test_run_budget_is_independent_and_freezes_provider_retry_capacity():
 
 
 def test_numeric_campaign_reuses_actual_parser_and_dispatch_owner(tmp_path, monkeypatch):
-    import alphahebe.workflows.campaign as owner
+    import alphahebe.workflows.numeric.campaign as owner
 
     model = {
         "provider": "local",
@@ -579,7 +579,7 @@ def test_option_ledger_covers_canonical_training_and_transport_fields():
 
     from alphahebe.experiments.config import TrainingSpec
     from alphahebe.experiments.unified import option_ledger
-    from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
     keys = {row["key"] for row in option_ledger()}
     assert {"training." + item.name for item in fields(TrainingSpec)} <= keys

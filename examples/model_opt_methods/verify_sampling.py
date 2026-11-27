@@ -17,10 +17,10 @@ from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
-from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 
