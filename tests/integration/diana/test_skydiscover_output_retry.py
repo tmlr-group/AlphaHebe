@@ -1,14 +1,31 @@
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.benchmarks import skydiscover_matched as matched
-from alphahebe.integrations.diana.benchmarks import skydiscover_methods as methods
-from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _rounds
 from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRejected
+from examples.text_opt_methods.harness_optimization.skydiscover import matched, methods
+from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _rounds
+
+
+@pytest.mark.parametrize("script", ["sky_discover_fixed_pi.py", "sky_discover_matched.py"])
+def test_sky_example_runs_directly_from_an_independent_directory(script, tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    launcher = root / "examples/text_opt_methods/harness_optimization" / script
+    result = subprocess.run(
+        [sys.executable, "-I", str(launcher), "--help"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--skydiscover" in result.stdout
 
 
 class Measurement:
@@ -54,6 +71,57 @@ class Reflection:
     def propose_observed_with_timeout(self, messages, *, timeout_s):
         self.messages.append(messages)
         return MessageLLMResult(next(self.outputs), "", {"physical_attempts": 1})
+
+
+def test_measurement_resumes_reserved_slot_at_budget_limit(monkeypatch, tmp_path):
+    monkeypatch.setattr(matched, "OUTER_STEPS", 1)
+    identity = {"fixture": "interrupted-comparison"}
+    checkpoint = tmp_path / "measurements.json"
+    evaluations = []
+
+    class InterruptingMeasurement(Measurement):
+        def measure(self, root, *, slots, prompt):
+            entries = matched.read_json(checkpoint)["entries"]
+            assert root.name == f"measurement-{entries.index(digest(prompt)):02d}"
+            request = (prompt, root.name)
+            evaluations.append(request)
+            if prompt == "candidate" and evaluations.count(request) == 1:
+                raise ConnectionError("evaluator interrupted")
+            return super().measure(root, slots=slots, prompt=prompt)
+
+    measurements = matched.Measurements(
+        tmp_path, InterruptingMeasurement(retry_solver_output=True), "gepa", identity
+    )
+    baseline = measurements.read("seed")
+    with pytest.raises(ConnectionError, match="evaluator interrupted"):
+        measurements.read("candidate")
+    assert matched.read_json(checkpoint) == {
+        "identity": identity,
+        "entries": [digest("seed"), digest("candidate")],
+    }
+    assert not (tmp_path / "measurement-01" / "public.json").exists()
+
+    resumed = matched.Measurements(
+        tmp_path, InterruptingMeasurement(retry_solver_output=True), "gepa", identity
+    )
+    assert not resumed.seen("candidate")
+    with pytest.raises(RuntimeError, match="measurement budget"):
+        resumed.read("fresh candidate")
+    candidate = resumed.read("candidate")
+    assert resumed.seen("candidate")
+    assert resumed.read("candidate") == candidate
+    assert resumed.read("seed") == baseline
+    assert resumed.finished() == [baseline, candidate]
+    assert [
+        matched.read_json(tmp_path / f"measurement-{index:02d}" / "public.json")
+        for index in range(2)
+    ] == [baseline, candidate]
+    assert evaluations == [
+        ("seed", "measurement-00"),
+        ("candidate", "measurement-01"),
+        ("candidate", "measurement-01"),
+        ("seed", "measurement-00"),
+    ]
 
 
 @pytest.mark.parametrize("retry_limit", [None, 2, 1])

@@ -1,5 +1,11 @@
 # Pi harness optimization
 
+The matched [ALE-Bench](ale/) and [SkyDiscover](skydiscover/) directories
+contain each experiment's runtime, task rules, presets and protocol manifests.
+Run these examples from a source checkout or the source distribution with
+Hebe and the required providers installed. Keep existing output directories
+with their recorded implementation when resuming.
+
 ## SkyDiscover three-task matrix
 
 Use `sky_discover_matrix.py` to run any combination of
@@ -130,7 +136,7 @@ configuration files and output directories for each seed and solver setting.
 
 ## Matched ALE-Bench Lite comparison (#142)
 
-Use [`ale_matched.json`](ale_matched.json) for the matched GEPA and Meta-Harness
+Use [`ale_matched.json`](ale/ale_matched.json) for the matched GEPA and Meta-Harness
 comparison in [#142](https://example.invalid/private-reference).
 The historical SkyDiscover recipes below use a different protocol and are not
 interchangeable with this one.
@@ -181,13 +187,13 @@ mock-check every proposed extension for a request-level effect; complete that
 acceptance work before citing an official #142 comparison.
 
 ```bash
-recipe=examples/text_opt_methods/harness_optimization/ale_matched.json
-python -m alphahebe.integrations.diana.benchmarks.ale_matched "$recipe" \
+recipe=examples/text_opt_methods/harness_optimization/ale/ale_matched.json
+python -m examples.text_opt_methods.harness_optimization.ale.matched "$recipe" \
   --task ahc008 --method gepa --output "$RESULTS/ahc008-gepa" \
   --solver-image "$PI_HARNESS_IMAGE" --solver-api-base "$PI_SOLVER_URL" \
   --reflection-base-url "$QWEN_GATEWAY_URL"
 
-python -m alphahebe.integrations.diana.benchmarks.ale_matched "$recipe" \
+python -m examples.text_opt_methods.harness_optimization.ale.matched "$recipe" \
   --task ahc008 --method meta_harness --output "$RESULTS/ahc008-meta-harness" \
   --solver-image "$PI_HARNESS_IMAGE" --solver-api-base "$PI_SOLVER_URL" \
   --proposer-base-url "$QWEN_GATEWAY_URL" --sdk-path "$PI_SDK_PATH" \
@@ -251,12 +257,13 @@ Do not point the new output at either archive.
 
 This example contains Pi optimization configurations for SkyDiscover ALE-Bench and selected SkyDiscover scientific problems:
 
-- `pi_ale_gepa.yaml`: GEPA changes the Pi `system_prompt` slot.
-- `pi_ale_meta_harness.yaml`: Meta-Harness changes the allowlisted Pi extension source at `pi_extension_baseline/candidate.ts`.
-- `pi_gepa_ale/<problem_id>.yaml`: one GEPA configuration per ALE-Bench problem.
-- `pi_meta_ale/<problem_id>.yaml`: one Meta-Harness configuration per ALE-Bench problem.
-- `pi_gepa_sky_discover/<problem_id>.yaml`: one GEPA configuration per selected SkyDiscover problem.
-- `pi_meta_sky_discover/<problem_id>.yaml`: one Meta-Harness configuration per selected SkyDiscover problem.
+- `ale/pi_ale_gepa.yaml`: GEPA changes the Pi `system_prompt` slot.
+- `ale/pi_ale_meta_harness.yaml`: Meta-Harness changes the allowlisted Pi extension source at `pi_extension_baseline/candidate.ts`.
+- `ale/pi_gepa_ale/<problem_id>.yaml`: one GEPA configuration per ALE-Bench problem.
+- `ale/pi_meta_ale/<problem_id>.yaml`: one Meta-Harness configuration per ALE-Bench problem.
+- [`ale/pi_ale_revisions.yaml`](ale/pi_ale_revisions.yaml): the full-split #142 revision route through the baseline CLI.
+- `skydiscover/pi_gepa_sky_discover/<problem_id>.yaml`: one GEPA configuration per selected SkyDiscover problem.
+- `skydiscover/pi_meta_sky_discover/<problem_id>.yaml`: one Meta-Harness configuration per selected SkyDiscover problem.
 
 The ALE files copy each problem's official SkyDiscover `prompt.system_message` verbatim. The current SkyDiscover set is `ahc008`, `ahc011`, `ahc015`, `ahc016`, `ahc024`, `ahc025`, `ahc026`, `ahc027`, `ahc039`, and `ahc046`. The current scientific set contains `circle_packing` and `third_autocorr_ineq`; promotion must be reported as cross-task transfer because the validated evaluators do not provide an independent train/test split.
 
@@ -331,7 +338,7 @@ python ../../../scripts/run_baseline.py \
   --model Qwen/Qwen3.8-27B \
   --algorithm gepa \
   --benchmark ale_bench \
-  --config pi_ale_gepa.yaml \
+  --config ale/pi_ale_gepa.yaml \
   --output runs/qwen3-8-27b_pi_ale_gepa
 ```
 
@@ -345,7 +352,7 @@ python ../../../scripts/run_baseline.py \
   --model Qwen/Qwen3.8-27B \
   --algorithm meta_harness \
   --benchmark ale_bench \
-  --config pi_ale_meta_harness.yaml \
+  --config ale/pi_ale_meta_harness.yaml \
   --output runs/qwen3-8-27b_pi_ale_meta_harness
 ```
 
@@ -359,8 +366,8 @@ The manifests are documentation-only protocol records. `run_baseline.py` does no
 
 The experiment-level protocol is separate from the per-problem execution YAMLs:
 
-- `manifests/ale_protocol.yaml`: all ten ALE problems, three public search seeds (`1, 2, 3`) per problem, three search repeats, and independent private promotion repeats.
-- `manifests/sky_discover_protocol.yaml`: disjoint `circle_packing` search and `third_autocorr_ineq` promotion, three repeats per side, and an explicit note that the official evaluators do not expose a valid seed `1/2/3` interface. The promotion claim is cross-task transfer, not same-distribution held-out generalization.
+- [`ale_protocol.yaml`](ale/manifests/ale_protocol.yaml) records all ten ALE problems, three public search seeds (`1, 2, 3`) per problem, three search repeats, and independent private promotion repeats.
+- [`sky_discover_protocol.yaml`](skydiscover/manifests/sky_discover_protocol.yaml) records disjoint `circle_packing` search and `third_autocorr_ineq` promotion and three repeats per side. The official evaluators expose no valid seed `1/2/3` interface. The manifest identifies the promotion claim as cross-task transfer.
 
 
 ## Per-problem commands
@@ -372,18 +379,18 @@ From this directory, replace `<problem>` with one of `ahc008`, `ahc011`, `ahc015
 python ../../../scripts/run_baseline.py \
   --harness pi --model Qwen/Qwen3.8-27B \
   --algorithm gepa --benchmark ale_bench \
-  --config "pi_gepa_ale/<problem>.yaml" \
+  --config "ale/pi_gepa_ale/<problem>.yaml" \
   --output "runs/qwen3-8-27b_pi_gepa_ale_<problem>"
 
 # Meta-Harness
 python ../../../scripts/run_baseline.py \
   --harness pi --model Qwen/Qwen3.8-27B \
   --algorithm meta_harness --benchmark ale_bench \
-  --config "pi_meta_ale/<problem>.yaml" \
+  --config "ale/pi_meta_ale/<problem>.yaml" \
   --output "runs/qwen3-8-27b_pi_meta_ale_<problem>"
 ```
 
-The SkyDiscover configurations use the same command shape with `--benchmark evox_problems` and the files under `pi_gepa_sky_discover/` or `pi_meta_sky_discover/`.
+The SkyDiscover configurations use the same command shape with `--benchmark evox_problems` and the files under `skydiscover/pi_gepa_sky_discover/` or `skydiscover/pi_meta_sky_discover/`.
 
 
 ## SkyDiscover checkout
@@ -397,8 +404,8 @@ repository_path: /absolute/path/to/skydiscover
 Before running, replace it with the actual local checkout path and pin the required revision:
 
 ```bash
-git clone https://github.com/skydiscover-ai/skydiscover.git /path/to/release-input
-git -C /path/to/release-input checkout 700711ec4c37d0be677456f66d38461310c0bcf8
+git clone https://github.com/skydiscover-ai/skydiscover.git "$SKYDISCOVER"
+git -C "$SKYDISCOVER" checkout 700711ec4c37d0be677456f66d38461310c0bcf8
 ```
 
 ## Parallel execution note

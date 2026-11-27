@@ -80,6 +80,19 @@ def _solver_identity(solver):
     return {key: value for key, value in solver.items() if key not in {"api_base", "image"}}
 
 
+def _validate_experiment_source(previous, current):
+    # Historical matched archives predate the example source digest. They
+    # still need the same explicit receipt and all original identity checks.
+    if "experiment_source_sha256" in previous:
+        source = previous["experiment_source_sha256"]
+        if (
+            not isinstance(source, str)
+            or re.fullmatch(r"[0-9a-f]{64}", source) is None
+            or source != current.get("experiment_source_sha256")
+        ):
+            raise ValueError("Matched ALE recovery changed the experiment source")
+
+
 def load_baseline_recovery(previous_output, *, identity, method, task, receipt_sha256):
     """Bind archived official receipts to the same recipe, task and public solver prefix."""
     previous = Path(previous_output).absolute()
@@ -88,6 +101,7 @@ def load_baseline_recovery(previous_output, *, identity, method, task, receipt_s
     if [path.name for path in previous.glob("measurement-*")] != ["measurement-00"]:
         raise ValueError("Only recovery before the first outer proposal is supported")
     old = json.loads(_owned_file(previous, Path("manifest.json")).read_text())
+    _validate_experiment_source(old, identity)
     for field in ("task", "recipe_sha256", "benchmark", "scorer", "ale_feedback"):
         if old.get(field) != identity[field]:
             raise ValueError(f"Matched ALE recovery changed {field}")

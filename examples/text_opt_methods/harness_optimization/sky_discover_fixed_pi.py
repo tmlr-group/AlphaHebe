@@ -3,9 +3,17 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
-from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import METRICS, run_fixed_pi
+if not __package__:
+    # Preserve direct script invocation without shadowing an installed Hebe.
+    sys.path.append(str(Path(__file__).resolve().parents[3]))
+
+from examples.text_opt_methods.harness_optimization.skydiscover.rounds import (  # noqa: E402
+    METRICS,
+    run_fixed_pi,
+)
 
 
 def main():

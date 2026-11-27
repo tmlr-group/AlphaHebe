@@ -13,9 +13,20 @@ from itertools import product
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.integrations.diana.benchmarks.skydiscover_matched import METHODS, run_cell
-from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import METRICS, run_owner
 from alphahebe.search.errors import OutputRetryExhausted
+
+if not __package__:
+    # Preserve direct script invocation without shadowing an installed Hebe.
+    sys.path.append(str(Path(__file__).resolve().parents[3]))
+
+from examples.text_opt_methods.harness_optimization.skydiscover.matched import (  # noqa: E402
+    METHODS,
+    run_cell,
+)
+from examples.text_opt_methods.harness_optimization.skydiscover.rounds import (  # noqa: E402
+    METRICS,
+    run_owner,
+)
 
 CHECK_SECONDS = 30 * 60
 RETRY_SECONDS = (60, 180, 480)

@@ -27,10 +27,6 @@ from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter, canonical_bytes
-from alphahebe.integrations.diana.benchmarks.source_submission import (
-    EvoXTrainingFeedback,
-    SourceSubmissionDianaExecutor,
-)
 from alphahebe.integrations.diana.container_program import (
     ContainerProgramConfig,
     DockerPythonRunner,
@@ -38,6 +34,10 @@ from alphahebe.integrations.diana.container_program import (
 )
 from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
 from alphahebe.integrations.diana.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.source_submission import (
+    EvoXTrainingFeedback,
+    SourceSubmissionDianaExecutor,
+)
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.source import (
     SourceMutationPolicy,

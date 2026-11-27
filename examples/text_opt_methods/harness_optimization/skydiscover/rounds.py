@@ -17,6 +17,7 @@ from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.native import native_harness
 from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
 from alphahebe.search.errors import OutputRetryExhausted
+from examples.text_opt_methods.harness_optimization._identity import experiment_source_digest
 
 DEFAULT_MAX_OUTPUT_RETRIES = 10
 REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
@@ -296,7 +297,7 @@ class SkyDiscoverMeasurement:
         self.solver = dict(solver)
         self.apollo_tools = None
         if apollo_pi is not None:
-            from alphahebe.integrations.diana.benchmarks.skydiscover_apollo_pi import ApolloPiTools
+            from .apollo_pi import ApolloPiTools
 
             self.apollo_tools = ApolloPiTools(apollo_pi)
         self.retry_solver_output = retry_solver_output
@@ -323,7 +324,8 @@ class SkyDiscoverMeasurement:
             "task": asdict(self.task),
             "solver": self.solver,
             "diana": provider,
-            "implementation": implementation_identity(),
+            "implementation": implementation_identity()
+            | {"experiment_code_digest": experiment_source_digest(Path(__file__).parent)},
         }
         if self.apollo_tools is not None:
             self.binding["apollo_pi"] = self.apollo_tools.identity

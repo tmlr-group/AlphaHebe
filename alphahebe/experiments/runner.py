@@ -29,7 +29,7 @@ from alphahebe.experiments.config import (
     task_ids,
 )
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.benchmarks.ale_submission import bind_pi_ale_workspace
+from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
 from alphahebe.integrations.diana.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
