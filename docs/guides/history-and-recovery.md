@@ -33,7 +33,8 @@ Only routes that support continuation accept `--resume`. Reuse the original run
 directory, configuration, implementation/provider bindings, private token,
 journals and required workspaces. Use the same generic runner with `--resume`
 after reconciling pending work. TextGrad/SkillOpt's current native bridge rejects
-resume. Evaluation and training reruns are explicit linked operations, not a
+resume. Fixed-harness `run_naive.sh` requires a fresh output and rejects resume.
+Evaluation and training reruns are explicit linked operations, not a
 universal `--resume` feature.
 
 Do not edit pending entries into completed entries, copy diagnostic output over
