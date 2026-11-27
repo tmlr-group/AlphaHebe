@@ -28,12 +28,11 @@ alpha_packages=alphacore,alphacore-cli,alphahebe
 alpha_requirements=('alphahebe[cli]')
 ```
 
-Open `docs/getting-started.md` in the reviewed AlphaCore checkout. Set the
-inputs under **Install an approved wheel profile**, keep the package
-selection above, and run **Install the selected profile** in the same
-Bash shell from this checkout.
-
-Check the Core receipt for the selected wheels and a validated status.
+Use the [AlphaCore installation guide](https://example.invalid/private-reference)
+to set the reviewed Core checkout, matching wheelhouse and manifest. With
+the package selection above, [install the selected profile](https://example.invalid/private-reference)
+in the same Bash shell. Check the Core receipt for the selected wheels and
+a validated status.
 
 Verify the wheel installation before using the matching recipes and examples.
 Run the following commands in the same environment.
@@ -46,9 +45,12 @@ python -I -c 'from alphacore.identity import measure_package; import alphahebe; 
 
 Expect `No broken requirements found.` and a path inside the new environment.
 The standalone library path can use `alpha_packages=alphacore,alphahebe`
-and `alpha_requirements=(alphahebe)`. Continue to the
-[Quickstart](docs/guides/quickstart.md) for commands and result checks.
-Use the separate [development workflow](DEVELOPMENT.md) for editable source tests.
+and `alpha_requirements=(alphahebe)`. For the
+[Quickstart](docs/guides/quickstart.md), take the Hebe source commit from
+`packages.alphahebe.source.revision` in the selected manifest. Run the examples
+from that checkout or its matching source distribution with the wheel
+environment active. Use the [development workflow](DEVELOPMENT.md) for
+editable source tests.
 
 ## Select a trusted Diana or training provider
 
