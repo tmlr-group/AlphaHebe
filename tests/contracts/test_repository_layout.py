@@ -14,13 +14,19 @@ def test_relocation_map_resolves_every_source_and_removes_abandoned_paths():
     assert manifest["schema"] == "alphahebe.repository-layout-migration.v1"
     destinations = list(manifest["moves"].values())
     assert len(destinations) == len(set(destinations))
+    retired_files = set(manifest["retired_destination_files"])
+    assert retired_files <= set(destinations)
+    for path in retired_files:
+        assert not (ROOT / path).exists(), path
     retired_trees = tuple(map(Path, manifest["retired_destination_trees"]))
     for tree in retired_trees:
         assert any(Path(destination).is_relative_to(tree) for destination in destinations), tree
         assert not (ROOT / tree).exists(), tree
     for old, new in manifest["moves"].items():
         assert not (ROOT / old).exists(), old
-        if not any(Path(new).is_relative_to(tree) for tree in retired_trees):
+        if new not in retired_files and not any(
+            Path(new).is_relative_to(tree) for tree in retired_trees
+        ):
             assert (ROOT / new).is_file(), new
     assert not (ROOT / "alphahebe/improver/fixtures.py").exists()
     assert (ROOT / "examples/workflows/fixtures.py").is_file()
@@ -34,6 +40,8 @@ def test_removed_owners_are_not_present_or_aliased():
         "methods",
         "pipeline",
         "improver",
+        "integrations.classification_experiment",
+        "integrations.pi.recovery_migration",
         "integrations.verl",
         "integrations.megatron",
         "search.model.selection",
