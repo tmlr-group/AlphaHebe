@@ -5,7 +5,7 @@ python -m alphahebe.workflows.fixed experiment.yaml --validate
 python -m alphahebe.workflows.fixed experiment.yaml
 ```
 
-Start from `examples/workflows/fixed/pi-native-program.yaml`.
+Start from `tests/fixtures/legacy_examples/workflows/fixed/pi-native-program.yaml`.
 `task.adapter: pi-native-program` selects a Pi target that generates Python programs for native
 isolated execution and original-verifier scoring. The current benchmark binding
 uses prepared EvoX catalog entries; it is not an arbitrary harness adapter.
@@ -16,7 +16,7 @@ before optimizer calls. Compilation is not an experiment result.
 
 This example uses a configuration candidate. For actual editable Pi application
 source, use `candidate.kind: source` and
-[`pi-source-program.yaml`](../../examples/workflows/fixed/pi-source-program.yaml); see
+[`pi-source-program.yaml`](../../tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml); see
 [source execution, authority and recovery](pi-source-program-recipes.md).
 Both forms use this same task adapter and original verifier, not a method-specific
 execution path.

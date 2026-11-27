@@ -16,5 +16,5 @@ in the stable `alphahebe.backends.verl.configs` package; pin and resource owners
 remain explicit. Backend directory names do not grant execution authority.
 
 Custom Megatron architecture and converter demonstrations live under
-[examples/model_opt_methods/megatron](../../examples/model_opt_methods/megatron/),
+[tests/fixtures/legacy_examples/model_opt_methods/megatron](../../tests/fixtures/legacy_examples/model_opt_methods/megatron/),
 so importing production registries does not register example plugins.

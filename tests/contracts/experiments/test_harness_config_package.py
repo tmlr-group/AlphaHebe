@@ -6,11 +6,12 @@ import pytest
 
 from alphahebe.workflows.baselines.config import load_spec, read_yaml
 
-PACKAGE = Path(__file__).resolve().parents[3] / "examples/text_opt_methods/harness_optimization"
-REVISION_CONFIG = PACKAGE / "ale" / "pi_ale_revisions.yaml"
+PACKAGE = Path(__file__).resolve().parents[3] / "examples"
+REVISION_CONFIG = PACKAGE / "ale_bench" / "pi_ale_revisions.yaml"
 CONFIGS = sorted(
     path
-    for path in PACKAGE.rglob("*.yaml")
+    for folder in ("ale_bench", "circle_packing/configs", "third_autocorr_ineq/configs")
+    for path in (PACKAGE / folder).rglob("*.yaml")
     if path.parent.name != "manifests" and path != REVISION_CONFIG
 )
 MODEL = "Qwen/Qwen3.8-27B"
@@ -39,7 +40,7 @@ def test_ale_revision_recipe_sets_its_own_round_budget(tmp_path):
     config = read_yaml(REVISION_CONFIG)
     assert config["benchmark"]["ale_feedback"]["rounds"] == 5
     assert (REVISION_CONFIG.parent / config["harness"]["source"]["workspace"]).resolve() == (
-        PACKAGE.parents[2] / ".runtime" / "baseline"
+        PACKAGE.parent / ".runtime" / "baseline"
     )
     (tmp_path / "candidate.ts").write_text("export default function () {}\n")
     config["harness"]["source"]["workspace"] = str(tmp_path)
@@ -49,8 +50,10 @@ def test_ale_revision_recipe_sets_its_own_round_budget(tmp_path):
 
 
 def test_protocol_manifests_match_model_and_preserve_comparison_population():
-    ale = read_yaml(PACKAGE / "ale" / "manifests" / "ale_protocol.yaml")
-    scientific = read_yaml(PACKAGE / "skydiscover" / "manifests" / "sky_discover_protocol.yaml")
+    ale = read_yaml(PACKAGE / "ale_bench" / "manifests" / "ale_protocol.yaml")
+    scientific = read_yaml(
+        PACKAGE / "_shared/skydiscover" / "manifests" / "sky_discover_protocol.yaml"
+    )
     assert ale["target_model"] == scientific["target_model"] == MODEL
     assert ale["problems"] == [
         "ahc008",

@@ -1,0 +1,65 @@
+# GEPA arm: original Qwen3.6-35B-A3B weights, optimized Pi system prompt.
+# Search feedback uses ALE-Bench public seeds; promotion uses private seeds.
+#
+# Environment: PI_HARNESS_IMAGE, OPENAI_BASE_URL, OPENAI_API_KEY (target and
+# proposer endpoints may differ; set proposer.api_base_env separately if so).
+#
+# python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
+#   --algorithm gepa --benchmark ale_bench \
+#   --config tests/fixtures/legacy_examples/comparison_recipes/pi_qwen_gepa_ale.yaml --output runs/pi_qwen_gepa_ale
+
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-gepa-ale
+
+harness:
+  name: pi
+  image_env: PI_HARNESS_IMAGE
+  config:
+    timeout: 3600
+    max_turns: 20
+    max_tokens: 32768
+    system_prompt: >-
+      Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+
+proposer:
+  model: gpt-5.6
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+  max_tokens: 8192
+  request_timeout_s: 600
+
+benchmark:
+  name: ale_bench
+  # Freeze this inventory during preflight; search and promotion share it,
+  # differing only in public/private seed evaluation modes.
+  config:
+    lite_version: true
+    problem_ids: [ahc027]
+    code_language: cpp20
+    judge_version: "202301"
+  timeout_seconds: 7200
+  num_samples: 1
+
+algorithm:
+  name: gepa
+  optimizer:
+    steps: 4
+    budget:
+      task_calls: 12
+      verify_calls: 12
+      reflection_calls: 8
+      wall_time_s: 86400
+      max_tokens: 8192
+    engine:
+      objective: >-
+        Improve the harness system prompt for competitive programming: cleaner
+        submissions, better use of the fenced code block contract and fewer
+        malformed answers. Never embed problem-specific answers.
+
+max_trials: 6

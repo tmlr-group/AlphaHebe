@@ -22,7 +22,7 @@ entry points.
 | `optimization.methods.text` | Concrete TextGrad, GEPA/ComBEE, SkillOpt, Meta-Harness and AFlow algorithms | Old top-level method imports removed |
 | `optimization.methods.model` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
 | `backends.verl` | Native training execution and trainer/data adapters | `runtime`, `on_policy`, `offline`, `rollouts`, `checkpoints` and `engines` group distinct responsibilities |
-| `backends.megatron`, `backends.huggingface` | Independent pretraining/conversion and the admitted Apple Silicon SFT path | Example plugins live under `examples/model_opt_methods/megatron` |
+| `backends.megatron`, `backends.huggingface` | Independent pretraining/conversion and the admitted Apple Silicon SFT path | Example plugins live under `tests/fixtures/legacy_examples/model_opt_methods/megatron` |
 | `integrations.providers`, `bindings`, `improver` | Model transports, artifact adapters and improvement transports | Provider credentials, artifact mutation and campaign state have separate owners |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
 | `integrations.apollo` | Completed native trajectories projected onto Hebe's existing training batch | Lazy public API v1 adapter; no Apollo sampler, trainer or task recipes |
@@ -33,7 +33,7 @@ entry points.
 | `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `optimization.methods.model.self_hpo` |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
 | `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
-| [Matched harness optimization examples](../../examples/text_opt_methods/harness_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
+| [Matched harness optimization examples](../../examples/_shared/skydiscover/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 
@@ -71,7 +71,7 @@ resource settings shared by the training launcher and owned checkpoint server.
 - [Workflow composition](../../alphahebe/workflows/README.md),
   [integration boundaries](../../alphahebe/integrations/README.md) and
   [training backends](../../alphahebe/backends/README.md) index their internal owners.
-- [Baseline presets](../../examples/comparison_recipes) retain their inputs and existing
+- [Baseline presets](../../tests/fixtures/legacy_examples/comparison_recipes) retain their inputs and existing
   `scripts/run_baseline.py` entry; do not rewrite them as new acceptance evidence.
 - [Documentation index](../README.md) separates current guides, migration records
   and historical receipts. [Issue-69 contracts](issue-69-contracts.md) and its
@@ -89,5 +89,5 @@ fixtures outside the product. Examples follow the same workflow/method/provider
 responsibilities. The [complete path inventory](../migrations/repository-layout.json)
 records the preceding moves. The [0.2 migration](../migrations/canonical-only-0.2.md)
 removes the old public facades explicitly.
-Development stand-ins now live in `examples/workflows/fixtures.py`; no business
+Development stand-ins now live in `tests/fixtures/legacy_examples/workflows/fixtures.py`; no business
 compatibility packages remain in the product tree.

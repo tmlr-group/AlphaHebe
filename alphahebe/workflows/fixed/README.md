@@ -50,29 +50,29 @@ Deterministic classification grading has no judge-model setting.
   executor factories. The executor returns a finite `score` and JSON `evidence`
   for each occurrence/repeat. It receives only public inputs. This supports a
   single repeated objective, unbounded scores, and minimizing metrics. See
-  `examples/workflows/fixed/numeric.yaml` and its deterministic demonstration binding.
+  `tests/fixtures/legacy_examples/workflows/fixed/numeric.yaml` and its deterministic demonstration binding.
 - `classification`: labeled datasets or JSONL field mappings, source workspace
   setup, executor factory and runtime/model identity bindings. Public inputs
   reach the target; labels and authorized training guidance reach reflection
   after execution. Existing setup return tuples can be mapped with explicit
-  `returns` indices. See `examples/workflows/fixed/classification.yaml`.
+  `returns` indices. See `tests/fixtures/legacy_examples/workflows/fixed/classification.yaml`.
 - `diana`: configured per-task immutable evaluation envelopes and executor
   bindings over the existing Diana collectors, artifact materialization and
   protected promotion controls. Benchmark-specific scoring stays in its
-  existing integration. See `examples/workflows/fixed/diana.yaml`.
+  existing integration. See `tests/fixtures/legacy_examples/workflows/fixed/diana.yaml`.
 - `pi-native-program`: a Pi harness generates Python programs, executed in native
   macOS Seatbelt or Linux bubblewrap/seccomp isolation and scored by the original
   verifier. Currently binds prepared
   EvoX catalog entries, with independent optimizer/target models. Reuses Diana
   search, protected promotion, selected export and post-selection audit. See
-  `examples/workflows/fixed/pi-native-program.yaml` (both roles use medium thinking) and
+  `tests/fixtures/legacy_examples/workflows/fixed/pi-native-program.yaml` (both roles use medium thinking) and
   [native settings](../../../docs/guides/pi-native-program-recipes.md).
   For editable Pi application modules instead of the three declarative fields,
-  use `candidate.kind: source` with `examples/workflows/fixed/pi-source-program.yaml`;
+  use `candidate.kind: source` with `tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml`;
   [source settings](../../../docs/guides/pi-source-program-recipes.md) describe the separate
   credential-free Node sandbox and trusted model broker.
 - `model`: SFT/GRPO recipes, bound trainer, training evaluator and independent
-  promotion evaluator. See `examples/workflows/fixed/model.yaml`; real checkpoint
+  promotion evaluator. See `tests/fixtures/legacy_examples/workflows/fixed/model.yaml`; real checkpoint
   and backend bindings must be supplied by the caller.
 - `factory`: an explicitly imported application factory returning the canonical
   `WorkflowTask` or `ModelTask`. It receives only explicitly injected context.

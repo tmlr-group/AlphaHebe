@@ -67,7 +67,10 @@ def sft_plan(**overrides) -> ImprovementPlan:
 
 
 def load_walkthrough():
-    example = Path(__file__).parents[4] / "examples/workflows/improver_contract_walkthrough.py"
+    example = (
+        Path(__file__).parents[4]
+        / "tests/fixtures/legacy_examples/workflows/improver_contract_walkthrough.py"
+    )
     spec = importlib.util.spec_from_file_location("improver_walkthrough", example)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

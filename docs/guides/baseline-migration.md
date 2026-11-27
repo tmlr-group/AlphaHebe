@@ -121,7 +121,7 @@ wall cap is rejected until that provider offers a cancellable deadline port.
 
 `campaign` exposes the existing numeric capability over an already recorded
 repository/run/parent, with separate `optimizer`, `decision`, and `budget` bindings.
-See `examples/method_templates/numeric_campaign.yaml`. Its typed `ImprovementBudget` exposes
+See `tests/fixtures/legacy_examples/method_templates/numeric_campaign.yaml`. Its typed `ImprovementBudget` exposes
 improver/diagnostic/optimizer/target/training counters and a hard campaign deadline.
 The numeric capability does not support training, and its single-use decision
 runtime currently accepts `max_turns: 1` only. It is not a generic native target
@@ -216,7 +216,7 @@ when it finds no supported local accelerator.
 
 ## Native Mac target execution
 
-`examples/method_templates/smoke_opencode.yaml` and `smoke_deepseek.yaml` use the same
+`tests/fixtures/legacy_examples/method_templates/smoke_opencode.yaml` and `smoke_deepseek.yaml` use the same
 public GEPA entrypoint with separate search/promotion arithmetic tasks and
 explicit bounded budgets. Replace executable/workspace placeholders with the
 pinned local installations, set `OPENAI_API_KEY` for the declared endpoint, and

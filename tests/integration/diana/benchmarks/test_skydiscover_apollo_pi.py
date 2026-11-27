@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe._internal.json_file import canonical
-from examples.text_opt_methods.harness_optimization.skydiscover import apollo_pi as apollo
-from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _solve
+from examples._shared.skydiscover import apollo_pi as apollo
+from examples._shared.skydiscover.rounds import _solve
 
 
 def test_apollo_pi_records_provider_and_declares_only_public_budgeted_tools(monkeypatch, tmp_path):

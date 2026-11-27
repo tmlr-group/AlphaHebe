@@ -10,7 +10,7 @@ from alphahebe.integrations.diana.harnesses.pi_workflow import INITIAL_PI_WORKFL
 from alphahebe.integrations.diana.optimization.optimize import run
 from alphahebe.workflows.baselines.dispatch import prepare_plan
 from alphahebe.workflows.baselines.unified import compile_config
-from examples.text_opt_methods.harness_optimization import sky_discover_matrix
+from examples._shared.skydiscover import sky_discover_matrix
 
 TASKS = ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets")
 METHODS = {

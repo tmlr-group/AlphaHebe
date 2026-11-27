@@ -46,7 +46,7 @@ output directory under the control of the training caller. Recovery uses the
 most recent cooperative cancellation point.
 
 With the profile and compatible Core, Apollo and Diana wheels installed, run
-the [offline acceptance example](../../examples/model_opt_methods/verify_apple_metal_sft.py)
+the [offline acceptance example](https://example.invalid/private-reference)
 to generate a tiny model locally, train it, load both checkpoints through Core
 for Apollo execution, and score the saved answers with Diana.
 
@@ -115,7 +115,7 @@ rejected, not treated as complete episodes.
 Follow the [offline evaluator runbook](native-diana-evaluator.md) to prepare the
 pinned Diana wheel, score a synthetic task and repeat a CPU capture.
 
-The offline `examples/model_opt_methods/verify_sampling.py` smoke creates a tiny
+The offline `tests/fixtures/tiny_checkpoint.py` smoke creates a tiny
 Llama/tokenizer locally, then runs the real pinned Diana worker twice in fresh
 processes. With torch 2.6.0 and transformers 4.51.1, the local run on 2026-09-09
 produced 6 samples / 24 tokens, identical repeat tokens/rewards and maximum

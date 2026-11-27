@@ -189,7 +189,7 @@ not the first test run. Keep old supported routes until migration acceptance.
 
 First qualify unchanged baselines and a controlled distinct artifact on all three
 targets. Then use one frozen ALE problem across the following cells, preferably
-the existing [ahc027 configuration](../../examples/comparison_recipes/pi_qwen_gepa_ale.yaml)
+the existing [ahc027 configuration](../../tests/fixtures/legacy_examples/comparison_recipes/pi_qwen_gepa_ale.yaml)
 after P0 confirms it runs. Each cell starts from its own target's baseline.
 
 | Method | Primary target | Additional first-round coverage |

@@ -2,20 +2,10 @@ include docs/guides/installation.md
 include docs/assets/alphahebe-logo.png
 include docs/architecture/public-interfaces.md
 include docs/guides/quickstart.md
-recursive-include examples/method_templates *.yaml *.md
-recursive-include examples/comparison_recipes *.yaml *.ts *.md
-include examples/__init__.py
-recursive-include examples/text_opt_methods/harness_optimization *.py *.json *.yaml *.md *.ts
-include examples/workflows/fixed/numeric.yaml
-include examples/workflows/fixed/numeric_demo.py
-include examples/workflows/fixtures.py
-include examples/workflows/improver_agent_fixture.py
 include scripts/run_baseline.py
-prune tests
-recursive-include examples/model_opt_methods/diagnostics *.py
-recursive-include examples/model_opt_methods/megatron *.py *.md
-recursive-include examples/validation/evox_native *.py
 recursive-include docs/reference/package-profiles *.json *.md
 recursive-include docs/validation/package-profiles *.json *.md
 include docs/guides/verl-installation.md
 include docs/development/README.md
+recursive-include examples *.py *.json *.jsonl *.yaml *.md *.ts *.sh
+prune tests

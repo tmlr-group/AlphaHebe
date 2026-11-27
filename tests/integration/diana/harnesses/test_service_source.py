@@ -1,14 +1,11 @@
 """Constructed service-boundary checks, including opt-in real Docker execution."""
 
 import os
-import subprocess
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from examples.integrations._service_source_demo.service_source import (
+from tests.fixtures.legacy_examples.integrations._service_source_demo.service_source import (
     _SERVICES,
     HostService,
     ServiceSourceRunner,
@@ -29,26 +26,6 @@ class Continuations:
 
 def run(runner):
     return runner.run({"main.py": ""}, entrypoint="main.py", function="run", public_input=7)
-
-
-@pytest.mark.parametrize("as_module", [False, True])
-def test_example_cli_resolves_local_helpers(tmp_path, as_module):
-    root = Path(__file__).resolve().parents[4]
-    if as_module:
-        arguments = ["-m", "examples.integrations.service_source_smoke"]
-        cwd = root
-    else:
-        arguments = [str(root / "examples/integrations/service_source_smoke.py")]
-        cwd = tmp_path
-    result = subprocess.run(
-        [sys.executable, *arguments, "--help"],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=True,
-    )
-    assert "--image" in result.stdout and "--namespace-runtime" in result.stdout
 
 
 def test_replay_distinguishes_json_boolean_from_integer():

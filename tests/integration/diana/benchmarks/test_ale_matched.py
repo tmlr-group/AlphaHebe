@@ -7,12 +7,9 @@ import pytest
 
 from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
 from alphahebe.optimization.methods.text.meta_harness.contracts import CodeProposal
-from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
+from examples.ale_bench import matched as ale_matched
 
-RECIPE = (
-    Path(__file__).resolve().parents[4]
-    / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
-)
+RECIPE = Path(__file__).resolve().parents[4] / "examples/ale_bench/ale_matched.json"
 
 
 class Reflection:

@@ -753,10 +753,7 @@ def test_matched_ale_enables_request_retries_for_each_model_role():
     from pathlib import Path
 
     recipe = json.loads(
-        (
-            Path(__file__).parents[3]
-            / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
-        ).read_text()
+        (Path(__file__).parents[3] / "examples/ale_bench/ale_matched.json").read_text()
     )
     assert recipe["solver"]["runtime_settings"]["transient_retries"] == 3
     assert recipe["gepa"]["reflection"]["max_transient_retries"] == 3

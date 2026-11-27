@@ -120,7 +120,7 @@ else:
     from alphahebe.backends.megatron.converters import get_converter as select
 
 before = dict(registry._factories)
-module = 'examples.model_opt_methods.megatron.' + module
+module = 'tests.fixtures.legacy_examples.model_opt_methods.megatron.' + module
 example_class = getattr(importlib.import_module(module), class_name)
 selector = 'custom:' + module + ':' + class_name
 first, second = select(selector), select(selector)

@@ -21,15 +21,13 @@ assembles validated token batches; training execution belongs to
 [backends](../backends/README.md). Self-HPO's Diana sampling port is in
 [diana/training/self_hpo.py](diana/training/self_hpo.py).
 
-The [ALE-Bench](../../examples/text_opt_methods/harness_optimization/ale/) and
-[SkyDiscover](../../examples/text_opt_methods/harness_optimization/skydiscover/)
+The [ALE-Bench](../../examples/ale_bench/) and
+[SkyDiscover](../../examples/_shared/skydiscover/)
 examples own matched experiment rules and task catalogs. Their
-[recipe index](../../examples/text_opt_methods/harness_optimization/README.md)
+[recipe index](../../examples/_shared/skydiscover/PROTOCOLS.md)
 describes the optional Apollo tool profile. The baseline CLI's SkyDiscover catalog
-is [an example-owned adapter](../../examples/text_opt_methods/harness_optimization/skydiscover/tasks.py).
+is [an example-owned adapter](../../examples/_shared/skydiscover/tasks.py).
 
-The [improver](../../examples/workflows/improver_agent_live.py) and
-[source-service](../../examples/integrations/service_source_smoke.py)
-demonstrations keep their disposable runtime helpers beside their entry points.
+Current runnable text/harness tasks are indexed under examples. Generic improver and service demonstrations have been retired.
 See [examples](../../examples/README.md) and the
 [ownership map](../../docs/architecture/ownership.md) for their execution scope.
