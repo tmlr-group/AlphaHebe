@@ -13,6 +13,7 @@ dependencies = ["pyyaml>=6,<7", "alphacore>=0.1.2,<0.2"]
 
 [project.optional-dependencies]
 cli = ["alphacore-cli>=0.2.0,<0.3"]
+apollo-tools = ["mcp>=1.27,<2"]
 bounded-chat = ["transformers==5.10.2", "tokenizers==0.22.2", "jsonschema==4.26.0", "jinja2==3.1.6"]
 apple-metal-sft = ["torch==2.15.0", "transformers==5.10.2", "peft==0.19.1"]
 adamast = ["adamast==0.2.2.2"]
