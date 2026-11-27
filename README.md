@@ -1,8 +1,22 @@
-# <img src="docs/assets/alphahebe-logo.png" alt="" width="44" align="absmiddle"> AlphaHebe
+<p align="center">
+  <img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="240">
+</p>
 
-AlphaHebe optimizes agent harnesses and models using task feedback.
+<h1 align="center">AlphaHebe</h1>
 
-[Features](#quick-feature-summary) · [Results](#results) · [Installation](#installation) · [Run examples](#run-examples) · [Docs](docs/README.md)
+<p align="center">
+  <strong>Agent harness and model optimization from task feedback.</strong>
+</p>
+
+<p align="center">
+  <a href="#quick-feature-summary">Features</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#run-examples">Run examples</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
+
+AlphaHebe diagnoses feedback, proposes harness edits or model updates, evaluates candidates and selects the next version within a defined budget. Run history preserves artifact versions, scores and lineage.
 
 ## Quick Feature Summary
 
