@@ -204,7 +204,7 @@ def replay_saved_execution(
                 entrypoint=binding["source_entrypoint"],
             )
         elif binding.get("source_executor") == "benchmark_submission":
-            from alphahebe.integrations.diana.benchmarks.source_submission import (
+            from alphahebe.integrations.diana.source_submission import (
                 SourceSubmissionDianaExecutor,
             )
 
