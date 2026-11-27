@@ -2,7 +2,8 @@
 
 Every `examples/**/run_<method>.sh` is self-contained. Edit the parameters and embedded recipe in that script, or override its environment variables. No external `--config` is required. Scripts feed their recipe to the existing unified CLI over stdin; no YAML file is generated in the checkout.
 
-Install the selected [provider profile](installation.md), the pinned Pi runtime and task dependencies first. Defaults use the existing local model endpoint `http://127.0.0.1:18952/v1` and serving name `qwen3.8-27b-fp8`; they do not start or download a model.
+A verified public provider combination is still pending. Obtain a qualified environment
+as described in [installation](installation.md), then install the pinned Pi runtime and task dependencies first. Defaults use the existing local model endpoint `http://127.0.0.1:18952/v1` and serving name `qwen3.8-27b-fp8`; they do not start or download a model.
 
 ## Direct commands
 
@@ -47,12 +48,14 @@ bash examples/ale_bench/run_naive.sh
 
 # Fixed Apollo tools + Pi. The provider is isolated in its own wheel environment.
 HARNESS_BACKEND=apollo_pi APOLLO_PYTHON=/absolute/apollo/bin/python \
-APOLLO_PACKAGE_SHA256=<measured-approved-package-digest> \
+APOLLO_PACKAGE_SHA256=MEASURED_APPROVED_PACKAGE_DIGEST \
   bash examples/ale_bench/run_naive.sh
 ```
 
 The same two modes work for each mathematics subdirectory. `SOLUTION_ROUNDS` sets the attempt count. The existing task statement/upstream assets supply task rules; the task scorer supplies rewards. Search uses public/training evaluation; the selected solution receives one final audit, which never returns to search or reranks the candidates. The mathematics tasks may use the same objective in both modes: this audit is not a claim of held-out generalization.
 
-Install `alphahebe[apollo-tools]` in the Hebe environment and the `[mcp]` extra in the separate Apollo environment before selecting that mode. Apollo mode grants the selected public workspace tools, enforces sixteen calls per attempt and checks the closed session receipt. Its package bytes and Core wheel are measured before use. It never falls back to Pi-only. Each run requires a fresh output directory. Naive does not accept `--resume`, repeated samples, concurrent tasks or the baseline worker's outer timeout; native solver/scorer deadlines and the explicit round count own its bounds. Round responses and public scores are retained privately, with a final report.
+Install `alphahebe[apollo-tools]` in the Hebe environment and the `[mcp]` extra in the separate Apollo environment before selecting that mode. Apollo mode grants the selected public workspace tools, enforces the configured per-attempt call limit (sixteen by default) and checks the closed session receipt. Its package bytes and Core wheel are measured before use. It never falls back to Pi-only. Each run requires a fresh output directory. Naive does not accept `--resume`, repeated samples, concurrent tasks or the baseline worker's outer timeout; native solver/scorer deadlines and the explicit round count own its bounds. Round responses and public scores are retained privately, with a final report.
 
-The old #142/#151 matched protocols, specialized checkpoint recovery, supervisors and output-retry loops remain retired. Keep old outputs with their [original source revision](https://example.invalid/private-reference) for historical continuation.
+Historical matched protocols and specialized checkpoint recovery remain retired.
+Retain their original environments and immutable outputs for historical continuation.
+See [recovery](history-and-recovery.md) and [validation scope](../reference/validation.md).

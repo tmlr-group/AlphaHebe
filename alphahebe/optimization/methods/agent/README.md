@@ -24,10 +24,10 @@ existing tool decisions and measurement receipts and rejoins saved conversations
 
 `lifecycle/selection/model.py` owns model-search budgets and repair acceptance;
 `lifecycle/model.py` owns training effects and protected promotion. See the
-[model pipeline](../../../../docs/guides/diagnosed-model-optimization.md) for its
+[model pipeline](../../../../docs/guides/model_learning.md) for its
 explicit interruption limits; workflow recovery below does not apply to model search.
 
-See [interfaces and responsibilities](../../../../docs/architecture/optimization-modules.md)
+See [interfaces and responsibilities](../../../../docs/architecture/ownership.md)
 for the shared stage collaborators. Public SDK/application operations, YAML keys,
 tool schemas and durable record formats keep their meaning. Internal Python
 imports use the canonical new locations; removed paths have no forwarding aliases.

@@ -1,35 +1,27 @@
-# What made the LIBERO issues clearer
+# Make an issue actionable
 
-This note distills the rewrite path, final versions, review comments, and timeline of four AlphaApollo issues. It is a writing reference, not a second issue template. Use the evolution to understand which decisions made an issue actionable; do not copy every draft or turn the history into a required output section.
+This writing reference complements the issue template. Keep a concise overview
+and link details only when they help implementation or acceptance.
 
-## The #293 rewrite arc
-
-Issue [#293 Evaluation protocol](https://example.invalid/private-reference) shows a useful progression from a broad design draft to a short, executable overview:
-
-| Rewrite stage | What changed | Why it helped |
+| Starting problem | Useful revision | Acceptance evidence |
 | --- | --- | --- |
-| Frame the proposal | Ownership, the policy-agnostic goal, deliverable, scope, and non-goals moved to the top. | A reader could identify the decision and responsibility before reading the design. |
-| Turn feedback into a contract | Review questions became explicit rollout steps, vocabulary, action/terminal semantics, evidence, and closure criteria. | Ambiguity was converted into behavior that can be implemented or checked. |
-| Resolve authority and boundaries | “Official LIBERO setting” was replaced by named profiles (`libero_lifelong_v1` and `openpi_pi05_libero_v1`) with pinned authorities and profile-specific parameters. Protocol definition was separated from the #300 correctness gate. | Different evaluators could not be silently mixed, and adjacent work had a clear hand-off. |
-| Separate overview from detail | Large RFC-style and bilingual drafts were condensed into a five-minute English overview; profile tables and linked YAML documents retained the detail needed for execution. | The main issue became scannable without discarding implementation-relevant information. |
-| Audit what remains open | Reproducibility fingerprints and later source-of-truth conflicts were surfaced as explicit follow-ups rather than implied resolutions. | The issue did not claim more certainty than the repository supported. |
+| A broad proposal without an owner | Put the outcome, owner, scope and non-goals first | The reader can identify the decision and responsibility |
+| An ambiguous evaluation setting | Name each protocol profile and pin its authority and parameters | Two evaluators cannot be silently compared across different profiles |
+| A dataset request without units | Define dataset units, splits, demonstrations and evaluation episodes | Preparation and evaluation agree on the same inputs and seed semantics |
+| Unclear evaluator/backend ownership | Define typed inputs, outputs, operations and terminal states | A conformance check exercises each boundary |
+| A long design draft | Separate a short overview from detailed tables and references | A reviewer can find the contract and closure criteria quickly |
 
-For each substantial edit, ask: **Which ambiguity did this remove? Which decision or boundary did it make explicit? What evidence or acceptance check now proves it?** If an edit answers none of these, it is probably only stylistic and should not make the issue longer.
+For each substantial edit, ask which ambiguity it removes, which decision or
+boundary it clarifies and which evidence can verify it. Avoid making the issue
+longer when the edit only changes style.
 
-- [#289 Robotics Development Issue Template](https://example.invalid/private-reference) turned a broad request for “better issues” into a small set of optional sections: ownership, goal, community references, scope/plan, correctness validation, and experiments. The useful constraint is to remove sections that do not apply.
-- [#293 Evaluation protocol](https://example.invalid/private-reference) became actionable by putting the policy-agnostic goal first, defining the evaluation flow step by step, listing profile-affecting values in a table, naming the official authorities and revisions, and ending with closure criteria. Review comments exposed missing reproducibility fingerprints, an ambiguous Simulator/Backend conformance boundary, and the undefined phrase “official LIBERO setting.”
-- [#301 Dataset](https://example.invalid/private-reference) replaced a vague “prepare LIBERO data” task with a conclusion about the official dataset authority, precise dataset units, a distinction between training demonstrations and evaluation episodes, current AlphaApollo findings, and explicit non-goals. A review comment also corrected the seed semantics against the pinned OpenPI evaluator; this shows why external references must be tied to a concrete behavior, not just linked.
-- [#302 Backend](https://example.invalid/private-reference) starts with two questions and immediate conclusions, then defines the evaluator/backend responsibility boundary, typed data exchanged, operation mapping to official LIBERO, and a conformance method. This is clearer than beginning with a large implementation plan because the contract is decided before files are chosen.
-
-## Reusable lessons
-
-1. Lead with a decision or observable outcome, not a list of aspirations.
+1. Lead with a decision or observable outcome, not aspirations.
 2. State authority and ownership before implementation details.
-3. Define vocabulary and boundaries where neighboring components could make different assumptions.
-4. Separate “what the repository currently does” from “what the proposal requires.”
-5. Turn review questions into explicit contract or acceptance-criteria items.
-6. Link official, pinned sources and explain the behavior each source establishes.
-7. Keep evidence and closure conditions concrete; do not use a long checklist to hide an unclear goal.
-8. When several valid implementations or evaluators exist, name the profiles and prohibit silent cross-profile comparisons.
-9. Treat a final concise overview and detailed reference documents as complementary, not competing, deliverables.
-10. Preserve unresolved conflicts as open questions with an owner and next step.
+3. Define vocabulary where neighboring components could disagree.
+4. Separate current implementation from proposed requirements.
+5. Convert review questions into concrete contracts or acceptance criteria.
+6. Link official pinned sources and explain the behavior they establish.
+7. Keep evidence and closure conditions concrete; omit irrelevant sections.
+8. Name distinct valid profiles and prohibit silent cross-profile comparisons.
+9. Keep the overview concise and the implementation references complete.
+10. Preserve unresolved conflicts with an owner and next step.

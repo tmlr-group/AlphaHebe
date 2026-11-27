@@ -1,8 +1,8 @@
 # Selected model lifecycle acceptance
 
 The S2/S10 applicability decision retains two existing Diana-backed lifecycle
-recipes, SFT and GRPO. The former standalone SFT acceptance utility is retired;
-these notes preserve the original qualification context. The recipes test changed weights,
+recipes, SFT and GRPO, alongside the separate
+[standalone SFT profile](standalone-sft-acceptance.md). They test changed weights,
 durable versions, independent evaluation, selected-model loading and supported
 baseline reload. They do not qualify model quality, distributed execution or
 every optional training backend.
