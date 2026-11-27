@@ -25,18 +25,11 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 
 ## Results
 
-Exploratory first pass completed on **2026-11-25**: `qwen3.8-27b-fp8`, RNG seed **0**, up to **18 solver slots per task/method**. Values are the selected source's raw objective, reproduced by the original verifier.
-
-| Method | Circle packing ↑ | Autocorrelation C₃ ↓ | Finite sets C₆ ↑ |
-| --- | ---: | ---: | ---: |
-| Fixed Pi | 2.564211 | 1.523580 | 1.109543 |
-| GEPA | 2.606147 | **1.469177** | 1.109949 |
-| Meta-Harness | **2.609324** | 1.483052 | 1.111099 |
-| TextGrad | 2.513901 | 1.496707 | 1.117309 |
-| SkillOpt | 2.566488 | 1.480271 | **1.122326** |
-| AFlow | 2.580040 | 1.478936 | 1.109801 |
-
-These historical runs used the matched protocol. The standalone launchers below embed separate recipes. [Protocol, recorded costs and scope](docs/reference/validation.md#recorded-exploratory-results).
+| Task | Metric | Fixed Pi | GEPA | Meta-Harness | AFlow | SkillOpt | TextGrad |
+| --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `circle_packing` | ↑ | 2.586599 ± 0.020237 | 2.587547 ± 0.040195 | 2.600948 ± 0.034122 | **2.608853 ± 0.026153** | 2.605594 ± 0.034181 | 2.583528 ± 0.060700 |
+| `third_autocorr_ineq` | ↓ | 1.486614 ± 0.032071 | 1.474862 ± 0.011285 | 1.480848 ± 0.012800 | 1.652726 ± 0.300748 | **1.469186 ± 0.009868** | 1.654457 ± 0.299626 |
+| `sums_diffs_finite_sets` | ↑ | 1.114154 ± 0.007985 | 1.109678 ± 0.000234 | 1.110197 ± 0.000807 | 1.115747 ± 0.008409 | **1.116794 ± 0.006292** | 1.112915 ± 0.003982 |
 
 ## Installation
 
