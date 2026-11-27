@@ -8,7 +8,7 @@ Hebe's packaged pin and independent file anchor admit the exact Diana artifact.
 Version ranges and the descriptor alone do not establish runtime admission.
 
 Obtain `alpha-core-layout-20261127.tar.gz` and its checksum from the matching
-AlphaCore GitHub release. Repository access is required. This is an offline
+AlphaSystems-artifacts GitHub release. Repository access is required. This is an offline
 maintainer bundle, not public-index or Linux/CUDA qualification. Verify its outer
 checksum and extracted `SHA256SUMS` before running the bundled tools. It includes
 `fetch_artifacts.py`, the canonical validator, original wheels and build receipts.
