@@ -40,11 +40,11 @@ These historical runs used the matched protocol. The standalone launchers below 
 
 ## Installation
 
-A profile-compatible Python (**3.10+**) and a matching source checkout or sdist are required. Public package qualification is pending; installation currently uses a supplied **verified wheelhouse and hash-locked profile**.
+Installation uses Conda and a matching source checkout or sdist. Python must match the selected profile (**3.10+**, with **3.12** shown below). Public package qualification is pending; installation currently uses a supplied **verified wheelhouse and hash-locked profile**.
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
+conda create -n alphahebe python=3.12 pip -y
+conda activate alphahebe
 python -m pip install --no-index --find-links "/path/to/verified/wheels" \
   --require-hashes -r "/path/to/profile.lock"
 python -m pip check
