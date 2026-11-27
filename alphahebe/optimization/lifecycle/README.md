@@ -43,8 +43,7 @@ evidence never enters proposal feedback.
 ## Compatibility and recovery
 
 Use the top-level SDK or `alphahebe.api` for application operations. Canonical
-module paths are listed above; source tooling can consult the
-[module map](../../../docs/migrations/rsi-lifecycle.json).
+module paths and their responsibilities are listed above.
 
 Resume and Python pickle loading require the implementation and environment
 recorded with the run. Preserve record identities, reconcile uncertain effects,

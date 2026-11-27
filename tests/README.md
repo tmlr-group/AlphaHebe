@@ -1,8 +1,7 @@
 # Test ownership and profiles
 
-Pytest discovers three responsibility groups. The complete old-to-new file map
-is [repository-layout.json](../docs/migrations/repository-layout.json). A move
-preserves the original test; it is not additional acceptance evidence.
+Pytest discovers three responsibility groups. Fixtures and profiles provide
+their inputs and environment requirements.
 
 | Directory | Authority exercised |
 | --- | --- |
@@ -29,8 +28,7 @@ copy the exact candidate tests and examples outside the checkout and use only
 hash-verified wheel providers. Isolated child interpreters must resolve the same
 candidate; `PYTHONPATH` or a stale installed child package does not qualify it.
 
-Keep historical receipts and their old selectors intact. The migration map
-translates an old selector's file portion while preserving its test name and
-parameters. Report interpreter, dependency inventory, provider identities, exact
-commands, counts and every skip reason. Constructed fixtures do not establish
-real optimization, native isolation or changed model weights.
+Keep original receipts and selectors intact. Report interpreter, dependency
+inventory, provider identities, exact commands, counts and every skip reason.
+Constructed fixtures do not establish real optimization, native isolation or
+changed model weights.
