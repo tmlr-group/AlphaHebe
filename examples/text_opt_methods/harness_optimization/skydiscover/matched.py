@@ -4,16 +4,10 @@ from __future__ import annotations
 
 import json
 
+from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import (
-    DEFAULT_MAX_OUTPUT_RETRIES,
-    SkyDiscoverMeasurement,
-    run_fixed_pi,
-    run_owner,
-    summarize,
-)
 from alphahebe.integrations.diana.pi_workflow import _extension_source
 from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.integrations.source_search import validate_prompt_text
@@ -21,6 +15,14 @@ from alphahebe.integrations.structured_chat import parse_proposal
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.search.trials import TrialBudget
+
+from .rounds import (
+    DEFAULT_MAX_OUTPUT_RETRIES,
+    SkyDiscoverMeasurement,
+    run_fixed_pi,
+    run_owner,
+    summarize,
+)
 
 METHODS = ("fixed_pi", "gepa", "meta_harness", "aflow", "skillopt", "textgrad")
 OUTER_STEPS = 5
@@ -74,63 +76,60 @@ class Measurements:
     """Assign one budgeted three-solve measurement to each distinct harness."""
 
     def __init__(self, root, measurement, method, identity):
-        self.root, self.measurement, self.method = root, measurement, method
-        self.index_path = root / "measurements.json"
+        self.measurement, self.method = measurement, method
         self.identity = identity
-        if self.index_path.is_file():
-            self.state = read_json(self.index_path)
-            if digest(self.state["identity"]) != digest(identity):
+        index_path = root / "measurements.json"
+        if index_path.is_file():
+            state = read_json(index_path)
+            if digest(state["identity"]) != digest(identity):
                 raise ValueError("SkyDiscover arm binding changed after dispatch")
         else:
-            self.state = {"identity": identity, "entries": []}
-            write_json(self.index_path, self.state)
-        self.cache = {}
-        self.requests = []
+            state = {"identity": identity, "entries": []}
+            write_json(index_path, state)
+        self.candidates = CandidateMeasurements(
+            root,
+            limit=1 + OUTER_STEPS,
+            budget_error="Exceeded the six distinct harness measurement budget",
+            entries=state["entries"],
+            save_entries=lambda entries: write_json(index_path, state | {"entries": entries}),
+        )
 
     def read(self, artifact):
         key = digest(artifact)
-        entries = self.state["entries"]
-        if key not in entries:
-            if len(entries) == 1 + OUTER_STEPS:
-                raise RuntimeError("Exceeded the six distinct harness measurement budget")
-            entries.append(key)
-            write_json(self.index_path, self.state)
-        self.requests.append(key)
-        if key not in self.cache:
-            root = self.root / f"measurement-{entries.index(key):02d}"
-            rows, best = self.measurement.measure(
-                root, slots=SOLVES_PER_HARNESS, **_artifact_bindings(self.method, artifact)
+        return self.candidates.read(key, lambda root, _index: self._evaluate(root, artifact, key))
+
+    def _evaluate(self, root, artifact, key):
+        rows, best = self.measurement.measure(
+            root, slots=SOLVES_PER_HARNESS, **_artifact_bindings(self.method, artifact)
+        )
+        traces = []
+        for index, row in enumerate(rows, 1):
+            folder = root / f"solve-{index:02d}"
+            if "attempts_used" in row:
+                folder /= f"attempt-{row['attempts_used']:04d}"
+            path = folder / "generation.json"
+            generation = read_json(path) if path.is_file() else {}
+            response = generation.get("response", {})
+            traces.append(
+                {
+                    "round": index,
+                    "source": generation.get("source"),
+                    "problem": generation.get("problem"),
+                    "verdict": row["feedback"],
+                    "trajectory": response.get("trajectory", []),
+                    "finish_reason": response.get("finish_reason"),
+                    "token_usage": response.get("token_usage", {}),
+                    "tool_budget": response.get("response_json", {}).get("tool_budget"),
+                    "wall_time_sec": response.get("wall_time_sec", 0),
+                }
             )
-            traces = []
-            for index, row in enumerate(rows, 1):
-                folder = root / f"solve-{index:02d}"
-                if "attempts_used" in row:
-                    folder /= f"attempt-{row['attempts_used']:04d}"
-                path = folder / "generation.json"
-                generation = read_json(path) if path.is_file() else {}
-                response = generation.get("response", {})
-                traces.append(
-                    {
-                        "round": index,
-                        "source": generation.get("source"),
-                        "problem": generation.get("problem"),
-                        "verdict": row["feedback"],
-                        "trajectory": response.get("trajectory", []),
-                        "finish_reason": response.get("finish_reason"),
-                        "token_usage": response.get("token_usage", {}),
-                        "tool_budget": response.get("response_json", {}).get("tool_budget"),
-                        "wall_time_sec": response.get("wall_time_sec", 0),
-                    }
-                )
-            self.cache[key] = {"key": key, "rows": rows, "best": best, "traces": traces}
-            write_json(root / "public.json", self.cache[key])
-        return self.cache[key]
+        return {"key": key, "rows": rows, "best": best, "traces": traces}
 
     def seen(self, artifact):
-        return digest(artifact) in self.cache
+        return self.candidates.seen(digest(artifact))
 
     def finished(self):
-        return [self.cache[key] for key in self.state["entries"]]
+        return self.candidates.finished()
 
 
 def _fitness(block, *, combined=False):
@@ -386,7 +385,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
                 max_output_retries=max_output_retries,
             )
         else:
-            from alphahebe.integrations.diana.benchmarks.skydiscover_methods import run_method
+            from .methods import run_method
 
             details = run_method(method, start, measurements, reflection, settings, output)
         write_json(output / "method.json", dict(details))

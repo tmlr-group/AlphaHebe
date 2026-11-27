@@ -12,14 +12,16 @@ import pytest
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations import openai
 from alphahebe.integrations.diana import native, provenance
-from alphahebe.integrations.diana.benchmarks import ale_gepa_recovery, ale_matched, ale_rounds
-from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import GepaRecovery
+from alphahebe.integrations.diana.revision_evidence import public_rounds
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.gepa.provenance import backend_identity
+from examples.text_opt_methods.harness_optimization.ale import gepa_recovery as ale_gepa_recovery
+from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
+from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import GepaRecovery
 
 RECIPE = (
     Path(__file__).resolve().parents[3]
-    / "examples/text_opt_methods/harness_optimization/ale_matched.json"
+    / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
 )
 IDENTITY = {"task": "ahc008"}
 PROMPTS = ("original", "revision-1", "revision-2")
@@ -71,7 +73,7 @@ def _public_receipt(prompt, reward):
             }
         },
     }
-    return ale_rounds.public_rounds(record, rounds=ale_matched.SOLVER_ROUNDS)
+    return public_rounds(record, rounds=ale_matched.SOLVER_ROUNDS)
 
 
 def _private_audit(public):

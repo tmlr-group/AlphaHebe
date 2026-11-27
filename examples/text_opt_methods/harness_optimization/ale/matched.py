@@ -11,17 +11,19 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.ale_rounds import measure_harness
 from alphahebe.integrations.source_search import validate_prompt_text
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
 from alphahebe.search.trials import TrialBudget
+from examples.text_opt_methods.harness_optimization._identity import experiment_source_digest
+from examples.text_opt_methods.harness_optimization.ale.rounds import measure_harness
 
 if TYPE_CHECKING:
-    from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import GepaRecovery
+    from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import GepaRecovery
 
 TASKS = frozenset(f"ahc{number:03d}" for number in (8, 11, 15, 16, 24, 25, 26, 27, 39, 46))
 OUTER_ROUNDS = 2
@@ -35,26 +37,27 @@ class _Measurements:
     """An arm owns one task and immutable bindings. Repeated reads cost no solves."""
 
     def __init__(self, output, identity, measure, recovery=None):
-        self.output, self.identity, self.measure = output, identity, measure
+        self.identity, self.measure = identity, measure
         self.recovery = recovery
-        self.receipts = {}
+        self.candidates = CandidateMeasurements(
+            output,
+            limit=1 + OUTER_ROUNDS,
+            budget_error="Matched ALE budget permits only baseline and two candidates",
+        )
         self.requests = 0
 
     def read(self, prompt, extension=None):
         version = {"system_prompt": prompt, "extension": extension}
         key = digest({"measurement": self.identity, "version": version})
         self.requests += 1
-        if key not in self.receipts:
-            index = len(self.receipts)
-            if index >= 1 + OUTER_ROUNDS:
-                raise RuntimeError("Matched ALE budget permits only baseline and two candidates")
+
+        def evaluate(root, index):
             if (
                 self.recovery is not None
                 and index == 1
                 and (prompt != self.recovery.proposal or extension is not None)
             ):
                 raise RuntimeError("GEPA must evaluate the recorded first proposal before new work")
-            root = self.output / f"measurement-{index:02d}"
             root.mkdir(mode=0o700)
             write_json(root / "harness.json", version | {"measurement_id": key})
             if self.recovery is not None and index == 0:
@@ -62,9 +65,12 @@ class _Measurements:
                 write_json(root / "private-audit.json", self.recovery.private_audit)
             else:
                 public = self.measure(prompt, extension, root)
-            self.receipts[key] = public | {"measurement_id": key, "path": root.name}
-            write_json(root / "public.json", self.receipts[key])
-        return self.receipts[key]
+            return public | {"measurement_id": key, "path": root.name}
+
+        return self.candidates.read(key, evaluate)
+
+    def finished(self):
+        return self.candidates.finished()
 
 
 class _ExtensionAdapter:
@@ -192,27 +198,28 @@ def run_search(
         )
     else:
         details = _meta_search(prompt, measurements, model, settings["objective"])
-    eligible = [row for row in measurements.receipts.values() if row["search_reward"] is not None]
+    receipts = measurements.finished()
+    eligible = [row for row in receipts if row["search_reward"] is not None]
     winner = max(eligible, key=lambda row: row["search_reward"], default=None)
-    completed_rounds = sum(len(row["rounds"]) for row in measurements.receipts.values())
+    completed_rounds = sum(len(row["rounds"]) for row in receipts)
     reused_rounds = identity.get("baseline_recovery", {}).get("reused_rounds", 0)
     if recovery is not None:
         reused_rounds = len(baseline["rounds"])
-        if recovery.candidate_prefix is not None and len(measurements.receipts) > 1:
+        if recovery.candidate_prefix is not None and len(receipts) > 1:
             reused_rounds += len(recovery.candidate_prefix["rounds"])
     result = {
         "task": identity["task"],
         "method": method,
         "outer_round_budget": OUTER_ROUNDS,
         "solver_rounds_per_measurement": SOLVER_ROUNDS,
-        "solver_measurements": len(measurements.receipts),
+        "solver_measurements": len(receipts),
         "solver_rounds_completed": completed_rounds,
         "reused_solver_rounds": reused_rounds,
         "new_solver_rounds": completed_rounds - reused_rounds,
         "measurement_requests": measurements.requests,
         "baseline": baseline["measurement_id"],
         "public_selected": winner["measurement_id"] if winner else None,
-        "measurements": list(measurements.receipts.values()),
+        "measurements": receipts,
     }
     if recovery is not None:
         result["reused_proposals"] = 1
@@ -397,12 +404,15 @@ def main():
         "ale_feedback": recipe["ale_feedback"],
         "runtime": provenance,
         "recipe_sha256": digest(recipe),
+        "experiment_source_sha256": experiment_source_digest(Path(__file__).resolve().parent),
     }
     recovery = None
     if args.resume_baseline_from is not None:
         from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
 
-        from alphahebe.integrations.diana.benchmarks.ale_recovery import load_baseline_recovery
+        from examples.text_opt_methods.harness_optimization.ale.recovery import (
+            load_baseline_recovery,
+        )
 
         (task,) = ALEBenchBenchmark().load_tasks(recipe["benchmark"] | {"problem_ids": [args.task]})
         recovery = load_baseline_recovery(
@@ -444,7 +454,9 @@ def main():
     if args.resume_gepa_from is not None:
         from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
 
-        from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import load_gepa_recovery
+        from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import (
+            load_gepa_recovery,
+        )
 
         (task,) = ALEBenchBenchmark().load_tasks(recipe["benchmark"] | {"problem_ids": [args.task]})
         gepa_recovery = load_gepa_recovery(

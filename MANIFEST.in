@@ -3,6 +3,8 @@ include docs/assets/alphahebe-logo.png
 include docs/architecture/public-interfaces.md
 include docs/guides/quickstart.md
 include configs/baseline/agent_driven.yaml
+include examples/__init__.py
+recursive-include examples/text_opt_methods/harness_optimization *.py *.json *.yaml *.md *.ts
 include examples/workflows/fixed/numeric.yaml
 include examples/workflows/fixed/numeric_demo.py
 include examples/workflows/fixtures.py

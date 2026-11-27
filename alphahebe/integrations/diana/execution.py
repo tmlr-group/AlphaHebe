@@ -26,7 +26,7 @@ from alphahebe.integrations.diana.artifacts import (
     canonical_bytes,
     reject_inline_secrets,
 )
-from alphahebe.integrations.diana.benchmarks.ale_submission import require_bound_pi_ale_workspace
+from alphahebe.integrations.diana.benchmarks.ale_bench import require_bound_pi_ale_workspace
 from alphahebe.integrations.diana.provenance import (
     implementation_identity,
     plugin_identity,

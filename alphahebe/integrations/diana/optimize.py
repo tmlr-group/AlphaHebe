@@ -22,7 +22,7 @@ from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.diana.benchmarks.ale_submission import bind_pi_ale_workspace
+from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
 from alphahebe.integrations.diana.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
@@ -482,12 +482,16 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         raise ValueError("public-only protocol is fixed to ALE-Bench")
     benchmark = configuration.get("benchmark_config", {})
     revision_search = configuration.get("ale_feedback") is not None
-    if revision_search and (
-        len(benchmark.get("problem_ids", ())) != 1 or benchmark.get("lite_version") is not False
+    problem_ids = benchmark.get("problem_ids")
+    if (
+        not isinstance(problem_ids, (list, tuple))
+        or len(problem_ids) != 1
+        or not isinstance(problem_ids[0], str)
+        or not problem_ids[0].strip()
     ):
+        raise ValueError("public-only protocol requires one explicit ALE problem")
+    if revision_search and benchmark.get("lite_version") is not False:
         raise ValueError("ALE revision search requires one full-split problem")
-    if not revision_search and tuple(benchmark.get("problem_ids", ())) != ("ahc008",):
-        raise ValueError("public-only protocol is fixed to the AHC008 problem")
     if benchmark.get("code_language") != "cpp20" or str(benchmark.get("judge_version")) != "202301":
         raise ValueError("public-only protocol requires C++20 and judge_version 202301")
     if configuration.get("scorer_config", {}).get("evaluation_mode") != (
@@ -501,7 +505,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
     options = config["optimizer"]
     proposer_settings = options.get("proposer", {})
     if proposer_settings.get("kind", "codex") != "pi":
-        raise ValueError("public-only AHC008 protocol requires the Pi proposer")
+        raise ValueError("public-only protocol requires the Pi proposer")
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
     if resume and not output.is_dir():
@@ -614,7 +618,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
         )
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import (
+        from alphahebe.integrations.diana.benchmarks.ale_bench import (
             PiALEMetaHarnessFeedback,
             RevisionSearchFeedback,
         )
@@ -729,7 +733,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             },
         }
         if revision_search:
-            from alphahebe.integrations.diana.benchmarks.ale_rounds import revision_report
+            from alphahebe.integrations.diana.revision_evidence import revision_report
 
             search = result.proposal.search_record if result.proposal else {}
             summary["public_seeds"] = list(range(public_seed_count))
@@ -996,7 +1000,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
         and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
     ):
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
+        from alphahebe.integrations.diana.benchmarks.ale_bench import PiALEMetaHarnessFeedback
 
         feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
     elif (
@@ -1004,7 +1008,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
         and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
     ):
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import PublicALEPromptFeedback
+        from alphahebe.integrations.diana.benchmarks.ale_bench import PublicALEPromptFeedback
 
         feedback = PublicALEPromptFeedback(collectors[0], executors[0])
     score_only = options.get("feedback") == "score_only"

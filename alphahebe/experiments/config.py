@@ -484,7 +484,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             not isinstance(benchmark.ale_feedback, dict)
             or set(benchmark.ale_feedback) != {"rounds", "parallel_judges"}
             or type(benchmark.ale_feedback["rounds"]) is not int
-            or benchmark.ale_feedback["rounds"] != 5
+            or benchmark.ale_feedback["rounds"] < 1
             or type(benchmark.ale_feedback["parallel_judges"]) is not int
             or benchmark.ale_feedback["parallel_judges"] < 1
             or acceptance.promotion != "disabled"
@@ -492,7 +492,7 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             or benchmark.config.get("lite_version") is not False
         ):
             raise SpecificationError(
-                "ALE revision search requires five sequential full-split rounds"
+                "ALE revision search requires positive sequential full-split rounds"
             )
     _validate_benchmark_config(benchmark)
 

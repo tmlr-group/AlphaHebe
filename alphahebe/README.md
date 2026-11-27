@@ -101,9 +101,10 @@ Diana-specific files under `integrations/diana/`:
   checks, bounded untrusted JSON, and ownership-scoped cleanup.
 - `container_program.Dockerfile`: public Python/NumPy/SciPy candidate image recipe.
 - `worker.py`: actual Diana Runner invocation and public task projection.
-- `benchmarks/`: public ALE feedback and source-submission adapters.
+- `benchmarks/ale_bench.py`: ALE workspace submission and public feedback adapters.
   HLE-Verified, ALE-Bench, EvoX Problems, native EvoX and Circle Packing
-  benchmarks/scoring are owned by Diana. `source_submission.py` carries exact
+  benchmarks/scoring are owned by Diana.
+- `source_submission.py` carries exact
   source and scoped execution ownership; evaluator truth never belongs to it.
 - `measurement_observation.py`: projects Diana measurement evidence into Hebe
   development Observations. Judgment contracts, execution and scoring belong to

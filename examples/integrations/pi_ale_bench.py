@@ -21,14 +21,14 @@ from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.ale_feedback import (
+from alphahebe.integrations.diana.benchmarks.ale_bench import (
     ALEBenchTrainingFeedback,
-)
-from alphahebe.integrations.diana.benchmarks.source_submission import (
-    SourceSubmissionDianaExecutor,
 )
 from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
 from alphahebe.integrations.diana.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.source_submission import (
+    SourceSubmissionDianaExecutor,
+)
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
@@ -88,7 +88,7 @@ def _envelope(problem_id: str, language: str, mode: str, timeout: float) -> Eval
         },
         imports=(
             "alphadiana.benchmarks.ale_bench",
-            "alphahebe.integrations.diana.benchmarks.source_submission",
+            "alphahebe.integrations.diana.source_submission",
         ),
         timeout_seconds=timeout,
     )
