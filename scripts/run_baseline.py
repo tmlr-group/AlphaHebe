@@ -46,7 +46,7 @@ def _task_catalog():
     """Load the optional source recipe only for SkyDiscover-specific CLI flags."""
     from importlib.util import module_from_spec, spec_from_file_location
 
-    path = Path(__file__).resolve().parents[1] / "examples/_shared/skydiscover/tasks.py"
+    path = Path(__file__).resolve().parents[1] / "examples/skydiscover_math_optimization/tasks.py"
     if not path.is_file():
         raise UnifiedSpecificationError("SkyDiscover flags require the repository source examples")
     spec = spec_from_file_location("hebe_skydiscover_catalog", path)

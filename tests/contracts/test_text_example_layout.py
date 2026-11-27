@@ -1,4 +1,4 @@
-"""Task launchers select their workload without dispatching a model or evaluator."""
+"""The two experiment families own their complete entrypoints and task inputs."""
 
 import json
 import os
@@ -8,25 +8,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-TASKS = {
-    "ale_bench",
-    "ahc027",
-    "circle_packing",
-    "third_autocorr_ineq",
-    "sums_diffs_finite_sets",
-    "integer_reasoning",
-    "gsm8k",
-    "arithmetic",
-    "harness_marker",
-}
+MATH = ROOT / "examples/skydiscover_math_optimization"
 
 
-def test_only_text_tasks_and_shared_support_are_public_examples():
+def test_only_ale_and_skydiscover_math_are_public_examples():
     folders = {
         p.name for p in (ROOT / "examples").iterdir() if p.is_dir() and p.name != "__pycache__"
     }
-    assert folders == TASKS | {"_shared"}
-    assert all((ROOT / "examples" / task / "README.md").is_file() for task in TASKS)
+    assert folders == {"ale_bench", "skydiscover_math_optimization"}
+    for task in folders:
+        assert (ROOT / "examples" / task / "README.md").is_file()
+    assert not (ROOT / "examples/_shared").exists()
 
 
 @pytest.mark.parametrize(
@@ -39,9 +31,15 @@ def test_launcher_binds_task_method_and_forwards_deployment_inputs(tmp_path, tas
         "#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n"
     )
     interpreter.chmod(0o755)
-    script = ROOT / "examples" / task / f"run_{method}.sh"
     result = subprocess.run(
-        ["bash", str(script), "--model", "caller-model", "--output", "caller-output"],
+        [
+            "bash",
+            str(MATH / task / f"run_{method}.sh"),
+            "--model",
+            "caller-model",
+            "--output",
+            "caller-output",
+        ],
         cwd=tmp_path,
         env={**os.environ, "PYTHON": str(interpreter)},
         capture_output=True,
@@ -50,11 +48,7 @@ def test_launcher_binds_task_method_and_forwards_deployment_inputs(tmp_path, tas
         timeout=10,
     )
     args = json.loads(result.stdout)
-    assert args[:3] == [
-        "-I",
-        str(ROOT / "examples/_shared/skydiscover/sky_discover_matrix.py"),
-        "run",
-    ]
+    assert args[:3] == ["-I", str(MATH / "sky_discover_matrix.py"), "run"]
     assert args[args.index("--task") + 1] == task
     assert args[args.index("--method") + 1] == method
     assert args[-4:] == ["--model", "caller-model", "--output", "caller-output"]

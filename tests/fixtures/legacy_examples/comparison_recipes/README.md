@@ -17,7 +17,7 @@ python scripts/run_baseline.py validate \
 `meta_harness` arms. Its relative location beside those recipes is intentional.
 Before using it, follow the preparation comments in
 `pi_qwen_meta_harness_ale.yaml` to create a clean, independent Git repository.
-The seed under `examples/_shared/skydiscover/` belongs to a
+The seed under `examples/skydiscover_math_optimization/` belongs to a
 separate example and becomes its own mutable workspace.
 
 For general method templates, see [method templates](../method_templates/README.md).

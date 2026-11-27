@@ -32,9 +32,9 @@ implementations are grouped by their responsibility.
 | Collect training input from Diana | [training/capture.py](training/capture.py), [training/batch_sampling.py](training/batch_sampling.py), [training/](training/) |
 | Diagnose public search feedback | [optimization/diagnosis.py](optimization/diagnosis.py), [optimization/search_feedback.py](optimization/search_feedback.py) |
 
-The [ALE and SkyDiscover examples](../../../examples/_shared/skydiscover/)
+The [ALE and SkyDiscover examples](../../../examples/skydiscover_math_optimization/)
 own their task lists, experiment budgets, recipes and campaign recovery.
-The baseline CLI uses the [experiment task catalog](../../../examples/_shared/skydiscover/tasks.py).
+The baseline CLI uses the [experiment task catalog](../../../examples/skydiscover_math_optimization/tasks.py).
 Diana owns benchmark definitions and scoring. Hebe consumes the resulting
 evidence to select candidates and prepare training input. The
 [verl collector](../../backends/verl/rollouts/diana_collector.py) assembles training batches.

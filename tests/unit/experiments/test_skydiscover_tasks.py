@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
-from examples._shared.skydiscover import tasks as skydiscover_tasks
+from examples.skydiscover_math_optimization import tasks as skydiscover_tasks
 
 
 def test_static_catalog_preserves_variants_and_plain_prompt_assets(tmp_path, monkeypatch):

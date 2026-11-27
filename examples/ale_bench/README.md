@@ -6,6 +6,6 @@
 bash examples/ale_bench/run_gepa.sh --help
 ```
 
-Provide `--config` (start with [ale_matched.json](ale_matched.json)), `--task`, a fresh `--output`, `--solver-image` and `--solver-api-base`. Supply the selected reflection/proposer endpoint; Meta-Harness additionally requires the pinned SDK and lock paths. See [matched protocol, budgets, prerequisites and recovery](../_shared/skydiscover/PROTOCOLS.md). `pi_*` YAMLs retain their separate historical comparison protocol and are not interchangeable with #142.
+Provide `--config` (start with [ale_matched.json](ale_matched.json)), `--task`, a fresh `--output`, `--solver-image` and `--solver-api-base`. Supply the selected reflection/proposer endpoint; Meta-Harness additionally requires the pinned SDK and lock paths. See [matched protocol, budgets, prerequisites and recovery](PROTOCOL.md). `pi_*` YAMLs retain their separate historical comparison protocol and are not interchangeable with #142.
 
 The migration retains score rules, public feedback, private-audit isolation and budget limits. Existing interrupted runs require their original implementation identity.
