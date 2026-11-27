@@ -14,9 +14,14 @@ def test_relocation_map_resolves_every_source_and_removes_abandoned_paths():
     assert manifest["schema"] == "alphahebe.repository-layout-migration.v1"
     destinations = list(manifest["moves"].values())
     assert len(destinations) == len(set(destinations))
+    retired_trees = tuple(map(Path, manifest["retired_destination_trees"]))
+    for tree in retired_trees:
+        assert any(Path(destination).is_relative_to(tree) for destination in destinations), tree
+        assert not (ROOT / tree).exists(), tree
     for old, new in manifest["moves"].items():
         assert not (ROOT / old).exists(), old
-        assert (ROOT / new).is_file(), new
+        if not any(Path(new).is_relative_to(tree) for tree in retired_trees):
+            assert (ROOT / new).is_file(), new
     assert not (ROOT / "alphahebe/improver/fixtures.py").exists()
     assert (ROOT / "examples/workflows/fixtures.py").is_file()
 

@@ -12,7 +12,7 @@ preserves the original test; it is not additional acceptance evidence.
 | `fixtures/` | Shared deterministic test inputs; these are not installed product resources |
 
 `integration/workflows` contains both deterministic composition and real-provider
-opt-ins. `integration/verl`, `megatron`, `apollo` and `diana` preserve distinct
+opt-ins. `integration/verl`, `megatron` and `diana` preserve distinct
 training and capture routes. A provider directory is not permission to start a
 model, container or training job. Each case retains its existing prerequisite
 and skip condition; named profiles are in [configs/acceptance](../configs/acceptance).
