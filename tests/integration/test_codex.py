@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
-from alphahebe.integrations.codex import CodexProposer
+from alphahebe.integrations.providers.codex import CodexProposer
 from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
@@ -175,7 +175,7 @@ def test_pi_local_validation_commands_work_inside_proposer_namespace(proposer, t
 
 
 def test_isolation_flag_version_gate_is_numeric():
-    from alphahebe.integrations.codex import _supports_isolation_flags
+    from alphahebe.integrations.providers.codex import _supports_isolation_flags
 
     assert _supports_isolation_flags("codex-cli 0.156.0") is True
     assert _supports_isolation_flags("codex-cli 0.45.0") is True

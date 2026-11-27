@@ -41,7 +41,7 @@ from solver import (
     wrappers,
 )
 
-from alphahebe.integrations.diana.provenance import verify_runtime
+from alphahebe.integrations.diana.runtime.provenance import verify_runtime
 
 HARNESS_GUIDANCE = (
     "Start by reading solution.py and checking it on the public sample. Keep a "

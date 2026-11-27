@@ -10,14 +10,14 @@ from alphacore.storage import FileLease, LeaseBusyError
 
 from alphahebe._internal.json_file import digest
 from alphahebe.control.improvement.contracts import ImprovementBudget
-from alphahebe.integrations.bounded_chat import ChatOptimizerConfig
 from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.runs import RunRepository
 from alphahebe.runs.jobs import JobRecord
-from alphahebe.workflows import campaign
-from alphahebe.workflows.campaign import read_numeric_campaign, run_numeric_campaign
-from alphahebe.workflows.numeric import configuration_adapter
+from alphahebe.workflows.numeric import campaign
+from alphahebe.workflows.numeric.campaign import read_numeric_campaign, run_numeric_campaign
+from alphahebe.workflows.numeric.objective import configuration_adapter
 
 
 class Decision:

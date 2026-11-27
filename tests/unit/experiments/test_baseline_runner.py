@@ -21,7 +21,7 @@ from alphahebe.experiments.runner import (
     _optimize_config,
     run_baseline,
 )
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from tests.unit.experiments.test_baseline_config import ALE_NONE, ale_model_arm
 
 IMAGE = "sha256:" + "0" * 64
@@ -200,7 +200,7 @@ def test_evox_authorities_share_one_inventory_with_forced_modes(tmp_path) -> Non
     assert task_ids(spec, "search") == ("evox_third_autocorr_ineq", "evox_ackley")
     assert task_ids(spec, "promotion") == ("evox_third_autocorr_ineq", "evox_ackley")
     optimize_config = _optimize_config(spec)
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     search, promotion = _envelopes(optimize_config)
     assert [item["mode"] for item in search.configuration["benchmark_config"]["problems"]] == [
@@ -214,7 +214,7 @@ def test_evox_authorities_share_one_inventory_with_forced_modes(tmp_path) -> Non
 
 
 def test_optimize_config_gepa_satisfies_the_frozen_split_contract() -> None:
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     config = resolved_none_config()
     diagnosis = {"provider": "openai", "model": "diagnosis-fixture"}
@@ -289,7 +289,7 @@ def _meta_config(workspace: Path) -> dict:
 
 
 def test_optimize_config_meta_harness_pins_the_tracked_revision(extension_repository: Path) -> None:
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     revision = subprocess.check_output(
         ["git", "-C", str(extension_repository), "rev-parse", "HEAD"], text=True
@@ -350,12 +350,12 @@ def test_meta_harness_rejects_non_repositories_and_enclosing_repositories(tmp_pa
 
 def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch) -> None:
     """GRPO uses the native single-turn sampler; SFT keeps the checkpoint harness."""
-    import alphahebe.backends.verl.jobs as jobs
+    import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
-    import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    import alphahebe.integrations.diana.models.evaluation as model_evaluation
     from alphahebe.artifacts.model import ModelCheckpoint
-    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+    from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 
     checkpoint_directory = tmp_path / "checkpoint"
     checkpoint_directory.mkdir()
@@ -375,7 +375,7 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
 
     monkeypatch.setattr(runner_module, "export_model", stub_export)
     monkeypatch.setattr(
-        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+        "alphahebe.integrations.bindings.huggingface.capture_checkpoint", lambda path: checkpoint
     )
 
     wiring = {}
@@ -529,10 +529,10 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
     tmp_path, monkeypatch
 ) -> None:
     """Retained/rejected gates must not leave a rejected model as the deliverable."""
-    import alphahebe.backends.verl.jobs as jobs
+    import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.control.model as control_model
     import alphahebe.experiments.runner as runner_module
-    import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    import alphahebe.integrations.diana.models.evaluation as model_evaluation
     from alphahebe.artifacts.model import ModelCheckpoint
 
     checkpoint_directory = tmp_path / "checkpoint"
@@ -553,7 +553,7 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
 
     monkeypatch.setattr(runner_module, "export_model", stub_export)
     monkeypatch.setattr(
-        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+        "alphahebe.integrations.bindings.huggingface.capture_checkpoint", lambda path: checkpoint
     )
 
     class StubEvaluator:
@@ -646,8 +646,8 @@ def test_evaluation_arm_counts_tasks_separately_from_samples(tmp_path, monkeypat
 
 def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, monkeypatch) -> None:
     """A max_tasks cap below the frozen split inventory is rejected loudly."""
-    import alphahebe.backends.verl.jobs as jobs
-    import alphahebe.integrations.diana.model_evaluation as model_evaluation
+    import alphahebe.backends.verl.runtime.jobs as jobs
+    import alphahebe.integrations.diana.models.evaluation as model_evaluation
 
     constructions = {"trainer": 0}
 
@@ -672,7 +672,7 @@ def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, mo
         template_files=("tokenizer.json",),
     )
     monkeypatch.setattr(
-        "alphahebe.integrations.huggingface.capture_checkpoint", lambda path: checkpoint
+        "alphahebe.integrations.bindings.huggingface.capture_checkpoint", lambda path: checkpoint
     )
     config = ale_model_arm("sft", checkpoint=checkpoint_directory)
     config["benchmark"]["config"]["problem_ids"] = ["ahc027", "ahc026", "ahc025"]

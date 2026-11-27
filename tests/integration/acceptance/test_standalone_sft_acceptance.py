@@ -62,7 +62,7 @@ def test_changed_prepared_data_refuses_before_dispatch(acceptance, tmp_path):
 
 
 def test_prepared_model_admission_never_rehashes_weights(acceptance, monkeypatch, tmp_path):
-    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
     model = tmp_path / "model"
     model.mkdir()

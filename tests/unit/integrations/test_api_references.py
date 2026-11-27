@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.api_references import api_reference, api_reference_gate
 from alphahebe.integrations.pi.proposer import (
     PiCodeProposer,
     _instructions,
     _reference_retry_prompt,
 )
+from alphahebe.integrations.providers.api_references import api_reference, api_reference_gate
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
@@ -164,7 +164,7 @@ def test_opencode_reference_is_target_scoped():
 
 
 def test_unknown_reference_is_rejected_instead_of_silently_disabled():
-    from alphahebe.integrations.api_references import optional_api_reference
+    from alphahebe.integrations.providers.api_references import optional_api_reference
 
     with pytest.raises(ValueError, match="No packaged API reference"):
         optional_api_reference("unknown")

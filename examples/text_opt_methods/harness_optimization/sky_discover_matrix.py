@@ -10,8 +10,8 @@ from pathlib import Path
 from alphahebe._internal.json_file import canonical, write_json
 from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan
 from alphahebe.experiments.unified import compile_config, write_plan
-from alphahebe.integrations.diana.pi_workflow import INITIAL_PI_WORKFLOW
-from alphahebe.integrations.diana.provenance import verify_runtime
+from alphahebe.integrations.diana.harnesses.pi_workflow import INITIAL_PI_WORKFLOW
+from alphahebe.integrations.diana.runtime.provenance import verify_runtime
 
 SKYDISCOVER_REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
 OBJECTIVES = {

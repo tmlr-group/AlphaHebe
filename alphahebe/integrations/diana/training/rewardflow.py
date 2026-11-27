@@ -3,7 +3,7 @@
 import hashlib
 import math
 
-from alphahebe.integrations.diana.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 
 SCHEMA = "alphahebe.diana-rewardflow.v1"
 

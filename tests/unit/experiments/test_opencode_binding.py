@@ -13,7 +13,7 @@ from tests.unit.experiments.test_unified_dispatch import native_config
 
 @pytest.fixture
 def provider_calls(monkeypatch):
-    from alphahebe.integrations.diana import native
+    from alphahebe.integrations.diana.runtime import native
 
     calls = []
     monkeypatch.setattr(

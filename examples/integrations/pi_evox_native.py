@@ -31,14 +31,17 @@ from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
-from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.pi_target import (
+from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
+from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
+from alphahebe.integrations.diana.harnesses.pi_target import (
     PiTargetDianaExecutor,
     PiTargetTrainingFeedback,
     validate_target_artifact,
+)
+from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    EvaluationEnvelope,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.optimizer.gepa import GEPASearchConfig

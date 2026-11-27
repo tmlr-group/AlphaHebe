@@ -164,7 +164,7 @@ Networking permits the configured model service; it is not an egress filter.
 ## Replay and failure semantics
 
 ```bash
-python -m alphahebe.integrations.diana.replay \
+python -m alphahebe.integrations.diana.runtime.replay \
   runs/pi-source/history EXECUTION_ID PRIVATE_PROMOTION_ENVELOPE \
   --output runs/pi-source/private/replay --key replay-1
 ```
@@ -195,7 +195,7 @@ Unavailable token/call measurements remain marked unavailable.
 
 ```bash
 ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
-  python -m pytest tests/integration/diana/test_native_harness.py -q
+  python -m pytest tests/integration/diana/harnesses/test_native_harness.py -q
 ALPHADIANA_NATIVE_IMAGE=sha256:<image-id> \
   python -m pytest tests -q -rs
 ruff check alphahebe tests examples scripts

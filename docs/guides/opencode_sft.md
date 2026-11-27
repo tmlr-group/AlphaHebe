@@ -19,7 +19,7 @@ checkpoint + SamplingPlan
 ## Configure
 
 ```python
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 
 harness = ModelHarnessConfig(
     "hebe_opencode",
@@ -142,12 +142,12 @@ native captured calls for this smoke's token/turn counts, not those defaults.
 
 ## Module ownership
 
-- `integrations/diana/opencode_training.py`: checkpoint-capable Diana harness,
+- `integrations/diana/models/opencode.py`: checkpoint-capable Diana harness,
   configuration, task isolation and completed trajectory publication.
-- `integrations/diana/vllm_server.py`: owned offline inference process and cleanup.
-- `integrations/diana/token_capture.py`: native token validation, tool-result
+- `integrations/diana/serving/vllm_server.py`: owned offline inference process and cleanup.
+- `integrations/diana/serving/token_capture.py`: native token validation, tool-result
   linkage, bounded local HTTP transport and CLI SSE projection.
-- Existing `backends/verl/sft_dataset.py`: response-only training rows.
+- Existing `backends/verl/offline/sft_dataset.py`: response-only training rows.
 
 No upstream submodule changes or trainer-core dependencies are needed in the
 provider-neutral optimizer.

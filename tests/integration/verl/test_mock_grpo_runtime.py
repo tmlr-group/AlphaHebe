@@ -24,8 +24,8 @@ from unittest.mock import patch as mock_patch
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.backends.verl import grpo
-from alphahebe.integrations.huggingface import capture_checkpoint
+from alphahebe.backends.verl.on_policy import grpo
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
 
 torch = pytest.importorskip("torch")
@@ -64,9 +64,9 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
     from verl.utils import tensordict_utils as tu
     from verl.workers.rollout.replica import TokenOutput
 
-    package = importlib.import_module("alphahebe.backends.verl")
+    package = importlib.import_module("alphahebe.backends.verl.on_policy")
     rollout_package = importlib.import_module("verl.workers.rollout")
-    runner_name = "alphahebe.backends.verl.grpo_runner"
+    runner_name = "alphahebe.backends.verl.on_policy.grpo_runner"
     gpu_name = "verl.workers.rollout.vllm_rollout"
     old_runner = sys.modules.get(runner_name, _MISSING)
     old_runner_attribute = getattr(package, "grpo_runner", _MISSING)

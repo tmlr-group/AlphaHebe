@@ -28,7 +28,7 @@ See [the source recipe guide](../../../docs/guides/pi-source-program-recipes.md)
 `examples/integrations/pi_harness/` for application-level workflow/context/tool source.
 This is not permission to edit Pi's installed SDK, bootstrap, dependencies,
 authentication bridge or evaluator. Source targets use macOS Seatbelt or Linux
-bubblewrap with the shared `integrations/_linux_sandbox.py` boundary. Linux also
+bubblewrap with the shared `integrations/_internal/_linux_sandbox.py` boundary. Linux also
 requires a C compiler and `libseccomp.so.2`; its packaged constructor installs
 thread-only process/network restrictions after interpreter exec and before any
 candidate import. Both Node and Python verify the actual restrictions on every

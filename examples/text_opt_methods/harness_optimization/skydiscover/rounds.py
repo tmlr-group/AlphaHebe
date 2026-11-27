@@ -14,8 +14,8 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.integrations.diana.native import native_harness
-from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
+from alphahebe.integrations.diana.runtime.native import native_harness
+from alphahebe.integrations.diana.runtime.provenance import implementation_identity, verify_runtime
 from alphahebe.search.errors import OutputRetryExhausted
 from examples.text_opt_methods.harness_optimization._identity import experiment_source_digest
 

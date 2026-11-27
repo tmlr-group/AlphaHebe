@@ -13,7 +13,7 @@ from alphahebe.model_opt_methods.self_hpo import SelfHPOOptimizer, SelfHPORunner
 
 - `optimizer.py`：checkpoint/任务隔离绑定、native batch 校验、H-step 提案与严格择优、P-step 结果认证。
 - `rounds.py`：执行预留、H/P 状态持久化、训练 hard set 和下一轮 policy/harness 传递。
-- `runtime.py::DianaHarnessSampler`：调用原版 `DianaTrainingSampler.sample`，按公开能力接受或拒绝请求。
+- [Diana 采样适配](../../integrations/diana/training/self_hpo.py)中的 `DianaHarnessSampler`：调用原版 `DianaTrainingSampler.sample`，按公开能力接受或拒绝请求。
 - `runtime.py::read_training_batches`：从原版 `ModelTrainingResult` 及 v2 receipt 读取每步训练 batch。
 - `tests/unit/model_opt_methods/`：以明确标记的构造端口检查上述方法语义，不代表真实训练验收。
 - `examples/model_opt_methods/verify_self_hpo.py`：调用既有 Diana CPU 采样接口，验证输入绑定及原生概率，不做训练。

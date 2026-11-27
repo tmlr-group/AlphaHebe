@@ -99,7 +99,7 @@ def test_optimizer_capability_flags_must_be_booleans() -> None:
 
 
 def test_meta_harness_resolves_the_materialized_source_payload():
-    from alphahebe.integrations.source import (
+    from alphahebe.integrations.bindings.source import (
         SourceMutationPolicy,
         SourceSelector,
         SourceTree,

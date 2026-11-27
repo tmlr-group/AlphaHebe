@@ -257,8 +257,8 @@ def validate_dpo_runtime():
 
 
 def run_dpo(config):
-    from alphahebe.backends.verl.off_policy import main_entry
-    from alphahebe.integrations.huggingface import capture_checkpoint
+    from alphahebe.backends.verl.offline.off_policy import main_entry
+    from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
     validate_dpo_launch(config)
     output = Path(config.trainer.default_local_dir)

@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.integrations.source import SourceTree
+from alphahebe.integrations.bindings.source import SourceTree
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
 from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer

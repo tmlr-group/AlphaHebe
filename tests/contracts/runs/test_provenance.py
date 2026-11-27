@@ -33,7 +33,7 @@ def base_only(name):
         raise importlib.metadata.PackageNotFoundError(name)
     return original(name)
 importlib.metadata.version = base_only
-from alphahebe.backends.verl import provenance
+from alphahebe.backends.verl.runtime import provenance
 result = provenance.implementation_identity()
 assert result['dependencies'] == {'pyyaml': original('pyyaml')}
 assert result['package'] == 'alphahebe' and result['core']['package'] == 'alphacore'
@@ -49,7 +49,7 @@ print(json.dumps(result))
 
 
 def test_evaluation_identity_keeps_its_existing_shape_and_dependency_requirements(monkeypatch):
-    from alphahebe.integrations.diana import provenance as diana
+    from alphahebe.integrations.diana.runtime import provenance as diana
 
     baseline = provenance.implementation_identity()
     queried = []

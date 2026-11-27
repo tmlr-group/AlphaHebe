@@ -21,7 +21,7 @@ from alphahebe.backends.megatron.tokenizers import TOKENIZERS
 
 
 def test_arch_registry_is_the_packaged_set():
-    assert sorted(ARCHS.names()) == ["bert", "causal_mlp", "example_custom", "gpt", "myarch"]
+    assert sorted(ARCHS.names()) == ["bert", "causal_mlp", "gpt"]
 
 
 def test_forward_registry_is_the_packaged_set():

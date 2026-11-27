@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.backends.verl.lora_export import (
+from alphahebe.backends.verl.checkpoints.lora_export import (
     _export_paths,
     _load_exact_adapters,
     _read_adapters,
     _state_layout,
     export_lora_checkpoint,
 )
-from alphahebe.integrations.huggingface import capture_checkpoint
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint
 
 
 def _write_state(directory, state, *, sharded=False):
@@ -188,7 +188,7 @@ def test_real_export_reloads_native_weights_with_trained_updates(
     import torch
     from transformers import GPT2LMHeadModel
 
-    from alphahebe.backends.verl import lora_export
+    from alphahebe.backends.verl.checkpoints import lora_export
 
     checkpoint, trained, source, task = tiny_lora
     state = {key: value.detach().clone() for key, value in trained.state_dict().items()}
@@ -268,7 +268,7 @@ def test_missing_adapter_leaves_source_and_destination_untouched(tiny_lora):
 
 
 def test_failed_plain_reload_preserves_trainer_evidence(tiny_lora, monkeypatch):
-    from alphahebe.backends.verl import lora_export
+    from alphahebe.backends.verl.checkpoints import lora_export
 
     checkpoint, trained, source, task = tiny_lora
     state = {key: value.detach().clone() for key, value in trained.state_dict().items()}

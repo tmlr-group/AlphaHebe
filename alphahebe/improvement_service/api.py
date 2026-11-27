@@ -10,12 +10,12 @@ from importlib import import_module
 IMPROVEMENT_SERVICE_API_VERSION = 1
 
 _OPERATIONS = {
-    "run_off_policy": ("alphahebe.backends.verl.off_policy", "main_entry"),
-    "run_hf_training": ("alphahebe.backends.verl.hf_training", "run_hf_training"),
+    "run_off_policy": ("alphahebe.backends.verl.offline.off_policy", "main_entry"),
+    "run_hf_training": ("alphahebe.backends.verl.on_policy.hf_training", "run_hf_training"),
     "run_apple_metal_sft": ("alphahebe.backends.huggingface.sft", "run_request"),
     "run_pretraining": ("alphahebe.backends.megatron.main_pretrain", "main_entry"),
     "prepare_reference_cache": (
-        "alphahebe.backends.verl.prepare_dpo_reference",
+        "alphahebe.backends.verl.offline.prepare_dpo_reference",
         "prepare_reference_cache",
     ),
     "get_checkpoint_converter": ("alphahebe.backends.megatron.converters", "get_converter"),
@@ -29,9 +29,9 @@ _OPERATIONS = {
     ),
     "load_pipeline_config": ("alphahebe.workflows.fixed.config", "load_pipeline_config"),
     "run_pipeline": ("alphahebe.workflows.fixed.runtime", "run_pipeline"),
-    "NumericJobs": ("alphahebe.workflows.jobs", "NumericJobs"),
-    "NumericImprovementJobs": ("alphahebe.workflows.adaptive", "NumericImprovementJobs"),
-    "run_numeric_campaign": ("alphahebe.workflows.campaign", "run_numeric_campaign"),
+    "NumericJobs": ("alphahebe.workflows.numeric.jobs", "NumericJobs"),
+    "NumericImprovementJobs": ("alphahebe.workflows.numeric.adaptive", "NumericImprovementJobs"),
+    "run_numeric_campaign": ("alphahebe.workflows.numeric.campaign", "run_numeric_campaign"),
     "RunRepository": ("alphahebe.runs", "RunRepository"),
     "RunHistory": ("alphahebe.runs.history", "RunHistory"),
     "inspect_run": ("alphahebe.runs.operations", "inspect_run"),
@@ -39,10 +39,19 @@ _OPERATIONS = {
     "materialize_version": ("alphahebe.runs.restoration", "materialize_version"),
     "restore_version": ("alphahebe.runs.restoration", "restore_version"),
     "fork_version": ("alphahebe.runs.restoration", "fork_version"),
-    "optimize_diana_file": ("alphahebe.integrations.diana.optimize", "run_file"),
-    "replay_diana_execution": ("alphahebe.integrations.diana.replay", "replay_saved_execution"),
-    "DianaEvaluationEnvelope": ("alphahebe.integrations.diana.execution", "EvaluationEnvelope"),
-    "DianaModelEvaluator": ("alphahebe.integrations.diana.model_evaluation", "DianaModelEvaluator"),
+    "optimize_diana_file": ("alphahebe.integrations.diana.optimization.optimize", "run_file"),
+    "replay_diana_execution": (
+        "alphahebe.integrations.diana.runtime.replay",
+        "replay_saved_execution",
+    ),
+    "DianaEvaluationEnvelope": (
+        "alphahebe.integrations.diana.runtime.execution",
+        "EvaluationEnvelope",
+    ),
+    "DianaModelEvaluator": (
+        "alphahebe.integrations.diana.models.evaluation",
+        "DianaModelEvaluator",
+    ),
 }
 _CONFIG_RESOURCES = {
     "off_policy": "pkg://alphahebe.backends.verl.configs",

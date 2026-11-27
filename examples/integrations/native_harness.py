@@ -23,15 +23,19 @@ from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.diana.execution import (
+from alphahebe.integrations.bindings.source import (
+    SourceMutation,
+    SourceMutationPolicy,
+    SourceSelector,
+)
+from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
-from alphahebe.integrations.source import SourceMutation, SourceMutationPolicy, SourceSelector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
 from alphahebe.search import TrialBudget

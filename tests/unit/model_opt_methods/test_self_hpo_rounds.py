@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.training.self_hpo import DianaHarnessSampler
 from alphahebe.model_opt_methods.self_hpo import (
-    DianaHarnessSampler,
     HardTaskHistory,
     HarnessEvaluationError,
     HarnessProposal,
@@ -453,7 +453,7 @@ def test_authenticated_batch_from_different_plan_is_rejected(binding, tmp_path):
 
 
 def test_public_sampler_preserves_upstream_opencode_grpo_rejection(binding, tmp_path):
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
     sampler = DianaHarnessSampler(tmp_path, envelope, "cpu")
@@ -464,7 +464,7 @@ def test_public_sampler_preserves_upstream_opencode_grpo_rejection(binding, tmp_
 
 
 def test_public_sampler_rejects_foreign_policy_before_dispatch(binding, tmp_path):
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
     sampler = DianaHarnessSampler(tmp_path / "sampling", envelope, "cpu")

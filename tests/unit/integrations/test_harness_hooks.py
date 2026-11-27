@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
-from alphahebe.integrations.harness_hooks import invalid_pi_extension_api
-from alphahebe.integrations.source import SourceTree
+from alphahebe.integrations.bindings.source import SourceTree
+from alphahebe.integrations.diana._internal.harness_hooks import invalid_pi_extension_api
+from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
 
 
 @pytest.mark.parametrize(

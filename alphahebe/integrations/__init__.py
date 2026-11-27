@@ -10,12 +10,12 @@ from alphahebe.artifacts.structured import (
     replace_mapping_path,
     structured_value_digest,
 )
-from alphahebe.integrations.contracts import (
+from alphahebe.integrations.bindings.contracts import (
     ArtifactExecutor,
     HarnessIntegration,
     StructuredConfigMaterializer,
 )
-from alphahebe.integrations.source import (
+from alphahebe.integrations.bindings.source import (
     SOURCE_TREE_CODEC,
     SOURCE_TREE_CODEC_VERSION,
     SOURCE_TREE_SCHEMA,

@@ -42,7 +42,7 @@ Current skill loading is narrower than those lifecycle responsibilities:
   `model-training` and `diagnose` together. Interrupted model search has no
   automatic session/training resume.
 - The [Pi bridge](../../alphahebe/integrations/pi/bridge.mjs) and
-  [bounded-chat session](../../alphahebe/integrations/bounded_chat.py) inline all
+  [bounded-chat session](../../alphahebe/integrations/providers/bounded_chat.py) inline all
   supplied bundles into the initial system prompt. Ambient discovery is disabled.
 - The [pipeline parser](../../alphahebe/workflows/fixed/config.py) has no
   lifecycle-to-skill configuration. Unknown fields are rejected.

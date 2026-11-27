@@ -17,7 +17,7 @@ from pathlib import Path
 
 from alphacore.execution.owned_process import run_process_group
 
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
 ROOT = Path(__file__).resolve().parent
 

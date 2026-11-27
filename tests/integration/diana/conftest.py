@@ -57,7 +57,7 @@ def verify_fresh_history(tmp_path):
             options = ("--trust-source",) if source else ()
             replay = json.loads(
                 cli(
-                    "alphahebe.integrations.diana.replay",
+                    "alphahebe.integrations.diana.runtime.replay",
                     repository.root,
                     original["execution_id"],
                     private,

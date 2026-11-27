@@ -67,7 +67,7 @@ for package, registry in [
         source = importlib.import_module(factory.__module__)
         assert getattr(source, factory.__name__) is factory
 from alphahebe.backends.megatron.archs import ARCHS
-assert set(ARCHS.names()) == {'gpt', 'bert', 'causal_mlp', 'example_custom', 'myarch'}
+assert set(ARCHS.names()) == {'gpt', 'bert', 'causal_mlp'}
 assert not any(n.startswith('alphahebe.integrations.megatron') for n in sys.modules)
 """)
 
@@ -82,6 +82,59 @@ def test_canonical_pickle_and_custom_selector_resolve_the_canonical_class():
     canonical = get_model_builder("custom:alphahebe.backends.megatron.archs.gpt:GPTArch")
     assert type(canonical) is GPTArch
     assert type(pickle.loads(pickle.dumps(canonical))) is GPTArch
+
+
+@pytest.mark.parametrize(
+    ("component", "module", "class_name"),
+    [
+        ("architecture", "architectures.example_custom", "ExampleCustomArch"),
+        ("architecture", "architectures.myarch", "MyArch"),
+        ("converter", "converters.example_custom", "ExampleCustomConverter"),
+    ],
+)
+def test_source_examples_use_explicit_custom_selectors_without_registering(
+    component, module, class_name
+):
+    if component == "converter":
+        pytest.importorskip("torch")
+    isolated(
+        """
+import importlib, importlib.abc
+
+component, module, class_name, example_root = sys.argv[2:]
+# Examples are source inputs copied beside the tests, not installed package data.
+sys.path.append(example_root)
+class ForbidNativeRuntime(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        blocked = {'megatron', 'verl', 'ray', 'transformers', 'alphadiana', 'alphaapollo'}
+        if component == 'architecture':
+            blocked.add('torch')
+        if fullname.split('.')[0] in blocked:
+            raise AssertionError(fullname)
+sys.meta_path.insert(0, ForbidNativeRuntime())
+
+if component == 'architecture':
+    from alphahebe.backends.megatron.archs import ARCHS as registry, get_model_builder as select
+else:
+    from alphahebe.backends.megatron.converters import CONVERTERS as registry
+    from alphahebe.backends.megatron.converters import get_converter as select
+
+before = dict(registry._factories)
+module = 'examples.model_opt_methods.megatron.' + module
+example_class = getattr(importlib.import_module(module), class_name)
+selector = 'custom:' + module + ':' + class_name
+first, second = select(selector), select(selector)
+assert type(first) is type(second) is example_class
+assert first is not second
+assert registry._factories == before
+assert example_class.name not in registry.names()
+assert example_class.__module__ == module
+""",
+        component,
+        module,
+        class_name,
+        str(Path(__file__).resolve().parents[2]),
+    )
 
 
 def test_documented_templates_are_canonical_packaged_resources():

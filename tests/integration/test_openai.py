@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.search.sampling import MessageLLMError
 
 
@@ -98,7 +98,7 @@ def test_dynamic_output_uses_shared_sampler_and_recounts_truncation():
 
 @pytest.mark.parametrize("status,expected", [(503, 4), (429, 4), (401, 1), (400, 1)])
 def test_transport_retry_budget_does_not_retry_permanent_errors(monkeypatch, status, expected):
-    monkeypatch.setattr("alphahebe.integrations.openai.time.sleep", lambda _: None)
+    monkeypatch.setattr("alphahebe.integrations.providers.openai.time.sleep", lambda _: None)
     calls = []
 
     class ProviderError(Exception):
@@ -139,7 +139,7 @@ def test_unbounded_thinking_retry_keeps_token_limits_and_separate_final_json(
 ):
     clock = [0.0]
     calls = []
-    monkeypatch.setattr("alphahebe.integrations.openai.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("alphahebe.integrations.providers.openai.time.monotonic", lambda: clock[0])
 
     def create(**kwargs):
         calls.append(kwargs)
@@ -187,7 +187,7 @@ def test_unbounded_thinking_retry_keeps_token_limits_and_separate_final_json(
 def test_null_request_timeout_still_obeys_finite_outer_deadline(monkeypatch):
     clock = [0.0]
     calls = []
-    monkeypatch.setattr("alphahebe.integrations.openai.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("alphahebe.integrations.providers.openai.time.monotonic", lambda: clock[0])
 
     def create(**kwargs):
         calls.append(kwargs)
@@ -229,7 +229,7 @@ def test_null_timeout_reaches_owned_http_transport(monkeypatch):
             },
         }
 
-    monkeypatch.setattr("alphahebe.integrations.openai.request_json", dispatch)
+    monkeypatch.setattr("alphahebe.integrations.providers.openai.request_json", dispatch)
     model = OpenAIMessageLLM(
         base_url="http://fixture.invalid/v1", model="fixture", request_timeout_s=None
     )
@@ -415,7 +415,7 @@ def test_json_reflection_retry_preserves_one_deadline_and_explicit_settings(
 ):
     clock = [0.0]
     calls = []
-    monkeypatch.setattr("alphahebe.integrations.openai.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("alphahebe.integrations.providers.openai.time.monotonic", lambda: clock[0])
 
     def create(**kwargs):
         calls.append(kwargs)
@@ -469,7 +469,7 @@ def test_exhausted_truncation_returns_observed_no_proposal_not_partial_text():
 def test_retry_does_not_reset_outer_deadline(monkeypatch):
     clock = [0.0]
     calls = []
-    monkeypatch.setattr("alphahebe.integrations.openai.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("alphahebe.integrations.providers.openai.time.monotonic", lambda: clock[0])
 
     def create(**kwargs):
         calls.append(kwargs)

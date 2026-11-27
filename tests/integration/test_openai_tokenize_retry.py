@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from alphahebe.integrations import openai as transport
+from alphahebe.integrations.providers import openai as transport
 from alphahebe.search.sampling import MessageLLMError
 
 

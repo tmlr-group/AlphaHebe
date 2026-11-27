@@ -4,14 +4,14 @@ import hashlib
 
 import pytest
 
-from alphahebe.integrations.diana.worker import _bind_evox_evaluator
+from alphahebe.integrations.diana.runtime.worker import _bind_evox_evaluator
 
 
 def test_native_benchmark_accepts_deeply_immutable_evaluation_configuration(tmp_path, monkeypatch):
     from alphadiana.benchmarks.evox import catalog as evox_native
     from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
 
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     seed = tmp_path / "seed.py"
     seed.write_text("def solve(): return 7\n")

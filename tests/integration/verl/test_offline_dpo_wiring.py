@@ -12,7 +12,8 @@ import yaml
 
 pytest.importorskip("hydra", reason="optional native-training configuration contract")
 
-from alphahebe.backends.verl import off_policy, provenance
+from alphahebe.backends.verl.offline import off_policy
+from alphahebe.backends.verl.runtime import provenance
 
 
 def _native_module(monkeypatch):
@@ -36,7 +37,7 @@ def test_default_dispatch_uses_native_sft_and_device_selection(monkeypatch):
 
 def test_dpo_dispatch_uses_the_owned_objective(monkeypatch):
     calls = _native_module(monkeypatch)
-    module = ModuleType("alphahebe.backends.verl.dpo")
+    module = ModuleType("alphahebe.backends.verl.offline.dpo")
     module.run_dpo = lambda config: calls.append(("dpo", config))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     config = {
@@ -54,7 +55,7 @@ def test_unsupported_algorithm_fails_before_optional_engine_imports():
     script = """
 import importlib.abc
 import sys
-from alphahebe.backends.verl.off_policy import main_entry
+from alphahebe.backends.verl.offline.off_policy import main_entry
 class NoEngine(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in {'torch', 'verl', 'ray', 'alphaapollo'}:
@@ -85,7 +86,7 @@ def test_dpo_recipe_has_caller_owned_paths_and_atomic_pair_contract():
     assert recipe["data"]["require_reference_logps"] is True
     assert recipe["data"]["validate_reference_metadata"] is True
     assert recipe["data"]["custom_cls"] == {
-        "path": "pkg://alphahebe.backends.verl.preference_dataset",
+        "path": "pkg://alphahebe.backends.verl.offline.preference_dataset",
         "name": "PairedPreferenceDataset",
     }
 
@@ -105,7 +106,7 @@ def test_composed_dpo_recipe_does_not_retain_upstream_model_or_dataset_defaults(
             overrides=["model.path=/model", "data.train_files=[/first,/second]"],
         )
     calls = _native_module(monkeypatch)
-    module = ModuleType("alphahebe.backends.verl.dpo")
+    module = ModuleType("alphahebe.backends.verl.offline.dpo")
     module.run_dpo = lambda value: calls.append(("dpo", value))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     off_policy.main_entry(configured)

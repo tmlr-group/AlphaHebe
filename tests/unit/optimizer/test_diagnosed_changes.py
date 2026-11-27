@@ -8,7 +8,7 @@ import pytest
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.evidence.changes import compare_execution_steps, component_mapping
-from alphahebe.integrations.classification_search import compact_classification_feedback
+from alphahebe.integrations.bindings.classification_search import compact_classification_feedback
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
@@ -411,7 +411,7 @@ def test_duplicate_occurrence_uses_original_diagnosis_not_latest_parent_feedback
 
 @pytest.mark.parametrize("evidence", [[1, 2, 3], "observation", 7, True, None, {"metric": 2}])
 def test_numeric_json_evidence_survives_public_change_comparison(evidence, tmp_path):
-    from alphahebe.workflows.fixed.workflow import NumericTrials
+    from alphahebe.workflows.fixed.tasks.workflow import NumericTrials
 
     adapter = Files()
     runner = NumericTrials(

@@ -17,9 +17,9 @@ import torch
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.backends.verl.provenance import verify_runtime
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.huggingface import load_checkpoint
+from alphahebe.backends.verl.runtime.provenance import verify_runtime
+from alphahebe.integrations.bindings.huggingface import load_checkpoint
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.search.model.sampling import SamplingPlan
 
 
@@ -149,7 +149,7 @@ def main():
     request_path.write_text(json.dumps(request))
     with (output / "training.log").open("x") as log:
         process = subprocess.Popen(
-            [sys.executable, "-m", "alphahebe.backends.verl.grpo", str(request_path)],
+            [sys.executable, "-m", "alphahebe.backends.verl.on_policy.grpo", str(request_path)],
             cwd=output,
             stdout=log,
             stderr=subprocess.STDOUT,

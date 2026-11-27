@@ -12,7 +12,7 @@ pytest.importorskip("torch")
 
 pytest.importorskip("ray")
 pytest.importorskip("verl")
-from alphahebe.backends.verl.hf_rollout_worker import (
+from alphahebe.backends.verl.rollouts.hf_rollout_worker import (
     HFReplica,
     HFServerAdapter,
     _hf_server_name,
@@ -22,7 +22,8 @@ from alphahebe.backends.verl.hf_rollout_worker import (
 def test_legacy_hf_class_and_helper_names_are_exact_owner_aliases():
     from alphacore.inference import huggingface as core
 
-    from alphahebe.backends.verl import hf_rollout_worker, hf_task_runner
+    from alphahebe.backends.verl.on_policy import hf_task_runner
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker
 
     assert hf_task_runner.AlphaApolloHFTaskRunner is hf_task_runner.HFTaskRunner
     assert hf_rollout_worker.AAHFRolloutWorker is hf_rollout_worker.HFRolloutWorker
@@ -98,7 +99,7 @@ def test_update_weights_rank0_pushes_handles_to_server(monkeypatch):
     import torch
     import torch.multiprocessing.reductions as reductions
 
-    from alphahebe.backends.verl import hf_rollout_worker as mod
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker as mod
 
     adapter = _adapter_with_rank(0)
     server = MagicMock()
@@ -131,7 +132,7 @@ def test_update_weights_rank0_pushes_in_byte_bounded_chunks(monkeypatch):
     import torch
     import torch.multiprocessing.reductions as reductions
 
-    from alphahebe.backends.verl import hf_rollout_worker as mod
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker as mod
 
     adapter = _adapter_with_rank(0)
     # 100-byte threshold: each 16-elem float32 tensor is 64 B, so two fit before the 100 B boundary
@@ -185,7 +186,7 @@ def _replica_for_launch(node_ids):
 def test_hf_launch_rejects_multi_node_workers(monkeypatch):
     """Workers spanning >1 distinct Ray node must raise (CUDA-IPC weight push is
     node-local). The old ``nnodes>1`` guard never fired because nnodes is per-replica logical."""
-    from alphahebe.backends.verl import hf_rollout_worker as mod
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker as mod
 
     fake_server = MagicMock()
     monkeypatch.setattr(
@@ -204,7 +205,7 @@ def test_hf_launch_pins_server_to_workers_node(monkeypatch):
     NodeAffinitySchedulingStrategy(node_id=<the workers' node>, soft=False)."""
     from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
 
-    from alphahebe.backends.verl import hf_rollout_worker as mod
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker as mod
 
     captured = {}
     fake_server = MagicMock()
@@ -253,7 +254,7 @@ def test_update_weights_brackets_whole_push_with_update_pause(monkeypatch):
     import torch
     import torch.multiprocessing.reductions as reductions
 
-    from alphahebe.backends.verl import hf_rollout_worker as mod
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker as mod
 
     adapter = _adapter_with_rank(0)
     server = MagicMock()
@@ -276,7 +277,7 @@ def test_update_weights_releases_pause_even_when_push_fails(monkeypatch):
     import torch
     import torch.multiprocessing.reductions as reductions
 
-    from alphahebe.backends.verl import hf_rollout_worker as mod
+    from alphahebe.backends.verl.rollouts import hf_rollout_worker as mod
 
     adapter = _adapter_with_rank(0)
     server = MagicMock()
@@ -303,7 +304,7 @@ def test_server_converts_core_result_to_native_verl_output(monkeypatch):
     from alphacore.inference.huggingface import HFServerActor as CoreActor
     from verl.workers.rollout.replica import TokenOutput
 
-    from alphahebe.backends.verl.hf_rollout_worker import HFServerActor
+    from alphahebe.backends.verl.rollouts.hf_rollout_worker import HFServerActor
 
     async def generate(self, request_id, **kwargs):
         assert request_id == "request"
@@ -321,7 +322,7 @@ def test_server_converts_core_result_to_native_verl_output(monkeypatch):
 def test_hf_registry_rejects_provider_replacement(monkeypatch):
     from verl.workers.rollout.replica import RolloutReplicaRegistry
 
-    from alphahebe.backends.verl.hf_rollout_worker import ensure_hf_registered
+    from alphahebe.backends.verl.rollouts.hf_rollout_worker import ensure_hf_registered
 
     monkeypatch.setitem(RolloutReplicaRegistry._registry, "hf", lambda: object)
     with pytest.raises(RuntimeError, match="different provider"):

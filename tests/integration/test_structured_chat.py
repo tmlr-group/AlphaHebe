@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
 
 
@@ -89,7 +89,7 @@ def test_text_slot_preserves_bytes_without_running_javascript(tmp_path, monkeypa
         {"parent": "baseline", "files": {"solver.txt": text}, "rationale": "Prompt change"},
     )
     monkeypatch.setattr(
-        "alphahebe.integrations.structured_chat.subprocess.run",
+        "alphahebe.integrations.providers.structured_chat.subprocess.run",
         lambda *args, **kwargs: pytest.fail("Plain prompt was sent to the JS parser"),
     )
     result = model.propose(replace(request(), population={"baseline": {"solver.txt": "seed"}}))
@@ -100,13 +100,13 @@ def test_text_slot_preserves_bytes_without_running_javascript(tmp_path, monkeypa
 
 @pytest.mark.parametrize("text", ["bad\0text", "中" * 21846, "\ud800"])
 def test_invalid_text_is_unscored_and_next_round_can_repair_it(tmp_path, text):
-    from alphahebe.integrations.source import (
+    from alphahebe.integrations.bindings.source import (
         SourceMutationPolicy,
         SourceSelector,
         SourceTree,
         SourceWorkspaceMaterializer,
     )
-    from alphahebe.integrations.source_search import PromptSourceMutation
+    from alphahebe.integrations.bindings.source_search import PromptSourceMutation
     from alphahebe.search import TrialBudget
     from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
     from tests.unit.text_opt_methods.test_meta_harness import Trials

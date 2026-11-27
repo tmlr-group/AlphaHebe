@@ -14,7 +14,7 @@ from alphahebe.control import (
     WorkflowCandidateProposal,
     WorkflowOptimizationController,
 )
-from alphahebe.integrations.diana.artifacts import (
+from alphahebe.integrations.diana.runtime.artifacts import (
     DianaAgentConfigCodec,
     validate_configuration_candidate,
 )

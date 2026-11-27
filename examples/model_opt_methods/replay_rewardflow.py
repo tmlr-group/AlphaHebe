@@ -10,7 +10,7 @@ import torch
 from verl import DataProto
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.backends.verl.rewardflow import (
+from alphahebe.backends.verl.on_policy.rewardflow import (
     attach_rewardflow_rows,
     prepare_rewardflow,
     rewardflow_advantage,

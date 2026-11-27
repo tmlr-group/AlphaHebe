@@ -17,12 +17,12 @@ from solver import MODEL, save, sha
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.diana.artifacts import (
+from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
     validate_configuration_candidate,
 )
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.compute import ComputeBudget

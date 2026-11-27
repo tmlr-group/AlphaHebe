@@ -16,13 +16,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.backends.verl.jobs import VerlTrainingBackend
-from alphahebe.backends.verl.sft_dataset import NativeTokenDataset
+from alphahebe.backends.verl.offline.sft_dataset import NativeTokenDataset
+from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.control.model import ModelOptimizationController
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
-from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
@@ -171,7 +171,7 @@ def main():
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.model_evaluation",
+            "alphahebe.integrations.diana.models.evaluation",
             str(repository.root),
             str(spec),
             str(output / "private-replay"),

@@ -869,7 +869,7 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
 
 
 # For the methods supported by experiments, keep these option keys aligned
-# with alphahebe.integrations.diana.optimize.OPTIMIZER_OPTION_FIELDS.
+# with alphahebe.integrations.diana.optimization.optimize.OPTIMIZER_OPTION_FIELDS.
 _OPTIMIZER_KEYS = {
     "gepa": {"steps", "budget", "engine", "reflection", "diagnosis", "feedback"},
     "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},
@@ -913,10 +913,10 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
             raise SpecificationError("meta_harness optimizer iterations must be a positive integer")
     import inspect
 
-    from alphahebe.integrations.codex import CodexProposer
-    from alphahebe.integrations.openai import OpenAIMessageLLM
     from alphahebe.integrations.pi.proposer import PiCodeProposer
-    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+    from alphahebe.integrations.providers.codex import CodexProposer
+    from alphahebe.integrations.providers.openai import OpenAIMessageLLM
+    from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 
     proposal_options = spec.algorithm.optimizer.get("proposer", {})
     provider = (

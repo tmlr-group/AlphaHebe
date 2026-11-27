@@ -22,10 +22,10 @@ from alphahebe.control.improvement.contracts import (
 )
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.runs import RunRepository, UnknownRecordError
-from alphahebe.workflows import jobs as jobs_module
-from alphahebe.workflows.adaptive import NumericImprovementJobs
-from alphahebe.workflows.jobs import NumericJobs
-from alphahebe.workflows.numeric import configuration_adapter
+from alphahebe.workflows.numeric import jobs as jobs_module
+from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
+from alphahebe.workflows.numeric.jobs import NumericJobs
+from alphahebe.workflows.numeric.objective import configuration_adapter
 
 
 def wait_for(predicate, *, timeout=15):
@@ -218,7 +218,7 @@ def test_receipt_write_failure_or_postcommit_crash_never_repeats_execution(
     code = """
 import os, sys
 from alphahebe.runs import RunRepository, UnknownRecordError
-from alphahebe.workflows._internal import job_worker
+from alphahebe.workflows.numeric._internal import job_worker
 phase = sys.argv.pop(1)
 original = RunRepository.finish_job
 def finish(self, *args, **kwargs):
@@ -231,7 +231,7 @@ job_worker.main()
 """
 
     def faulty_supervisor(command, **kwargs):
-        assert command[4:6] == ["alphahebe.workflows._internal.job_worker", "supervise"]
+        assert command[4:6] == ["alphahebe.workflows.numeric._internal.job_worker", "supervise"]
         return original_popen(
             [sys.executable, "-I", "-B", "-c", code, phase, *command[5:]], **kwargs
         )
@@ -274,7 +274,7 @@ def test_submitting_process_can_exit_without_abandoning_owned_job(scenario):
 import json, os, sys
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.runs import RunRepository, UnknownRecordError
-from alphahebe.workflows.jobs import NumericJobs
+from alphahebe.workflows.numeric.jobs import NumericJobs
 arguments = json.loads(sys.argv[3])
 arguments['optimizer'] = PiOptimizerConfig(**arguments['optimizer'])
 NumericJobs(RunRepository(sys.argv[1]), sys.argv[2]).submit(**arguments)
@@ -374,7 +374,7 @@ class ForbidProviders(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, ForbidProviders())
 sys.path.insert(0, sys.argv[1])
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.workflows.numeric import fixed_recipe
+from alphahebe.workflows.numeric.objective import fixed_recipe
 
 optimizer = PiOptimizerConfig(
     provider='local-fixture', model='numeric-fixture',
@@ -383,7 +383,7 @@ optimizer = PiOptimizerConfig(
 )
 config = fixed_recipe(optimizer, output=Path(sys.argv[2]), run_id='numeric')
 encoded = json.dumps(config.identity)
-assert 'alphahebe.workflows.numeric:' in encoded
+assert 'alphahebe.workflows.numeric.objective:' in encoded
 assert 'alphadiana' not in encoded and 'alphaapollo' not in encoded
 assert not any(name.split('.')[0] in {'alphadiana', 'alphaapollo'} for name in sys.modules)
 """,
@@ -463,8 +463,8 @@ def test_real_improvement_projection_loads_canonical_version_and_accounts_all_me
 def test_receipt_rejects_retries_or_unconfigured_rollover_without_new_execution(
     scenario, monkeypatch, defect
 ):
-    from alphahebe.workflows._internal import job_worker
     from alphahebe.workflows.fixed.config import parse_pipeline_config
+    from alphahebe.workflows.numeric._internal import job_worker
 
     jobs, fixture, arguments = scenario
     store, plan, _ = improvement(scenario)
