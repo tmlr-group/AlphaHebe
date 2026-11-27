@@ -176,8 +176,8 @@ SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
 `examples/` contains 21 scripts. ALE-Bench provides GEPA, Meta-Harness and naive;
 each of `circle_packing`, `third_autocorr_ineq` and `sums_diffs_finite_sets` also
 provides TextGrad, SkillOpt and AFlow. The scripts expose deployment and limit
-variables plus `--set` overrides. Their supplied settings are standalone recipes,
-not reproductions of the retired matched protocols.
+variables plus `--set` overrides. Record the resolved settings and provider
+identities for reproducible comparisons.
 
 Every task has `run_naive.sh`. Its default is fixed Pi-only; the explicitly
 selected Apollo+Pi mode additionally requires the measured provider environment
@@ -195,7 +195,7 @@ optimization continuation remains method-specific.
 ├── examples/         Self-contained shell recipes grouped by task
 ├── scripts/          Unified baseline runner and upstream task catalog
 ├── tests/            Source unit, contract and integration checks
-├── docs/             Current manual and separately controlled private records
+├── docs/             User manual, API reference and contributor guides
 ├── third_party/      Third-party licenses and attribution
 └── pyproject.toml    Distribution and optional dependency profiles
 ```
@@ -237,8 +237,8 @@ ruff format --check alphahebe tests examples scripts
 
 Run history connects artifact identities, proposals, measurements, costs and
 selection decisions. Supported continuation reconciles durable receipts and the
-saved implementation/settings/budgets before dispatch. Old runs retain their
-original environments; directory changes do not migrate historical checkpoints.
+saved implementation/settings/budgets before dispatch. Continuation requires the
+run's recorded environment and implementation identity.
 
 [Development workflow](docs/development/README.md) ·
 [Test profiles](tests/README.md) ·
