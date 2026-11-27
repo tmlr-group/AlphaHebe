@@ -1,0 +1,9 @@
+AlphaHebe
+
+Third-party notices
+
+AlphaHebe's Meta-Harness search loop and proposer instructions are adapted
+from Stanford Meta-Harness (stanford-iris-lab/meta-harness) at commit
+44b9942127847f7421db70d8c7e48407f09a3c70 under the MIT License.
+Copyright (c) 2026 Yoonho Lee.
+The full upstream license is included in third_party/licenses/meta-harness.txt.
