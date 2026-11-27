@@ -1,13 +1,12 @@
-# Reference data
+# Reference
 
-These files describe the supported baseline routes and option ownership.
-Use [baseline configuration](../guides/baseline-migration.md) for migration and
-budget semantics, and [shared runtime presets](../guides/shared-runtime-presets.md)
-for provider settings.
-
-| Reference | Purpose |
+| Reference | What it specifies |
 | --- | --- |
-| [Capability matrix](baseline-capability-matrix.md) | Human-readable route status and prerequisites. |
-| [Capability matrix YAML](baseline-capability-matrix.yaml) | Machine-readable route inventory. |
-| [Option ledger](baseline-option-ledger.yaml) | Baseline option ownership and delivery status. |
-| [Package profiles](package-profiles/README.md) | Approved current provider descriptors and navigation to preserved historical combinations. |
+| [Configuration](configuration.md) | Field owners, independent budgets and plan identity |
+| [Methods](methods.md) | Text/model algorithms, canonical interfaces and route limits |
+| [Public API](public-api.md) | Versioned application operations and resources |
+| [Compatibility](compatibility.md) | Required provider contracts and public distribution readiness |
+| [Validation](validation.md) | What each check establishes and which evidence is still required |
+
+Internal deployment manifests and raw receipts are not public installation
+recipes. A release must supply its own publicly verifiable artifact combination.

@@ -1,23 +1,20 @@
 # Develop and validate Hebe
 
-Read [AGENTS.md](../../AGENTS.md) and the local [development skills](../../SKILLS.md).
-Use an isolated worktree and new environment for each candidate combination.
-Keep historical environments, original checkouts, baseline inputs and failed
-receipts unchanged. The original untracked Diana checkout is preserved data,
-not a provider installation or source-search path.
+Read [AGENTS.md](../../AGENTS.md), [SKILLS.md](../../SKILLS.md), the
+[ownership map](../architecture/ownership.md) and [test profiles](../../tests/README.md).
+Use an isolated checkout and environment for a candidate. Preserve other work,
+historical runs and original evidence.
 
-[The ownership map](../architecture/ownership.md) identifies runtime owners and
-canonical runtime/resource paths and the 0.2 removal decisions. [The test map](../../tests/README.md) groups
-checks under `unit/`, `contracts/` and `integration/`. Historical selectors are
-mapped in `docs/migrations/repository-layout.json`; test names, parameters and
-opt-in requirements remain intact. Prior receipts retain their original paths.
+The test commands below require the matching full source checkout. Distributions
+include contributor guidance but do not ship the executable test suite or its
+fixtures; installing a wheel or unpacking an sdist is not that source setup.
 
-Provision ordinary dependencies from the selected profile and install approved
-provider wheels first. Install only the active Hebe checkout editable for source
-checks. Child interpreters using `-I` must see that same installed source or the
-exact candidate wheel: setting parent `PYTHONPATH` alone does not qualify them.
-A mismatched Diana pin or absent optional provider is a profile prerequisite
-failure, not permission to bypass admission.
+## Prepare the selected environment
+
+Provision a verified provider set and ordinary dependencies for the profile
+first. [Public dependency qualification is pending](../reference/compatibility.md);
+a maintainer-supplied development environment is not a public release. Install
+only the active Hebe candidate editable for source checks:
 
 ```bash
 python -m pip install --no-deps -e .
@@ -27,28 +24,36 @@ ruff check alphahebe tests examples scripts
 ruff format --check alphahebe tests examples scripts
 ```
 
-Run affected contracts first, then the full applicable profile. Record interpreter,
-ordinary dependency inventory, provider origins, exact source/manifest/wheel
-identities, command, counts and each skip reason. Node/Pi transport tests need the
-selected Node on `PATH` and their explicit SDK opt-in; lack of that local setup
-must not be described as a GPU-only limitation. Native process/container and
-model gates retain their own opt-ins and bounded owners.
+Children launched with `-I` must resolve the same candidate and admitted providers;
+parent `PYTHONPATH` alone is insufficient. Missing providers, Node/Pi SDKs,
+containers, native dependencies and devices are prerequisites to report, not
+permission to weaken admission or present an optional skip as success.
 
-Build wheels from a clean exact Git archive with the approved deterministic
-builder. Verify required resources, licenses, wheel/source member parity and
-installed RECORDs. Execute selected examples and provider contracts outside the
-source tree. The six-artifact combination is a separate release gate; an editable
-source pass or an import test does not replace it. See the [artifact guide](artifact-distribution.md),
-[issue-69 contract](../architecture/issue-69-contracts.md) and
-[validation ledger](issue-69-baseline.md).
+## Select evidence for the change
 
-Read/reconcile/export and optimizer continuation are different operations.
-Keep old histories intact; a changed implementation binding refuses execution.
-No missing acknowledgement, disappeared worker or lease release proves that an
-external effect did not occur. Old module aliases are removed in 0.2. Historical pickles require their original
-approved environment. Canonical JSON histories remain readable; no path migration
-reinterprets old code hashes or grants extra provider access.
+For prose, check links, command/API accuracy and publication surfaces. Instruction
+changes also need workflow-scenario checks. Runtime changes need affected tests,
+the full applicable profile and static checks. Keep optional/native profiles
+distinct. Packaging/provider changes require actual installed artifacts,
+source/wheel/resource parity and the affected provider/worker identity checks.
 
-Acceptance requires local and final-artifact evidence. Linux/NVIDIA
-qualification remains distinct from Mac readiness. Do not close the issue
-while required stage/profile gates remain unresolved.
+Build from an exact clean source revision with the selected release builder.
+Record interpreter/dependencies, source/manifest/wheel identities, commands,
+counts, failures and skip reasons. Execute installation checks outside the source
+tree. A source pass does not qualify a final multi-package release or GPU run.
+
+## Preserve contracts
+
+Keep shared logic provider-neutral and optional imports at their owner boundary.
+Do not add forwarding modules for retired Python paths. Keep stable wire formats
+and original implementation identities. Historical pickles use their original
+environment. Read/reconcile/export is distinct from optimizer continuation.
+Unknown external effects require durable owner evidence before retry.
+
+Use normal commits and authorized PR/merge routes; do not rewrite shared history
+or bypass server protections. After integration, validate the actual merged SHA.
+Close only the acceptance scope that has been completed. Prose cleanup does not
+authorize provider upgrades, experiments or public publication of retained data.
+
+See [documentation publication](publishing-docs.md) for the documentation-specific
+allowlist and resource-preservation requirements.

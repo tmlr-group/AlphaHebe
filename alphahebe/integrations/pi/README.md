@@ -1,5 +1,3 @@
-> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../../../docs/guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
-
 # Pi runtime and role boundaries
 
 `session.py` owns an isolated subprocess lifecycle and bridges only explicitly
@@ -26,8 +24,9 @@ events are untrusted; source provenance, actual broker receipts and final answer
 bytes are recorded externally. Budgets count model calls and provider-returned
 tool-call blocks, not arbitrary local JavaScript function invocations.
 
-See [the source recipe guide](../../../docs/guides/pi-source-program-recipes.md) and
-`tests/fixtures/legacy_examples/integrations/pi_harness/` for application-level workflow/context/tool source.
+See [integration requirements](../../../docs/guides/integration.md). Caller-owned
+application source must be prepared and bound explicitly; the distributed examples
+are shell launchers, not source-harness implementations.
 This is not permission to edit Pi's installed SDK, bootstrap, dependencies,
 authentication bridge or evaluator. Source targets use macOS Seatbelt or Linux
 bubblewrap with the shared `integrations/_internal/_linux_sandbox.py` boundary. Linux also
@@ -374,6 +373,6 @@ for `examples/skydiscover_math_optimization/circle_packing/run_native.py --targe
 acceptance matrix and scope limits. The harness mode exposes `agent.json` as a
 proposal view, but stores a real configuration artifact with a fixed schema and
 only three mutable harness fields. The program mode has a different mutation
-surface. Neither mode claims full issue #17 completion, arbitrary extension-source
+surface. Neither mode qualifies arbitrary extension-source
 optimization, or Pi-callable SFT/GRPO. Optimizer and target model bindings are
 explicit; using the same authorized account does not share their SDK contexts.
