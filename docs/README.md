@@ -19,7 +19,7 @@ snapshots stay under `validation/` and `archive/` with their recorded identities
 | Goal | Guide |
 | --- | --- |
 | Install the required wheels and provider extras | [Installation](guides/installation.md), [package profiles](reference/package-profiles/README.md), [artifact distribution](development/artifact-distribution.md), [provider provenance](development/package-provenance.md) |
-| Validate an example with no model work | [Quickstart](guides/quickstart.md), [example catalog](../examples/README.md) |
+| Validate an example with no model work | [Quickstart](guides/quickstart.md), [example catalog](../examples) |
 | Compile a unified baseline configuration and inspect the effective route | [Baseline configuration](guides/baseline-migration.md), [method presets](../tests/fixtures/legacy_examples/method_templates/), [route inventory](reference/baseline-capability-matrix.md) |
 | Run or reproduce an earlier experiment arm | [Baseline experiments](guides/baselines.md), [arm presets](../tests/fixtures/legacy_examples/comparison_recipes/), [benchmark requirements](guides/benchmarks.md) |
 | Choose model endpoints and runtime limits | [Shared runtime presets](guides/shared-runtime-presets.md) and [independent configuration owners](guides/baseline-migration.md#independent-configuration-owners) |
@@ -102,7 +102,7 @@ documents do not establish completed implementation or confirmed improvement.
 | --- | --- |
 | Find the source owner and wheel resources | [Runtime ownership](architecture/ownership.md), [module map](../alphahebe/README.md), [integration directory](../alphahebe/integrations/README.md) |
 | Integrate AlphaDiana evaluation or native capture | [Offline evaluator and sampling runbook](guides/native-diana-evaluator.md), [provider integration](guides/integration.md), [AlphaDiana contract](architecture/diana-integration-contract.md), [package provenance](development/package-provenance.md) |
-| Integrate Pi transport or Apollo tools | [Pi SDK bridge](../alphahebe/integrations/pi/README.md), [SkyDiscover Apollo + Pi](../examples/skydiscover_math_optimization/PROTOCOLS.md#apollo--pi-setting-for-the-matched-runner) |
+| Integrate Pi transport or Apollo tools | [Pi SDK bridge](../alphahebe/integrations/pi/README.md), [Historical SkyDiscover Apollo + Pi protocol](https://example.invalid/private-reference) |
 | Select a source, installed or platform check | [Development](development/README.md), [test map](../tests/README.md), [process smoke guide](development/process-smoke-guide.md), [acceptance profiles](../tests/profiles/README.md) |
 | Update old imports, methods or recipes | [AlphaHebe 0.2 migration](migrations/canonical-only-0.2.md), [repository layout](migrations/repository-layout.md), [method migration](migrations/method-migration.md), [learning migration](migrations/learning-migration.md) |
 

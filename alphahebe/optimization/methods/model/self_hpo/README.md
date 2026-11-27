@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../../../../../docs/guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Self-HPO 方法层
 
 本方法直接使用原版 Hebe 的模型 artifact、采样/训练数据类型与 RunRepository，

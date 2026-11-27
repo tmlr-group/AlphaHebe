@@ -163,7 +163,7 @@ harness, data, and device requirements. [Installation profiles](docs/guides/inst
 
 ## Quick start
 
-Install the selected [CLI/provider profile](docs/guides/installation.md), then choose a task from the [text optimization experiment index](examples/README.md).
+Install the selected [CLI/provider profile](docs/guides/installation.md), then choose a task from the [text optimization experiment index](docs/guides/quickstart.md).
 
 ```sh
 bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh --help

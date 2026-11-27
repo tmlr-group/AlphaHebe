@@ -4,9 +4,9 @@
 Examples::
 
     python scripts/run_baseline.py validate \\
-        --config examples/ale_bench/pi_ale_meta_harness.yaml --output out
+        --config /absolute/unified.yaml --output out
     python scripts/run_baseline.py run \\
-        --config examples/ale_bench/pi_ale_meta_harness.yaml --output out
+        --config /absolute/unified.yaml --output out
     python scripts/run_baseline.py report --output out
 
 Validation writes only the requested/resolved plan and capability ledgers. It
@@ -43,12 +43,12 @@ from alphahebe.workflows.baselines.unified import (
 
 
 def _task_catalog():
-    """Load the optional source recipe only for SkyDiscover-specific CLI flags."""
+    """Load the adjacent asset catalog only for SkyDiscover-specific CLI flags."""
     from importlib.util import module_from_spec, spec_from_file_location
 
-    path = Path(__file__).resolve().parents[1] / "examples/skydiscover_math_optimization/tasks.py"
+    path = Path(__file__).resolve().with_name("skydiscover_catalog.py")
     if not path.is_file():
-        raise UnifiedSpecificationError("SkyDiscover flags require the repository source examples")
+        raise UnifiedSpecificationError("SkyDiscover flags require the baseline CLI catalog script")
     spec = spec_from_file_location("hebe_skydiscover_catalog", path)
     if spec is None or spec.loader is None:
         raise UnifiedSpecificationError(f"Cannot load SkyDiscover catalog {path}")

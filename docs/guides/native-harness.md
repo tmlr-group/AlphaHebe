@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Native Pi and DeepSeek Harness optimization
 
 Both harnesses execute through the pinned AlphaDiana Runner. Rootless Podman
