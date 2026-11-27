@@ -4,11 +4,11 @@ import copy
 
 import pytest
 
-from alphahebe.optimization.optimizer.batched import BatchSearchConfig, BatchToolState
-from alphahebe.optimization.optimizer.features import parse_features
-from alphahebe.optimization.optimizer.search import WorkflowSearch
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.selection.batched import BatchSearchConfig, BatchToolState
+from alphahebe.optimization.lifecycle.selection.workflow import WorkflowSearch
+from alphahebe.optimization.lifecycle.strategies import parse_features
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from tests.unit.optimizer.test_workflow import Files, ScriptedSession, Trials
 
 

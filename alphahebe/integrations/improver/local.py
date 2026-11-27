@@ -12,8 +12,8 @@ from pathlib import Path
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.optimization.optimizer.contracts import OptimizerTool
-from alphahebe.optimization.search.decision import ToolClient, TurnResult
+from alphahebe.optimization.lifecycle.contracts.runtime import ToolClient, TurnResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerTool
 from alphahebe.runs.search_journal import SearchJournal
 
 SYSTEM_PROMPT = (

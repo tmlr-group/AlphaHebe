@@ -11,9 +11,9 @@ import time
 from dataclasses import replace
 
 from alphahebe.artifacts import WorkflowCandidateProposal
+from alphahebe.optimization.lifecycle.budget import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.optimization.lifecycle.contracts.prompt import TaskSample
 from alphahebe.optimization.methods.text.gepa.workflow import _workflow_reflection
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded
-from alphahebe.optimization.search.prompt.sampling import TaskSample
 
 
 def validate_options(method, options):

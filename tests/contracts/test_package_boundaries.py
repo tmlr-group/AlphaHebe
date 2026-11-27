@@ -29,11 +29,11 @@ for group in (
 ):
     importlib.import_module("alphahebe.integrations.diana." + group)
 import alphahebe.integrations.apollo.training
-from alphahebe.optimization.control import WorkflowOptimizationController
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
 from alphahebe.integrations.bindings.prompt_workflow import PromptWorkflowAdapter
-from alphahebe.optimization.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.backends.verl.on_policy.hf_training import run_hf_training
@@ -75,14 +75,20 @@ def test_apollo_imports_are_confined_to_the_explicit_trajectory_adapter() -> Non
     assert violations == ["integrations/apollo/training.py"]
 
 
-def test_search_does_not_import_concrete_methods() -> None:
-    search_root = _ALPHAHEBE_ROOT / "optimization" / "search"
+def test_lifecycle_does_not_import_text_methods_or_agent_drivers() -> None:
+    search_root = _ALPHAHEBE_ROOT / "optimization" / "lifecycle"
+    assert search_root.is_dir()
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in search_root.rglob("*.py")
         if any(
-            module in {"alphahebe.optimization.methods.text"}
-            or module.startswith(("alphahebe.optimization.methods.text.", "alphahebe.workflows."))
+            module.startswith(
+                (
+                    "alphahebe.optimization.methods.text",
+                    "alphahebe.optimization.methods.agent",
+                    "alphahebe.workflows.",
+                )
+            )
             for module in _imported_modules(path)
         )
     ]
@@ -90,12 +96,12 @@ def test_search_does_not_import_concrete_methods() -> None:
     assert violations == []
 
 
-def test_artifacts_do_not_import_search_or_integrations() -> None:
+def test_artifacts_do_not_import_lifecycle_or_integrations() -> None:
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in (_ALPHAHEBE_ROOT / "artifacts").rglob("*.py")
         if any(
-            module.startswith(("alphahebe.optimization.search", "alphahebe.integrations"))
+            module.startswith(("alphahebe.optimization.lifecycle", "alphahebe.integrations"))
             for module in _imported_modules(path)
         )
     ]
@@ -130,6 +136,9 @@ def test_removed_ambiguous_modules_do_not_return() -> None:
         "structured.py",
         "_repository",
         "control/history.py",
+        "optimization/control",
+        "optimization/search",
+        "optimization/optimizer",
         "integrations/apollo/on_policy",
         "integrations/apollo/adapters",
         "integrations/apollo/rollout_contract.py",
@@ -196,8 +205,8 @@ class NoDiana(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("Diana is unavailable", name=fullname)
 
 sys.meta_path.insert(0, NoDiana())
-from alphahebe.optimization.control.improvement.contracts import Observation
-from alphahebe.optimization.control import PromptOptimizationController
+from alphahebe.optimization.lifecycle.contracts.improvement import Observation
+from alphahebe.optimization.lifecycle import PromptOptimizationController
 try:
     import alphahebe.integrations.diana.runtime.measurement_observation
 except ModuleNotFoundError as error:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     IMPROVER_CONTRACT_SCHEMA,
     DataReference,
     ExecutionReference,
@@ -21,7 +21,7 @@ from alphahebe.optimization.control.improvement.contracts import (
     TrajectoryReference,
     ValidationPlan,
 )
-from alphahebe.optimization.search.model.training import TrainingCost
+from alphahebe.optimization.lifecycle.contracts.training import TrainingCost
 
 
 def valid_observation(**overrides) -> Observation:
@@ -975,8 +975,8 @@ def test_frozen_mappings_reject_mutation():
 
 
 def test_vocabulary_constants_are_exported():
-    import alphahebe.optimization.control.improvement.contracts as contracts
-    import alphahebe.optimization.control.improvement.contracts as package
+    import alphahebe.optimization.lifecycle.contracts.improvement as contracts
+    import alphahebe.optimization.lifecycle.contracts.improvement as package
 
     for name in (
         "TARGET_KINDS",

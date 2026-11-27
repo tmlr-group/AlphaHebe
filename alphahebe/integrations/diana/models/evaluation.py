@@ -13,7 +13,7 @@ from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.records import ReproductionReport, ReproductionStatus
 

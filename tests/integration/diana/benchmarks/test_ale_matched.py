@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
 from alphahebe.optimization.methods.text.meta_harness.contracts import CodeProposal
-from alphahebe.optimization.search.sampling import MessageLLMResult
 from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
 
 RECIPE = (

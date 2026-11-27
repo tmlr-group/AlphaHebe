@@ -18,7 +18,6 @@ _LEAVES = (
     "aflow.search",
     "aflow.upstream",
     "gepa.engine",
-    "gepa.provenance",
     "gepa.workflow",
     "gepa.reflection.combee",
     "gepa.reflection.controller",
@@ -45,6 +44,16 @@ def test_textgrad_optional_leaf_has_the_canonical_owner_when_installed() -> None
     owner = importlib.import_module("alphahebe.optimization.methods.text.textgrad.optimizer")
     assert owner.__name__ == "alphahebe.optimization.methods.text.textgrad.optimizer"
     assert owner.__spec__.origin.endswith("optimization/methods/text/textgrad/optimizer.py")
+
+
+def test_gepa_provenance_has_one_shared_provider_owner() -> None:
+    from alphahebe.integrations.providers import gepa_provenance
+    from alphahebe.optimization.lifecycle.selection import _policy_backend
+
+    assert _policy_backend.backend_identity is gepa_provenance.backend_identity
+    assert _policy_backend.PIN == gepa_provenance.PIN
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("alphahebe.optimization.methods.text.gepa.provenance")
 
 
 def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> None:

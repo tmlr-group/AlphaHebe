@@ -16,7 +16,7 @@ from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.training.capture import native_capture_type
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,

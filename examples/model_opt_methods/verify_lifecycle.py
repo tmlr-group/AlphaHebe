@@ -22,10 +22,10 @@ from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.optimization.control.model import ModelOptimizationController
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
+from alphahebe.optimization.lifecycle.model import ModelOptimizationController
 from alphahebe.optimization.methods.model.sft.selection import SFTSelection
-from alphahebe.optimization.search.model.sampling import SamplingPlan
-from alphahebe.optimization.search.model.training import ModelTrainingRequest
 from alphahebe.runs import RunRepository
 from alphahebe.runs.models import export_model, resolve_exported_model
 from alphahebe.runs.operations import inspect_run

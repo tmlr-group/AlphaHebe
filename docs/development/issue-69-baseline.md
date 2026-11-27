@@ -645,7 +645,7 @@ through each run; accepted environments and provider pins were not mutated.
 
 ### Versioned in-process application port
 
-`improvement_service.api` exposes API version 1 with lazy exact-object exports
+`api` exposes API version 1 with lazy exact-object exports
 for existing fixed/numeric workflows, authoritative job/history operations,
 optional training entries and checkpoint operations. Explicit training-resource
 queries preserve the existing Hydra package URIs and do not load native engines.
@@ -699,9 +699,9 @@ checks. Real adaptive acceptance remains pending a separately frozen profile.
 ### Improvement control, workflow and decision protocol ownership
 
 The next S5 increment moves the unchanged plan/observation/job contracts,
-serialization and admission/accounting implementation to `control.improvement`.
+serialization and admission/accounting implementation to `lifecycle.contracts.improvement` and `lifecycle.admission`.
 `workflows.improvement` owns the campaign orchestration. The three neutral
-runtime protocol/result definitions live in `search.decision`, so Pi transports
+runtime protocol/result definitions live in `lifecycle.contracts.runtime`, so Pi transports
 consume no workflow or historical improver module. Four historical leaves remain
 exact module aliases; class identity, monkeypatch targets and old pickle lookups
 remain intact. Existing wire identifiers, decisions, journal records, budget

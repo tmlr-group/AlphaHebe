@@ -34,26 +34,30 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from alphahebe.optimization.methods.text.skillopt.prompts import (
-    load_prompt as _load_packaging_fallback_prompt,
+from alphahebe.optimization.lifecycle._internal.prompt_metering import (
+    MeteredLLM,
+    MeteredTaskSampler,
 )
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
-from alphahebe.optimization.search.prompt.metering import MeteredLLM, MeteredTaskSampler
-from alphahebe.optimization.search.prompt.run_identity import (
-    build_run_manifest,
-    prepare_run_directory,
+from alphahebe.optimization.lifecycle.budget import (
+    ComputeBudget,
+    ComputeBudgetExceeded,
+    ComputeMeter,
 )
-from alphahebe.optimization.search.prompt.sampling import (
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLM
+from alphahebe.optimization.lifecycle.contracts.prompt import (
     TaskSampler,
     UnscorableTaskSample,
     as_task_sampler,
 )
-from alphahebe.optimization.search.prompt.scoring import (
+from alphahebe.optimization.lifecycle.evaluation.prompt import (
     PromptExample,
     PromptScorer,
     validate_score_result,
 )
-from alphahebe.optimization.search.sampling import MessageLLM
+from alphahebe.optimization.lifecycle.run_identity import build_run_manifest, prepare_run_directory
+from alphahebe.optimization.methods.text.skillopt.prompts import (
+    load_prompt as _load_packaging_fallback_prompt,
+)
 
 _BRIDGE_LOCK = threading.Lock()
 

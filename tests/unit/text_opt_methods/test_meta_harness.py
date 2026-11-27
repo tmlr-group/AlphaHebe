@@ -14,9 +14,9 @@ from alphahebe.integrations.bindings.source import (
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.optimization.evidence.search import SearchNoSubmission
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
 from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 from alphahebe.optimization.methods.text.meta_harness.contracts import CodeProposal
-from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
 
 

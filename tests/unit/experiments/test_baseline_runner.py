@@ -352,7 +352,7 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
     """GRPO uses the native single-turn sampler; SFT keeps the checkpoint harness."""
     import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
-    import alphahebe.optimization.control.model as control_model
+    import alphahebe.optimization.lifecycle.model as control_model
     import alphahebe.workflows.baselines.runner as runner_module
     from alphahebe.artifacts.model import ModelCheckpoint
     from alphahebe.integrations.diana.models.config import ModelHarnessConfig
@@ -531,7 +531,7 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
     """Retained/rejected gates must not leave a rejected model as the deliverable."""
     import alphahebe.backends.verl.runtime.jobs as jobs
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
-    import alphahebe.optimization.control.model as control_model
+    import alphahebe.optimization.lifecycle.model as control_model
     import alphahebe.workflows.baselines.runner as runner_module
     from alphahebe.artifacts.model import ModelCheckpoint
 

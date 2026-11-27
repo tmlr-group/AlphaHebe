@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 from tests.fixtures.strategy import choice_id
 
 

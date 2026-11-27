@@ -480,7 +480,7 @@ def _capabilities(
             "offline DPO requires explicit preference_data and reference identity",
         )
     owner = {
-        "none": "alphahebe.optimization.control",
+        "none": "alphahebe.optimization.lifecycle",
         "agent_driven": "alphahebe.improver",
         "sft": "alphahebe.optimization.methods.model.sft",
         "grpo": "alphahebe.optimization.methods.model.grpo",

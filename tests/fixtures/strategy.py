@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 from alphahebe._internal.json_file import digest
 from alphahebe.optimization.evidence import SearchTrialFeedback
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 
 
 def choice_id(method):

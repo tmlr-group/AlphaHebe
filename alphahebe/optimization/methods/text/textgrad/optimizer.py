@@ -54,20 +54,27 @@ import textgrad as tg
 from textgrad.engine.base import EngineLM
 from textgrad.optimizer import TextualGradientDescent
 
-from alphahebe.optimization.methods.text.textgrad.steps import PromptAdmission, TextGradSteps
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
-from alphahebe.optimization.search.prompt.metering import MeteredLLM, MeteredTaskSampler
-from alphahebe.optimization.search.prompt.sampling import (
+from alphahebe.optimization.lifecycle._internal.prompt_metering import (
+    MeteredLLM,
+    MeteredTaskSampler,
+)
+from alphahebe.optimization.lifecycle.budget import (
+    ComputeBudget,
+    ComputeBudgetExceeded,
+    ComputeMeter,
+)
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLM
+from alphahebe.optimization.lifecycle.contracts.prompt import (
     TaskSampler,
     UnscorableTaskSample,
     as_task_sampler,
 )
-from alphahebe.optimization.search.prompt.scoring import (
+from alphahebe.optimization.lifecycle.evaluation.prompt import (
     PromptExample,
     PromptScorer,
     validate_score_result,
 )
-from alphahebe.optimization.search.sampling import MessageLLM
+from alphahebe.optimization.methods.text.textgrad.steps import PromptAdmission, TextGradSteps
 from alphahebe.optimization.skills import SkillBundle, load_skill
 
 _BACKWARD_ENGINE_LOCK = threading.Lock()

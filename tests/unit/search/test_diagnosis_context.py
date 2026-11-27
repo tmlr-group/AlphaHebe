@@ -1,7 +1,7 @@
 from hashlib import sha256
 
 from alphahebe.optimization.evidence.summary import DiagnosisSummary, OptimizationContext
-from alphahebe.optimization.search.diagnosis import DiagnosisContextLLM
+from alphahebe.optimization.lifecycle.feedback import DiagnosisContextLLM
 
 
 def context(status="complete"):

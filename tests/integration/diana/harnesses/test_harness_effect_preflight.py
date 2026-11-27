@@ -22,8 +22,8 @@ from alphahebe.integrations.diana._internal.harness_preflight import (
     unchanged_request_reason,
 )
 from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
 from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
-from alphahebe.optimization.search import TrialBudget
 from tests.integration.diana.harnesses.test_native_harness import (
     IMAGE,
     agent,

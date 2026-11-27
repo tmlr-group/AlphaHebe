@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeMeter
+from alphahebe.optimization.lifecycle.budget import ComputeBudget, ComputeMeter
 
 
 def test_matched_reflection_sends_shared_sampling_and_no_deadline(monkeypatch):

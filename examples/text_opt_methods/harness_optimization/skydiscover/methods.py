@@ -10,7 +10,7 @@ from tempfile import mkdtemp
 
 from alphahebe._internal.json_file import write_json
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
-from alphahebe.optimization.search.errors import OutputRetryExhausted
+from alphahebe.optimization.lifecycle.contracts.errors import OutputRetryExhausted
 
 from .matched import (
     NO_SCORE,

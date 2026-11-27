@@ -16,7 +16,7 @@ from uuid import uuid4
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.runtime.native import native_harness
 from alphahebe.integrations.diana.runtime.provenance import implementation_identity, verify_runtime
-from alphahebe.optimization.search.errors import OutputRetryExhausted
+from alphahebe.optimization.lifecycle.contracts.errors import OutputRetryExhausted
 from examples.text_opt_methods.harness_optimization._identity import experiment_source_digest
 
 DEFAULT_MAX_OUTPUT_RETRIES = 10

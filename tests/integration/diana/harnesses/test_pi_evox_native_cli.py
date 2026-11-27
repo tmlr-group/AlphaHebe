@@ -15,10 +15,10 @@ from alphahebe.integrations.diana.harnesses import pi_target
 from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.optimization.control.contracts import WorkflowOptimizationResult
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
 from alphahebe.optimization.evidence import ExecutionEvidence
+from alphahebe.optimization.lifecycle.contracts.control import WorkflowOptimizationResult
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
 

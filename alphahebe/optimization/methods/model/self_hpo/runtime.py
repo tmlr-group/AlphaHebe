@@ -9,7 +9,7 @@ from pathlib import Path
 
 from alphacore.json_codec import canonical_json_bytes as canonical_bytes
 
-from alphahebe.optimization.search.model.sampling import TrainingBatch
+from alphahebe.optimization.lifecycle.contracts.sampling import TrainingBatch
 
 
 def read_training_batches(request, result, *, trainer_identity):

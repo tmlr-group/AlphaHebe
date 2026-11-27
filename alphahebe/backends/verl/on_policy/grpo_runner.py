@@ -26,11 +26,11 @@ from alphahebe.backends.verl.rollouts.diana_collector import DianaCollector
 from alphahebe.integrations.bindings.huggingface import capture_checkpoint, resolve_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 from alphahebe.optimization.methods.model.grpo.advantages import episode_advantages
 from alphahebe.optimization.methods.model.grpo.evidence import record_training_boundary
 from alphahebe.optimization.methods.model.opd.config import OPDConfig
 from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig
-from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 log = logging.getLogger(__name__)
 

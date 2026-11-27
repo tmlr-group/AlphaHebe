@@ -13,8 +13,8 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.benchmarks.ale_bench import public_rounds
 from alphahebe.integrations.diana.runtime import native, provenance
 from alphahebe.integrations.providers import openai
-from alphahebe.optimization.methods.text.gepa.provenance import backend_identity
-from alphahebe.optimization.search.sampling import MessageLLMResult
+from alphahebe.integrations.providers.gepa_provenance import backend_identity
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
 from examples.text_opt_methods.harness_optimization.ale import gepa_recovery as ale_gepa_recovery
 from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
 from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import GepaRecovery

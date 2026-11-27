@@ -21,8 +21,12 @@ from __future__ import annotations
 
 import pytest
 
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
-from alphahebe.optimization.search.prompt.scoring import PromptExample
+from alphahebe.optimization.lifecycle.budget import (
+    ComputeBudget,
+    ComputeBudgetExceeded,
+    ComputeMeter,
+)
+from alphahebe.optimization.lifecycle.evaluation.prompt import PromptExample
 
 pytest.importorskip("textgrad")
 
