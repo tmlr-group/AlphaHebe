@@ -19,18 +19,18 @@ implementations are grouped by their responsibility.
 
 | Task | Entry points |
 | --- | --- |
-| Execute an evaluation or replay saved evidence | [execution.py](runtime/execution.py), [worker.py](runtime/worker.py), [replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [provenance.py](runtime/provenance.py), [pin.json](pin.json), [provenance-anchor.json](provenance-anchor.json) |
-| Submit a retained program | [source_submission.py](harnesses/source_submission.py) |
+| Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [pin.json](pin.json), [provenance-anchor.json](provenance-anchor.json) |
+| Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
-| Optimize a prompt, Pi extension or harness source | [optimize.py](optimization/optimize.py), [prompt_workflow.py](optimization/prompt_workflow.py), [pi_workflow.py](harnesses/pi_workflow.py), [harness_source.py](harnesses/harness_source.py) |
-| Execute source-based harnesses | [source.py](harnesses/source.py), [process_harness.py](harnesses/process_harness.py), [container_source.py](harnesses/container_source.py) |
-| Evaluate a checkpoint or select its native harness | [model_evaluation.py](models/evaluation.py), [model_config.py](models/config.py), [model_harness.py](models/harness.py) |
+| Optimize a prompt, Pi extension or harness source | [optimization/optimize.py](optimization/optimize.py), [optimization/prompt_workflow.py](optimization/prompt_workflow.py), [harnesses/pi_workflow.py](harnesses/pi_workflow.py), [harnesses/harness_source.py](harnesses/harness_source.py) |
+| Execute source-based harnesses | [harnesses/source.py](harnesses/source.py), [harnesses/process_harness.py](harnesses/process_harness.py), [harnesses/container_source.py](harnesses/container_source.py) |
+| Evaluate a checkpoint or select its native harness | [models/evaluation.py](models/evaluation.py), [models/config.py](models/config.py), [models/harness.py](models/harness.py) |
 | Serve a checkpoint or capture its token stream | [serving/vllm_server.py](serving/vllm_server.py), [serving/policy_server.py](serving/policy_server.py), [serving/token_capture.py](serving/token_capture.py) |
 | Select a supported vLLM precision or route-capture profile | [serving/fp32_gdn.py](serving/fp32_gdn.py), [serving/fp32_lora.py](serving/fp32_lora.py), [serving/gdn_precision.py](serving/gdn_precision.py), [serving/route_capture.py](serving/route_capture.py) |
-| Collect training input from Diana | [capture.py](training/capture.py), [sampling.py](training/batch_sampling.py), [training/](training/) |
-| Diagnose public search feedback | [diagnosis.py](optimization/diagnosis.py), [search_feedback.py](optimization/search_feedback.py) |
+| Collect training input from Diana | [training/capture.py](training/capture.py), [training/batch_sampling.py](training/batch_sampling.py), [training/](training/) |
+| Diagnose public search feedback | [optimization/diagnosis.py](optimization/diagnosis.py), [optimization/search_feedback.py](optimization/search_feedback.py) |
 
 The [ALE and SkyDiscover examples](../../../examples/text_opt_methods/harness_optimization/)
 own their task lists, experiment budgets, recipes and campaign recovery.
