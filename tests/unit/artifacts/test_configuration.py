@@ -106,7 +106,10 @@ def test_diana_native_guard_remains_provider_owned(tmp_path):
 
 
 def test_numeric_example_seed_and_measurement_have_no_diana_import(tmp_path):
-    example = Path(__file__).resolve().parents[3] / "examples/workflows/fixed/numeric_demo.py"
+    example = (
+        Path(__file__).resolve().parents[3]
+        / "tests/fixtures/legacy_examples/workflows/fixed/numeric_demo.py"
+    )
     code = """
 import importlib.abc, json, runpy, sys
 class Forbid(importlib.abc.MetaPathFinder):

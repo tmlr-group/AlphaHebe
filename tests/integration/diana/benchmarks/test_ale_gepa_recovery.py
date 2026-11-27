@@ -11,8 +11,8 @@ import pytest
 
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.benchmarks.ale_bench import public_rounds
-from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import load_gepa_recovery
-from examples.text_opt_methods.harness_optimization.ale.rounds import _private_audit
+from examples.ale_bench.gepa_recovery import load_gepa_recovery
+from examples.ale_bench.rounds import _private_audit
 
 
 def sha(text):

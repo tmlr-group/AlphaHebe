@@ -28,14 +28,14 @@ From the AlphaHebe checkout, create a dedicated workspace outside this checkout:
 
 ```sh
 mkdir -p ../workspaces/pi-source-harness
-cp examples/integrations/pi_harness/*.mjs ../workspaces/pi-source-harness/
+cp tests/fixtures/legacy_examples/integrations/pi_harness/*.mjs ../workspaces/pi-source-harness/
 git -C ../workspaces/pi-source-harness init
 git -C ../workspaces/pi-source-harness add .
 git -C ../workspaces/pi-source-harness commit -m "Seed Pi source harness"
 git -C ../workspaces/pi-source-harness rev-parse HEAD
 ```
 
-Use that exact commit in `examples/workflows/fixed/pi-source-program.yaml`. Point its
+Use that exact commit in `tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml`. Point its
 catalog to prepared original assets, supply existing authorized model credentials
 by reference, and use a new run ID/output. No dependency installation takes place
 during a trial. The workspace must be clean at the declared commit.
@@ -43,8 +43,8 @@ Git must have your author name/email configured for the explicit seed commit.
 Do not edit Pi's installed SDK or create the baseline inside the AlphaHebe checkout.
 
 ```sh
-python -m alphahebe.workflows.fixed examples/workflows/fixed/pi-source-program.yaml --validate
-python -m alphahebe.workflows.fixed examples/workflows/fixed/pi-source-program.yaml
+python -m alphahebe.workflows.fixed tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml --validate
+python -m alphahebe.workflows.fixed tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml
 ```
 
 The second command runs in the foreground. Keep that terminal open, or use the
@@ -81,7 +81,7 @@ from pathlib import Path
 from uuid import uuid4
 
 cwd = Path.cwd().resolve()
-recipe = (cwd / "examples/workflows/fixed/pi-source-program.yaml").resolve(strict=True)
+recipe = (cwd / "tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml").resolve(strict=True)
 interpreter = Path(sys.executable).absolute()  # Preserve the selected Conda environment.
 directory = cwd / "runs" / f"pi-source-owner-{uuid4().hex}"
 directory.mkdir(parents=True, mode=0o700)

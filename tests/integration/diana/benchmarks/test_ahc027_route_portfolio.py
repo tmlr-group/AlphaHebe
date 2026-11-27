@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from examples.text_opt_methods.ahc027_evolving import route_portfolio as portfolio
+from examples.ahc027 import route_portfolio as portfolio
 
 
 def test_cyclic_dirt_equals_direct_simulation():
@@ -43,7 +43,7 @@ def test_portfolio_expansion_preserves_legality_and_cannot_raise_cost():
 
 def test_policy_edit_is_bounded_and_cannot_modify_the_solver():
     pytest.importorskip("psutil")
-    from examples.text_opt_methods.ahc027_evolving.solver import validate_route_source
+    from examples.ahc027.solver import validate_route_source
 
     template = Path(portfolio.__file__).read_text().strip()
     policy = {"variants": [["bfs", "center", "RUDL", "dirt_asc"]], "shortcut_windows": [3]}

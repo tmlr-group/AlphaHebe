@@ -42,7 +42,7 @@ from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan, TrainingBatch
 from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
 from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
-from examples.model_opt_methods.verify_sampling import create_tiny_checkpoint
+from tests.fixtures.tiny_checkpoint import create_tiny_checkpoint
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="real POSIX child isolation")
 SOURCE = Path(__file__).resolve().parents[3]

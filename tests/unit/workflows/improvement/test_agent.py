@@ -20,7 +20,7 @@ from alphahebe.optimization.lifecycle.contracts.improvement import (
     Observation,
 )
 from alphahebe.workflows.improvement import ImproverCampaign, replay_campaign
-from examples.workflows.fixtures import (
+from tests.fixtures.legacy_examples.workflows.fixtures import (
     FixtureJobStore,
     FixtureObservationSource,
     ScriptedCall,

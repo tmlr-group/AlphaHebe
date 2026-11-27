@@ -23,7 +23,7 @@ def test_final_submission_is_bound_to_one_explicit_source(
     tmp_path, reply, terminal, snapshot_index, expected_source
 ):
     pytest.importorskip("psutil")
-    from examples.text_opt_methods.ahc027_evolving.solver import select_submission
+    from examples.ahc027.solver import select_submission
 
     requests = tmp_path / "requests"
     requests.mkdir()
@@ -43,7 +43,7 @@ def test_final_submission_is_bound_to_one_explicit_source(
 
 def test_best_accepted_does_not_adopt_failures_or_ties():
     pytest.importorskip("psutil")
-    from examples.text_opt_methods.ahc027_evolving.solver import best_accepted
+    from examples.ahc027.solver import best_accepted
 
     parent = {"judge_result": "ACCEPTED", "absolute_score": 100}
     failed = {"judge_result": "WRONG_ANSWER", "absolute_score": None}
@@ -58,7 +58,7 @@ def test_best_accepted_does_not_adopt_failures_or_ties():
 
 def test_in_round_feedback_is_bound_to_current_edit_and_scored_once(tmp_path):
     pytest.importorskip("psutil")
-    from examples.text_opt_methods.ahc027_evolving.solver import candidate_feedback, sha
+    from examples.ahc027.solver import candidate_feedback, sha
 
     calls = []
 
@@ -99,7 +99,7 @@ def test_in_round_feedback_is_bound_to_current_edit_and_scored_once(tmp_path):
 
 def test_incumbent_and_editable_candidate_are_staged_alongside_public_inputs(tmp_path):
     pytest.importorskip("psutil")
-    from examples.text_opt_methods.ahc027_evolving.solver import snapshot_workspace
+    from examples.ahc027.solver import snapshot_workspace
 
     work = tmp_path / "opencode-task-fixture"
     work.mkdir()

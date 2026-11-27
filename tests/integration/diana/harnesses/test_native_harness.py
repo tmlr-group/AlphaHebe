@@ -30,7 +30,7 @@ def test_methods_demo_loads_from_copied_examples(tmp_path):
     examples = Path(__file__).resolve().parents[4] / "examples"
     shutil.copytree(examples, tmp_path / "examples")
     result = subprocess.run(
-        [sys.executable, "-m", "examples.text_opt_methods.methods_demo", "--help"],
+        [sys.executable, "-m", "examples.harness_marker.run", "--help"],
         cwd=tmp_path,
         env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
         capture_output=True,
@@ -181,7 +181,7 @@ def test_native_harness_accepts_allowlisted_prompt_workflow_and_tool_modules(tmp
 
 
 def load_demo():
-    script = Path(__file__).parents[4] / "examples/integrations/native_harness.py"
+    script = Path(__file__).parents[4] / "examples/_shared/native_harness.py"
     spec = importlib.util.spec_from_file_location("native_demo", script)
     demo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(demo)

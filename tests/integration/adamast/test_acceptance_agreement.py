@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from examples.text_opt_methods.adamast_acceptance.agreement import _JsonObjectProvider
+from examples.integer_reasoning.agreement import _JsonObjectProvider
 
 
 @pytest.mark.parametrize("response", ['{"errors": [', "{}", "[]"])

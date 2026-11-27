@@ -30,7 +30,7 @@ restriction on AlphaHebe.
 
 ## Model-using Python workflows
 
-The [source-service example](../../examples/integrations/service_source_smoke.py)
+The [source-service example](https://example.invalid/private-reference)
 wraps the installed `DockerSourceRunner` in its example-local `ServiceSourceRunner`.
 Bind named `HostService` callbacks outside the candidate, with an explicit
 identity for model/provider, settings and request schema. A callback validates
@@ -67,11 +67,11 @@ normal zero-score observation.
 
 `examples/integrations/pi_source_modules.py` uses the workspace contract with real Pi
 optimization and separately scored mutable workflow/tool code.
-`examples/integrations/service_source_smoke.py` checks real model access through the source
+`tests/fixtures/legacy_examples/integrations/service_source_smoke.py` checks real model access through the source
 runner. It uses public constructed inputs and explicitly supplied credentials:
 
 ```sh
-python examples/integrations/service_source_smoke.py --image sha256:YOUR_IMAGE_DIGEST \
+python tests/fixtures/legacy_examples/integrations/service_source_smoke.py --image sha256:YOUR_IMAGE_DIGEST \
   --sdk-path /path/to/node_modules/@earendil-works/pi-coding-agent \
   --codex-auth-file /path/to/authorized/auth.json --model YOUR_MODEL \
   --output /private/run/service-smoke.json

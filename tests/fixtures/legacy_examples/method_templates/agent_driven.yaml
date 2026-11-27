@@ -1,0 +1,75 @@
+schema: alphahebe.baseline-unified.v1
+method: agent_driven
+mode: agent
+pipeline:
+  schema: alphahebe.pipeline.v1
+  run:
+    id: numeric-demo
+    output: /tmp/alphahebe-numeric-demo
+    seed: 0
+  models:
+    optimizer:
+      provider: openai-codex
+      model: gpt-5.6-terra
+      codex_auth_file: ~/.codex/auth.json
+      thinking_level: high
+  task:
+    adapter: workflow
+    objective: Minimize the raw numeric objective by editing config.x; diagnose, measure
+      every revision, then retain the best.
+    options:
+      dataset:
+        factory: ../../tests/fixtures/legacy_examples/workflows/fixed/numeric_demo.py:dataset
+  candidate:
+    kind: configuration
+    options:
+      factory:
+        factory: ../../tests/fixtures/legacy_examples/workflows/fixed/numeric_demo.py:setup
+        inject:
+          repository: repository
+          run_id: run_id
+  execution:
+    repeats: 1
+    workers: 1
+    timeout_seconds: 30
+    options:
+      executor:
+        factory: ../../tests/fixtures/legacy_examples/workflows/fixed/numeric_demo.py:executor
+  search:
+    iterations: 1
+    max_trials: 6
+    max_tool_calls: 64
+    revision:
+      strategy: sequential-repair
+      max_revisions: 2
+    scoring:
+      quality_direction: minimize
+    batches:
+      reflection_size: 1
+  acceptance:
+    promotion: independent
+    options:
+      promotion:
+        factory: ../../tests/fixtures/legacy_examples/workflows/fixed/numeric_demo.py:promotion
+        inject:
+          result: result
+          scoring: scoring
+  strategies:
+    diagnosis:
+      component_targets: true
+      evidence_page_size: null
+    mutation:
+      component_selection: all
+      rotate_cursor: true
+      instructions: ''
+    acceptance:
+      output_checks: true
+      extra_size: 0
+    search:
+      parent_selection: agent
+      batch_sampling: seeded-shuffle
+      frontier_reduction: false
+      admission: exploration
+      merge: false
+    choices:
+    - id: agent

@@ -13,7 +13,7 @@ from alphahebe.workflows.fixed.config import load_pipeline_config
 from alphahebe.workflows.fixed.runtime import run_pipeline
 from alphahebe.workflows.fixed.task import call_factory, check_target_identity, factory_identity
 
-EXAMPLES = Path(__file__).resolve().parents[4] / "examples/workflows/fixed"
+EXAMPLES = Path(__file__).resolve().parents[4] / "tests/fixtures/legacy_examples/workflows/fixed"
 
 
 class Session:

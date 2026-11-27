@@ -25,7 +25,7 @@ from alphahebe.runs.search_journal import SearchJournal
 
 @pytest.fixture
 def example():
-    path = Path(__file__).resolve().parents[4] / "examples/integrations/pi_evox_native.py"
+    path = Path(__file__).resolve().parents[4] / "examples/_shared/evox_native.py"
     spec = importlib.util.spec_from_file_location("hebe_pi_evox_native_example", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

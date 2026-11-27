@@ -15,7 +15,7 @@ import pytest
 def pi_circle_example():
     # Load just the example so clean-wheel tests do not import the source package
     # through an added repository PYTHONPATH or an installed examples namespace.
-    path = Path(__file__).resolve().parents[3] / "examples/integrations/pi_circle_packing.py"
+    path = Path(__file__).resolve().parents[3] / "examples/circle_packing/run_native.py"
     spec = importlib.util.spec_from_file_location("hebe_pi_circle_example", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
