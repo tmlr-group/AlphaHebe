@@ -17,7 +17,8 @@ from alphahebe.integrations import (
     StructuredMutationPolicy,
     structured_value_digest,
 )
-from alphahebe.optimization.control import (
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.lifecycle import (
     PROMPT_CONTROL_INTERFACE_VERSION,
     WORKFLOW_CONTROL_INTERFACE_VERSION,
     ExecutionCost,
@@ -32,7 +33,6 @@ from alphahebe.optimization.control import (
     WorkflowOptimizationController,
     WorkflowOptimizationResult,
 )
-from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.runs import (
     ExecutionReservation,
     MethodCheckpointRecord,

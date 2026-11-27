@@ -26,7 +26,7 @@ import pytest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.on_policy import grpo
 from alphahebe.integrations.bindings.huggingface import capture_checkpoint
-from alphahebe.optimization.search.model.sampling import SamplingPlan, TrainingBatch
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan, TrainingBatch
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("verl")

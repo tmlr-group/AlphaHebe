@@ -16,8 +16,8 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
-from alphahebe.optimization.control import PromptOptimizationController
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle import PromptOptimizationController
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 
 

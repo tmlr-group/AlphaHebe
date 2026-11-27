@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 
-from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 
 _MAX_BYTES = 8 * 1024 * 1024
 

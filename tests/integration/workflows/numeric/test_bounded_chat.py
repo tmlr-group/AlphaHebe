@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     ImprovementBudget,
     ImprovementPlan,
     ValidationPlan,

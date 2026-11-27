@@ -16,9 +16,9 @@ from alphahebe.integrations.bindings.source import (
 )
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.optimization.evidence import SearchTrialFeedback
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 
 

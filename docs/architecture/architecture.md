@@ -140,20 +140,20 @@ The earlier ambiguous paths in this table were removed during #626:
 | Old path | Canonical path |
 | --- | --- |
 | `alphahebe.evaluation` | `alphahebe.optimization.evidence` |
-| `alphahebe.optimization` | `alphahebe.optimization.control` |
-| `alphahebe.optimization.optimizers` | `alphahebe.optimization.methods.text` |
-| `alphahebe.text_opt` | `alphahebe.optimization.search.prompt` for prompt runtime; `alphahebe.optimization.methods.text` for algorithms |
-| `alphahebe.prompt_search.*` | `alphahebe.optimization.search.prompt.*` |
-| `alphahebe.orchestration.budget` | `alphahebe.optimization.search.compute` |
-| `alphahebe.prompt_search.compute` | `alphahebe.optimization.search.compute`; prompt metering wrappers move to `alphahebe.optimization.search.prompt.metering` |
+| `alphahebe.optimization` | `alphahebe.optimization.lifecycle` |
+| `alphahebe.optimization.methods.agents` | `alphahebe.optimization.methods.text` |
+| `alphahebe.text_opt` | `alphahebe.optimization.lifecycle.contracts` for prompt runtime; `alphahebe.optimization.methods.text` for algorithms |
+| `alphahebe.prompt_search.*` | `alphahebe.optimization.lifecycle.contracts.*` |
+| `alphahebe.orchestration.budget` | `alphahebe.optimization.lifecycle.budget` |
+| `alphahebe.prompt_search.compute` | `alphahebe.optimization.lifecycle.budget`; prompt metering wrappers move to `alphahebe.optimization.lifecycle._internal.prompt_metering` |
 | `alphahebe.artifacts.contracts` | `alphahebe.artifacts.version` |
-| prompt artifact records in `alphahebe.optimization.control.contracts` | `alphahebe.artifacts.prompt` |
-| Workflow artifact records in `alphahebe.optimization.control.contracts` | `alphahebe.artifacts.workflow` |
-| bounded trial records in `alphahebe.optimization.control.contracts` | `alphahebe.optimization.search.trials` |
-| `alphahebe.orchestration.run_identity` | `alphahebe.optimization.search.prompt.run_identity` |
-| `alphahebe.ports.sampling` | `alphahebe.optimization.search.prompt.sampling` |
+| prompt artifact records in `alphahebe.optimization.lifecycle.contracts.control` | `alphahebe.artifacts.prompt` |
+| Workflow artifact records in `alphahebe.optimization.lifecycle.contracts.control` | `alphahebe.artifacts.workflow` |
+| bounded trial records in `alphahebe.optimization.lifecycle.contracts.control` | `alphahebe.optimization.lifecycle.contracts.trials` |
+| `alphahebe.orchestration.run_identity` | `alphahebe.optimization.lifecycle.run_identity` |
+| `alphahebe.ports.sampling` | `alphahebe.optimization.lifecycle.contracts.prompt` |
 | `alphaapollo.learning.text_opt.optimizers.*` | `alphahebe.optimization.methods.text.*` |
-| `alphaapollo.learning.text_opt.*` runtime contracts | `alphahebe.optimization.search.prompt.*` |
+| `alphaapollo.learning.text_opt.*` runtime contracts | `alphahebe.optimization.lifecycle.contracts.*` |
 | `CandidateProposal` | `PromptCandidateProposal` |
 | `OptimizationResult` | `PromptOptimizationResult` |
 | `PromptPatch.operator` | `PromptPatch.method_id` |
@@ -165,7 +165,7 @@ The earlier ambiguous paths in this table were removed during #626:
 | `alphahebe.repository` | `alphahebe.runs.repository` |
 | `alphahebe._repository` | `alphahebe.runs._storage` |
 | `alphahebe.runs` module | `alphahebe.runs` package; operations live in `runs.operations` |
-| `alphahebe.optimization.control.history` | `alphahebe.optimization.control.recording` |
+| `alphahebe.optimization.lifecycle.history` | `alphahebe.optimization.lifecycle.evaluation.recording` |
 
 All repository callers were updated atomically. These paths have no compatibility
 modules; the package root and domain `__init__.py` files remain the intentional public

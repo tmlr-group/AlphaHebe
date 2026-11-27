@@ -8,12 +8,12 @@ import pytest
 
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.errors import OutputRetryExhausted
 from alphahebe.optimization.methods.text.aflow.contracts import AFlowTrialResult
 from alphahebe.optimization.methods.text.aflow.optimizer import AFlowWorkflowOptimizer
 from alphahebe.optimization.methods.text.aflow.search import run_aflow_search
 from alphahebe.optimization.methods.text.aflow.steps import AFlowSteps
-from alphahebe.optimization.search import TrialBudget
-from alphahebe.optimization.search.errors import OutputRetryExhausted
 from tests.unit.text_opt_methods.aflow.test_provider_neutral import _Artifact, _ArtifactAdapter
 
 

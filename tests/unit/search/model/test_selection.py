@@ -5,13 +5,13 @@ from dataclasses import replace
 import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
     TrainingSample,
 )
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
 
 
 def source():

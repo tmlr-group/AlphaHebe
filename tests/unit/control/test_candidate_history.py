@@ -10,14 +10,14 @@ import pytest
 from alphahebe.integrations.bindings.source import SourceMutationPolicy, SourceSelector, SourceTree
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
-from alphahebe.optimization.control import WorkflowOptimizationController
-from alphahebe.optimization.control.candidate_history import CandidateHistory
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
+from alphahebe.optimization.lifecycle.proposal.history import CandidateHistory
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import IdempotencyConflict, RunRepository
 from alphahebe.runs.history import RunHistory
 from alphahebe.runs.restoration import fork_version, materialize_version, restore_version

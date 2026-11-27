@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.optimization.search.compute import ComputeBudget
-from alphahebe.optimization.search.prompt.sampling import UnscorableTaskSample
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
+from alphahebe.optimization.lifecycle.contracts.prompt import UnscorableTaskSample
 
 RUN_IDENTITY = {"test_endpoint": "fake-gepa"}
 

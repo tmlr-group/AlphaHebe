@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from alphahebe._internal import deterministic_json
-from alphahebe.optimization.optimizer.contracts import (
+from alphahebe.optimization.lifecycle.contracts.session import (
     OptimizerSessionInterrupted,
     OptimizerSessionResult,
     OptimizerTool,

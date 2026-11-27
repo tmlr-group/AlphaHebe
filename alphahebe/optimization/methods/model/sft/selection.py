@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import asdict, dataclass
 
-from alphahebe.optimization.search.model.sampling import TrainingBatch, TrainingSample
+from alphahebe.optimization.lifecycle.contracts.sampling import TrainingBatch, TrainingSample
 
 
 def _digest(value: object) -> str:

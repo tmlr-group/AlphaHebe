@@ -20,8 +20,8 @@ import argparse
 import os
 from pathlib import Path
 
-from alphahebe.optimization.control.improvement.contracts import ImprovementBudget
-from alphahebe.optimization.control.improvement.tools import ImproverToolBackend, ToolServer
+from alphahebe.optimization.lifecycle.admission import ImproverToolBackend, ToolServer
+from alphahebe.optimization.lifecycle.contracts.improvement import ImprovementBudget
 from alphahebe.workflows.improvement import ImproverCampaign, replay_campaign
 from examples.workflows._improver_demo.codex_loopback import CodexLoopback
 from examples.workflows._improver_demo.pi_podman import PiPodmanRuntime, container_loopback_url
@@ -111,7 +111,10 @@ def main() -> None:
 
 
 def _observation():
-    from alphahebe.optimization.control.improvement.contracts import ExecutionReference, Observation
+    from alphahebe.optimization.lifecycle.contracts.improvement import (
+        ExecutionReference,
+        Observation,
+    )
 
     return Observation(
         run_id="run-live-demo",

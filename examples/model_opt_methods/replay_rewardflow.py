@@ -16,13 +16,13 @@ from alphahebe.backends.verl.on_policy.rewardflow import (
     rewardflow_advantage,
 )
 from alphahebe.integrations.diana.training.rewardflow import SCHEMA, project_rewardflow, turn_digest
-from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
     TrainingSample,
 )
+from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig
 
 
 def replay(root):

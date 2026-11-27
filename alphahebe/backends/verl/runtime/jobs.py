@@ -19,7 +19,7 @@ from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.optimization.search.model.training import (
+from alphahebe.optimization.lifecycle.contracts.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,

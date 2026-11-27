@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from alphahebe import ExecutionEvidence, RunRepository
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
 from alphahebe.runs import RunPersistenceError
 from alphahebe.runs.search_journal import SearchJournal
 from tests.unit.control.test_controller import _Adapter, _run

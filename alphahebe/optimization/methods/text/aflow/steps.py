@@ -12,8 +12,8 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
+from alphahebe.optimization.lifecycle.contracts.errors import OutputRetryExhausted
 from alphahebe.optimization.methods.text.aflow.upstream import AbortAFlowDispatch, AFlowAdapterError
-from alphahebe.optimization.search.errors import OutputRetryExhausted
 from alphahebe.optimization.skills import load_skill
 
 REJECTED_PROPOSAL_PREFIX = "AFlow proposal rejected: "

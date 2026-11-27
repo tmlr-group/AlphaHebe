@@ -25,9 +25,9 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
-from alphahebe.optimization.control import WorkflowOptimizationController
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
 

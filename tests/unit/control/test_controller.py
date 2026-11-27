@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from alphahebe import ArtifactPayload, RunRepository
-from alphahebe.optimization.control import (
+from alphahebe.optimization.lifecycle import (
     ArtifactVersion,
     ExecutionEvidence,
     PromptCandidateProposal,

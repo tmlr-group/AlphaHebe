@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from alphahebe.artifacts import ArtifactMutation
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLM
 from alphahebe.optimization.methods.text.aflow.contracts import (
     AFlowArtifactAdapter,
     AFlowSearchRecord,
@@ -29,7 +30,6 @@ from alphahebe.optimization.methods.text.aflow.upstream import (
     load_upstream_aflow,
     run_official_optimizer,
 )
-from alphahebe.optimization.search.sampling import MessageLLM
 from alphahebe.runs.search_journal import SearchJournal
 
 CandidateT = TypeVar("CandidateT")

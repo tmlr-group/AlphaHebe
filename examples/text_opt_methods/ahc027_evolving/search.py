@@ -23,10 +23,10 @@ from alphahebe.integrations.diana.runtime.artifacts import (
 )
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
+from alphahebe.optimization.lifecycle.contracts.trials import TrialBudget
 from alphahebe.optimization.methods.text.aflow.optimizer import AFlowWorkflowOptimizer
 from alphahebe.optimization.methods.text.gepa.workflow import GEPAWorkflowOptimizer
-from alphahebe.optimization.search.compute import ComputeBudget
-from alphahebe.optimization.search.trials import TrialBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
 

@@ -13,7 +13,7 @@ import alphahebe
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.training.batch_sampling import project_training_batch
 from alphahebe.integrations.diana.training.capture import native_capture_type
-from alphahebe.optimization.search.model.sampling import SamplingPlan, TokenTurn
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan, TokenTurn
 
 
 def test_capture_import_is_cold_and_missing_provider_refuses(tmp_path):

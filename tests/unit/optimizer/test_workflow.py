@@ -8,10 +8,10 @@ import pytest
 from alphahebe._internal.json_file import digest
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.optimization.evidence import SearchTrialFeedback
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.frontier import coverage_frontier
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.selection.frontier import coverage_frontier
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from tests.fixtures.strategy import choice_id
 
@@ -172,7 +172,7 @@ def test_complete_envelope_also_requires_hebe_revision(method, configured_search
         )
         tools["finish"]({"candidate_id": "baseline", "reason": "Revision did not improve"})
 
-    from alphahebe.optimization.search.revisions import RevisionSearchConfig
+    from alphahebe.optimization.lifecycle.revisions import RevisionSearchConfig
 
     options = (
         {"search_config": RevisionSearchConfig("repair-until-pass", 1)}
@@ -591,7 +591,7 @@ def test_interrupted_session_without_completed_tools_can_resume(tmp_path):
 
 @pytest.mark.parametrize("changed", ["strategy", "budget"])
 def test_resume_rejects_changed_revision_search_before_model_or_evaluation(tmp_path, changed):
-    from alphahebe.optimization.search import RevisionSearchConfig
+    from alphahebe.optimization.lifecycle.contracts import RevisionSearchConfig
 
     path = tmp_path / "search-config.json"
     identity = {"test": "revision-search"}

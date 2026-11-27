@@ -11,8 +11,8 @@ from alphacore.storage import FileLease, LeaseBusyError
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
-from alphahebe.optimization.control.improvement.contracts import ImprovementBudget
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.improvement import ImprovementBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 from alphahebe.runs import RunRepository
 from alphahebe.runs.jobs import JobRecord
 from alphahebe.workflows.numeric import campaign
