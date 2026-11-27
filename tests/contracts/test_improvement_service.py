@@ -36,7 +36,7 @@ from alphahebe.improvement_service import api
 assert api.IMPROVEMENT_SERVICE_API_VERSION == 1
 assert api.training_config_resource('off_policy') == 'pkg://alphahebe.backends.verl.configs'
 assert api.training_config_resource('hf') == 'pkg://alphahebe.backends.verl.configs'
-assert api.training_config_resource('native') == 'pkg://alphahebe.integrations.apollo.on_policy.configs'
+assert api.training_config_resource('native') == 'pkg://alphahebe.backends.verl.configs.native'
 assert not any(
     name.startswith(('alphahebe.backends.', 'alphahebe.integrations.apollo.'))
     for name in sys.modules
@@ -62,7 +62,7 @@ for name in (
         ("run_off_policy", "alphahebe.backends.verl.off_policy", "main_entry"),
         ("run_hf_training", "alphahebe.backends.verl.hf_training", "run_hf_training"),
         ("run_apple_metal_sft", "alphahebe.backends.huggingface.sft", "run_request"),
-        ("run_native_training", "alphahebe.integrations.apollo.training", "run_native_training"),
+        ("run_native_training", "alphahebe.backends.verl.native_training", "run_native_training"),
         ("run_pretraining", "alphahebe.backends.megatron.main_pretrain", "main_entry"),
         ("NumericJobs", "alphahebe.workflows.jobs", "NumericJobs"),
         ("run_pipeline", "alphahebe.workflows.fixed.runtime", "run_pipeline"),

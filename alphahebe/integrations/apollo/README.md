@@ -13,12 +13,17 @@ It does not replace those paths or introduce a second agent loop. Importing
 native training requires the controlled Apollo provider and the clean verl
 revision declared by `alphahebe.backends.verl.pin.json`.
 
-`training.run_native_training(config)` validates the training pin and Apollo
-runtime API before allocation. Core owns its Hydra launcher, with config path
-`pkg://alphahebe.integrations.apollo.on_policy.configs` and default config
-`ppo_trainer_sokoban`. The base file is `native_on_policy.yaml`. Existing
+`alphahebe.improvement_service.api.run_native_training(config)` delegates to the
+verl backend, which validates the training pin and Apollo runtime API before
+allocation. Core owns its Hydra launcher and resolves the configuration through
+the service at `pkg://alphahebe.backends.verl.configs.native`. The default recipe
+is `ppo_trainer_sokoban`, based on `native_on_policy.yaml`. Existing
 `alphaapollo` configuration keys, `AA_*` environment inputs, data wire keys and
-reward semantics remain unchanged so existing overrides retain their meaning.
+reward semantics retain their meaning.
+
+The trajectory consumer uses `alphahebe.backends.verl.rollout_tensors` for
+tensor assembly. The Apollo adapter exports support existing downstream
+imports and the `GenerationResponse` bridge.
 
 The migrated collector still emits one row per trajectory step, preserves
 policy/tokenizer provenance, filters complete GRPO groups, distinguishes task
