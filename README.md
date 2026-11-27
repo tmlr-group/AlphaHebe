@@ -12,7 +12,9 @@
 
 ## Improvement lifecycle
 
-![Hebe loop: diagnose feedback, propose changes, evaluate candidates and select what to keep. Repeat within budget; retain versions and evidence throughout.](docs/assets/improvement-lifecycle.svg)
+The model/agent **runs inference**; Hebe owns steps **1–4**.
+
+![Model/agent Run produces trajectories and feedback. Hebe owns 1 Diagnose, 2 Propose, 3 Evaluate and 4 Select. The selected version returns to Run; history is saved throughout.](docs/assets/improvement-lifecycle.svg)
 
 [Lifecycle details](docs/architecture/ownership.md) · [History and recovery](docs/guides/history-and-recovery.md)
 
@@ -20,7 +22,7 @@
 
 Choose [text optimization](docs/guides/text-optimization.md), [agent optimization](docs/guides/agent-driven-optimization.md) or [model learning](docs/guides/model_learning.md).
 
-**Release status:** a verified public installation is still pending. See [installation](docs/guides/installation.md) and [compatibility](docs/reference/compatibility.md) for current requirements.
+**Release status:** a verified public installation is still pending. See [installation](docs/guides/installation.md) and [compatibility](docs/reference/compatibility.md) and [validation scope](docs/reference/validation.md) for current requirements.
 
 ## Examples
 

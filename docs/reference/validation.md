@@ -1,7 +1,7 @@
-# Validation scope and reporting
+# Validation scope
 
-This manual describes interfaces and prerequisites. It does not publish a new
-benchmark result or certify an unreleased package combination.
+This manual documents interfaces, not a new benchmark result or qualified public
+package combination.
 
 | Check | What it can establish | What it cannot establish |
 | --- | --- | --- |
@@ -13,29 +13,23 @@ benchmark result or certify an unreleased package combination.
 | Training/reload | Actual updates, finite metrics and reload of selected/rejected checkpoints | Held-out gains without an independent evaluation |
 | Scientific comparison | Defined tasks/seeds/budgets, valid scores and the stated comparator | Generality beyond the evaluated population |
 
-## Current recorded engineering scope
+## Recorded engineering scope
 
-The 0.2 source-layout and shell-launcher changes were checked on macOS ARM64 with
-Python 3.13.18 using a locally qualified development provider set. That engineering
-work covered configuration/launcher contracts, installed resources and selected
-regressions. It did not launch a new GPU trainer, evaluator container or scientific
-experiment, and its private artifact combination is not a public installation
-manifest. A matching public combination remains pending.
+The 0.2 layout/launcher work was checked on macOS ARM64, Python 3.13.18, with a
+locally qualified development provider set: configuration/launcher contracts,
+installed resources and selected regressions. It launched no GPU trainer,
+evaluator container or scientific experiment. Public dependency qualification
+remains pending.
 
-This documentation update separately checks the public documentation projection,
-source distribution and wheel documentation/resource surfaces. Its record must
-identify the tested commit, interpreter, builder and checks, with skipped or
-unavailable runtime profiles called out. Neither record changes old benchmark
-outcomes or claims a new optimization gain.
+Documentation checks cover the selected public tree and sdist/wheel resources.
+Record their exact commit, interpreter, builder and unavailable runtime profiles;
+they do not change earlier benchmark outcomes.
 
-## Publish a result responsibly
+## Reporting results
 
-Include version/artifact identities, platform, dependencies, workload/split,
-agent/method, configuration, seeds, budget, actual completion counts and validity
-rules. Distinguish failures, incomplete coverage and valid low scores. Report
-uncertainty and unmatched conditions rather than averaging them away.
+Report artifact versions, platform/dependencies, tasks/splits, agent/method,
+settings, seeds, budgets, completed counts and validity rules. Distinguish
+infrastructure failures, incomplete work and valid low scores; state uncertainty.
 
-Keep original logs, machine paths, checkpoint locations, model outputs and raw
-receipts in controlled evidence storage. Create a separate public summary; do
-not edit raw evidence and continue using its old hash. A public summary is not a
-replacement for immutable internal reproducibility records.
+Keep raw logs, machine/checkpoint paths, model outputs and receipts privately.
+Publish a separate scoped summary; never edit evidence while retaining its old hash.

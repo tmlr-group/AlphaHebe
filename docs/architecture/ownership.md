@@ -1,18 +1,20 @@
-# RSI lifecycle and repository responsibilities
+# RSI lifecycle and responsibilities
 
-Hebe owns artifact/model improvement, budgeted search, training semantics,
-selection, promotion, lineage and durable history. Core provides shared
-mechanisms and command frontends; Diana owns benchmark evaluation and scoring;
-Apollo owns task solving. Selecting one operation loads only its required
-providers.
+| Repository | Owns |
+| --- | --- |
+| Hebe | Artifact/model optimization, training semantics, selection, promotion and history |
+| Core | Shared mechanisms and command frontends |
+| Diana | Benchmark evaluation and scoring |
+| Apollo | Task solving |
 
-## Improvement lifecycle
+Only the selected operation's providers are loaded.
 
-Initialization composes an objective, artifact, evaluation contract, allowed
-changes and budgets. Feedback informs diagnosis and proposal. Admitted proposals
-are materialized and measured. Selection chooses from measured candidates;
-independent promotion uses its own evidence. Continuation resolves durable
-receipts before dispatching further work.
+## Lifecycle
+
+Bind the objective, artifact, evaluator, editable scope and budgets; then
+**collect feedback → diagnose → propose → measure → select**.
+Promotion uses independent evidence. Continuation reconciles durable receipts
+before dispatching more work.
 
 | Owner | Responsibility |
 | --- | --- |
@@ -28,30 +30,22 @@ receipts before dispatching further work.
 | `alphahebe.backends` | Optional training engines and checkpoint handling |
 | `alphahebe.api` | Lazy versioned application operations for frontends |
 
-Shared private primitives live in `_internal`; generic optimization must not
-import a target project simply to reach one. Backend installation and runtime
-provider admission remain separate from algorithm imports.
+## Skills and boundaries
 
-## Skills and decisions
+Runtime skills guide decisions but grant no extra authority or budget. `.agents`
+skills guide development. Native algorithms and agent-selected features remain
+distinct. Shared private primitives belong in `_internal`; target imports stay
+at integration boundaries.
 
-Runtime skills guide the agent's decisions; they do not grant execution rights or
-change budgets. Developer skills under `.agents` guide contributions and are
-separate from those runtime resources. Native algorithms remain concrete methods,
-even when an agent can choose similar lifecycle features.
+Fixed-solution evolution changes solution artifacts while keeping Pi fixed. Its
+optional Apollo tool provider is separate from training trajectory projection and
+harness optimization.
 
 ## Source layout
 
-`examples/` holds method shell launchers. `scripts/run_baseline.py` compiles and
-dispatches their embedded recipes; environment variables and explicit overrides
-select deployment and settings. Tests are grouped by unit,
-contract and integration responsibility; optional/native tests retain explicit
-prerequisites. The three retained directory-mapping JSON files are machine
-compatibility metadata used by source-layout tests, not a historical design guide.
+`examples/` holds shell recipes; `scripts/run_baseline.py` compiles and dispatches
+them. Tests are grouped into unit, contract and integration profiles. Migration
+JSON files support layout consumers, not historical design guidance.
 
-Read [artifact history](version-history.md), [execution boundaries](public-interfaces.md)
-and [development](../development/README.md) for the corresponding contracts.
-
-Fixed-solution evolution keeps the Pi harness unchanged and selects solution
-artifacts through the existing scorer. Its optional Apollo tool provider runs
-in a separately measured wheel environment. This is distinct from Apollo
-trajectory projection for training and from harness optimization.
+See [artifact history](version-history.md), [execution boundaries](public-interfaces.md)
+and [development](../development/README.md).
