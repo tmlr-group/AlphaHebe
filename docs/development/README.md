@@ -1,13 +1,13 @@
 # Develop and validate Hebe
 
-Read [AGENTS.md](AGENTS.md) and the local [development skills](SKILLS.md).
+Read [AGENTS.md](../../AGENTS.md) and the local [development skills](../../SKILLS.md).
 Use an isolated worktree and new environment for each candidate combination.
 Keep historical environments, original checkouts, baseline inputs and failed
 receipts unchanged. The original untracked Diana checkout is preserved data,
 not a provider installation or source-search path.
 
-[The ownership map](docs/architecture/ownership.md) identifies runtime owners and
-canonical runtime/resource paths and the 0.2 removal decisions. [The test map](tests/README.md) groups
+[The ownership map](../architecture/ownership.md) identifies runtime owners and
+canonical runtime/resource paths and the 0.2 removal decisions. [The test map](../../tests/README.md) groups
 checks under `unit/`, `contracts/` and `integration/`. Historical selectors are
 mapped in `docs/migrations/repository-layout.json`; test names, parameters and
 opt-in requirements remain intact. Prior receipts retain their original paths.
@@ -38,9 +38,9 @@ Build wheels from a clean exact Git archive with the approved deterministic
 builder. Verify required resources, licenses, wheel/source member parity and
 installed RECORDs. Execute selected examples and provider contracts outside the
 source tree. The six-artifact combination is a separate release gate; an editable
-source pass or an import test does not replace it. See the [artifact guide](docs/development/artifact-distribution.md),
-[issue-69 contract](docs/architecture/issue-69-contracts.md) and
-[validation ledger](docs/development/issue-69-baseline.md).
+source pass or an import test does not replace it. See the [artifact guide](artifact-distribution.md),
+[issue-69 contract](../architecture/issue-69-contracts.md) and
+[validation ledger](issue-69-baseline.md).
 
 Read/reconcile/export and optimizer continuation are different operations.
 Keep old histories intact; a changed implementation binding refuses execution.

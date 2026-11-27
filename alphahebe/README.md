@@ -24,7 +24,7 @@ select Apollo as a separate tool provider.
 | [_internal/](_internal/) | Private shared mechanics, including immutable values, JSON encoding and explicit factory resolution. |
 
 Start with the [ownership map](../docs/architecture/ownership.md) for handoffs,
-[installation profiles](../INSTALL.md) for dependencies, and the
+[installation profiles](../docs/guides/installation.md) for dependencies, and the
 [test map](../tests/README.md) for validation. Task-specific rules, demonstration
 clients and developer diagnostics are indexed under [examples](../examples/README.md).
 

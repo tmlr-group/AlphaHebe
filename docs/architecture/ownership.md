@@ -57,10 +57,10 @@ resource settings shared by the training launcher and owned checkpoint server.
 
 ## Repository navigation
 
-- [Installation](../../INSTALL.md) selects independent wheel profiles; distribution
+- [Installation](../guides/installation.md) selects independent wheel profiles; distribution
   descriptors live in [package profiles](../reference/package-profiles/README.md),
   separately from product `alphahebe/artifacts/`.
-- [Development](../../DEVELOPMENT.md) and [tests](../../tests/README.md) describe
+- [Development](../development/README.md) and [tests](../../tests/README.md) describe
   source, child-process and final installed validation.
 - [Examples](../../examples/README.md) distinguish constructed walkthroughs,
   actual numeric jobs and optional provider/trainer paths.

@@ -5,7 +5,7 @@ description: Review source code, architecture, and tests for actionable quality 
 
 # Check code quality
 
-Produce evidence-based findings and, for systematic reviews, a verifiable coverage record. Read each target repository's `AGENTS.md`, `DEVELOPMENT.md`, architecture and validation guidance where present. Consult [clear-code guidance](../_shared/write-clear-code.md) and the [review checklist](../_shared/review-checklist.md) for the affected concerns.
+Produce evidence-based findings and, for systematic reviews, a verifiable coverage record. Read each target repository's `AGENTS.md`, `docs/development/README.md`, architecture and validation guidance where present. Consult [clear-code guidance](../_shared/write-clear-code.md) and the [review checklist](../_shared/review-checklist.md) for the affected concerns.
 
 ## Choose a useful inspection scope
 

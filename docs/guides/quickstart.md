@@ -1,6 +1,6 @@
 # Validate and inspect a first Hebe run
 
-Use the [CLI Quickstart profile](../../INSTALL.md#create-a-clean-quickstart-environment).
+Use the [CLI Quickstart profile](installation.md#create-a-clean-quickstart-environment).
 These commands use installed Core, CLI and Hebe wheels, PyYAML, and the recipes
 and examples from the matching Hebe source revision. The plan compiler and
 scripted decisions run without a model endpoint or training device.

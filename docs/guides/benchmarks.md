@@ -6,7 +6,7 @@ integration boundary; benchmark answers, private seeds and evaluator files stay
 on the evaluator side of the worker boundary. Hebe's public feedback and
 source-submission adapters do not own benchmark truth or judging policy.
 
-Use the [approved independent-wheel installation](../../INSTALL.md), with
+Use the [approved independent-wheel installation](installation.md), with
 `diana` and the relevant `ale-bench` or `evox-problems` extra in the selected
 dependency profile. Diana must match Hebe's reviewed pin and trusted file anchor;
 no nested source checkout is needed.

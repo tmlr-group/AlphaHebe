@@ -43,7 +43,7 @@ Trace suspicious behavior before reporting it. Do not invent findings to make th
 
 ## 4. Run proportionate checks
 
-Choose checks by impact using `DEVELOPMENT.md` and `tests/README.md` (or the target repository's validation guide). Start with affected tests/static checks; add contract, full CPU, install, or real runtime checks when applicable. Governance and skill changes need document and workflow-scenario checks, not unrelated runtime suites. For GPU, credentialed, network-heavy, or long-running validation, use existing task authorization and budget; ask only when they do not cover the work.
+Choose checks by impact using `docs/development/README.md` and `tests/README.md` (or the target repository's validation guide). Start with affected tests/static checks; add contract, full CPU, install, or real runtime checks when applicable. Governance and skill changes need document and workflow-scenario checks, not unrelated runtime suites. For GPU, credentialed, network-heavy, or long-running validation, use existing task authorization and budget; ask only when they do not cover the work.
 
 Distinguish clearly among:
 
@@ -53,7 +53,7 @@ Distinguish clearly among:
 
 A passing test suite does not replace code-path review.
 
-Separate concrete blockers from optional suggestions. A single substantive review is the ordinary route; read [advanced-review.md](../_shared/advanced-review.md) only when the user explicitly requests multi-round hardening. An AI review is supporting evidence, not the independent human approval required for class B. After a fix, review the affected portions and apply the same response/decision deadlines from `DEVELOPMENT.md`.
+Separate concrete blockers from optional suggestions. A single substantive review is the ordinary route; read [advanced-review.md](../_shared/advanced-review.md) only when the user explicitly requests multi-round hardening. An AI review is supporting evidence, not the independent human approval required for class B. After a fix, review the affected portions and apply the same response/decision deadlines from `docs/development/README.md`.
 
 ## 5. Write the review
 
@@ -78,7 +78,7 @@ If no qualifying findings exist, say `No actionable findings.` and still state u
 
 ## 6. When review and merge are both authorized
 
-A read-only review ends with findings and evidence. If the task explicitly includes landing, continue within that scope without another permission ritual: classify the **entire** target-main-to-candidate range under `DEVELOPMENT.md`, confirm applicable checks, unresolved blockers, current server requirements and any required independent human approval. An AI review or assignee is not that approval.
+A read-only review ends with findings and evidence. If the task explicitly includes landing, continue within that scope without another permission ritual: classify the **entire** target-main-to-candidate range under `docs/development/README.md`, confirm applicable checks, unresolved blockers, current server requirements and any required independent human approval. An AI review or assignee is not that approval.
 
 Refresh the remote base/head before landing. Inspect integration changes and rerun affected checks; significant protected changes need updated approval, while nonsemantic synchronization does not reset the entire review. Use the permitted normal merge/fast-forward route, never force-push main or bypass branch rules. On an uncertain write result, query the remote before retrying.
 

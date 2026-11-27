@@ -347,7 +347,7 @@ Install a FlashAttention build matching Torch, then check the dependency resolve
 and actual trainer imports before sampling. See the pinned engine's installation guide and its V0 task-runner interface.
 
 Install the approved Hebe and Diana wheels into the isolated trainer environment
-using the [package installation procedure](../../INSTALL.md). Install the
+using the [package installation procedure](installation.md). Install the
 [external pinned verl checkout](verl-installation.md) outside the Hebe source
 tree with path-based editable mode. Retain its Git metadata and verify the
 actual imported source against Hebe's packaged pin.
