@@ -13,13 +13,13 @@ from urllib.parse import urlsplit
 
 from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
+from alphahebe._internal.source_identity import experiment_source_digest
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
 from alphahebe.optimization.evidence.search import SearchNoSubmission, SearchTrialFeedback
 from alphahebe.optimization.lifecycle.budget import ComputeBudget
 from alphahebe.optimization.lifecycle.contracts.prompt import TaskSample
 from alphahebe.optimization.lifecycle.contracts.trials import TrialBudget
-from examples._shared.identity import experiment_source_digest
 from examples.ale_bench.rounds import measure_harness
 
 if TYPE_CHECKING:

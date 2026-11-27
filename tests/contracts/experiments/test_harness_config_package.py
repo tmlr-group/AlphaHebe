@@ -10,7 +10,11 @@ PACKAGE = Path(__file__).resolve().parents[3] / "examples"
 REVISION_CONFIG = PACKAGE / "ale_bench" / "pi_ale_revisions.yaml"
 CONFIGS = sorted(
     path
-    for folder in ("ale_bench", "circle_packing/configs", "third_autocorr_ineq/configs")
+    for folder in (
+        "ale_bench",
+        "skydiscover_math_optimization/circle_packing/configs",
+        "skydiscover_math_optimization/third_autocorr_ineq/configs",
+    )
     for path in (PACKAGE / folder).rglob("*.yaml")
     if path.parent.name != "manifests" and path != REVISION_CONFIG
 )
@@ -52,7 +56,7 @@ def test_ale_revision_recipe_sets_its_own_round_budget(tmp_path):
 def test_protocol_manifests_match_model_and_preserve_comparison_population():
     ale = read_yaml(PACKAGE / "ale_bench" / "manifests" / "ale_protocol.yaml")
     scientific = read_yaml(
-        PACKAGE / "_shared/skydiscover" / "manifests" / "sky_discover_protocol.yaml"
+        PACKAGE / "skydiscover_math_optimization" / "manifests" / "sky_discover_protocol.yaml"
     )
     assert ale["target_model"] == scientific["target_model"] == MODEL
     assert ale["problems"] == [

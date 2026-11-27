@@ -33,7 +33,7 @@ entry points.
 | `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `optimization.methods.model.self_hpo` |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
 | `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
-| [Matched harness optimization examples](../../examples/_shared/skydiscover/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
+| [Matched harness optimization examples](../../examples/skydiscover_math_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 

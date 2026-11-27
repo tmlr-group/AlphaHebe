@@ -37,7 +37,7 @@ Sum–Difference benchmark.
 
 | Task | Required binding |
 | --- | --- |
-| ALE-Bench | Use the [official-judge recipe](../../examples/_shared/skydiscover/PROTOCOLS.md#matched-ale-bench-lite-comparison-142). That recipe has the ten upstream task IDs. |
+| ALE-Bench | Use the [official-judge recipe](../../examples/skydiscover_math_optimization/PROTOCOLS.md#matched-ale-bench-lite-comparison-142). That recipe has the ten upstream task IDs. |
 | Frontier-CS | Use benchmark and scorer `frontier_cs`. Bind `repository_path`, `revision`, `frontier_repository_path`, `frontier_revision`, numeric `problem_ids`, and scorer `judge_url`. Frontier-CS v1.0.0 provides the 172-problem inventory. The official judge is an independently prepared service. |
 | ARC-AGI-2 | Create the catalog with `python -m alphadiana.benchmarks.evox.arc_catalog`. Pass the generated `catalog.json` and an official task ID to [the native loop](https://example.invalid/private-reference). The final audit re-runs the selected harness and scores its generated source. |
 | GPU Mode | Set `measurement.benchmark.scorer_config.gpu_mode` to `{image: "sha256:<local image ID>", device: "GPU-<UUID>"}`. Use one concurrent evaluator and see the image contract in Diana's SkyDiscover task documentation. |

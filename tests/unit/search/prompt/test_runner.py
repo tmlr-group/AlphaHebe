@@ -76,20 +76,6 @@ def test_load_examples_rejects_invalid_path_specs(spec, message, tmp_path) -> No
         _load_examples(spec, base_dir=tmp_path)
 
 
-def test_example_config_declares_disjoint_public_splits() -> None:
-    config_path = Path(__file__).parents[4] / "examples/arithmetic/prompt_search.yaml"
-    root = yaml.safe_load(config_path.read_text())
-    cfg = root["alphahebe"]["prompt_search"]
-    train, val = cfg["data"]["train"], cfg["data"]["val"]
-    assert train["stop"] <= val["start"]
-    assert not Path(train["path"]).is_absolute()
-    train_rows = _load_examples(train, base_dir=config_path.parent)
-    val_rows = _load_examples(val, base_dir=config_path.parent)
-    assert len(train_rows) == 2 and len(val_rows) == 1
-    assert {row["problem"] for row in train_rows}.isdisjoint(row["problem"] for row in val_rows)
-    assert all(set(row) == {"problem"} for row in train_rows + val_rows)
-
-
 def test_optimizer_extras_are_separate_from_model_learning() -> None:
     tomllib = pytest.importorskip("tomllib")
     pyproject = Path(__file__).parents[4] / "pyproject.toml"

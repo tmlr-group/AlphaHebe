@@ -17,8 +17,8 @@ opt-ins. `integration/verl`, `megatron` and `diana` preserve distinct
 training and capture routes. Diana cases follow the product's `runtime/`,
 `models/`, `training/`, `serving/`, `optimization/`, `harnesses/` and
 `benchmarks/` responsibilities. Unified baseline parsing and dispatch cases live
-under `unit/experiments/`. Standalone EvoX diagnostic and preflight CLIs live in
-`examples/validation/evox_native/`, outside pytest collection.
+under `unit/experiments/`. The examples directory now contains only ALE-Bench and SkyDiscover math optimization.
+Standalone example-only diagnostics and preflight CLIs are retired.
 
 A provider directory is not permission to start a
 model, container or training job. Each case retains its existing prerequisite

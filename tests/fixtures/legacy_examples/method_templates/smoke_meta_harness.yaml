@@ -1,5 +1,6 @@
 # Bounded real-model integration smoke; no benchmark-effectiveness claim.
-# Copy examples/_shared/pi_extension_baseline/meta_native.ts into a clean single-file Git
+# Historical fixture; the retired marker seed is available at source revision 7068a42.
+# Copy that revision's marker seed into a clean single-file Git
 # workspace as solver.ts, and replace the three absolute deployment paths.
 schema: alphahebe.baseline-unified.v1
 method: meta_harness

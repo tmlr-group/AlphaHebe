@@ -368,7 +368,7 @@ retains the baseline, re-execute that baseline for its final check. Replaying on
 the previously generated programs is a different, weaker check.
 
 See [agent-driven optimization](../../../docs/guides/agent-driven-optimization.md)
-for `examples/circle_packing/run_native.py --target program|pi-harness`, the target-harness
+for `examples/skydiscover_math_optimization/circle_packing/run_native.py --target program|pi-harness`, the target-harness
 acceptance matrix and scope limits. The harness mode exposes `agent.json` as a
 proposal view, but stores a real configuration artifact with a fixed schema and
 only three mutable harness fields. The program mode has a different mutation
