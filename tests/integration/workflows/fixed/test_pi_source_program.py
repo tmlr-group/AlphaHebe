@@ -140,7 +140,10 @@ def test_seed_source_example_collects_only_successful_terminal_output(messages, 
     node = shutil.which(os.environ.get("ALPHAHEBE_TEST_NODE") or "node")
     if node is None:
         pytest.skip("Node is required to execute the JavaScript source example")
-    entrypoint = Path(__file__).resolve().parents[4] / "examples/integrations/pi_harness/main.mjs"
+    entrypoint = (
+        Path(__file__).resolve().parents[4]
+        / "tests/fixtures/legacy_examples/integrations/pi_harness/main.mjs"
+    )
     script = """
 import {pathToFileURL} from 'node:url';
 const {default: run} = await import(pathToFileURL(process.argv[1]));
@@ -496,7 +499,10 @@ def test_real_pi_source_modules_diana_scoring_export_and_sealed_resume(
         monkeypatch.chdir(location)
     endpoint, requests = native_sdk_provider
     monkeypatch.setenv("NATIVE_RECIPE_TEST_KEY", "constructed-local-provider-key")
-    seed = Path(__file__).resolve().parents[4] / "examples/integrations/pi_harness"
+    seed = (
+        Path(__file__).resolve().parents[4]
+        / "tests/fixtures/legacy_examples/integrations/pi_harness"
+    )
     baseline = {path.name: path.read_text() for path in sorted(seed.glob("*.mjs"))}
     assert len(baseline) == 5
     workspace = tmp_path / "real-pi-source"

@@ -1,6 +1,6 @@
 # Bounded native Meta-Harness smoke
 
-`examples/method_templates/smoke_meta_harness.yaml` runs the existing Meta-Harness source
+`tests/fixtures/legacy_examples/method_templates/smoke_meta_harness.yaml` runs the existing Meta-Harness source
 optimizer through the public baseline command. The target is the actual Pi
 process harness; the proposer and target use an existing local model endpoint.
 The source artifact is a single Pi extension, not a replacement solver or mocked
@@ -11,7 +11,7 @@ Prepare a standalone clean Git workspace with exactly one tracked source file:
 
 ```sh
 META_WORKSPACE=$(mktemp -d)
-cp examples/text_opt_methods/meta_native.ts "$META_WORKSPACE/solver.ts"
+cp examples/_shared/pi_extension_baseline/meta_native.ts "$META_WORKSPACE/solver.ts"
 git -C "$META_WORKSPACE" init
 git -C "$META_WORKSPACE" add solver.ts
 git -C "$META_WORKSPACE" commit -m 'Freeze native Meta-Harness smoke source'
@@ -28,11 +28,11 @@ localhost as the verified deployment example; other endpoints need qualification
 
 ```sh
 python scripts/run_baseline.py validate \
-  --config examples/method_templates/smoke_meta_harness.yaml --output /new/validation-dir
+  --config tests/fixtures/legacy_examples/method_templates/smoke_meta_harness.yaml --output /new/validation-dir
 python scripts/run_baseline.py run \
-  --config examples/method_templates/smoke_meta_harness.yaml --output /new/meta-run
+  --config tests/fixtures/legacy_examples/method_templates/smoke_meta_harness.yaml --output /new/meta-run
 python scripts/run_baseline.py run \
-  --config examples/method_templates/smoke_meta_harness.yaml --output /new/meta-run --resume
+  --config tests/fixtures/legacy_examples/method_templates/smoke_meta_harness.yaml --output /new/meta-run --resume
 ```
 
 Validation checks the source workspace, declared configuration and native host

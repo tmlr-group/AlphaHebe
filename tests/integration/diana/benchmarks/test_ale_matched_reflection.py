@@ -12,10 +12,7 @@ from alphahebe.optimization.search.compute import ComputeBudget, ComputeMeter
 
 def test_matched_reflection_sends_shared_sampling_and_no_deadline(monkeypatch):
     pytest.importorskip("openai")
-    recipe = (
-        Path(__file__).resolve().parents[4]
-        / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
-    )
+    recipe = Path(__file__).resolve().parents[4] / "examples/ale_bench/ale_matched.json"
     config = json.loads(recipe.read_text())["gepa"]
     assert config["reflection"]["request_timeout_s"] is None
     assert config["budget"]["wall_time_s"] is None

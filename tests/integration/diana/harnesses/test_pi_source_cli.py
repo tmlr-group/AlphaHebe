@@ -12,7 +12,7 @@ from alphahebe.integrations.diana.runtime.container_program import ContainerProg
 
 @pytest.fixture
 def example():
-    path = Path(__file__).resolve().parents[4] / "examples/integrations/pi_source_modules.py"
+    path = Path(__file__).resolve().parents[4] / "examples/harness_marker/source_modules.py"
     spec = importlib.util.spec_from_file_location("source_example", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

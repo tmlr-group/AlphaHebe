@@ -322,7 +322,7 @@ def test_model_sampling_seed_inherits_run_or_overrides_per_recipe(model_yaml):
 
 
 def test_real_backend_template_parses_without_importing_or_loading_checkpoint():
-    path = Path(__file__).parents[4] / "examples/workflows/fixed/model.yaml"
+    path = Path(__file__).parents[4] / "tests/fixtures/legacy_examples/workflows/fixed/model.yaml"
     config = load_pipeline_config(path)
     assert config.candidate["kind"] == "model"
     assert config.execution == {"options": config.execution["options"]}

@@ -12,7 +12,7 @@ from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 
 @pytest.fixture
 def ale_example():
-    path = Path(__file__).resolve().parents[4] / "examples/integrations/pi_ale_bench.py"
+    path = Path(__file__).resolve().parents[4] / "examples/ale_bench/run_native.py"
     spec = importlib.util.spec_from_file_location("pi_ale_example", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

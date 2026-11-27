@@ -77,7 +77,7 @@ def test_load_examples_rejects_invalid_path_specs(spec, message, tmp_path) -> No
 
 
 def test_example_config_declares_disjoint_public_splits() -> None:
-    config_path = Path(__file__).parents[4] / "examples/text_opt_methods/prompt_search.yaml"
+    config_path = Path(__file__).parents[4] / "examples/arithmetic/prompt_search.yaml"
     root = yaml.safe_load(config_path.read_text())
     cfg = root["alphahebe"]["prompt_search"]
     train, val = cfg["data"]["train"], cfg["data"]["val"]

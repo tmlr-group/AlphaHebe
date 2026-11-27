@@ -29,7 +29,7 @@ def test_relocation_map_resolves_every_source_and_removes_abandoned_paths():
         ):
             assert (ROOT / new).is_file(), new
     assert not (ROOT / "alphahebe/improver/fixtures.py").exists()
-    assert (ROOT / "examples/workflows/fixtures.py").is_file()
+    assert (ROOT / "tests/fixtures/legacy_examples/workflows/fixtures.py").is_file()
 
 
 def test_removed_owners_are_not_present_or_aliased():

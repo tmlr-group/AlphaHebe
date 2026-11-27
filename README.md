@@ -163,44 +163,20 @@ harness, data, and device requirements. [Installation profiles](docs/guides/inst
 
 ## Quick start
 
-Activate the [CLI Quickstart environment](docs/guides/installation.md#create-a-clean-quickstart-environment).
-From the source root that matches the installed Hebe wheel, validate the fixed
-numeric recipe and save the normalized configuration.
+Install the selected [CLI/provider profile](docs/guides/installation.md), then choose a task from the [text optimization experiment index](examples/README.md).
 
 ```sh
-run_dir="$(mktemp -d)"
-python -I -m alphahebe.workflows.fixed examples/workflows/fixed/numeric.yaml \
-  --validate > "$run_dir/fixed-config.json" &&
-python -I - "$run_dir/fixed-config.json" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-assert isinstance(json.loads(path.read_text())["configuration"], dict)
-print(f"Fixed recipe validated. Configuration saved to {path}")
-PY
+bash examples/circle_packing/run_gepa.sh --help
 ```
 
-Success prints the path to `fixed-config.json` after checking its
-`configuration` object. The full Quickstart also compiles a unified plan
-and checks the journals from five scripted decision scenarios. [Offline Quickstart](docs/guides/quickstart.md) ·
-[Example catalog](examples/README.md)
+The task README lists the model endpoints, upstream assets and runtime requirements. Help does not start an experiment.
 
 ## Repository layout
 
 ```text
 .
 ├── alphahebe/            Optimization package, APIs and packaged runtime resources
-├── examples/
-│   ├── method_templates/ Unified method/mode configurations
-│   ├── comparison_recipes/ Earlier arm presets and pinned experiment fixtures
-│   ├── basic/            Deterministic source and measurement examples
-│   ├── workflows/        Fixed recipes and scripted/adaptive walkthroughs
-│   ├── text_opt_methods/ Prompt, skill, workflow and source examples
-│   ├── model_opt_methods/  Checkpoints, trajectory selection and training
-│   ├── integrations/     AlphaDiana, Pi and other optional provider examples
-│   └── validation/       Bounded scenario witnesses with explicit prerequisites
+├── examples/           Text optimization experiments, grouped by task
 ├── scripts/              Baseline runner, artifact tools and validation entry points
 ├── tests/                Unit, contract and integration checks, fixtures and profiles
 ├── third_party/          Third-party licenses and attribution

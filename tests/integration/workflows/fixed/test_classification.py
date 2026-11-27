@@ -21,7 +21,7 @@ from alphahebe.workflows.fixed.config import load_pipeline_config, parse_pipelin
 from alphahebe.workflows.fixed.task import resolve_callable
 from alphahebe.workflows.fixed.tasks.classification import create_classification_task
 
-EXAMPLES = Path(__file__).parents[4] / "examples/workflows/fixed"
+EXAMPLES = Path(__file__).parents[4] / "tests/fixtures/legacy_examples/workflows/fixed"
 CALLS = []
 DATA_READS = []
 VALIDATION_READS = []
@@ -155,13 +155,13 @@ def reset(tmp_path, monkeypatch):
     # The example measures a real target revision, independent of whether these
     # tests came from a Git checkout or an immutable installed-wheel archive.
     root = tmp_path / "target-source"
-    examples = root / "examples/workflows/fixed"
+    examples = root / "tests/fixtures/legacy_examples/workflows/fixed"
     examples.mkdir(parents=True)
     for name in ("classification_demo.py", "classification.yaml", "classification_data.jsonl"):
         shutil.copyfile(EXAMPLES / name, examples / name)
     command = ["git", "-C", str(root)]
     subprocess.run([*command, "init", "-q"], check=True, capture_output=True)
-    subprocess.run([*command, "add", "examples"], check=True, capture_output=True)
+    subprocess.run([*command, "add", "."], check=True, capture_output=True)
     subprocess.run(
         [
             *command,

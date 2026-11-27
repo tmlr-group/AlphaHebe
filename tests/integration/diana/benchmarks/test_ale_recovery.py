@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from examples.text_opt_methods.harness_optimization.ale.recovery import load_baseline_recovery
+from examples.ale_bench.recovery import load_baseline_recovery
 
 
 @pytest.fixture

@@ -1,8 +1,8 @@
 # Unified baseline experiments
 
 The baseline runner supports unified method/mode configurations under
-[`examples/method_templates/`](../../examples/method_templates/) and earlier arm presets under
-[`examples/comparison_recipes/`](../../examples/comparison_recipes/). For a unified configuration,
+[`tests/fixtures/legacy_examples/method_templates/`](../../tests/fixtures/legacy_examples/method_templates/) and earlier arm presets under
+[`tests/fixtures/legacy_examples/comparison_recipes/`](../../tests/fixtures/legacy_examples/comparison_recipes/). For a unified configuration,
 start with [baseline configuration](baseline-migration.md) and the
 [route inventory](../reference/baseline-capability-matrix.md).
 
@@ -17,7 +17,7 @@ python scripts/run_baseline.py run \
   --model Qwen/Qwen3.6-35B-A3B \
   --algorithm grpo \
   --benchmark ale_bench \
-  --config examples/comparison_recipes/pi_qwen_grpo_ale.yaml \
+  --config tests/fixtures/legacy_examples/comparison_recipes/pi_qwen_grpo_ale.yaml \
   --output runs/pi_qwen_grpo_ale
 ```
 
@@ -164,7 +164,7 @@ their reruns must be explicit linked replays (`python -m
 alphahebe.integrations.diana.runtime.replay` / `DianaModelEvaluator.replay`), never
 silent re-execution.
 
-The entrypoint and the `examples/comparison_recipes/` examples live in the repository
+The entrypoint and the `tests/fixtures/legacy_examples/comparison_recipes/` examples live in the repository
 checkout; they are not part of the installed wheel. Run `scripts/run_baseline.py`
 from the matching Hebe checkout with the approved Diana wheel installed. The
 provider must pass Hebe's pin/anchor verification; no Diana submodule is required.
@@ -207,8 +207,8 @@ and failed runs are not relabeled.
 ### DeepSeek native training
 
 Set `harness.name: deepseek_harness` and `training.harness: hebe_deepseek` for
-SFT/GRPO. See `examples/comparison_recipes/deepseek_qwen_sft_ale.yaml` and
-`examples/comparison_recipes/deepseek_qwen_grpo_ale.yaml`; model paths, image digests and
+SFT/GRPO. See `tests/fixtures/legacy_examples/comparison_recipes/deepseek_qwen_sft_ale.yaml` and
+`tests/fixtures/legacy_examples/comparison_recipes/deepseek_qwen_grpo_ale.yaml`; model paths, image digests and
 trainer paths are deployment placeholders. These are recipes, not passed
 benchmark results. DeepSeek arms reject generic or Pi sampling substitutions.
 

@@ -6,7 +6,7 @@ import pytest
 
 from alphahebe.optimization.control.improvement.contracts import ImprovementBudget, JobUsage
 from alphahebe.optimization.control.improvement.tools import CampaignLedger, ToolError
-from examples.workflows.fixtures import FixtureJobStore
+from tests.fixtures.legacy_examples.workflows.fixtures import FixtureJobStore
 from tests.unit.workflows.improvement.test_review_fixes import _backend_over, _payload, plan
 
 
@@ -135,7 +135,7 @@ def test_unknown_usage_keeps_every_reservation():
 
 
 def test_duplicate_reconciles_after_observation_changes(tmp_path):
-    from examples.workflows.fixtures import FixtureObservationSource
+    from tests.fixtures.legacy_examples.workflows.fixtures import FixtureObservationSource
     from tests.unit.workflows.improvement.test_review_fixes import observation
 
     engine = _backend_over(tmp_path, FixtureJobStore())

@@ -8,7 +8,7 @@ Select the model architecture with ``--arch`` (an AlphaHebe arg added in
 * ``--arch custom:<module>:<Class>``: import ``<module>.<Class>``, instantiate it, and use it
   as the model builder. The class MUST subclass
   :class:`alphahebe.backends.megatron.base.BaseModelBuilder`. See
-  the source examples in ``examples/model_opt_methods/megatron/architectures``.
+  the custom architecture contract tests under ``tests/contracts/test_megatron_ownership.py``.
 
 This covers the PRETRAIN side only. Converting a custom arch's mcore checkpoint to
 HuggingFace (for the RL env) is a separate, per-arch step — register a

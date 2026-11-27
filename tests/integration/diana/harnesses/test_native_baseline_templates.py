@@ -21,7 +21,9 @@ from alphahebe.workflows.baselines.unified import compile_config
 def test_native_template_target_reaches_public_provider_validator(tmp_path, method):
     native = pytest.importorskip("alphadiana.harness.native")
     root = Path(__file__).resolve().parents[4]
-    value = yaml.safe_load((root / "examples" / "method_templates" / f"{method}.yaml").read_text())
+    value = yaml.safe_load(
+        (root / "tests/fixtures/legacy_examples/method_templates" / f"{method}.yaml").read_text()
+    )
     process_root = tmp_path / "private-process-root"
     process_root.mkdir(mode=0o700)
     os.chmod(process_root, 0o700)
@@ -31,7 +33,7 @@ def test_native_template_target_reaches_public_provider_validator(tmp_path, meth
     # Materialize only deployment paths; use every target option from the template.
     value["target"]["config"]["pi_bin"] = str(executable)
     value["target"]["config"]["process_root"] = str(process_root)
-    plan = compile_config(value, base_dir=root / "examples" / "method_templates")
+    plan = compile_config(value, base_dir=root / "tests/fixtures/legacy_examples/method_templates")
     harness, model = load_target(_legacy_from_unified(plan))
     material = _agent_material(
         BaselineSpec(harness, model, BenchmarkSpec("ale_bench"), AlgorithmSpec("none"))

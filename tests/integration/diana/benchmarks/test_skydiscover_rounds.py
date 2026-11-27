@@ -3,7 +3,7 @@ import json
 import pytest
 
 from alphahebe.optimization.search.errors import OutputRetryExhausted
-from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _rounds
+from examples._shared.skydiscover.rounds import _rounds
 
 
 def test_continuation_keeps_best_valid_source_and_restarts_for_new_harness(tmp_path):
@@ -165,7 +165,7 @@ def test_solver_normal_empty_stop_uses_diana_receipt_only_when_retries_enabled()
     pytest.importorskip("alphadiana")
     from alphadiana.harness.base import AgentResponse
 
-    from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _solve
+    from examples._shared.skydiscover.rounds import _solve
 
     @dataclass
     class Task:

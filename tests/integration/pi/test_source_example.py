@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_source_recipe_declares_source_authority_and_medium_roles():
-    config = load_pipeline_config(ROOT / "examples/workflows/fixed/pi-source-program.yaml")
+    config = load_pipeline_config(
+        ROOT / "tests/fixtures/legacy_examples/workflows/fixed/pi-source-program.yaml"
+    )
     assert config.task["adapter"] == "pi-native-program"
     assert config.candidate["kind"] == "source"
     assert set(config.candidate["options"]) == {"workspace", "revision", "mutable_files"}
@@ -23,7 +25,10 @@ def test_source_recipe_declares_source_authority_and_medium_roles():
     assert config.optimizer_config.request_timeout_seconds == 180
     assert config.models["target"]["options"]["thinking_level"] == "medium"
     assert config.execution["options"]["harness"]["entrypoint"] == "main.mjs"
-    expected = {path.name for path in (ROOT / "examples/integrations/pi_harness").glob("*.mjs")}
+    expected = {
+        path.name
+        for path in (ROOT / "tests/fixtures/legacy_examples/integrations/pi_harness").glob("*.mjs")
+    }
     assert set(config.candidate["options"]["mutable_files"]) == expected
 
 
@@ -64,7 +69,7 @@ console.log(JSON.stringify({submitted,...observed}));
             "--input-type=module",
             "-e",
             script,
-            str(ROOT / "examples/integrations/pi_harness/main.mjs"),
+            str(ROOT / "tests/fixtures/legacy_examples/integrations/pi_harness/main.mjs"),
         ],
         check=True,
         capture_output=True,

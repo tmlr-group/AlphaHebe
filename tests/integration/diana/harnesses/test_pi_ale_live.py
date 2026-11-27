@@ -16,7 +16,7 @@ from tests.fixtures.strategy import choice_id
     reason="Official ALE-Bench Docker run is opt-in",
 )
 def test_auto_method_switch_reaches_official_public_and_private_judges(tmp_path):
-    path = Path(__file__).resolve().parents[4] / "examples/integrations/pi_ale_bench.py"
+    path = Path(__file__).resolve().parents[4] / "examples/ale_bench/run_native.py"
     spec = importlib.util.spec_from_file_location("pi_ale_live_example", path)
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
