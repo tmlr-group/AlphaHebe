@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.diana import native
-from alphahebe.integrations.improver_pi import PiPodmanRuntime, container_loopback_url
+from examples.workflows._improver_demo.pi_podman import PiPodmanRuntime, container_loopback_url
 
 
 @pytest.fixture

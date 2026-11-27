@@ -1,0 +1,28 @@
+# Integration directory
+
+Start with the provider or boundary you need. The modules below connect Hebe's
+optimization and training workflows to their selected runtime, evaluator, or
+artifact format.
+
+| What you need | Where to start |
+| --- | --- |
+| Submit an evaluation, read its evidence, or replay it | [Diana execution](diana/execution.py), [worker](diana/worker.py), [replay](diana/replay.py), and [provider verification](diana/provenance.py) |
+| Find the matched ALE-Bench or SkyDiscover workflow | [ALE-Bench](diana/benchmarks/ale_matched.py) and [SkyDiscover](diana/benchmarks/skydiscover_matched.py). The [matched recipes](../../examples/text_opt_methods/harness_optimization/README.md) describe the Pi and optional Apollo tool profiles. |
+| Capture scored trajectories for model training | [Diana capture](diana/capture.py), [sampling](diana/sampling.py), and the [collector](diana/training/collector.py) used by the [verl backend](../backends/verl/) |
+| Generate and apply an optimizer proposal through Pi | [Pi SDK bridge](pi/README.md), [proposer](pi/proposer.py), [session and resume](pi/session.py), and [campaign runtime](improver_pi/local.py). The [versioned API references](api_docs/) are proposal inputs. |
+| Call a different model or diagnosis provider | [OpenAI-compatible transport](openai.py), [Codex proposer](codex.py), [bounded local chat](bounded_chat.py), or [AdaMAST diagnosis](adamast/backend.py) |
+| Bind an artifact to a workflow | [Configuration](configuration_search.py), [source](source_search.py), [classification](classification_search.py), and [Hugging Face checkpoints](huggingface.py) |
+
+The [ownership map](../../docs/architecture/ownership.md) describes the handoff
+between providers, Hebe workflows, and training backends. Diana owns benchmark
+execution and scoring. Hebe uses the returned evidence to select candidates or
+prepare training input.
+
+## Source examples
+
+The [improver demo](../../examples/workflows/improver_agent_live.py) keeps its
+Codex loopback, Podman runner, and extension template beside its entry point.
+The [source-service demo](../../examples/integrations/service_source_smoke.py)
+keeps its host-service and Linux namespace helpers beside its entry point.
+Both sets of helpers live with the repository's source examples. See the
+[example catalog](../../examples/README.md) for execution requirements.
