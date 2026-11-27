@@ -47,7 +47,6 @@ license-files = ["LICENSE", "NOTICE.txt", "third_party/licenses/*.txt"]
 "alphahebe.backends.megatron.converters" = ["hf_models/*.py", "examples/*.json"]
 "alphahebe.integrations.pi" = ["bridge.mjs", "auth.mjs", "model_runtime.mjs", "codex_stream.mjs", "model_broker.mjs", "source_worker.mjs", "package.json", "pnpm-lock.yaml"]
 "alphahebe.skills" = ["*/SKILL.md", "*/*/SKILL.md", "*/*/*/SKILL.md", "*/evals/*.json"]
-"alphahebe.integrations.improver_pi" = ["extension_template.ts"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --import-mode=importlib"

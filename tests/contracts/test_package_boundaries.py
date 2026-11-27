@@ -127,6 +127,11 @@ def test_removed_ambiguous_modules_do_not_return() -> None:
         "_repository",
         "control/history.py",
         "integrations/apollo",
+        "integrations/codex_loopback.py",
+        "integrations/diana/namespace_program.py",
+        "integrations/diana/service_source.py",
+        "integrations/improver_pi/extension_template.ts",
+        "integrations/improver_pi/runner.py",
         "backends/verl/native_training.py",
         "backends/verl/configs/native",
     )

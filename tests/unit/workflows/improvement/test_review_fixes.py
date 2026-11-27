@@ -475,7 +475,7 @@ def test_string_evidence_refs_are_rejected(tmp_path):
 
 
 def test_loopback_honors_reasoning_effort_field():
-    from alphahebe.integrations.codex_loopback import _chat_to_responses
+    from examples.workflows._improver_demo.codex_loopback import _chat_to_responses
 
     body = {
         "model": "gpt-5.6-terra",
@@ -689,7 +689,7 @@ def test_loopback_bearer_gate():
     import urllib.error
     import urllib.request
 
-    from alphahebe.integrations.codex_loopback import CodexLoopback
+    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     server = CodexLoopback()
     port = server.start()
@@ -710,7 +710,7 @@ def test_loopback_bearer_gate():
 
 
 def test_loopback_effort_pin_overrides_clamped_requests():
-    from alphahebe.integrations.codex_loopback import CodexLoopback, _chat_to_responses
+    from examples.workflows._improver_demo.codex_loopback import CodexLoopback, _chat_to_responses
 
     server = CodexLoopback(effort_pin="xhigh")
     body = {
@@ -806,7 +806,7 @@ def test_duplicate_resubmission_settles_and_promotes(tmp_path):
 
 
 def test_effort_pin_overrides_the_request_field_end_to_end():
-    from alphahebe.integrations.codex_loopback import CodexLoopback
+    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     captured = {}
 
@@ -1039,17 +1039,10 @@ def test_valid_unterminated_line_is_normalized_for_future_appends(tmp_path):
 
 
 def test_tool_list_authorities_stay_in_sync():
-    from pathlib import Path
-
     from alphahebe.control.improvement.tools import TOOL_NAMES
+    from examples.workflows._improver_demo.pi_podman import _TEMPLATE
 
-    template = (
-        Path(__file__).parents[4]
-        / "alphahebe"
-        / "integrations"
-        / "improver_pi"
-        / "extension_template.ts"
-    ).read_text(encoding="utf-8")
+    template = _TEMPLATE.read_text(encoding="utf-8")
     registered = set(re.findall(r'pi\.registerTool\(\{\s*name: "([a-z]+)"', template))
     assert registered == set(TOOL_NAMES)
     allowed = {
@@ -1501,7 +1494,7 @@ def test_non_iterable_evidence_refs_do_not_crash_the_campaign(tmp_path):
 
 
 def test_truncated_sse_stream_is_an_error():
-    from alphahebe.integrations.codex_loopback import _aggregate_sse
+    from examples.workflows._improver_demo.codex_loopback import _aggregate_sse
 
     class TruncatedStream:
         def __iter__(self):
@@ -1549,7 +1542,7 @@ def test_cross_campaign_submissions_never_adopt_or_cancel(tmp_path):
 
 
 def test_incomplete_stream_maps_to_length_not_error():
-    from alphahebe.integrations.codex_loopback import _aggregate_sse
+    from examples.workflows._improver_demo.codex_loopback import _aggregate_sse
 
     class IncompleteStream:
         def __iter__(self):
@@ -1566,7 +1559,7 @@ def test_incomplete_stream_maps_to_length_not_error():
     aggregated = _aggregate_sse(IncompleteStream())
     assert aggregated["status"] == "incomplete"
     assert aggregated["usage"]["total_tokens"] == 10
-    from alphahebe.integrations.codex_loopback import _responses_to_chat
+    from examples.workflows._improver_demo.codex_loopback import _responses_to_chat
 
     chat = _responses_to_chat("gpt-5.6-terra", aggregated)
     assert chat["choices"][0]["finish_reason"] == "length"
@@ -1617,7 +1610,7 @@ def test_uncertain_then_resolved_job_promotes_like_a_restart(tmp_path):
 
 
 def test_chat_content_parts_fold_to_text_not_repr():
-    from alphahebe.integrations.codex_loopback import _chat_to_responses
+    from examples.workflows._improver_demo.codex_loopback import _chat_to_responses
 
     body = {
         "model": "gpt-5.6-terra-xhigh",
@@ -1647,7 +1640,7 @@ def test_chat_content_parts_fold_to_text_not_repr():
 
 
 def test_non_text_content_parts_are_refused():
-    from alphahebe.integrations.codex_loopback import _BadRequest, _chat_to_responses
+    from examples.workflows._improver_demo.codex_loopback import _BadRequest, _chat_to_responses
 
     body = {
         "model": "gpt-5.6-terra",
@@ -1671,7 +1664,7 @@ def test_non_text_content_parts_are_refused():
 
 
 def test_tool_choice_is_honored_not_forced_to_auto():
-    from alphahebe.integrations.codex_loopback import _BadRequest, _chat_to_responses
+    from examples.workflows._improver_demo.codex_loopback import _BadRequest, _chat_to_responses
 
     tools = [
         {
@@ -1773,7 +1766,7 @@ def test_loopback_refuses_bad_requests_with_400_and_structured_404():
     import urllib.error
     import urllib.request
 
-    from alphahebe.integrations.codex_loopback import CodexLoopback
+    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     loopback = CodexLoopback(api_token="tok", auth_path="/nonexistent/auth.json")
     port = loopback.start()
@@ -1851,7 +1844,7 @@ def test_loopback_answers_every_malformed_shape_on_the_wire():
     import urllib.error
     import urllib.request
 
-    from alphahebe.integrations.codex_loopback import CodexLoopback
+    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     loopback = CodexLoopback(api_token="tok", auth_path="/nonexistent/auth.json")
     port = loopback.start()

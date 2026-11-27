@@ -337,11 +337,13 @@ def test_standalone_import_does_not_load_diana_apollo_or_training():
     code = """
 import importlib.abc,sys
 class Block(importlib.abc.MetaPathFinder):
- def find_spec(self, name, path=None, target=None):
-  assert name.split('.')[0] not in {'alphadiana','alphaapollo','torch','transformers'}, name
+    def find_spec(self, name, path=None, target=None):
+        forbidden = {'alphadiana', 'alphaapollo', 'torch', 'transformers', 'examples'}
+        assert name.split('.')[0] not in forbidden, name
 sys.meta_path.insert(0,Block())
-from alphahebe.integrations.improver_pi import PiSdkRuntime, PiPodmanRuntime
-assert callable(PiSdkRuntime) and callable(PiPodmanRuntime)
+from alphahebe.integrations.improver_pi import PiSdkRuntime
+assert callable(PiSdkRuntime)
+assert 'alphahebe.integrations.improver_pi.runner' not in sys.modules
 """
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, timeout=10
