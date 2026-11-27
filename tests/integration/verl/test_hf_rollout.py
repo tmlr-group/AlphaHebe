@@ -19,6 +19,18 @@ from alphahebe.backends.verl.hf_rollout_worker import (
 )
 
 
+def test_legacy_hf_class_and_helper_names_are_exact_owner_aliases():
+    from alphacore.inference import huggingface as core
+
+    from alphahebe.backends.verl import hf_rollout_worker, hf_task_runner
+
+    assert hf_task_runner.AlphaApolloHFTaskRunner is hf_task_runner.HFTaskRunner
+    assert hf_rollout_worker.AAHFRolloutWorker is hf_rollout_worker.HFRolloutWorker
+    assert hf_rollout_worker._Req is core._Req
+    assert hf_rollout_worker._first_eos_index is core._first_eos_index
+    assert hf_rollout_worker._load_checked is core._load_checked
+
+
 def test_hf_server_name_format_and_default_node():
     assert _hf_server_name("hf", 0, 0) == "hf_server_0_0"
     assert _hf_server_name("hf", 3, 2) == "hf_server_3_2"

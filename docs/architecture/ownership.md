@@ -2,8 +2,8 @@
 
 The dependency direction is methods and workflows toward neutral artifact,
 search, control, evidence and run records, with external execution behind selected
-integration/backend ports. Core provides mechanisms; Diana owns evaluation truth
-and native capture; Apollo owns its separately versioned native runtime.
+integration/backend ports. Core provides mechanisms, Diana owns evaluation and
+native capture, and Apollo can provide tools for the matched Pi benchmark.
 The [public interface index](public-interfaces.md) lists provider and consumer
 entry points.
 
@@ -20,7 +20,7 @@ entry points.
 | `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
 | `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Old framework integration trees and commands removed |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
-| `integrations.apollo` | Optional Apollo native API v1 consumer | Separate from Diana capture and evaluation |
+| `integrations.diana.benchmarks.skydiscover_apollo_pi` | Optional Apollo tool bridge for the matched SkyDiscover benchmark | Runs the approved Apollo provider in an isolated interpreter |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `improvement_service.api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 
@@ -29,12 +29,11 @@ references, preserving source byte checks and arbitrary external factory lookup.
 It does not rewrite removed module references. A package move is not
 permission to resume a run bound to another implementation.
 
-Use explicit resource packages for installed recipes. The verl backend owns the
-off-policy, Hugging Face rollout and native training entry points. Its general
-recipes live in `alphahebe.backends.verl.configs` and the Apollo-native profile
-uses `alphahebe.backends.verl.configs.native`. Megatron converter resources live
-in their declared package. Pi bridge/lock,
-skills, Diana pin/anchor, native recipes and license files remain wheel data.
+Use explicit resource packages for installed recipes. The verl backend owns
+the off-policy and Hugging Face rollout training entry points and packages its
+recipes in `alphahebe.backends.verl.configs`. Megatron converter resources live
+in their declared package. The wheel also includes the Pi bridge and lockfile,
+skills, Diana pin and anchor, and licenses.
 Source-only examples, baseline presets and validation scripts are indexed
 separately; moving code does not imply those assets are installed applications.
 

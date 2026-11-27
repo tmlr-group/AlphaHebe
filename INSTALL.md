@@ -1,7 +1,8 @@
 # Install a reviewed package profile
 
 Hebe's base Python API needs Core and PyYAML. Diana, Apollo, model-training
-engines and the command application are optional. Select an approved combination
+engines and the command application are optional. The matched SkyDiscover
+example uses Apollo tools with Pi. Select an approved combination
 from Core's compatibility register and retain its manifest, local wheels and
 validation receipt. Version ranges do not replace exact artifact or runtime
 provenance checks.
@@ -15,7 +16,7 @@ provenance checks.
 | Standalone numeric fixed or adaptive job | Core and Hebe. Add Core CLI for commands. | Bounded decision and optimizer endpoints. The Pi route requires Node and its pinned SDK. GEPA requires its pinned helper source. See the [improvement service](docs/guides/improvement-service.md). |
 | Diana evaluation or native capture | Select the exact Core and Diana providers from `artifacts/ci-combination.json`. Add its CLI wheel for commands. | `.[diana]` plus the selected harness dependencies and workload assets. Hebe verifies Diana's installed package against its pin and trusted file anchor. [Provider provenance](docs/development/package-provenance.md) |
 | Apple Silicon SFT | Core and Hebe for the trainer. Follow the example's additional provider selection for checkpoint consumption and scoring. | `apple-metal-sft`, Python 3.11+, MPS and a local verified checkpoint and batch. [MPS profile](docs/guides/model_learning.md#apple-silicon-sft) |
-| Apollo-native or Linux/NVIDIA training | The approved provider combination for the selected training route. | Apollo API v1 for a native Apollo trajectory, or the declared Diana sampling profile. Install the backend, training data and accelerator dependencies from [model learning](docs/guides/model_learning.md). |
+| Linux/NVIDIA training | The approved provider combination for the selected training route. | Install the backend, training data and accelerator dependencies from [model learning](docs/guides/model_learning.md). Diana-backed training also requires the declared Diana sampling profile. |
 
 ## Create a clean Quickstart environment
 

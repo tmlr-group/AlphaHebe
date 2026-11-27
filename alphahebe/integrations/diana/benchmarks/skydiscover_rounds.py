@@ -296,7 +296,7 @@ class SkyDiscoverMeasurement:
         self.solver = dict(solver)
         self.apollo_tools = None
         if apollo_pi is not None:
-            from alphahebe.integrations.apollo.skydiscover import ApolloPiTools
+            from alphahebe.integrations.diana.benchmarks.skydiscover_apollo_pi import ApolloPiTools
 
             self.apollo_tools = ApolloPiTools(apollo_pi)
         self.retry_solver_output = retry_solver_output

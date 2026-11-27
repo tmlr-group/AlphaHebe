@@ -36,14 +36,10 @@ from alphahebe.improvement_service import api
 assert api.IMPROVEMENT_SERVICE_API_VERSION == 1
 assert api.training_config_resource('off_policy') == 'pkg://alphahebe.backends.verl.configs'
 assert api.training_config_resource('hf') == 'pkg://alphahebe.backends.verl.configs'
-assert api.training_config_resource('native') == 'pkg://alphahebe.backends.verl.configs.native'
-assert not any(
-    name.startswith(('alphahebe.backends.', 'alphahebe.integrations.apollo.'))
-    for name in sys.modules
-)
+assert not any(name.startswith('alphahebe.backends.') for name in sys.modules)
 for name in (
     'run_off_policy', 'run_hf_training', 'run_apple_metal_sft',
-    'run_native_training', 'run_pretraining',
+    'run_pretraining',
 ):
     assert callable(getattr(api, name))
 """,
@@ -62,7 +58,6 @@ for name in (
         ("run_off_policy", "alphahebe.backends.verl.off_policy", "main_entry"),
         ("run_hf_training", "alphahebe.backends.verl.hf_training", "run_hf_training"),
         ("run_apple_metal_sft", "alphahebe.backends.huggingface.sft", "run_request"),
-        ("run_native_training", "alphahebe.backends.verl.native_training", "run_native_training"),
         ("run_pretraining", "alphahebe.backends.megatron.main_pretrain", "main_entry"),
         ("NumericJobs", "alphahebe.workflows.jobs", "NumericJobs"),
         ("run_pipeline", "alphahebe.workflows.fixed.runtime", "run_pipeline"),
@@ -86,6 +81,13 @@ def test_unavailable_service_operations_are_not_silently_substituted():
         _ = api.unknown_method
     with pytest.raises(ValueError, match="Unknown training profile"):
         api.training_config_resource("cpu_sft_fallback")
+
+
+def test_retired_native_training_is_not_dispatched():
+    with pytest.raises(AttributeError, match="run_native_training"):
+        _ = api.run_native_training
+    with pytest.raises(ValueError, match="Unknown training profile"):
+        api.training_config_resource("native")
 
 
 @pytest.mark.parametrize(
@@ -167,7 +169,6 @@ def test_training_admission_exception_remains_exact_through_public_port(monkeypa
         raise failure
 
     monkeypatch.setattr(provenance, "verify_runtime", refuse)
-    for operation in (api.run_hf_training, api.run_native_training):
-        with pytest.raises(RuntimeError) as caught:
-            operation(object())
-        assert caught.value is failure
+    with pytest.raises(RuntimeError) as caught:
+        api.run_hf_training(object())
+    assert caught.value is failure
