@@ -21,6 +21,7 @@ import json
 import math
 import os
 import secrets
+import tempfile
 import threading
 import time
 from collections.abc import Mapping
@@ -28,6 +29,8 @@ from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
+
+from alphacore.storage import sync_directory
 
 from alphahebe.control.improvement.contracts import (
     IMPROVE_ACTIONS,
@@ -89,25 +92,50 @@ def campaign_journal_path(journal_dir: Path, run_id: str) -> Path:
 
 
 def parse_journal(path: Path) -> tuple[JournalEntry, ...]:
-    """Read a journal, tolerating a torn final line from a crashed writer."""
+    """Read a journal, tolerating only an incomplete final write."""
 
-    if not path.exists():
-        return ()
+    entries, _ = _read_journal(path)
+    return entries
+
+
+def _read_journal(path: Path) -> tuple[tuple[JournalEntry, ...], bytes | None]:
+    """Return the parsed records and replacement bytes if tail repair is needed."""
+
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        return (), None
     entries = []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    for index, line in enumerate(lines):
-        if not line.strip():
-            continue
-        try:
-            data = json.loads(line)
+    offset = 0
+    for line in content.splitlines(keepends=True):
+        if line.strip():
+            try:
+                data = json.loads(line.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                if line.endswith((b"\n", b"\r")):
+                    raise
+                return tuple(entries), content[:offset]
             entries.append(
                 JournalEntry(data["run_id"], data["kind"], data["payload"], data["sequence"])
             )
-        except (ValueError, KeyError, TypeError):
-            if index == len(lines) - 1:
-                break  # torn trailing write; everything before it is durable
-            raise
-    return tuple(entries)
+        offset += len(line)
+    repaired = content + b"\n" if content and not content.endswith((b"\n", b"\r")) else None
+    return tuple(entries), repaired
+
+
+def _replace_journal(path: Path, content: bytes) -> None:
+    """Persist repaired bytes before replacing the existing recovery log."""
+
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".journal-")
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        sync_directory(path.parent)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)
@@ -306,9 +334,10 @@ class ImproverToolBackend:
         self._sequence = 0
         self._journal_lock = threading.Lock()
         self.incumbent_version: str | None = None
-        self._truncate_torn_tail()
-        self._recover()
-        entries = self.entries()
+        entries, repaired = _read_journal(self._journal_path)
+        if repaired is not None:
+            _replace_journal(self._journal_path.resolve(), repaired)
+        self._recover(entries)
         definitions = [entry.payload for entry in entries if entry.kind == "campaign_budget"]
         if definitions:
             if len(definitions) != 1 or definitions[0] != asdict(budget):
@@ -323,7 +352,7 @@ class ImproverToolBackend:
         self._monotonic_deadline = None
         self._clock_lock = threading.Lock()
         self._last_seen = 0.0
-        for entry in self.entries():
+        for entry in entries:
             if entry.kind == "campaign_limits":
                 if self._campaign is not None:
                     raise ValueError("Campaign has duplicate limit bindings")
@@ -431,44 +460,13 @@ class ImproverToolBackend:
                 handle.write(entry.to_json() + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
-            descriptor = os.open(self._journal_path.parent, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            sync_directory(self._journal_path.parent)
             return entry
 
     def entries(self) -> tuple[JournalEntry, ...]:
         return parse_journal(self._journal_path)
 
-    def _truncate_torn_tail(self) -> None:
-        """Drop a crash-torn trailing line so appends start on a clean boundary.
-
-        Only an UNPARSEABLE unterminated tail counts as torn: a complete
-        final record that merely lost its newline is preserved.
-        """
-
-        if not self._journal_path.exists():
-            return
-        text = self._journal_path.read_text(encoding="utf-8")
-        lines = text.splitlines()
-        dropped = False
-        if text and not text.endswith("\n") and lines:
-            import json as _json
-
-            try:
-                _json.loads(lines[-1])
-            except ValueError:
-                lines = lines[:-1]
-                dropped = True
-        kept = [line for line in lines if line.strip()]
-        unterminated = bool(text) and not text.endswith("\n")
-        if dropped or len(kept) != len(lines) or unterminated:
-            # Always leave the file newline-terminated so the next append
-            # cannot glue onto an unterminated (possibly torn) record.
-            self._journal_path.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
-
-    def _recover(self) -> None:
+    def _recover(self, entries: tuple[JournalEntry, ...]) -> None:
         """Replay the journal so a restarted campaign reconciles, not resubmits.
 
         Accepted jobs re-reserve their journaled plan budget (in-flight jobs
@@ -480,7 +478,7 @@ class ImproverToolBackend:
         settled_with_usage: set[str] = set()
         diagnostics_started = 0
         diagnostics_completed = 0
-        for entry in self.entries():
+        for entry in entries:
             self._sequence = max(self._sequence, entry.sequence)
             payload = entry.payload
             if entry.kind in {"submission_intent", "submission_accepted"}:
