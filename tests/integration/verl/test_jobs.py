@@ -17,15 +17,15 @@ from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.runtime import jobs
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
-from alphahebe.optimization.methods.model.sft.selection import SFTSelection
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
     TrainingSample,
 )
-from alphahebe.optimization.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
+from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 
 
 def request_and_backend(tmp_path):

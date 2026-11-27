@@ -6,12 +6,12 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe._internal.json_file import digest
+from alphahebe.optimization.lifecycle.contracts.errors import OutputRetryExhausted
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
 from alphahebe.optimization.methods.text.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
 )
-from alphahebe.optimization.search.errors import OutputRetryExhausted
-from alphahebe.optimization.search.sampling import MessageLLMResult
 from examples._shared.skydiscover import matched, methods
 from examples._shared.skydiscover.rounds import _rounds
 

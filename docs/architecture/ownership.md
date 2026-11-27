@@ -12,13 +12,15 @@ entry points.
 | --- | --- | --- |
 | `artifacts/` | Immutable material, bounded mutation and lineage | Structured materializers live in `artifacts.structured` |
 | `runs/` | Transactional histories, durable job reservations, receipts and read/reconciliation | Existing records remain readable; changed executable identities refuse continuation |
-| `control.improvement` | Plans, observation/capability schemas, admission and accounting | Canonical contract modules; old `improver` paths removed |
-| `search.decision` | Neutral runtime/tool/result protocols | Existing public objects remain identical |
+| `optimization.lifecycle` | Shared RSI feedback, proposal, evaluation, selection/promotion and verified continuation | Initialization composes in workflows; retained records stay in runs |
+| `optimization.methods.agent` | Skill-guided harness/model decisions and bounded phase sessions | Uses lifecycle contracts and tools; provider sessions remain in integrations |
+| `lifecycle.contracts.improvement` and `lifecycle.admission` | Plans, observation/capability schemas, admission and accounting | Canonical contract modules; old `improver` paths removed |
+| `lifecycle.contracts.runtime` | Neutral runtime/tool/result protocols | Existing public objects remain identical |
 | `workflows.fixed` | Declarative recipe configuration, dispatch and execution | Canonical command `python -m alphahebe.workflows.fixed`; task composers live in `fixed.tasks` |
 | `workflows.improvement`, `optimize_anything` | Generic adaptive decisions and bounded frontend composition | State and trial authorities remain with their existing owners |
 | `workflows.numeric` | Admitted numeric objective, jobs, capability projection and campaign composition | `objective`, `jobs`, `adaptive` and `campaign` share this owner; private worker/publication code stays beneath `_internal` |
-| `text_opt_methods/` | Concrete TextGrad, GEPA/ComBEE, SkillOpt, Meta-Harness and AFlow algorithms | Old `methods` imports removed |
-| `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
+| `optimization.methods.text` | Concrete TextGrad, GEPA/ComBEE, SkillOpt, Meta-Harness and AFlow algorithms | Old top-level method imports removed |
+| `optimization.methods.model` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
 | `backends.verl` | Native training execution and trainer/data adapters | `runtime`, `on_policy`, `offline`, `rollouts`, `checkpoints` and `engines` group distinct responsibilities |
 | `backends.megatron`, `backends.huggingface` | Independent pretraining/conversion and the admitted Apple Silicon SFT path | Example plugins live under `tests/fixtures/legacy_examples/model_opt_methods/megatron` |
 | `integrations.providers`, `bindings`, `improver` | Model transports, artifact adapters and improvement transports | Provider credentials, artifact mutation and campaign state have separate owners |
@@ -26,14 +28,14 @@ entry points.
 | `integrations.apollo` | Completed native trajectories projected onto Hebe's existing training batch | Lazy public API v1 adapter; no Apollo sampler, trainer or task recipes |
 | `integrations.diana.runtime` | Evaluator envelopes, worker isolation, provenance and replay | Root pin and anchor are the trusted provider resources |
 | `integrations.diana.harnesses` | Source, prompt and Pi artifact execution | Registered agent names and evidence formats retain their contracts |
-| `integrations.diana.optimization` | Existing method composition, feedback and diagnosis | Text optimization algorithms remain under `text_opt_methods/` |
+| `integrations.diana.optimization` | Existing method composition, feedback and diagnosis | Text optimization algorithms remain under `optimization.methods.text` |
 | `integrations.diana.models` | Checkpoint-bound evaluation and native harness selection | Runtime adapters implement the checkpoint contract |
-| `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `model_opt_methods.self_hpo` |
+| `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `optimization.methods.model.self_hpo` |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
 | `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
 | [Matched harness optimization examples](../../examples/_shared/skydiscover/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
-| `improvement_service.api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
+| `api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 
 The callable helper in `_internal.bindings` resolves only declared module/file
 references, preserving source byte checks and arbitrary external factory lookup.

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psutil
 
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 
 
 class Session:

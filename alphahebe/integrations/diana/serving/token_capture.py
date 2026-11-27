@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 
-from alphahebe.optimization.search.model.sampling import TokenTurn
+from alphahebe.optimization.lifecycle.contracts.sampling import TokenTurn
 
 
 class NativeCapture:

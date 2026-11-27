@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import canonical, digest, write_json
-from alphahebe.optimization.optimizer.contracts import (
+from alphahebe.optimization.lifecycle.contracts.session import (
     OptimizerSessionInterrupted,
     OptimizerSessionResult,
 )

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from alphahebe.optimization.control import (
+from alphahebe.optimization.lifecycle import (
     ArtifactVersion,
     PromptPatch,
     RolePromptTarget,

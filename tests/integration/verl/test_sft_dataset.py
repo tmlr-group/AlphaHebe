@@ -9,13 +9,13 @@ pytest.importorskip("torch")
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.backends.verl.offline.sft_dataset import NativeTokenDataset
-from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
     TrainingSample,
 )
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
 
 
 def test_only_selected_trajectories_and_response_tokens_are_supervised(tmp_path):

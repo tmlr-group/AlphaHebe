@@ -765,7 +765,7 @@ def test_restored_tool_result_recovers_overflow_without_repeating_tool(
     tmp_path, real_pi, provider, monkeypatch, overflow
 ):
     from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession, PiSessionError
-    from alphahebe.optimization.optimizer.contracts import OptimizerTool
+    from alphahebe.optimization.lifecycle.contracts.session import OptimizerTool
 
     monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
     url, calls, control = provider

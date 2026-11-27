@@ -9,6 +9,8 @@ from typing import Generic, TypeVar
 from alphahebe._internal.json_file import digest
 from alphahebe.artifacts.workflow import WorkflowCandidateProposal
 from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.lifecycle.contracts import SearchTrialRunner, TrialBudget
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLM
 from alphahebe.optimization.methods.text.aflow.contracts import (
     AFlowArtifactAdapter,
     AFlowSearchRecord,
@@ -17,8 +19,6 @@ from alphahebe.optimization.methods.text.aflow.contracts import (
 from alphahebe.optimization.methods.text.aflow.search import run_aflow_search
 from alphahebe.optimization.methods.text.aflow.steps import REJECTED_PROPOSAL_PREFIX
 from alphahebe.optimization.methods.text.aflow.upstream import AbortAFlowDispatch, AFlowAdapterError
-from alphahebe.optimization.search import SearchTrialRunner, TrialBudget
-from alphahebe.optimization.search.sampling import MessageLLM
 from alphahebe.runs.errors import RunPersistenceError
 from alphahebe.runs.search_journal import SearchJournal
 

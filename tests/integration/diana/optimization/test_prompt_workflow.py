@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.diana.optimization.prompt_workflow import DianaPromptOptimizer
-from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded
-from alphahebe.optimization.search.trials import TrialBudget
+from alphahebe.optimization.lifecycle.budget import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.optimization.lifecycle.contracts.trials import TrialBudget
 from tests.integration.diana.runtime.test_execution import model_endpoint as model_endpoint
 
 

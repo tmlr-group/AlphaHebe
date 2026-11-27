@@ -33,7 +33,7 @@ caller and a testable contract; not every internal function needs a tool wrapper
 
 Use characteristic skill IDs and attributed method recipes. Keep parent selection,
 task selection, admission, and continuation as separate decisions. Reuse current
-[optimization owners](../../alphahebe/optimization/optimizer/README.md), controllers, journals,
+[optimization owners](../../alphahebe/optimization/methods/agent/README.md), controllers, journals,
 artifact adapters, and public Diana ports; do not create five parallel engines.
 
 Before optimization, the outer workflow freezes editable components/paths/fields,

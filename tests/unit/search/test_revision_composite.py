@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.optimization.search import RevisionSearchConfig
+from alphahebe.optimization.lifecycle.contracts import RevisionSearchConfig
 
 
 def acceptance(fixed):

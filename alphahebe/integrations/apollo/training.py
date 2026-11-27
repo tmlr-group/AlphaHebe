@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from alphacore.generation.base import GenerationRequest, GenerationResponse, Provenance
 
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,

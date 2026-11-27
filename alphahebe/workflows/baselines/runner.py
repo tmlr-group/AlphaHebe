@@ -23,7 +23,7 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.models import export_model
 from alphahebe.runs.operations import export_artifact
@@ -501,10 +501,10 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
     from alphahebe.integrations.bindings.huggingface import capture_checkpoint
     from alphahebe.integrations.diana.models.config import ModelHarnessConfig
     from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
-    from alphahebe.optimization.control.model import ModelOptimizationController
+    from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
+    from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
+    from alphahebe.optimization.lifecycle.model import ModelOptimizationController
     from alphahebe.optimization.methods.model.sft.selection import SFTSelection
-    from alphahebe.optimization.search.model.sampling import SamplingPlan
-    from alphahebe.optimization.search.model.training import ModelTrainingRequest
 
     training = spec.training
     algorithm = spec.algorithm.name

@@ -11,7 +11,7 @@ from alphacore.storage import FileLease, LeaseBusyError
 from alphahebe.integrations.improver import local as local
 from alphahebe.integrations.improver.pi import PiSdkRuntime
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 
 
 class Session:
@@ -261,7 +261,7 @@ def test_ambiguous_or_nonobject_plan_is_refused_before_dispatch(tmp_path, argume
 
 
 def test_structured_and_legacy_plans_reach_same_real_contract_without_autofill(tmp_path):
-    from alphahebe.optimization.control.improvement.tools import ToolError, _plan_from_arguments
+    from alphahebe.optimization.lifecycle.admission import ToolError, _plan_from_arguments
 
     plan = {
         "parent_version_id": "observed-version",

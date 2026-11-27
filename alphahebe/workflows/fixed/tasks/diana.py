@@ -18,13 +18,13 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
-from alphahebe.optimization.control.batching import TaskBatchCollector
-from alphahebe.optimization.control.controller import _MeteredSearchTrials
-from alphahebe.optimization.control.promotion import gate_decision
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
-from alphahebe.optimization.search import TrialBudget
-from alphahebe.optimization.search.scoring import ScoringConfig
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.controller import _MeteredSearchTrials
+from alphahebe.optimization.lifecycle.evaluation.batching import TaskBatchCollector
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
+from alphahebe.optimization.lifecycle.selection.promotion import gate_decision
+from alphahebe.optimization.lifecycle.selection.scoring import ScoringConfig
 from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.workflows.fixed.task import (

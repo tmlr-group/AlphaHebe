@@ -9,8 +9,11 @@ from dataclasses import asdict, dataclass, replace
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
-from alphahebe.optimization.search.model.sampling import TrainingBatch
-from alphahebe.optimization.search.model.training import ModelTrainingRequest, ModelTrainingResult
+from alphahebe.optimization.lifecycle.contracts.sampling import TrainingBatch
+from alphahebe.optimization.lifecycle.contracts.training import (
+    ModelTrainingRequest,
+    ModelTrainingResult,
+)
 
 
 class HarnessEvaluationError(RuntimeError):

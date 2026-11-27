@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from alphahebe.integrations.providers import openai as transport
-from alphahebe.optimization.search.sampling import MessageLLMError
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMError
 
 
 class FixtureGateway:

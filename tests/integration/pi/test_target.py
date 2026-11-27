@@ -24,7 +24,7 @@ from alphahebe.integrations.pi.target import (
     TargetPiRunner,
     validate_target_harness,
 )
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 
 
 def harness(stages=None):

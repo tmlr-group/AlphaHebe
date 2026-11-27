@@ -18,7 +18,7 @@ from alphahebe.integrations.bindings.huggingface import resolve_checkpoint
 from alphahebe.integrations.diana._internal.native_config import validate_settings
 from alphahebe.integrations.diana.serving.token_capture import NativeCapture, TokenCaptureEndpoint
 from alphahebe.integrations.diana.serving.vllm_server import CheckpointServer
-from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 
 
 @register_agent("hebe_opencode")

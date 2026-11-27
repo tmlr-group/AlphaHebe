@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.optimization.search.revisions import RevisionSearchConfig, resolve_revision_search
+from alphahebe.optimization.lifecycle.revisions import RevisionSearchConfig, resolve_revision_search
 
 
 def test_sequential_search_stops_after_ten_revisions_not_ten_candidates():

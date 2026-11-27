@@ -16,7 +16,7 @@ import yaml
 
 from alphahebe._internal.json_file import digest
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 from alphahebe.workflows.fixed.runtime import run_pipeline
 
 
