@@ -16,7 +16,7 @@ import psutil
 import pytest
 
 from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     ImprovementBudget,
     ImprovementPlan,
     ValidationPlan,

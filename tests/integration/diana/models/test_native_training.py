@@ -13,7 +13,7 @@ pytest.importorskip("alphadiana")
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana._internal import native_training
 from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
-from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 
 
 @pytest.fixture

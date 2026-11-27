@@ -6,9 +6,9 @@ import json
 from dataclasses import asdict, dataclass, replace
 
 from alphahebe.artifacts.payload import ArtifactPayload
+from alphahebe.optimization.lifecycle.contracts.sampling import TrainingBatch
 from alphahebe.optimization.methods.model.self_hpo.optimizer import SelfHPOOptimizer, _names
 from alphahebe.optimization.methods.model.self_hpo.runtime import read_training_batches
-from alphahebe.optimization.search.model.sampling import TrainingBatch
 from alphahebe.runs import RepositoryError, RunRepository
 
 

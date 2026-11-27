@@ -22,8 +22,8 @@ from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
-from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 
 def main():

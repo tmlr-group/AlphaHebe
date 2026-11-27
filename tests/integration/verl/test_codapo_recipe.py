@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.optimization.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
 from examples.model_opt_methods.run_codapo import load_recipe
 
 RECIPE = Path(__file__).resolve().parents[3] / "tests" / "profiles" / "codapo.example.json"

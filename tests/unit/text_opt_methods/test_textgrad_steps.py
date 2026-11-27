@@ -59,7 +59,7 @@ def test_unknown_execution_failure_cannot_be_silently_retried():
 
 
 def test_invalid_execution_does_not_create_a_backward_loss():
-    from alphahebe.optimization.search.prompt.sampling import UnscorableTaskSample
+    from alphahebe.optimization.lifecycle.contracts.prompt import UnscorableTaskSample
 
     def invalid(question):
         raise UnscorableTaskSample("timeout", "trace.json")

@@ -9,10 +9,10 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.bindings.classification_search import compact_classification_feedback
 from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.optimization.evidence.changes import compare_execution_steps, component_mapping
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from tests.fixtures.strategy import choice_id
 
 MAP = {
@@ -384,8 +384,8 @@ def test_changed_or_incomplete_execution_is_not_a_comparable_pair(failure):
 def test_duplicate_occurrence_uses_original_diagnosis_not_latest_parent_feedback():
     from types import SimpleNamespace
 
-    from alphahebe.optimization.optimizer.diagnosis import WorkflowDiagnosis
-    from alphahebe.optimization.optimizer.search import WorkflowSearch
+    from alphahebe.optimization.lifecycle.proposal.diagnosis import WorkflowDiagnosis
+    from alphahebe.optimization.lifecycle.selection.workflow import WorkflowSearch
 
     row = (
         Trials()

@@ -39,14 +39,14 @@ from alphahebe.integrations.diana.runtime.execution import (
     EvaluationEnvelope,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.optimization.control import WorkflowOptimizationController
-from alphahebe.optimization.control.batching import TaskBatchCollector
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
 from alphahebe.optimization.evidence import SearchTrialFeedback
-from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.evaluation.batching import TaskBatchCollector
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
+from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal

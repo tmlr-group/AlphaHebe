@@ -4,8 +4,8 @@ from dataclasses import asdict, replace
 
 import pytest
 
-from alphahebe.optimization.control.improvement.contracts import ImprovementBudget, JobUsage
-from alphahebe.optimization.control.improvement.tools import CampaignLedger, ToolError
+from alphahebe.optimization.lifecycle.admission import CampaignLedger, ToolError
+from alphahebe.optimization.lifecycle.contracts.improvement import ImprovementBudget, JobUsage
 from examples.workflows.fixtures import FixtureJobStore
 from tests.unit.workflows.improvement.test_review_fixes import _backend_over, _payload, plan
 

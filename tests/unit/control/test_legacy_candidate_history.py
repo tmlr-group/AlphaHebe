@@ -6,13 +6,13 @@ import pytest
 
 from alphahebe.integrations.bindings.source import SourceTree
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
-from alphahebe.optimization.control.candidate_history import CandidateHistory
-from alphahebe.optimization.control.controller import _MeteredSearchTrials
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.optimizer.acceptance import BatchAcceptance
-from alphahebe.optimization.optimizer.mutation import BatchMutation
-from alphahebe.optimization.optimizer.search import WorkflowSearch
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.controller import _MeteredSearchTrials
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.workflow import BatchAcceptance
+from alphahebe.optimization.lifecycle.proposal.history import CandidateHistory
+from alphahebe.optimization.lifecycle.proposal.mutation import BatchMutation
+from alphahebe.optimization.lifecycle.selection.workflow import WorkflowSearch
 from alphahebe.runs import IntegrityError, RunRepository
 from alphahebe.runs.history import RunHistory
 from tests.unit.control.test_batch_candidate_history import BatchPythonCollector

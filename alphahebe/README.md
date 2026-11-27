@@ -4,7 +4,7 @@
 | --- | --- |
 | [api.py](api.py) | Versioned lazy operations consumed by Core and other frontends. |
 | [artifacts/](artifacts/) | Immutable optimization targets, mutations and lineage. |
-| [optimization/](optimization/README.md) | Control, search, optimizer decisions, evidence, concrete methods and runtime skills. |
+| [optimization/](optimization/README.md) | Shared RSI lifecycle, Agent/text/model methods, evidence and runtime skills. |
 | [workflows/](workflows/README.md) | Fixed/adaptive composition and baseline configuration/dispatch. |
 | [runs/](runs/) | Durable histories, receipts, replay and restoration. |
 | [backends/](backends/README.md) | Optional training execution and checkpoint publication. |

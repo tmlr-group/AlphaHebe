@@ -3,8 +3,8 @@
 import pytest
 
 from alphahebe.optimization.evidence.repair import compare_training_outputs
-from alphahebe.optimization.search.revisions import RevisionSearchConfig
-from alphahebe.optimization.search.scoring import ScoringConfig, resolve_scoring
+from alphahebe.optimization.lifecycle.revisions import RevisionSearchConfig
+from alphahebe.optimization.lifecycle.selection.scoring import ScoringConfig, resolve_scoring
 
 
 def numeric_audit(before, after):

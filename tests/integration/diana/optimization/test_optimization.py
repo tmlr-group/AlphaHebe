@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from alphahebe.integrations.diana.optimization.optimize import run
-from alphahebe.optimization.search.sampling import MessageLLMResult
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
 from alphahebe.runs import RunRepository
 from tests.integration.diana.runtime.test_execution import material
 from tests.integration.diana.runtime.test_execution import model_endpoint as _model_endpoint
@@ -303,7 +303,7 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
 ):
     pytest.importorskip("gepa")
     import alphahebe.optimization.methods.text.gepa.engine as engine
-    from alphahebe.optimization.search.compute import ComputeMeter
+    from alphahebe.optimization.lifecycle.budget import ComputeMeter
 
     endpoint, requests = model_endpoint
     clock = [0.0]

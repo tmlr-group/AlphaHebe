@@ -16,7 +16,7 @@ from alphacore.generation.base import (
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.backends.verl.rollouts.rollout_tensors import build_rollout_row
 from alphahebe.integrations.apollo.training import project_training_batch
-from alphahebe.optimization.search.model.sampling import SamplingPlan, TrainingBatch
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan, TrainingBatch
 
 runtime = pytest.importorskip("alphaapollo.native_runtime")
 from alphaapollo.reasoning.agents import AgentTurn  # noqa: E402

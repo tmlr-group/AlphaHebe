@@ -7,8 +7,8 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from alphahebe.optimization.search.compute import ComputeMeter
-from alphahebe.optimization.search.sampling import MessageLLMError
+from alphahebe.optimization.lifecycle.budget import ComputeMeter
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMError
 
 JSON_INSTRUCTION = (
     '\n\nOutput format override: return only a JSON object with one key, "prompt". '

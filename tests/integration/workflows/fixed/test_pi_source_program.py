@@ -16,7 +16,7 @@ pytest.importorskip("alphadiana.benchmarks.base")
 
 from alphahebe._internal.json_file import digest
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.fixed.runtime import run_pipeline
 from alphahebe.workflows.fixed.tasks import pi_native_program as module

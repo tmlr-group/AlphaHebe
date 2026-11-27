@@ -22,11 +22,11 @@ from alphahebe.integrations.providers.api_references import (
     optional_api_reference,
 )
 from alphahebe.integrations.providers.structured_chat import check_proposal_source, parse_proposal
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerTool
 from alphahebe.optimization.methods.text.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
 )
-from alphahebe.optimization.optimizer.contracts import OptimizerTool
 
 _INSTRUCTIONS = """Propose one general Meta-Harness change from PUBLIC SEARCH evidence only.
 Use read_history to inspect the index, parent source, observations and frontier.

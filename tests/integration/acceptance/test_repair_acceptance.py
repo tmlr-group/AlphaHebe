@@ -19,8 +19,8 @@ from alphahebe.optimization.evidence.repair import (
 def test_shared_hebe_gate_handles_extra_audit_without_repair_promises(audit):
     from types import SimpleNamespace
 
-    from alphahebe.optimization.optimizer.search import WorkflowSearch
-    from alphahebe.optimization.search import RevisionSearchConfig
+    from alphahebe.optimization.lifecycle.contracts import RevisionSearchConfig
+    from alphahebe.optimization.lifecycle.selection.workflow import WorkflowSearch
 
     state = object.__new__(WorkflowSearch)
     state.owner = SimpleNamespace(search_config=RevisionSearchConfig("repair-until-pass", 1))

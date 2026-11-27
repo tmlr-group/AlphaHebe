@@ -141,7 +141,7 @@ also have a dedicated profile with installed-provider provenance checks.
    restore a recorded version through `RunRepository`. Continuation checks the
    saved implementation identity and checkpoints before dispatching work.
    [Candidate history](docs/architecture/version-history.md) ·
-   [Optimizer recovery](alphahebe/optimization/optimizer/README.md)
+   [Optimizer recovery](alphahebe/optimization/methods/agent/README.md)
 
 ### Method families
 
@@ -218,11 +218,9 @@ alphahebe/
 ├── api.py
 ├── artifacts/
 ├── optimization/
-│   ├── control/
+│   ├── lifecycle/          contracts, proposal, evaluation, selection and continuation
 │   ├── evidence/
-│   ├── search/
-│   ├── optimizer/
-│   ├── methods/{text,model}/
+│   ├── methods/{agent,text,model}/
 │   └── skills/
 ├── workflows/             fixed, numeric and baselines
 ├── runs/

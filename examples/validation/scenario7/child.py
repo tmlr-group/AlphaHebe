@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
 from alphahebe.optimization.methods.text.skillopt.optimizer import optimize_text
-from alphahebe.optimization.search.compute import ComputeBudget
 
 
 class ScoreUnavailable(BaseException):

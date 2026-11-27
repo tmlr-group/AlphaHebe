@@ -16,13 +16,13 @@ from alphahebe.integrations.improver.local import LocalImproverRuntime
 from alphahebe.integrations.improver.pi import PiSdkRuntime
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
-from alphahebe.optimization.control.improvement.contracts import (
+from alphahebe.optimization.lifecycle.admission import ImproverToolBackend
+from alphahebe.optimization.lifecycle.contracts.improvement import (
     ExecutionReference,
     ImprovementBudget,
     Observation,
     TrajectoryReference,
 )
-from alphahebe.optimization.control.improvement.tools import ImproverToolBackend
 from alphahebe.runs import RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity

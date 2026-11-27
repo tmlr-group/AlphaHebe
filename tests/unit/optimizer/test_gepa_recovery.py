@@ -15,11 +15,11 @@ from tests.fixtures.strategy import choice_id
 pytest.importorskip("gepa")
 
 from alphahebe._internal.json_file import digest
-from alphahebe.optimization.methods.text.gepa.provenance import PIN, backend_identity
-from alphahebe.optimization.optimizer.gepa import GEPASearchConfig, GEPAToolState
-from alphahebe.optimization.optimizer.recovery import JournaledTrials, OptimizerRecovery
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.integrations.providers.gepa_provenance import PIN, backend_identity
+from alphahebe.optimization.lifecycle.continuation import JournaledTrials, OptimizerRecovery
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig, GEPAToolState
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from tests.unit.optimizer.test_gepa_alignment import BatchTrials, Components
 
@@ -372,9 +372,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[2]).resolve().parents[1]))
 import alphahebe
 from alphahebe._internal.json_file import digest
-from alphahebe.optimization.optimizer.gepa import GEPASearchConfig, GEPAToolState
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig, GEPAToolState
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
 assert Path(alphahebe.__file__).resolve() == Path(sys.argv[2]).resolve()
 tests = types.ModuleType("tests")
 tests.__path__ = [str(Path(sys.argv[1]).parents[2])]

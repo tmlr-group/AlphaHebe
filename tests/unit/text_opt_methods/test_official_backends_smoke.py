@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from alphahebe.optimization.search.compute import ComputeBudget
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
 
 RUN_IDENTITY = {"test_endpoint": "official-backend-smoke"}
 
