@@ -12,7 +12,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.benchmarks.ale_submission import require_bound_pi_ale_workspace
+from alphahebe.integrations.diana.benchmarks.ale_bench import require_bound_pi_ale_workspace
 from alphahebe.integrations.diana.provenance import (
     implementation_identity,
     plugin_identity,
@@ -280,7 +280,7 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
         records = runner.result_store.load()
         summary = asdict(summary)
         if ale_feedback is not None:
-            from alphahebe.integrations.diana.benchmarks.ale_rounds import revision_record
+            from alphahebe.integrations.diana.revision_evidence import revision_record
 
             records = [revision_record(row, ale_feedback["rounds"]) for row in records]
             if len(records) != 1:

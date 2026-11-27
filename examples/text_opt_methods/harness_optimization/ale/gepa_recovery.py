@@ -10,21 +10,22 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.benchmarks.ale_recovery import (
-    _TASK_KEYS,
-    _owned_file,
-    _project_public_prefix,
-    _read_record,
-)
-from alphahebe.integrations.diana.benchmarks.ale_rounds import (
+from alphahebe.integrations.diana.revision_evidence import (
     _FINISH_REASONS,
     _finite,
     _judged_round,
-    _private_audit,
     _public_costs,
     public_rounds,
 )
 from alphahebe.integrations.source_search import validate_prompt_text
+from examples.text_opt_methods.harness_optimization.ale.recovery import (
+    _TASK_KEYS,
+    _owned_file,
+    _project_public_prefix,
+    _read_record,
+    _validate_experiment_source,
+)
+from examples.text_opt_methods.harness_optimization.ale.rounds import _private_audit
 
 _MAX_METADATA_BYTES = 2 * 1024 * 1024
 _MAX_SOURCE_BYTES = 512 * 1024
@@ -283,6 +284,7 @@ def _candidate_checkpoint(previous, receipt_sha256, *, identity, optimizer, task
     manifest = _unfinished_manifest(previous)
     if manifest.get("gepa_recovery") != recovery.origin:
         raise ValueError("Candidate checkpoint does not descend from the sealed GEPA archive")
+    _validate_experiment_source(manifest, identity)
     recorded = {
         k: v
         for k, v in manifest.items()
@@ -295,6 +297,8 @@ def _candidate_checkpoint(previous, receipt_sha256, *, identity, optimizer, task
         }
     }
     expected = {k: v for k, v in identity.items() if k != "solver"}
+    if "experiment_source_sha256" not in manifest:
+        expected.pop("experiment_source_sha256", None)
     if (
         manifest.get("method") != "gepa"
         or digest(recorded) != digest(expected)
@@ -403,6 +407,7 @@ def load_gepa_recovery(
     old = _unfinished_manifest(previous)
     if old.get("method") != "gepa":
         raise ValueError("Only matched GEPA has first-proposal recovery")
+    _validate_experiment_source(old, identity)
     for field in ("task", "recipe_sha256", "benchmark", "scorer", "ale_feedback", "runtime"):
         if digest(old.get(field)) != digest(identity[field]):
             raise ValueError(f"GEPA recovery changed {field}")

@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import load_gepa_recovery
-from alphahebe.integrations.diana.benchmarks.ale_rounds import _private_audit, public_rounds
+from alphahebe.integrations.diana.revision_evidence import public_rounds
+from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import load_gepa_recovery
+from examples.text_opt_methods.harness_optimization.ale.rounds import _private_audit
 
 
 def sha(text):
@@ -241,6 +242,7 @@ def resume(archive, *, baseline_sha256=None, proposal_sha256=None, **kwargs):
 
 
 def test_recovers_public_baseline_and_exact_proposal_without_private_feedback(archive):
+    archive.identity["experiment_source_sha256"] = sha("current example source")
     files = (archive.baseline["record"], archive.candidate["record"], archive.log)
     prior = [p.read_bytes() for p in files]
     recovery = resume(archive)
@@ -262,6 +264,7 @@ def test_recovers_public_baseline_and_exact_proposal_without_private_feedback(ar
     "change,match",
     [
         ("runtime", "changed runtime"),
+        ("example", "changed the experiment source"),
         ("solver", "solver or reflection settings"),
         ("image", "solver or reflection settings"),
         ("endpoint", "same scoped local relay"),
@@ -283,6 +286,11 @@ def test_rejects_unsafe_archive_evidence(archive, change, match):
     base, candidate = archive.baseline, archive.candidate
     if change == "runtime":
         archive.identity["runtime"]["commit"] = "changed"
+    elif change == "example":
+        manifest_path = archive.previous / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        write(manifest_path, manifest | {"experiment_source_sha256": sha("old example source")})
+        archive.identity["experiment_source_sha256"] = sha("current example source")
     elif change in {"solver", "image"}:
         archive.identity["solver"]["model" if change == "solver" else "image"] = "changed"
     elif change == "endpoint":
@@ -436,6 +444,7 @@ def resume_checkpoint(archive, checkpoint, *, receipt=None):
 
 
 def test_reuses_four_candidate_rounds_with_only_the_fifth_pending(archive, checkpoint):
+    archive.identity["experiment_source_sha256"] = sha("current example source")
     stable = [archive.baseline["record"], checkpoint.record, *checkpoint.sources]
     before = [path.read_bytes() for path in stable]
     result = resume_checkpoint(archive, checkpoint)
@@ -475,6 +484,7 @@ def test_reuses_four_candidate_rounds_with_only_the_fifth_pending(archive, check
     [
         ("origin", "does not descend"),
         ("recipe", "changed the task, recipe"),
+        ("example", "changed the experiment source"),
         ("optimizer", "changed the task, recipe"),
         ("baseline_private", "changed the original GEPA baseline"),
         ("round_number", "contiguous"),
@@ -491,6 +501,9 @@ def test_candidate_checkpoint_rejects_unbound_evidence(archive, checkpoint, chan
         checkpoint.manifest["gepa_recovery"]["proposal_ordinal"] = 2
     elif change == "recipe":
         checkpoint.manifest["recipe_sha256"] = "different"
+    elif change == "example":
+        checkpoint.manifest["experiment_source_sha256"] = sha("old example source")
+        archive.identity["experiment_source_sha256"] = sha("current example source")
     elif change == "optimizer":
         checkpoint.manifest["optimizer"]["reflection"]["temperature"] = 0.0
     elif change == "baseline_private":

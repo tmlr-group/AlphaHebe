@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.diana import provenance
-from alphahebe.integrations.diana.benchmarks.ale_rounds import measure_harness, public_rounds
+from alphahebe.integrations.diana.revision_evidence import public_rounds
+from examples.text_opt_methods.harness_optimization.ale.rounds import measure_harness
 
 
 def _record(*, direction="maximize", selected=2):

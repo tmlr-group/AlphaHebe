@@ -20,7 +20,7 @@ entry points.
 | `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
 | `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Old framework integration trees and commands removed |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
-| `integrations.diana.benchmarks.skydiscover_apollo_pi` | Optional Apollo tool bridge for the matched SkyDiscover benchmark | Runs the approved Apollo provider in an isolated interpreter |
+| [Matched harness optimization examples](../../examples/text_opt_methods/harness_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `improvement_service.api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 

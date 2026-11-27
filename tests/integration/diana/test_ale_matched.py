@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.diana.benchmarks import ale_matched
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
+from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
 
 RECIPE = (
     Path(__file__).resolve().parents[3]
-    / "examples/text_opt_methods/harness_optimization/ale_matched.json"
+    / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
 )
 
 
@@ -59,6 +59,32 @@ def test_meta_harness_uses_same_solver_budget_and_public_selection(tmp_path):
     assert "candidate 1" in invocations[1][1]
     assert "candidate 2" in invocations[2][1]
     assert result["measurements"][1]["search_reward"] is None
+    assert_matched_result(result, tmp_path)
+
+
+def test_full_measurement_budget_rejects_new_candidates_and_reuses_receipts(tmp_path, monkeypatch):
+    def exercise_budget(prompt, measurements, _proposer, _objective):
+        first = measurements.read(prompt, "first extension")
+        measurements.read(prompt, "second extension")
+
+        with pytest.raises(RuntimeError, match="only baseline and two candidates"):
+            measurements.read(prompt, "unadmitted extension")
+
+        assert measurements.read(prompt, "first extension") == first
+        return {}
+
+    monkeypatch.setattr(ale_matched, "_meta_search", exercise_budget)
+    result, invocations = run_arm(tmp_path, "meta_harness", Proposer(), missing_candidate=False)
+
+    assert [extension for _, extension, _ in invocations] == [
+        None,
+        "first extension",
+        "second extension",
+    ]
+    paths = ["measurement-00", "measurement-01", "measurement-02"]
+    assert [row["path"] for row in result["measurements"]] == paths
+    assert sorted(path.name for path in (tmp_path / "arm").glob("measurement-*")) == paths
+    assert result["measurement_requests"] == 5
     assert_matched_result(result, tmp_path)
 
 

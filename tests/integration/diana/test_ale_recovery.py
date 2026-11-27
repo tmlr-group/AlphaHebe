@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.benchmarks.ale_recovery import load_baseline_recovery
+from examples.text_opt_methods.harness_optimization.ale.recovery import load_baseline_recovery
 
 
 @pytest.fixture
@@ -107,6 +107,7 @@ def recover(fixture, digest=None):
 
 
 def test_recover_four_official_rounds_does_not_copy_private_or_native(interrupted):
+    interrupted.identity["experiment_source_sha256"] = "a" * 64
     previous_bytes = interrupted.record.read_bytes()
     finished = recover(interrupted)
     assert finished.origin["starts_at_round"] == 5
@@ -120,7 +121,7 @@ def test_recover_four_official_rounds_does_not_copy_private_or_native(interrupte
 
 
 @pytest.mark.parametrize(
-    "field", ["receipt", "source", "task", "solver", "private", "active", "summary"]
+    "field", ["receipt", "source", "task", "solver", "private", "active", "summary", "example"]
 )
 def test_recovery_rejects_unbound_or_active_evidence(interrupted, field):
     if field == "receipt":
@@ -139,6 +140,11 @@ def test_recovery_rejects_unbound_or_active_evidence(interrupted, field):
         interrupted.task.problem = "changed"
     elif field == "solver":
         interrupted.identity["solver"]["seed"] = 1
+    elif field == "example":
+        manifest_path = interrupted.output / "manifest.json"
+        manifest = json.loads(manifest_path.read_text()) | {"experiment_source_sha256": "a" * 64}
+        manifest_path.write_text(json.dumps(manifest))
+        interrupted.identity["experiment_source_sha256"] = "b" * 64
     elif field == "private":
         row = json.loads(interrupted.record.read_text())
         row["metadata"]["ale_feedback"]["rounds"][-1]["public"]["evaluation_mode"] = "private"
