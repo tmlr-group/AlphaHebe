@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="620" viewBox="0 0 1440 620" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="480" viewBox="0 0 1440 480" role="img" aria-labelledby="title description">
   <title id="title">Run and the AlphaHebe improvement lifecycle</title>
-  <desc id="description">The model/agent runtime performs Run and produces trajectories and feedback. AlphaHebe owns 1 Diagnose, 2 Propose, 3 Evaluate and 4 Select. The selected version returns to Run within budget. Runtime and Hebe stages share an aligned grid; run history is retained throughout. The selected artifact is a harness or checkpoint. Optional audit remains outside search.</desc>
+  <desc id="description">The model/agent runtime performs Run and produces trajectories and feedback. AlphaHebe owns 1 Diagnose, 2 Propose, 3 Evaluate and 4 Select. The selected version returns to Run within budget. Runtime and Hebe stages share an aligned grid; run history is retained throughout.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#6c7b91" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -18,7 +18,7 @@
     </style>
   </defs>
 
-  <rect width="1440" height="620" fill="#fff"/>
+  <rect width="1440" height="480" fill="#fff"/>
   <text x="40" y="48" class="heading">Runtime and optimization</text>
   <text x="1400" y="27" text-anchor="end" class="label">RUN CONFIGURATION</text>
   <text x="1400" y="54" text-anchor="end" class="body">Target · Method · Budget</text>
@@ -93,13 +93,4 @@
   <path id="selection-return-head" d="M 58 271 L 70 278 L 58 285 Z" fill="#6654b8"/>
   <text x="830" y="102" text-anchor="middle" font-size="17" font-weight="600" fill="#6654b8">Selected version · next run within budget</text>
 
-  <path d="M 703 452 V 498" class="connector"/>
-  <rect x="362" y="500" width="682" height="88" rx="12" fill="#f0f4f9" stroke="#dce4ee" stroke-width="1.2"/>
-  <text x="394" y="528" class="label">SELECTED ARTIFACT</text>
-  <text x="394" y="562" font-size="24" font-weight="600" fill="#27374d">Harness or checkpoint</text>
-
-  <path d="M 1044 544 H 1090" class="connector" stroke-dasharray="4 4"/>
-  <rect x="1092" y="500" width="308" height="88" rx="12" fill="#f7fbf8" stroke="#acc7b9" stroke-width="1.2" stroke-dasharray="4 4"/>
-  <text x="1124" y="528" class="label">OPTIONAL AUDIT</text>
-  <text x="1124" y="562" font-size="22" fill="#496357">Outside search</text>
 </svg>

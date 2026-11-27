@@ -7,9 +7,12 @@ variables or `--set` overrides; it rejects external `--config` files.
 ## Direct commands
 
 ```bash
+# Keep the same installed environment for validation and execution.
+export PYTHON=/absolute/env/bin/python
+export PI_BIN=/absolute/path/to/pi
+
 # ALE defaults to ahc027. Start with configuration validation.
-PYTHON=/absolute/env/bin/python PI_BIN=/absolute/path/to/pi \
-  bash examples/ale_bench/run_gepa.sh validate
+bash examples/ale_bench/run_gepa.sh validate
 
 # Run with script defaults after preparing dependencies and the model endpoint.
 bash examples/ale_bench/run_gepa.sh
