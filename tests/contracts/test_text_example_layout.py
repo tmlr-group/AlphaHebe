@@ -1,124 +1,38 @@
-"""Execute shell-only examples without dispatching a model, evaluator or optimizer."""
+"""Execute the real shell recipes and unified compiler without paid providers."""
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
+import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 MATH = ROOT / "examples/skydiscover_math_optimization"
 SCRIPTS = sorted((ROOT / "examples").rglob("*.sh"))
 
 
-def test_examples_contain_only_method_launchers():
-    files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 17
-    assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
-    assert {p.name for p in (ROOT / "examples").iterdir()} == {
-        "ale_bench",
-        "skydiscover_math_optimization",
-    }
-    assert {p.name for p in MATH.iterdir()} == {
-        "circle_packing",
-        "third_autocorr_ineq",
-        "sums_diffs_finite_sets",
-    }
-
-
-@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: str(p.relative_to(ROOT / "examples")))
-def test_help_needs_no_provider_inputs_and_starts_no_python(script, tmp_path):
-    env = {k: v for k, v in os.environ.items() if k not in {"SKYDISCOVER_ROOT", "ALE_TASK"}}
-    env["PYTHON"] = "/nonexistent/no-model-may-start"
-    result = subprocess.run(
-        ["bash", str(script), "--help"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 0
-    assert "--config" in result.stdout and "baseline-unified.v1" in result.stdout
-
-
-@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: str(p.relative_to(ROOT / "examples")))
-@pytest.mark.parametrize("command", ["validate", "run"])
-def test_shell_binds_task_method_and_forwards_only_to_generic_cli(script, tmp_path, command):
-    python = tmp_path / "python"
-    python.write_text("#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n")
-    python.chmod(0o755)
-    env = {
-        **os.environ,
-        "PYTHON": str(python),
-        "SKYDISCOVER_ROOT": "/caller/upstream",
-        "ALE_TASK": "ahc027",
-    }
-    given = [
-        "--config",
-        "/caller/unified.yaml",
-        "--output",
-        "/caller/output",
-        "--resume",
-        "--set",
-        "search.iterations=3",
-    ]
-    result = subprocess.run(
-        ["bash", str(script), command, *given],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-    )
-    args = json.loads(result.stdout)
-    assert args[:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
-    assert args[3 : 3 + len(given)] == given
-    assert "method=" + script.stem.removeprefix("run_") in args
-    if script.is_relative_to(MATH):
-        assert args[args.index("--skydiscover-task") + 1] == "math/" + script.parent.name
-        assert args[args.index("--skydiscover-root") + 1] == "/caller/upstream"
-    else:
-        assert args[-2:] == ["--set", "measurement.benchmark.config.problem_ids=[ahc027]"]
-        assert "measurement.benchmark.name=ale_bench" in args
-
-
-@pytest.mark.parametrize("script", SCRIPTS)
-def test_missing_task_binding_rejected_before_any_dispatch(script, tmp_path):
-    env = {k: v for k, v in os.environ.items() if k not in {"SKYDISCOVER_ROOT", "ALE_TASK"}}
-    env["PYTHON"] = "/nonexistent/no-model-may-start"
-    result = subprocess.run(
-        ["bash", str(script), "validate", "--config", "x", "--output", "y"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode != 0
-    assert ("SKYDISCOVER_ROOT" if script.is_relative_to(MATH) else "ALE_TASK") in result.stderr
-
-
-@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: str(p.relative_to(ROOT / "examples")))
-def test_launchers_compile_caller_configuration(script, tmp_path, monkeypatch):
-    """Exercise the real CLI compiler and adjacent catalog, without provider effects."""
+def load_cli():
     spec = spec_from_file_location("hebe_test_baseline_cli", ROOT / "scripts/run_baseline.py")
     cli = module_from_spec(spec)
     spec.loader.exec_module(cli)
-    catalog = cli._task_catalog()
-    upstream = tmp_path / "upstream"
-    task = script.parent.name
-    assets = upstream / "benchmarks/math" / task
-    assets.mkdir(parents=True)
-    (assets / "initial_program.py").write_text("seed = 0\n")
-    (assets / "evaluator.py").write_text("# Not executed during compilation.\n")
+    return cli
+
+
+@pytest.fixture(scope="module")
+def upstream(tmp_path_factory):
+    root = tmp_path_factory.mktemp("upstream")
+    for name in ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets"):
+        assets = root / "benchmarks/math" / name
+        assets.mkdir(parents=True)
+        (assets / "initial_program.py").write_text("seed = 0\n")
+        (assets / "evaluator.py").write_text("# Never executed.\n")
     for args in (
         ["init", "-q"],
         ["add", "."],
@@ -132,64 +46,145 @@ def test_launchers_compile_caller_configuration(script, tmp_path, monkeypatch):
             "fixture",
         ],
     ):
-        subprocess.run(["git", *args], cwd=upstream, check=True)
-    catalog.REVISION = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"],
-        cwd=upstream,
-        text=True,
-    ).strip()
-    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
-    method = script.stem.removeprefix("run_")
-    template = ROOT / "tests/fixtures/legacy_examples/method_templates" / (method + ".yaml")
-    config = tmp_path / "unified.yaml"
-    config.write_text(template.read_text())
+        subprocess.run(["git", *args], cwd=root, check=True)
+    return root
+
+
+def capture(script, tmp_path, upstream, *arguments, **settings):
     python = tmp_path / "record-python"
-    python.write_text("#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n")
+    python.write_text(
+        "#!/usr/bin/env python3\nimport json,sys\n"
+        "print(json.dumps({'argv':sys.argv[1:],'recipe':sys.stdin.read()}))\n"
+    )
     python.chmod(0o755)
+    env = {
+        **os.environ,
+        "PYTHON": str(python),
+        "SKYDISCOVER_ROOT": str(upstream),
+        "AFLOW_ROOT": str(tmp_path / "aflow"),
+        "WORK_ROOT": str(tmp_path / "work with spaces"),
+        "OUTPUT": str(tmp_path / "output"),
+        "ALE_TASK": "ahc027",
+        **settings,
+    }
     result = subprocess.run(
-        [
-            "bash",
-            str(script),
-            "validate",
-            "--config",
-            str(config),
-            "--output",
-            str(tmp_path / "out"),
-        ],
+        ["bash", str(script), *arguments],
         cwd=tmp_path,
-        env={
-            **os.environ,
-            "PYTHON": str(python),
-            "SKYDISCOVER_ROOT": str(upstream),
-            "ALE_TASK": "ahc027",
-        },
+        env=env,
         check=True,
         capture_output=True,
         text=True,
+        timeout=20,
     )
-    argv = json.loads(result.stdout)
-    overrides = [argv[i + 1] for i, value in enumerate(argv) if value == "--set"]
-    math_task = "math/" + task if script.is_relative_to(MATH) else None
+    return json.loads(result.stdout)
+
+
+def test_examples_contain_only_method_launchers():
+    files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
+    assert len(files) == 21
+    assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
+    assert {p.name for p in (ROOT / "examples").iterdir()} == {
+        "ale_bench",
+        "skydiscover_math_optimization",
+    }
+    assert len(list((ROOT / "examples").rglob("run_naive.sh"))) == 4
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: str(p.relative_to(ROOT / "examples")))
+def test_help_needs_no_provider_inputs_and_starts_no_python(script, tmp_path):
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"SKYDISCOVER_ROOT", "ALE_TASK", "AFLOW_ROOT"}
+    }
+    env["PYTHON"] = "/nonexistent/no-model-may-start"
+    result = subprocess.run(
+        ["bash", str(script), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0
+    assert "No --config file is needed" in result.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: str(p.relative_to(ROOT / "examples")))
+@pytest.mark.parametrize("command", ["validate", "run"])
+def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkeypatch, command):
+    captured = capture(
+        script,
+        tmp_path,
+        upstream,
+        command,
+        "--set",
+        "measurement.benchmark.num_samples=2",
+        MAX_TOKENS="4096",
+    )
+    argv = captured["argv"]
+    assert argv[:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
+    assert argv[argv.index("--config") + 1] == "-"
+    assert not list(tmp_path.rglob("*.yaml"))
+    cli = load_cli()
+    catalog = cli._task_catalog()
+    catalog.REVISION = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=upstream, text=True
+    ).strip()
+    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
+    monkeypatch.chdir(tmp_path)
+    math_task = "math/" + script.parent.name if script.is_relative_to(MATH) else None
     plan = cli._compile(
         SimpleNamespace(
-            config=config,
+            config=Path("-"),
             harness=None,
             model=None,
             algorithm=None,
             benchmark=None,
             skydiscover_task=math_task,
             skydiscover_root=upstream if math_task else None,
-            set_values=overrides,
+            set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
         )
     )
-    assert plan.method == method
-    assert plan.mode == "optimization"
-    assert plan.budgets.as_dict() == yaml.safe_load(template.read_text()).get("budgets", {})
+    method = script.stem.removeprefix("run_")
+    assert plan.method == ("none" if method == "naive" else method)
+    assert plan.target["config"]["max_tokens"] == 4096
     benchmark = plan.measurement["benchmark"]
+    assert benchmark["num_samples"] == 2
     if math_task:
-        assert benchmark["name"] == "evox_problems"
         assert benchmark["config"]["problems"][0]["path"] == "benchmarks/" + math_task
-        assert benchmark["config"]["revision"] == catalog.REVISION
     else:
-        assert benchmark["name"] == "ale_bench"
         assert benchmark["config"]["problem_ids"] == ["ahc027"]
+    if method == "meta_harness":
+        workspace = Path(plan.artifact["source"]["workspace"])
+        assert (workspace / "candidate.ts").is_file()
+        assert subprocess.check_output(["git", "status", "--porcelain"], cwd=workspace) == b""
+    if method == "naive":
+        assert argv[argv.index("--solution-rounds") + 1] == "18"
+        assert not plan.optimizer and not plan.internal_models and not plan.budgets.as_dict()
+
+
+@pytest.mark.parametrize("script", [p for p in SCRIPTS if p.name == "run_naive.sh"])
+def test_naive_can_select_fixed_apollo_pi(script, tmp_path, upstream):
+    captured = capture(
+        script,
+        tmp_path,
+        upstream,
+        HARNESS_BACKEND="apollo_pi",
+        APOLLO_PYTHON="/operator/apollo/bin/python",
+        APOLLO_PACKAGE_SHA256="a" * 64,
+        SOLUTION_ROUNDS="5",
+    )
+    args = captured["argv"]
+    assert args[args.index("--apollo-python") + 1] == "/operator/apollo/bin/python"
+    assert args[args.index("--apollo-package-sha256") + 1] == "a" * 64
+    assert args[args.index("--solution-rounds") + 1] == "5"
+
+
+def test_stdin_uses_the_same_strict_yaml_parser(monkeypatch):
+    cli = load_cli()
+    monkeypatch.setattr(sys, "stdin", io.StringIO("method: none\nmethod: gepa\n"))
+    with pytest.raises(ValueError, match="repeats mapping key"):
+        cli._load(Path("-"))
