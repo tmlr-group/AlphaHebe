@@ -12,11 +12,11 @@ from pathlib import Path
 
 import httpx
 
+from alphahebe.integrations.bindings.huggingface import resolve_checkpoint
 from alphahebe.integrations.diana._internal.native_config import (
     validate_settings,
     vllm_resource_options,
 )
-from alphahebe.integrations.huggingface import resolve_checkpoint
 
 
 class CheckpointServer:

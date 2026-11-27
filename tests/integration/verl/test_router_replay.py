@@ -143,8 +143,8 @@ def test_route_evidence_rejects_wrong_calls_and_artifacts(tmp_path, corruption):
 def test_replay_weight_sync_releases_cache_before_each_publication(monkeypatch, enabled):
     pytest.importorskip("ray")
     pytest.importorskip("vllm", reason="native engine lifecycle requires vLLM")
-    from alphahebe.backends.verl.grpo_runner import DianaGRPOTrainer
-    from alphahebe.backends.verl.trainer import StepwisePPOTrainer
+    from alphahebe.backends.verl.on_policy.grpo_runner import DianaGRPOTrainer
+    from alphahebe.backends.verl.on_policy.trainer import StepwisePPOTrainer
 
     events = []
     monkeypatch.setattr(

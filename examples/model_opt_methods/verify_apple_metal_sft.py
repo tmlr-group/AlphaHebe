@@ -27,7 +27,7 @@ from verify_sampling import create_tiny_checkpoint
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.huggingface.sft import MetalSFTCancelled
 from alphahebe.improvement_service.api import run_apple_metal_sft
-from alphahebe.integrations.huggingface import load_checkpoint
+from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
 

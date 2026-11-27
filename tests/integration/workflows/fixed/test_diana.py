@@ -318,7 +318,7 @@ def recipe(tmp_path, *, revisions=1):
             "kind": "configuration",
             "options": {
                 "setup": {
-                    "factory": "alphahebe.workflows.fixed.diana:configuration_candidate",
+                    "factory": "alphahebe.workflows.fixed.tasks.diana:configuration_candidate",
                     "kwargs": {
                         "agent": {
                             "name": "direct_llm",
@@ -461,7 +461,7 @@ def test_real_native_diana_source_yaml_runs_isolated_versions_without_agreement(
         "kind": "source",
         "options": {
             "setup": {
-                "factory": "alphahebe.workflows.fixed.diana:source_candidate",
+                "factory": "alphahebe.workflows.fixed.tasks.diana:source_candidate",
                 "kwargs": {
                     "workspace": str(active),
                     "revision": git("rev-parse", "HEAD"),
@@ -479,7 +479,7 @@ def test_real_native_diana_source_yaml_runs_isolated_versions_without_agreement(
     data["search"]["scoring"]["quality_direction"] = "maximize"
     data["search"]["max_trials"] = 4
     data["task"]["options"]["splits"]["train"]["one"]["projection"] = {
-        "factory": "alphahebe.workflows.fixed.diana:training_projection",
+        "factory": "alphahebe.workflows.fixed.tasks.diana:training_projection",
         "inject": {"collector": "collector", "executor": "executor"},
     }
     for key, spec in [
@@ -556,7 +556,7 @@ def test_diana_completed_run_cannot_reseed_a_missing_baseline_marker(tmp_path):
 def test_evox_projection_bridge_preserves_safe_metrics_and_search_authority(tmp_path):
     pytest.importorskip("alphadiana.harness.base")
     from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-    from alphahebe.workflows.fixed.diana import evox_training_projection, training_projection
+    from alphahebe.workflows.fixed.tasks.diana import evox_training_projection, training_projection
 
     reference = "f" * 32
     (tmp_path / reference).mkdir()

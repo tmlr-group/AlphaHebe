@@ -13,7 +13,7 @@ from tokenizers.models import WordLevel
 from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
 from alphahebe.backends.huggingface.sft import run_request
-from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
+from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
 

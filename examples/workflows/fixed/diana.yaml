@@ -41,7 +41,7 @@ task:
             kwargs: {source_file: solver.cpp, trusted_source: false}
             inject: {output_root: output_root, envelope: envelope, materializer: materializer}
           projection:
-            factory: alphahebe.workflows.fixed.diana:training_projection
+            factory: alphahebe.workflows.fixed.tasks.diana:training_projection
             inject: {collector: collector, executor: executor}
           training_guidance:
             output_contract: Submit complete C++20 source without Markdown fences. The official ALE-Bench Docker judge compiles and scores it.
@@ -71,7 +71,7 @@ candidate:
   kind: source
   options:
     setup:
-      factory: alphahebe.workflows.fixed.diana:source_candidate
+      factory: alphahebe.workflows.fixed.tasks.diana:source_candidate
       kwargs:
         workspace: /path/to/clean-single-file-seed-checkout
         revision: REPLACE_WITH_EXACT_40_CHARACTER_LOWERCASE_GIT_COMMIT

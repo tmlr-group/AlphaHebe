@@ -9,10 +9,11 @@ never use a sibling product checkout as an import provider.
 | --- | --- |
 | `basic/` | `offline_source.py` and `measurement_contract_walkthrough.py`: deterministic source/measurement contracts |
 | `text_opt_methods/` | `methods_demo.py`, prompt-search configuration and `harness_optimization/` recipes; optional algorithm dependencies are explicit |
-| `model_opt_methods/` | Existing SFT/GRPO sampling, selection, lifecycle and diagnostic clients; these require separately admitted training profiles |
+| `model_opt_methods/` | Existing SFT/GRPO sampling, selection and lifecycle clients; `diagnostics/` owns logprob tools and `megatron/` owns example architecture/converter plugins |
 | `workflows/fixed/` | Numeric, classification, model and native/source recipes with their small local inputs |
 | `workflows/` | Improvement contract and scripted agent walkthroughs; `fixtures.py` owns their clearly labeled stand-ins |
 | `integrations/` | Optional Diana, Pi, source, benchmark and native-harness clients and small associated inputs |
+| `validation/evox_native/` | Developer CLI tools for EvoX provider, SQL identity and diagnostic checks; these are executable tools rather than pytest cases |
 
 For example, `python -m examples.workflows.improver_agent_fixture` exercises
 constructed decisions and job outcomes. It does not qualify adaptive model
@@ -25,7 +26,7 @@ dedicated runtime helpers beside their entry points. These helpers are included
 with the source examples.
 
 Actual numeric composition uses `improvement_service.api.NumericJobs` or
-`run_numeric_campaign`, canonical `workflows.numeric` factories, and one durable
+`run_numeric_campaign`, canonical `workflows.numeric.objective` factories, and one durable
 `RunRepository`. The [service guide](../docs/guides/improvement-service.md) describes
 these operations. Baseline experiment presets remain in [configs/baselines](../configs/baselines);
 examples do not duplicate that configuration authority.

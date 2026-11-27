@@ -14,10 +14,10 @@ from alphadiana.harness.opencode.agent import OpenCodeAgent
 from alphadiana.harness.registry import register_agent
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
+from alphahebe.integrations.bindings.huggingface import resolve_checkpoint
 from alphahebe.integrations.diana._internal.native_config import validate_settings
 from alphahebe.integrations.diana.serving.token_capture import NativeCapture, TokenCaptureEndpoint
 from alphahebe.integrations.diana.serving.vllm_server import CheckpointServer
-from alphahebe.integrations.huggingface import resolve_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
 

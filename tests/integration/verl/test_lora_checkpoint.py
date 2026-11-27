@@ -41,7 +41,7 @@ def _save_worker(rank, directory, rendezvous):
     from torch.distributed.tensor import DTensor
     from verl.utils.checkpoint.fsdp_checkpoint_manager import FSDPCheckpointManager
 
-    from alphahebe.backends.verl.lora_checkpoint import save_lora_checkpoint
+    from alphahebe.backends.verl.checkpoints.lora_checkpoint import save_lora_checkpoint
 
     torch.cuda.set_device(rank)
     dist.init_process_group("nccl", init_method=rendezvous, rank=rank, world_size=2)
@@ -119,7 +119,7 @@ def test_fsdp2_cpu_offloaded_adapter_export_never_gathers_frozen_base(tmp_path):
 
 
 def test_adapter_export_rejects_additional_trainable_base_weights(tmp_path):
-    from alphahebe.backends.verl.lora_checkpoint import save_lora_checkpoint
+    from alphahebe.backends.verl.checkpoints.lora_checkpoint import save_lora_checkpoint
 
     model = _AdapterModel()
     model.proj.base.requires_grad_(True)
@@ -131,7 +131,7 @@ def _cpu_export_worker(rank, directory, failure, rendezvous):
     import torch.distributed as dist
     from safetensors.torch import load_file
 
-    from alphahebe.backends.verl import lora_checkpoint
+    from alphahebe.backends.verl.checkpoints import lora_checkpoint
 
     dist.init_process_group(
         "gloo", init_method=rendezvous, rank=rank, world_size=2, timeout=timedelta(seconds=15)

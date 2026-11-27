@@ -9,12 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.backends.verl.publication import RolloutPublication
-from alphahebe.backends.verl.rollout_tensors import build_rollout_row, stack_to_dataproto
+from alphahebe.backends.verl.rollouts.publication import RolloutPublication
+from alphahebe.backends.verl.rollouts.rollout_tensors import build_rollout_row, stack_to_dataproto
 
 np = pytest.importorskip("numpy")
 module = pytest.importorskip(
-    "alphahebe.backends.verl.trainer",
+    "alphahebe.backends.verl.on_policy.trainer",
     reason="the pinned trainer's optional CPU import dependencies are required",
     exc_type=ImportError,
 )

@@ -7,7 +7,7 @@ import pytest
 
 from alphahebe._internal.json_file import digest
 from alphahebe.artifacts.errors import CandidateValidationError
-from alphahebe.integrations.openai import OpenAIMessageLLM
+from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
 from alphahebe.search.compute import ComputeBudget, ComputeMeter

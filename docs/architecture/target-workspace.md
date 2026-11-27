@@ -142,7 +142,7 @@ Run the opt-in, public constructed regressions on the intended Linux host:
 
 ```sh
 ALPHAHEBE_NAMESPACE_RUNTIME=/path/to/authorized/python-prefix \
-  python -m pytest tests/integration/diana/test_namespace_program.py -q
+  python -m pytest tests/integration/diana/harnesses/test_namespace_program.py -q
 ```
 
 These tests exercise kernel boundaries and service composition, not business

@@ -34,8 +34,8 @@ from alphahebe.integrations.pi import PiOptimizerSession
 from alphahebe.optimizer.contracts import OptimizerSessionResult
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.fixed import load_pipeline_config, parse_pipeline_config
-from alphahebe.workflows.fixed.pi_native_program import _context
 from alphahebe.workflows.fixed.runtime import run_pipeline
+from alphahebe.workflows.fixed.tasks.pi_native_program import _context
 from tests.integration.pi.test_session import real_pi as real_pi
 
 PRIVATE_SENTINEL = "PRIVATE_FINAL_ANSWER_NEVER_MODEL_INPUT"
@@ -256,7 +256,7 @@ def test_native_python_preserves_venv_symlink_and_its_dependency_metadata(
     tmp_path, catalog, monkeypatch, declared
 ):
     """Constructed composition only: a symlink is not permission to change the venv."""
-    from alphahebe.workflows.fixed import pi_native_program as native
+    from alphahebe.workflows.fixed.tasks import pi_native_program as native
 
     executable = tmp_path / "selected venv 用户/bin/python"
     executable.parent.mkdir(parents=True)
@@ -347,7 +347,7 @@ class Session:
 
 @pytest.fixture
 def constructed_backend(monkeypatch):
-    from alphahebe.workflows.fixed import pi_native_program as native
+    from alphahebe.workflows.fixed.tasks import pi_native_program as native
 
     created, dispatched, preflights = [], [], []
     monkeypatch.setattr(

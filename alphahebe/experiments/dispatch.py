@@ -46,7 +46,7 @@ def _budget(plan, context=None, output=None):
 
 def _reflection(settings):
     from alphahebe.experiments.runner import _public_endpoint
-    from alphahebe.integrations.openai import OpenAIMessageLLM
+    from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
     value = dict(settings)
     if "name" in value:
@@ -75,9 +75,9 @@ def _reflection(settings):
 def _proposer(settings, *, base_dir):
     """Validate the selected existing proposer without starting its runtime."""
     from alphahebe.experiments.runner import _public_endpoint
-    from alphahebe.integrations.codex import CodexProposer
     from alphahebe.integrations.pi.proposer import PiCodeProposer
-    from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+    from alphahebe.integrations.providers.codex import CodexProposer
+    from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 
     value = copy.deepcopy(dict(settings))
     kind = value.pop("kind", "codex")
@@ -471,7 +471,7 @@ def prepare_plan(plan, output=None):
                 f"Agent mode controls belong to pipeline, not {sorted(duplicate)}"
             )
         if plan.campaign:
-            from alphahebe.workflows.campaign import parse_campaign_config
+            from alphahebe.workflows.numeric.campaign import parse_campaign_config
 
             return "campaign", parse_campaign_config(plan.campaign, base_dir=Path(plan.base_dir))
         return "agent", parse_pipeline_config(plan.pipeline, base_dir=Path(plan.base_dir))
@@ -581,7 +581,7 @@ def run_plan(plan, output, *, context=None, resume=False):
 
         result = run_pipeline(config)
     elif route == "campaign":
-        from alphahebe.workflows.campaign import run_campaign
+        from alphahebe.workflows.numeric.campaign import run_campaign
 
         result = run_campaign(config, output=root / "campaign")
     else:

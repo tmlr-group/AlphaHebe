@@ -10,8 +10,8 @@ import pytest
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.training.self_hpo import DianaHarnessSampler
 from alphahebe.model_opt_methods.self_hpo import (
-    DianaHarnessSampler,
     HardTaskHistory,
     HarnessEvaluationError,
     HarnessProposal,

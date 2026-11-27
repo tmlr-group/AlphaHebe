@@ -15,7 +15,7 @@ pytest.importorskip("verl")
 
 @pytest.fixture
 def gdn():
-    from alphahebe.backends.verl import qwen_gdn
+    from alphahebe.backends.verl.engines import qwen_gdn
 
     return qwen_gdn
 
@@ -104,10 +104,12 @@ from ray._private.runtime_env.setup_hook import load_and_execute_setup_hook_modu
 from verl.workers.engine import EngineRegistry
 before = EngineRegistry.get_engine_cls('language_model', 'fsdp2')
 assert before.__module__ == 'verl.workers.engine.fsdp.transformer_impl'
-error = load_and_execute_setup_hook_module('alphahebe.backends.verl.grpo.prepare_qwen_worker')
+error = load_and_execute_setup_hook_module(
+    'alphahebe.backends.verl.on_policy.grpo.prepare_qwen_worker'
+)
 assert error is None, error
 after = EngineRegistry.get_engine_cls('language_model', 'fsdp2')
-assert after.__module__ == 'alphahebe.backends.verl.qwen_gdn'
+assert after.__module__ == 'alphahebe.backends.verl.engines.qwen_gdn'
 assert after.__name__ == sys.argv[1]
 """
     result = subprocess.run(

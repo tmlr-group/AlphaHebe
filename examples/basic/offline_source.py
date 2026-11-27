@@ -17,12 +17,16 @@ from pathlib import Path
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.integrations.bindings.source import (
+    SourceMutation,
+    SourceMutationPolicy,
+    SourceSelector,
+)
 from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter, SourceDianaExecutor
 from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.source import SourceMutation, SourceMutationPolicy, SourceSelector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
 from alphahebe.search import TrialBudget
@@ -116,7 +120,7 @@ def run(output: Path) -> dict:
             "Constructed JSON-stdio harness fixture",
         )
         revision = git(workspace, "rev-parse", "HEAD")
-        from alphahebe.integrations.source import SourceWorkspaceMaterializer
+        from alphahebe.integrations.bindings.source import SourceWorkspaceMaterializer
 
         materializer = SourceWorkspaceMaterializer(revision, policy)
         search_executor = SourceDianaExecutor(

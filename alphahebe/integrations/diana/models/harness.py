@@ -15,7 +15,7 @@ from alphadiana.harness.base import Agent, AgentResponse
 from alphadiana.harness.registry import register_agent
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
-from alphahebe.integrations.huggingface import load_checkpoint
+from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn
 
 

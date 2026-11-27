@@ -33,7 +33,7 @@ def base_only(name):
         raise importlib.metadata.PackageNotFoundError(name)
     return original(name)
 importlib.metadata.version = base_only
-from alphahebe.backends.verl import provenance
+from alphahebe.backends.verl.runtime import provenance
 result = provenance.implementation_identity()
 assert result['dependencies'] == {'pyyaml': original('pyyaml')}
 assert result['package'] == 'alphahebe' and result['core']['package'] == 'alphacore'

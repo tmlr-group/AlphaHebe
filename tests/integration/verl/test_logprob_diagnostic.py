@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-_SCRIPT = Path(__file__).parents[3] / "examples/model_opt_methods/diagnose_logprob.py"
+_SCRIPT = Path(__file__).parents[3] / "examples/model_opt_methods/diagnostics/diagnose_logprob.py"
 _SPEC = importlib.util.spec_from_file_location("logprob_diagnostic", _SCRIPT)
 diagnostic = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(diagnostic)
@@ -59,7 +59,7 @@ def test_explicit_null_response_is_not_an_uncaptured_case(tmp_path):
 
 
 def test_replay_rejects_foreign_checkpoint_before_loading_model(tmp_path):
-    from examples.model_opt_methods._logprob_trace import replay_hf_routes
+    from examples.model_opt_methods.diagnostics._logprob_trace import replay_hf_routes
 
     (tmp_path / "identity.json").write_text(json.dumps({"tokens_sha256": "foreign"}))
     with pytest.raises(ValueError, match="different token sequence or checkpoint"):
@@ -76,7 +76,7 @@ def test_masked_tokens_cannot_silently_enter_the_unpadded_comparison(tmp_path):
 
 def test_layer_comparison_rejects_different_tokens_before_reading_arrays(tmp_path):
     pytest.importorskip("numpy")
-    from examples.model_opt_methods.analyze_logprob_trace import analyze
+    from examples.model_opt_methods.diagnostics.analyze_logprob_trace import analyze
 
     for name in ("reference", "observed"):
         directory = tmp_path / name
@@ -89,7 +89,7 @@ def test_layer_comparison_rejects_different_tokens_before_reading_arrays(tmp_pat
 @pytest.mark.parametrize("positions", [[0, 0], [0, 2], [1, 2]])
 def test_replay_rejects_duplicate_padded_or_missing_positions(tmp_path, positions):
     np = pytest.importorskip("numpy")
-    from examples.model_opt_methods._logprob_trace import read_layer
+    from examples.model_opt_methods.diagnostics._logprob_trace import read_layer
 
     np.savez(
         tmp_path / "layer-00-call-0000.npz",

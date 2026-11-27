@@ -9,7 +9,7 @@ every optional training backend.
 
 ## Process ownership and replay
 
-`backends.verl.jobs` and `integrations.diana.execution` use the public Core
+`backends.verl.runtime.jobs` and `integrations.diana.execution` use the public Core
 `alphacore.execution.owned_process.run_process_group` operation. Core retains the
 child identity until the final group signal, then reaps and verifies absence.
 Training allows ten seconds for leader shutdown; Diana uses zero grace. Both

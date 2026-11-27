@@ -191,7 +191,7 @@ def test_real_pi_pipeline_recovers_source_measurement_then_promotes(
             "kind": "source",
             "options": {
                 "setup": {
-                    "factory": "alphahebe.workflows.fixed.diana:source_candidate",
+                    "factory": "alphahebe.workflows.fixed.tasks.diana:source_candidate",
                     "kwargs": {
                         "workspace": str(active),
                         "revision": git("rev-parse", "HEAD"),

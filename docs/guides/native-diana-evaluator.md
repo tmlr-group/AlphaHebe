@@ -114,7 +114,7 @@ Check each command's exit status before continuing.
 ```bash
 "$python" -I -m pytest --import-mode=importlib -q -ra \
   --basetemp "$run_root/scoring" \
-  "$hebe_checkout/tests/integration/diana/test_source_submission.py::test_source_submission_reaches_real_diana_scorer" \
+  "$hebe_checkout/tests/integration/diana/harnesses/test_source_submission.py::test_source_submission_reaches_real_diana_scorer" \
   | tee "$run_root/scoring.log"
 
 "$python" -I "$hebe_checkout/examples/model_opt_methods/verify_sampling.py" \

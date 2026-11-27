@@ -21,6 +21,12 @@ from alphahebe.control.batching import TaskBatchCollector
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.integrations.bindings.source import (
+    SourceMutationPolicy,
+    SourceSelector,
+    SourceWorkspaceMaterializer,
+)
+from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.integrations.diana.benchmarks.ale_bench import (
     ALEBenchTrainingFeedback,
 )
@@ -33,12 +39,6 @@ from alphahebe.integrations.diana.runtime.execution import (
     EvaluationEnvelope,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.integrations.source import (
-    SourceMutationPolicy,
-    SourceSelector,
-    SourceWorkspaceMaterializer,
-)
-from alphahebe.integrations.source_search import SourceFileAdapter
 from alphahebe.optimizer.gepa import GEPASearchConfig
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.runs import RunRepository

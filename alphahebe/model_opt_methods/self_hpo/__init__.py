@@ -7,10 +7,9 @@ from alphahebe.model_opt_methods.self_hpo.optimizer import (
     SelfHPOOptimizer,
 )
 from alphahebe.model_opt_methods.self_hpo.rounds import HardTaskHistory, SelfHPORunner
-from alphahebe.model_opt_methods.self_hpo.runtime import DianaHarnessSampler, read_training_batches
+from alphahebe.model_opt_methods.self_hpo.runtime import read_training_batches
 
 __all__ = [
-    "DianaHarnessSampler",
     "HardTaskHistory",
     "HarnessEvaluationError",
     "HarnessProposal",

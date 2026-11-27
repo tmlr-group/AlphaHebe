@@ -7,13 +7,13 @@ import pytest
 
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.evidence.search import SearchNoSubmission
-from alphahebe.integrations.source import (
+from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
     SourceTree,
     SourceWorkspaceMaterializer,
 )
-from alphahebe.integrations.source_search import SourceFileAdapter
+from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search import TrialBudget
 from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer

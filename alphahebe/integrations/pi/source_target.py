@@ -351,7 +351,7 @@ class PiSourceTargetRunner:
     def _runtime(self):
         if sys.platform == "linux":
             if self._linux is None:
-                from alphahebe.integrations._linux_sandbox import LinuxSandbox
+                from alphahebe.integrations._internal._linux_sandbox import LinuxSandbox
 
                 self._linux = LinuxSandbox()
         elif sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():

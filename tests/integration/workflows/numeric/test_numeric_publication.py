@@ -7,9 +7,9 @@ import pytest
 
 from alphahebe.runs import RunRepository
 from alphahebe.runs.provenance import implementation_identity
-from alphahebe.workflows._internal import publication
-from alphahebe.workflows.jobs import NumericJobs
-from alphahebe.workflows.numeric import configuration_adapter
+from alphahebe.workflows.numeric._internal import publication
+from alphahebe.workflows.numeric.jobs import NumericJobs
+from alphahebe.workflows.numeric.objective import configuration_adapter
 
 
 @pytest.fixture
@@ -114,7 +114,7 @@ def test_invalid_selection_refuses_before_publication_or_measurement(boundary, m
 
 
 def test_reconcile_without_ack_cannot_steal_starting_worker_lease(tmp_path, monkeypatch):
-    from alphahebe.workflows import jobs as module
+    from alphahebe.workflows.numeric import jobs as module
 
     repository = RunRepository(tmp_path / "history")
     repository.create_run("run", {})

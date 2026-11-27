@@ -9,8 +9,8 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.integrations.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
 from alphahebe.integrations.pi import PiOptimizerSession
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.workflows.fixed.config import PipelineConfig, load_pipeline_config
@@ -27,24 +27,24 @@ from alphahebe.workflows.fixed.task import (
 def compose_task(config, context):
     """Load only the declared trusted adapter, after the run owner takes its lock."""
     if config.candidate["kind"] == "model":
-        from alphahebe.workflows.fixed.model import validate_model_config
+        from alphahebe.workflows.fixed.tasks.model import validate_model_config
 
         validate_model_config(config)
     name = config.task["adapter"]
     if name == "classification":
-        from alphahebe.workflows.fixed.classification import create_classification_task
+        from alphahebe.workflows.fixed.tasks.classification import create_classification_task
 
         task = create_classification_task(config, context)
     elif name == "workflow":
-        from alphahebe.workflows.fixed.workflow import create_workflow_task
+        from alphahebe.workflows.fixed.tasks.workflow import create_workflow_task
 
         task = create_workflow_task(config, context)
     elif name == "diana":
-        from alphahebe.workflows.fixed.diana import create_diana_task
+        from alphahebe.workflows.fixed.tasks.diana import create_diana_task
 
         task = create_diana_task(config, context)
     elif name == "pi-native-program":
-        from alphahebe.workflows.fixed.pi_native_program import create_pi_native_program_task
+        from alphahebe.workflows.fixed.tasks.pi_native_program import create_pi_native_program_task
 
         task = create_pi_native_program_task(config, context)
     elif name == "evox-native":
@@ -53,7 +53,7 @@ def compose_task(config, context):
             "use a new run ID/output, or the original frozen source to resume an old run"
         )
     elif name == "model":
-        from alphahebe.workflows.fixed.model import create_model_task
+        from alphahebe.workflows.fixed.tasks.model import create_model_task
 
         task = create_model_task(config, context)
     elif name == "factory":

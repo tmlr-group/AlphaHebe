@@ -9,7 +9,7 @@ import pytest
 from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
+from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
 from alphahebe.optimizer.mutation import WorkflowMutation
 from alphahebe.runs import RunRepository
 

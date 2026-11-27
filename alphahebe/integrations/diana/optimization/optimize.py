@@ -21,6 +21,7 @@ from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPol
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
+from alphahebe.integrations.bindings.source import SourceMutationPolicy, SourceSelector
 from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
 from alphahebe.integrations.diana.harnesses.pi_workflow import (
     PI_WORKFLOW_KEY,
@@ -39,7 +40,6 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.budget import RunBudget, RunBudgetLedger
 from alphahebe.runs.operations import export_artifact
@@ -618,11 +618,11 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
         )
+        from alphahebe.integrations.bindings.source_search import SourceFileAdapter
         from alphahebe.integrations.diana.benchmarks.ale_bench import (
             PiALEMetaHarnessFeedback,
             RevisionSearchFeedback,
         )
-        from alphahebe.integrations.source_search import SourceFileAdapter
         from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
         feedback_type = RevisionSearchFeedback if revision_search else PiALEMetaHarnessFeedback
@@ -800,7 +800,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             )
             executors.append(executor)
         if reflection is None:
-            from alphahebe.integrations.openai import OpenAIMessageLLM
+            from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
             reflection = OpenAIMessageLLM(**options["reflection"])
         proposer_identity = reflection.run_identity
@@ -871,9 +871,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         ):
             candidate_check = executors[0].candidate_effect
         if proposer is None:
-            from alphahebe.integrations.codex import CodexProposer
             from alphahebe.integrations.pi.proposer import PiCodeProposer
-            from alphahebe.integrations.structured_chat import StructuredChatCodeProposer
+            from alphahebe.integrations.providers.codex import CodexProposer
+            from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 
             settings = dict(options["proposer"])
             provider = settings.pop("kind", "codex")
@@ -1097,7 +1097,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             },
         )
     else:
-        from alphahebe.integrations.source_search import SourceFileAdapter
+        from alphahebe.integrations.bindings.source_search import SourceFileAdapter
         from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(

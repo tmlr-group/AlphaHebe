@@ -38,9 +38,9 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
     import ray
     from omegaconf import OmegaConf
 
-    from alphahebe.backends.verl import provenance
-    from alphahebe.backends.verl.hf_task_runner import HFTaskRunner
-    from alphahebe.backends.verl.hf_training import run_hf_training
+    from alphahebe.backends.verl.on_policy.hf_task_runner import HFTaskRunner
+    from alphahebe.backends.verl.on_policy.hf_training import run_hf_training
+    from alphahebe.backends.verl.runtime import provenance
 
     parent = importlib.import_module("verl.trainer.main_ppo")
     reward = importlib.import_module("verl.experimental.reward_loop")
@@ -85,8 +85,8 @@ def test_hf_dispatch_selects_native_runner_and_preserves_explicit_transport(monk
 def test_hf_training_rejects_unverified_runtime_before_ray_allocation(monkeypatch):
     import ray
 
-    from alphahebe.backends.verl import provenance
-    from alphahebe.backends.verl.hf_training import run_hf_training
+    from alphahebe.backends.verl.on_policy.hf_training import run_hf_training
+    from alphahebe.backends.verl.runtime import provenance
 
     def reject():
         raise RuntimeError("verl import does not match the training pin")

@@ -29,7 +29,7 @@ pytest.importorskip("verl", reason="pinned verl is required for dataset/microbat
 from verl.utils import tensordict_utils as tu
 from verl.workers.engine.utils import prepare_micro_batches
 
-from alphahebe.backends.verl.preference_dataset import (
+from alphahebe.backends.verl.offline.preference_dataset import (
     REF_CHOSEN_COLUMN,
     REF_REJECTED_COLUMN,
     PairedPreferenceCollator,

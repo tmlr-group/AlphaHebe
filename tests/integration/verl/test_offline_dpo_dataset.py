@@ -11,7 +11,7 @@ import torch
 
 pytest.importorskip("verl", reason="pinned verl is required for dataset/microbatch contracts")
 
-from alphahebe.backends.verl.preference_dataset import (
+from alphahebe.backends.verl.offline.preference_dataset import (
     REF_CHOSEN_COLUMN,
     REF_REJECTED_COLUMN,
     PairedPreferenceCollator,
@@ -21,7 +21,7 @@ from alphahebe.backends.verl.preference_dataset import (
     reference_model_identity,
     tokenizer_fingerprint,
 )
-from alphahebe.backends.verl.prepare_dpo_reference import completion_logps_from_logits
+from alphahebe.backends.verl.offline.prepare_dpo_reference import completion_logps_from_logits
 
 
 class FakeChatTokenizer:
@@ -381,7 +381,7 @@ def test_reference_producer_binds_the_loaded_inputs(tmp_path, monkeypatch, mutat
     """Constructed forward fixture runs the actual producer/cache-reader path."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    from alphahebe.backends.verl import prepare_dpo_reference
+    from alphahebe.backends.verl.offline import prepare_dpo_reference
 
     parquet = tmp_path / "preferences.parquet"
     _write_preferences(parquet)

@@ -3,8 +3,8 @@
 The baseline runner supports unified method/mode configurations under
 [`configs/baseline/`](../../configs/baseline/) and earlier arm presets under
 [`configs/baselines/`](../../configs/baselines/). For a unified configuration,
-start with [baseline configuration](../baseline-migration.md) and the
-[route inventory](../baseline-capability-matrix.md).
+start with [baseline configuration](baseline-migration.md) and the
+[route inventory](../reference/baseline-capability-matrix.md).
 
 This guide describes the earlier arm presets. Each arm starts from a frozen
 baseline and runs evaluation, harness/prompt optimization, or model training
@@ -282,7 +282,7 @@ export ALPHAHEBE_QWEN_MODEL=your-served-model-name
 export ALPHAHEBE_QWEN_CHECKPOINT=/absolute/exact/local/checkpoint
 python -m pytest tests/integration/test_qwen_protocol.py -q
 # Also set ALPHADIANA_NATIVE_IMAGE to the installed immutable image digest.
-python -m pytest tests/integration/diana/test_meta_harness_native.py -k qwen -q
+python -m pytest tests/integration/diana/optimization/test_meta_harness_native.py -k qwen -q
 ```
 
 The first check uses real model responses for structured proposals, a two-turn

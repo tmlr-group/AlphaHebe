@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from alphahebe.integrations.local_improver import SYSTEM_PROMPT
+from alphahebe.integrations.improver.local import SYSTEM_PROMPT
 from alphahebe.search.decision import ToolClient, TurnResult
 
 _TEMPLATE = Path(__file__).with_name("extension_template.ts")

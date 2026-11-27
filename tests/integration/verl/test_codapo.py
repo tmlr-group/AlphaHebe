@@ -18,7 +18,7 @@ get_adv_estimator_fn = pytest.importorskip(
     "verl.trainer.ppo.core_algos", exc_type=ImportError
 ).get_adv_estimator_fn
 
-from alphahebe.backends.verl.codapo import (  # noqa: E402
+from alphahebe.backends.verl.on_policy.codapo import (  # noqa: E402 - requires optional providers above
     CoDaPOLearning,
     compute_codapo_advantage,
     reorganize_batch_for_odd_step,
@@ -165,11 +165,11 @@ def test_registry_is_lazy_in_a_fresh_interpreter():
 import sys
 from verl.trainer.ppo.core_algos import ADV_ESTIMATOR_REGISTRY
 import alphahebe.search.model.training
-import alphahebe.backends.verl.grpo
-assert "alphahebe.backends.verl.codapo" not in sys.modules
+import alphahebe.backends.verl.on_policy.grpo
+assert "alphahebe.backends.verl.on_policy.codapo" not in sys.modules
 assert "codapo" not in ADV_ESTIMATOR_REGISTRY
-import alphahebe.backends.verl.codapo
-assert ADV_ESTIMATOR_REGISTRY["codapo"].__module__ == "alphahebe.backends.verl.codapo"
+import alphahebe.backends.verl.on_policy.codapo
+assert ADV_ESTIMATOR_REGISTRY["codapo"].__module__ == "alphahebe.backends.verl.on_policy.codapo"
 """,
         ],
         check=True,

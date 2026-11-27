@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.backends.verl.sft import run_request
+from alphahebe.backends.verl.offline.sft import run_request
 
 
 def request():
@@ -68,7 +68,7 @@ def test_global_microbatch_is_checked_before_runtime(monkeypatch):
 
 
 def test_late_rank_joins_same_launch_after_sibling_writes(tmp_path):
-    from alphahebe.backends.verl.sft import _prepare_output
+    from alphahebe.backends.verl.offline.sft import _prepare_output
 
     output = tmp_path / "training"
     _prepare_output(output, request(), 0, "launch-one")

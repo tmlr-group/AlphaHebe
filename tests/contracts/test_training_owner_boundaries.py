@@ -39,12 +39,12 @@ for module in [
     'alphahebe.model_opt_methods.sft.selection',
     'alphahebe.model_opt_methods.grpo.advantages',
     'alphahebe.model_opt_methods.grpo.evidence',
-    'alphahebe.backends.verl.hf_training',
-    'alphahebe.backends.verl.rollout_tensors',
-    'alphahebe.backends.verl.sft',
+    'alphahebe.backends.verl.on_policy.hf_training',
+    'alphahebe.backends.verl.rollouts.rollout_tensors',
+    'alphahebe.backends.verl.offline.sft',
 ]:
     importlib.import_module(module)
-from alphahebe.backends.verl.hf_training import HF_TRAINING_API_VERSION
+from alphahebe.backends.verl.on_policy.hf_training import HF_TRAINING_API_VERSION
 assert HF_TRAINING_API_VERSION == 1
 """,
             root,
@@ -104,6 +104,6 @@ def test_config_package_remains_an_explicit_resource_contract():
         text = package.joinpath(recipe + ".yaml").read_text()
         assert "pkg://verl.trainer.config" in text
     assert (
-        "pkg://alphahebe.backends.verl.preference_dataset"
+        "pkg://alphahebe.backends.verl.offline.preference_dataset"
         in package.joinpath("dpo.yaml").read_text()
     )
