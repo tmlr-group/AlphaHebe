@@ -1,223 +1,44 @@
-<h1 align="center">
-  <img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="160"><br>
-  AlphaHebe
-</h1>
+# AlphaHebe
 
-**Bounded improvement of prompts, skills, workflows, source and model checkpoints.**
+<img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="160">
 
-AlphaHebe proposes and evaluates candidate changes, keeps each candidate and its
-evidence, and records which version was retained or promoted. Use it to run a
-fixed optimization recipe, control a measured adaptive campaign, or train and
-evaluate a new checkpoint through an explicitly selected backend.
+AlphaHebe improves prompts, skills, workflow configurations, source artifacts and
+model checkpoints. It keeps candidate identities, evaluation evidence, selection
+decisions and recoverable run history together.
 
-[Installation](docs/guides/installation.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](docs/development/README.md)
+**Distribution status:** these are the current 0.2 source interfaces. A publicly
+installable, verified Alpha dependency combination is not yet published. See
+[installation](docs/guides/installation.md) and
+[compatibility](docs/reference/compatibility.md) before provisioning an environment.
+The existence of a public repository or a matching package version does not
+establish that its artifacts satisfy a selected runtime profile.
 
-[Workflows](#how-it-fits-together) · [Repository layout](#repository-layout)
-
-## How it fits together
-
-| Goal | Example composition | What you get |
-| --- | --- | --- |
-| [Optimize a harness](#optimize-a-harness) | AlphaHebe + AlphaCore + AlphaDiana | A versioned prompt, workflow, or source candidate and the measurements behind the selection. |
-| [Train a model](#train-a-model) | AlphaHebe + AlphaCore + AlphaApollo + AlphaDiana | An authorized training batch, a checkpoint, and a training receipt. |
-
-Solid arrows show requests or data handoffs. The dashed arrow points to
-AlphaCore, the shared runtime foundation. Choose the exact package and provider
-profile for the route you run. [Route inventory](docs/reference/baseline-capability-matrix.md)
-
-### Optimize a harness
-
-Bind a baseline and the part of the harness the optimizer may edit. In a
-native AlphaDiana route, AlphaHebe materializes a candidate and sends it to
-the configured evaluator. The returned trial evidence informs the next
-proposal or selection. A protected promotion run, when configured, measures
-the selected version with a separate workload. AlphaApollo prompt and
-workflow artifacts use their own adapter contracts.
-[Native harness profiles](docs/guides/native-harness.md) ·
-[Meta-Harness smoke](docs/guides/native-meta-smoke.md) ·
-[AlphaApollo artifact adapters](https://example.invalid/private-reference)
-
-```mermaid
----
-config:
-  flowchart:
-    rankSpacing: 32
-    nodeSpacing: 28
-    padding: 12
-    wrappingWidth: 210
----
-flowchart TB
-    accTitle: Optimize a harness with AlphaHebe
-    accDescr: AlphaHebe proposes a versioned harness candidate. In the illustrated route, AlphaDiana runs and scores the candidate. AlphaHebe uses admitted search feedback to iterate and records its selection. AlphaCore is the shared runtime foundation.
-
-    subgraph WORKLOAD["Harness search"]
-        direction LR
-        HEBE["<b>AlphaHebe</b><br/>Propose candidate versions<br/>Record selection"]
-        DIANA["<b>AlphaDiana</b><br/>Run the bound harness<br/>Score the trial"]
-        HEBE -->|Candidate| DIANA
-        DIANA -->|Trial evidence| HEBE
-    end
-    CORE["<b>AlphaCore</b><br/>Shared process and execution mechanisms"]
-
-    WORKLOAD -.-> CORE
-
-    classDef evaluation fill:#edf5ef,stroke:#658770,color:#1a3524
-    classDef improvement fill:#f1ebf8,stroke:#856a9b,color:#362344
-    classDef foundation fill:#efeef2,stroke:#766e81,color:#292332,stroke-width:2px
-    class HEBE improvement
-    class DIANA evaluation
-    class CORE foundation
-    style WORKLOAD fill:transparent,stroke:#8893a1,stroke-width:1px
-```
-
-### Train a model
-
-Select the checkpoint, data, and training backend. In the cross-repository
-supervised fine-tuning (SFT) example, AlphaApollo captures native tokens,
-scores selected answers through AlphaDiana, and checks authorization and
-checkpoint identity before exporting the batch. AlphaHebe trains on the
-export and publishes a checkpoint and training receipt.
-[Authorized SFT example](https://example.invalid/private-reference) ·
-[Apple Silicon SFT](docs/guides/model_learning.md#apple-silicon-sft)
-
-```mermaid
----
-config:
-  flowchart:
-    rankSpacing: 32
-    nodeSpacing: 28
-    padding: 12
-    wrappingWidth: 210
----
-flowchart TB
-    accTitle: Train on authorized AlphaApollo trajectories
-    accDescr: AlphaApollo captures native turns and sends answers to AlphaDiana for scoring. AlphaApollo verifies authorization and exports the SFT batch to AlphaHebe. AlphaHebe trains and writes a checkpoint and receipt. AlphaCore is the shared runtime foundation.
-
-    subgraph WORKLOAD["Authorized SFT handoff"]
-        direction LR
-        DIANA["<b>AlphaDiana</b><br/>Score answers"]
-        APOLLO["<b>AlphaApollo</b><br/>Capture native turns<br/>Verify authorized export"]
-        HEBE["<b>AlphaHebe</b><br/>Train and write a checkpoint"]
-        DIANA -->|Scores| APOLLO
-        APOLLO -->|Answers| DIANA
-        APOLLO -->|SFT batch| HEBE
-    end
-    CORE["<b>AlphaCore</b><br/>Shared runtime foundation"]
-
-    WORKLOAD -.-> CORE
-
-    classDef application fill:#edf3fb,stroke:#6882a5,color:#192d49
-    classDef evaluation fill:#edf5ef,stroke:#658770,color:#1a3524
-    classDef improvement fill:#f1ebf8,stroke:#856a9b,color:#362344
-    classDef foundation fill:#efeef2,stroke:#766e81,color:#292332,stroke-width:2px
-    class APOLLO application
-    class DIANA evaluation
-    class HEBE improvement
-    class CORE foundation
-    style WORKLOAD fill:transparent,stroke:#8893a1,stroke-width:1px
-```
-
-The recorded SFT example checks parameter updates and reloads the resulting
-checkpoint. Measure model quality separately by comparing the new checkpoint
-with the baseline on held-out tasks. Native AlphaDiana scoring and sampling
-also have a dedicated profile with installed-provider provenance checks.
-[SFT validation record](https://example.invalid/private-reference) ·
-[AlphaDiana evaluator and sampling](docs/guides/native-diana-evaluator.md)
-
-## Inside an improvement run
-
-1. **Resolve and bind.** A fixed recipe, method, or adaptive campaign binds
-   the target, allowed edits or training recipe, evaluator, and compute
-   limits. The resolved plan records the selected route and which component
-   owns each option. [Baseline configuration](docs/guides/baseline-migration.md) ·
-   [Improvement service](docs/guides/improvement-service.md)
-2. **Measure and select.** Search operates on admitted evidence and immutable
-   candidate versions. Record failed or uncertain executions separately from
-   valid low scores. When protected promotion is enabled, the independent
-   evaluation runs after search against the exact selected version.
-   [Optimization modules](docs/architecture/optimization-modules.md)
-3. **Inspect and recover.** Run history connects requests, artifact digests,
-   measurements, and selection or promotion decisions. Inspect, export, or
-   restore a recorded version through `RunRepository`. Continuation checks the
-   saved implementation identity and checkpoints before dispatching work.
-   [Candidate history](docs/architecture/version-history.md) ·
-   [Optimizer recovery](alphahebe/optimization/methods/agent/README.md)
-
-### Method families
-
-| What can change | Method families |
+| Goal | Start here |
 | --- | --- |
-| System prompts and skills | GEPA/ComBEE, TextGrad, and SkillOpt. Each route defines its feedback and mutation constraints. |
-| Workflow configuration or source | AFlow for supported workflow settings and Meta-Harness for a declared source entry point. |
-| Model weights and checkpoints | SFT, DPO, GRPO, CoDaPO, RewardFlow, and OPD. Backend and data requirements depend on the method. |
-| Choice of improvement actions | Fixed workflows and bounded adaptive campaigns select among admitted operations. |
+| Configure a bounded experiment | [Quickstart](docs/guides/quickstart.md) |
+| Optimize prompts, skills or source | [Text methods](docs/guides/text-optimization.md) |
+| Let an agent choose improvement actions | [Agent optimization](docs/guides/agent-driven-optimization.md) |
+| Train or select model checkpoints | [Model learning](docs/guides/model_learning.md) |
+| Connect an evaluator or harness | [Integrations](docs/guides/integration.md) |
+| Inspect, export or recover a run | [History and recovery](docs/guides/history-and-recovery.md) |
+| Contribute | [Development](docs/development/README.md) |
 
-Check the [route inventory](docs/reference/baseline-capability-matrix.md) for supported
-method, target, and artifact combinations.
+Hebe owns optimization and lineage. Core supplies shared mechanisms and command
+frontends; Diana owns evaluation and scoring; Apollo owns task execution and can
+supply explicitly selected native trajectories. Providers are optional until a
+chosen route needs them. An optimizer's proposal is not an evaluation result, and
+successful execution alone does not establish an improvement.
 
-## Install
+The [RSI lifecycle](docs/architecture/ownership.md) separates feedback, proposal,
+evaluation, selection and continuation. Search feedback and independent promotion
+remain separate. Fixed method implementations and skill-guided agent decisions
+share these contracts without substituting one for the other.
 
-Use the profile for the Python API, CLI, native evaluation, or model training.
-The profiles record compatible first-party wheels and additional endpoint,
-harness, data, and device requirements. [Installation profiles](docs/guides/installation.md#choose-an-installation)
+`examples/` contains 17 method shell launchers for ALE-Bench and three SkyDiscover
+mathematics tasks. Callers supply configuration, resources and budgets. The
+launchers do not include pretrained models or a ready-to-run benchmark environment.
 
-## Quick start
-
-Install the selected [CLI/provider profile](docs/guides/installation.md), then choose a task from the [text optimization experiment index](docs/guides/quickstart.md).
-
-```sh
-bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh --help
-```
-
-The task README lists the model endpoints, upstream assets and runtime requirements. Help does not start an experiment.
-
-## Repository layout
-
-```text
-.
-├── alphahebe/            Optimization package, APIs and packaged runtime resources
-├── examples/           Text optimization experiments, grouped by task
-├── scripts/              Baseline runner, artifact tools and validation entry points
-├── tests/                Unit, contract and integration checks, fixtures and profiles
-├── third_party/          Third-party licenses and attribution
-├── docs/                 Guides, development, package-profile references and evidence
-├── .agents/              Local development workflow skills and shared references
-├── .claude/              Claude Code skill symlink -> ../.agents/skills
-├── .github/              Artifact publication workflow
-└── pyproject.toml        Distribution, optional profiles and packaged resources
-```
-
-### Inside `alphahebe/`
-
-```text
-alphahebe/
-├── api.py
-├── artifacts/
-├── optimization/
-│   ├── lifecycle/          contracts, proposal, evaluation, selection and continuation
-│   ├── evidence/
-│   ├── methods/{agent,text,model}/
-│   └── skills/
-├── workflows/             fixed, numeric and baselines
-├── runs/
-├── backends/
-├── integrations/
-└── _internal/
-```
-
-See the [module map](alphahebe/README.md) and [optimization components](alphahebe/optimization/README.md).
-
-## Develop and validate
-
-Use [Development](docs/development/README.md) and the [test map](tests/README.md) for source,
-installed-provider and platform checks. When an operation spawns child
-interpreters, those children must resolve the same candidate and approved
-providers. A source test and a separately installed wheel check exercise
-different boundaries.
-
-Use the [runtime map](docs/architecture/ownership.md) for current ownership and
-the [0.2 migration](docs/migrations/canonical-only-0.2.md) for removed imports
-and command paths. Older design documents and validation receipts are indexed
-in the [documentation](docs/README.md).
-
-[Apache 2.0 license](LICENSE) · [Notices](third_party/NOTICE.txt)
+See the [documentation index](docs/README.md), [public API](docs/reference/public-api.md),
+[validation scope](docs/reference/validation.md) and [release notes](docs/release-notes.md).
+License and third-party attribution are in [LICENSE](LICENSE) and
+[NOTICE](third_party/NOTICE.txt).

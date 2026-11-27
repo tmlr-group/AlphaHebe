@@ -13,6 +13,6 @@ opt-ins remain authoritative and each skip must be reported. Historical Linux
 receipts do not qualify a structurally changed wheel. Explicitly deferred GPU,
 training, Codex, container, ordinary Pi and numeric profiles stay unpassed.
 
-Runtime defaults remain packaged beside their owners. Experiment data and seeds
-remain under [comparison recipes](../../tests/fixtures/legacy_examples/comparison_recipes/README.md);
-acceptance manifests do not duplicate them.
+Runtime defaults remain packaged beside their owners. Supply explicit experiment
+configurations and seeds; acceptance manifests do not choose them. Constructed
+source-test fixtures are not distributed runnable examples.

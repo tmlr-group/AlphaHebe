@@ -10,8 +10,10 @@ Run the source CLI with `python scripts/run_baseline.py --help`.
 | `dispatch.py`, `runner.py` | Compose the selected method, target and evaluator, execute a bounded run, and retain its reports. |
 | `offline.py` | Admit existing frozen training inputs and validate the offline DPO plan before dispatch. |
 
-Method templates and frozen experiment arms are indexed in
-[source examples](../../../examples). Benchmark task rules and source catalogs live
-with the [ALE and SkyDiscover examples](../../../examples/skydiscover_math_optimization).
+Current [source examples](../../../examples) are thin method shell launchers.
+Supply an explicit configuration; there are no bundled frozen experiment arms.
+The [benchmark guide](../../../docs/guides/benchmarks.md) documents task sources
+and the [configuration reference](../../../docs/reference/configuration.md)
+describes ownership and budgets.
 SkyDiscover-specific baseline CLI flags load that optional source catalog only
 when selected. Ordinary baseline validation uses the installed Hebe package.

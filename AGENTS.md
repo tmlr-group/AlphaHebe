@@ -35,8 +35,8 @@
 - Put training algorithms/data semantics in `optimization/methods/model` and optional engines
   in `backends/verl` or `backends/megatron`. Keep Diana-backed sampling and evaluation
   optional. Keep provider-neutral optimization and ordinary Diana evaluation free of
-  Apollo and trainer dependencies. The matched SkyDiscover Apollo + Pi example
-  uses a separate Apollo tool provider process.
+  Apollo and trainer dependencies. Apollo trajectory projection remains an explicit
+  optional integration; its presence does not grant execution authority.
 - Put shared private primitives in `_internal/`. Use canonical imports without hidden
   forwarding modules, import hooks or `sys.modules` aliases. Preserve stable wire formats;
   read historical pickles in their original approved environment; retain implementation identity.
