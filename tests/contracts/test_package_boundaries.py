@@ -28,6 +28,7 @@ for group in (
     "runtime", "harnesses", "optimization", "models", "training", "serving", "benchmarks"
 ):
     importlib.import_module("alphahebe.integrations.diana." + group)
+import alphahebe.integrations.apollo.training
 from alphahebe.optimization.control import WorkflowOptimizationController
 from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
@@ -61,7 +62,7 @@ def _imported_modules(path: Path) -> tuple[str, ...]:
     return tuple(modules)
 
 
-def test_hebe_has_no_in_process_apollo_imports() -> None:
+def test_apollo_imports_are_confined_to_the_explicit_trajectory_adapter() -> None:
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in _ALPHAHEBE_ROOT.rglob("*.py")
@@ -71,7 +72,7 @@ def test_hebe_has_no_in_process_apollo_imports() -> None:
         )
     ]
 
-    assert violations == []
+    assert violations == ["integrations/apollo/training.py"]
 
 
 def test_search_does_not_import_concrete_methods() -> None:
@@ -129,7 +130,9 @@ def test_removed_ambiguous_modules_do_not_return() -> None:
         "structured.py",
         "_repository",
         "control/history.py",
-        "integrations/apollo",
+        "integrations/apollo/on_policy",
+        "integrations/apollo/adapters",
+        "integrations/apollo/rollout_contract.py",
         "integrations/codex_loopback.py",
         "integrations/diana/namespace_program.py",
         "integrations/diana/service_source.py",
