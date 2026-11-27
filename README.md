@@ -1,33 +1,33 @@
 # AlphaHebe
 
-<img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="160">
+<img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="120">
 
-AlphaHebe optimizes prompts, skills, workflows, source artifacts and model
-checkpoints, with budgeted search, evaluation and recoverable run history.
+**AlphaHebe optimizes agent harnesses and models using task feedback.**
 
-## Get started
+- **Harness and model optimization.** Supports prompts, skills, workflows, code and checkpoints.
+- **Measured search.** Compares candidates within a compute budget.
+- **Recoverable history.** Retains versions, scores and lineage; supported runs can resume.
 
-Read [installation](docs/guides/installation.md), then run a
-[Quickstart](docs/guides/quickstart.md) recipe. The examples provide 21 shell
-launchers for ALE-Bench and three SkyDiscover mathematics tasks.
+[Quickstart](docs/guides/quickstart.md) · [Methods](docs/reference/methods.md) · [Documentation](docs/README.md)
 
-**Public dependency qualification is pending.** These docs describe the current
-0.2 source interfaces; use a verified package set. See
-[compatibility](docs/reference/compatibility.md) and [validation scope](docs/reference/validation.md).
+## Improvement lifecycle
 
-## Features
+The model/agent runtime performs inference; Hebe handles steps **1–4**.
 
-| Goal | Guide |
-| --- | --- |
-| Optimize prompts, skills or source | [GEPA, ComBEE, TextGrad, SkillOpt, Meta-Harness and AFlow](docs/guides/text-optimization.md) |
-| Let an agent choose improvement actions | [Agent optimization](docs/guides/agent-driven-optimization.md) |
-| Train and select checkpoints | [Model learning](docs/guides/model_learning.md) |
-| Connect evaluators and harnesses | [Diana, Pi, OpenCode and Apollo](docs/guides/integration.md) |
-| Inspect or recover a run | [History and recovery](docs/guides/history-and-recovery.md) |
+![Model/agent Run produces trajectories and feedback. Hebe owns 1 Diagnose, 2 Propose, 3 Evaluate and 4 Select. The selected version returns to Run; history is saved throughout.](docs/assets/improvement-lifecycle.svg)
 
-Hebe owns optimization; Core supplies shared mechanisms, Diana evaluates, and
-Apollo executes tasks. See [architecture](docs/architecture/ownership.md).
+[Lifecycle details](docs/architecture/ownership.md) · [History and recovery](docs/guides/history-and-recovery.md)
 
-[Documentation](docs/README.md) · [API](docs/reference/public-api.md) ·
-[Contributing](docs/development/README.md) · [Release notes](docs/release-notes.md) ·
-[License](LICENSE) · [Attribution](third_party/NOTICE.txt)
+## Usage
+
+Usage guides cover [text optimization](docs/guides/text-optimization.md), [agent optimization](docs/guides/agent-driven-optimization.md) and [model learning](docs/guides/model_learning.md).
+
+**Release status:** public installation qualification is pending. Requirements and evidence are documented under [installation](docs/guides/installation.md), [compatibility](docs/reference/compatibility.md) and [validation scope](docs/reference/validation.md).
+
+## Examples
+
+The `examples/` directory contains [ALE-Bench and SkyDiscover recipes](docs/guides/benchmarks.md).
+
+[API](docs/reference/public-api.md) · [Integrations](docs/guides/integration.md) · [Development](docs/development/README.md) · [Release notes](docs/release-notes.md)
+
+[Apache 2.0](LICENSE) · [Third-party notices](third_party/NOTICE.txt)
