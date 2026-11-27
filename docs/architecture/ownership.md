@@ -29,10 +29,11 @@ references, preserving source byte checks and arbitrary external factory lookup.
 It does not rewrite removed module references. A package move is not
 permission to resume a run bound to another implementation.
 
-Use explicit resource packages rather than deriving paths from an implementation
-module's `__file__`: verl recipes remain in `alphahebe.backends.verl.configs`,
-Apollo-native recipes in `alphahebe.integrations.apollo.on_policy.configs`, and
-Megatron converter resources in the declared canonical package. Pi bridge/lock,
+Use explicit resource packages for installed recipes. The verl backend owns the
+off-policy, Hugging Face rollout and native training entry points. Its general
+recipes live in `alphahebe.backends.verl.configs` and the Apollo-native profile
+uses `alphahebe.backends.verl.configs.native`. Megatron converter resources live
+in their declared package. Pi bridge/lock,
 skills, Diana pin/anchor, native recipes and license files remain wheel data.
 Source-only examples, baseline presets and validation scripts are indexed
 separately; moving code does not imply those assets are installed applications.
