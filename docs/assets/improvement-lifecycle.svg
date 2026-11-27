@@ -1,12 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="636" viewBox="0 0 1400 636" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="672" viewBox="0 0 1400 672" role="img" aria-labelledby="title description">
   <title id="title">Run and the AlphaHebe improvement lifecycle</title>
   <desc id="description">The model/agent runtime performs Run: inference that produces trajectories and task feedback. AlphaHebe owns steps 1 Diagnose, 2 Propose a harness edit or model update, 3 Evaluate, and 4 Select. The selected version returns to Run within budget. Hebe saves versions, scores, lineage and decisions throughout. Optional independent audit is outside search.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#63728b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
-    <marker id="loop-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#6654b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; }
@@ -20,12 +17,12 @@
     </style>
   </defs>
 
-  <rect width="1400" height="636" rx="24" fill="#fff"/>
+  <rect width="1400" height="672" rx="24" fill="#fff"/>
   <text x="40" y="45" class="eyebrow">IMPROVEMENT LIFECYCLE</text>
   <rect x="40" y="72" width="1320" height="78" rx="16" fill="#edf2fa"/>
-  <text x="64" y="100" class="eyebrow">YOU SET</text>
+  <text x="64" y="100" class="eyebrow">RUN CONFIGURATION</text>
   <text x="64" y="132" font-size="26" font-weight="600" fill="#263953">Target · Method · Budget</text>
-  <path d="M 155 150 V 194" fill="none" stroke="#63728b" stroke-width="2.2"/>
+  <path d="M 155 150 V 194" class="connector"/>
 
   <!-- Run belongs to the model/agent runtime, outside Hebe's four stages. -->
   <g id="run" class="stage" data-owner="runtime">
@@ -37,7 +34,7 @@
   </g>
 
   <g id="hebe" data-owner="AlphaHebe">
-    <rect x="314" y="196" width="1046" height="304" rx="22" fill="#f7f9fd" stroke="#d5deeb" stroke-width="1.5"/>
+    <rect x="314" y="196" width="1046" height="340" rx="22" fill="#f7f9fd" stroke="#d5deeb" stroke-width="1.5"/>
     <text x="338" y="226" class="eyebrow">ALPHAHEBE</text>
     <path d="M 568 316 H 592" class="connector"/>
     <path d="M 824 316 H 848" class="connector"/>
@@ -48,7 +45,7 @@
       <circle cx="367" cy="283" r="14" fill="#e3f2ed"/>
       <text x="367" y="289" class="number" fill="#28735e">1</text>
       <text x="394" y="293" class="step-title">Diagnose</text>
-      <text x="362" y="349" class="body">Read feedback</text>
+      <text x="362" y="349" class="body">Feedback analysis</text>
     </g>
 
     <g id="propose" class="stage">
@@ -75,28 +72,30 @@
       <circle cx="1135" cy="283" r="14" fill="#e9eef9"/>
       <text x="1135" y="289" class="number" fill="#42639c">4</text>
       <text x="1162" y="293" class="step-title">Select</text>
-      <text x="1130" y="349" class="body">Keep or reject</text>
+      <text x="1130" y="349" class="body">Accept / reject</text>
     </g>
 
-    <path d="M 338 414 H 1336" stroke="#dce4f0"/>
-    <text x="338" y="444" class="eyebrow">SAVED THROUGHOUT</text>
-    <text x="338" y="478" font-size="25" fill="#43516b">Versions · Scores · Lineage · Decisions</text>
+    <path d="M 338 450 H 1336" stroke="#dce4f0"/>
+    <text x="338" y="480" class="eyebrow">RUN HISTORY</text>
+    <text x="338" y="514" font-size="25" fill="#43516b">Versions · Scores · Lineage · Decisions</text>
   </g>
 
   <path d="M 270 316 H 336" class="connector"/>
 
   <!-- The selected version is used by the next external Run. -->
-  <path d="M 1336 316 H 1380 V 186 H 155 V 194" fill="none" stroke="#6654b8" stroke-width="2.2" stroke-dasharray="7 6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#loop-arrow)"/>
-  <text x="820" y="174" text-anchor="middle" font-size="19" font-weight="600" fill="#6654b8">Selected version · repeat within budget</text>
+  <path id="selection-return" d="M 1221 384 V 428 H 18 V 290 H 26" fill="none" stroke="#6654b8" stroke-width="2.4" stroke-dasharray="7 6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 18 290 H 28" fill="none" stroke="#6654b8" stroke-width="2.4" stroke-linecap="round"/>
+  <path id="selection-return-head" d="M 26 283 L 38 290 L 26 297 Z" fill="#6654b8"/>
+  <text x="820" y="416" text-anchor="middle" font-size="19" font-weight="600" fill="#6654b8">Selected version · next run within budget</text>
 
-  <path d="M 677 500 V 540" class="connector"/>
-  <rect x="314" y="542" width="726" height="68" rx="16" fill="#edf2fa"/>
-  <text x="338" y="568" class="eyebrow">YOU GET</text>
-  <text x="338" y="597" font-size="26" font-weight="650" fill="#18263b">Selected harness or checkpoint</text>
+  <path d="M 677 536 V 576" class="connector"/>
+  <rect x="314" y="578" width="726" height="68" rx="16" fill="#edf2fa"/>
+  <text x="338" y="604" class="eyebrow">SELECTED ARTIFACT</text>
+  <text x="338" y="633" font-size="26" font-weight="650" fill="#18263b">Harness or checkpoint</text>
 
   <!-- Independent audit has no feedback edge into search. -->
-  <path d="M 1040 576 H 1098" class="connector" stroke-dasharray="5 5"/>
-  <rect x="1100" y="542" width="260" height="68" rx="16" fill="#f2f8f5" stroke="#6e9b87" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="1124" y="572" font-size="22" font-weight="650" fill="#234d3c">Optional audit</text>
-  <text x="1124" y="598" font-size="18" fill="#435e50">Outside search</text>
+  <path d="M 1040 612 H 1098" class="connector" stroke-dasharray="5 5"/>
+  <rect x="1100" y="578" width="260" height="68" rx="16" fill="#f2f8f5" stroke="#6e9b87" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="1124" y="608" font-size="22" font-weight="650" fill="#234d3c">Optional audit</text>
+  <text x="1124" y="634" font-size="18" fill="#435e50">Outside search</text>
 </svg>
