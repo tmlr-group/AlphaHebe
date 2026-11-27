@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from alphahebe.search.prompt.scoring import (
+from alphahebe.optimization.search.prompt.scoring import (
     GroundTruthLeak,
     assert_no_ground_truth,
     redact,

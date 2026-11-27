@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.model_opt_methods.grpo.evidence import record_training_boundary
+from alphahebe.optimization.methods.model.grpo.evidence import record_training_boundary
 
 torch = pytest.importorskip("torch", reason="optional model-training boundary tests require torch")
 np = pytest.importorskip("numpy", reason="optional model-training evidence requires numpy")

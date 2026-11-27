@@ -11,7 +11,7 @@ import pytest
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.training.self_hpo import DianaHarnessSampler
-from alphahebe.model_opt_methods.self_hpo import (
+from alphahebe.optimization.methods.model.self_hpo import (
     HardTaskHistory,
     HarnessEvaluationError,
     HarnessProposal,
@@ -19,13 +19,18 @@ from alphahebe.model_opt_methods.self_hpo import (
     SelfHPORunner,
     read_training_batches,
 )
-from alphahebe.runs import RepositoryError, RunRepository
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
-from alphahebe.search.model.training import (
+from alphahebe.optimization.search.model.sampling import (
+    SamplingPlan,
+    TokenTurn,
+    TrainingBatch,
+    TrainingSample,
+)
+from alphahebe.optimization.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,
 )
+from alphahebe.runs import RepositoryError, RunRepository
 
 
 @pytest.fixture

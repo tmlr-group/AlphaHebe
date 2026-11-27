@@ -30,7 +30,7 @@ import numpy as np
 import torch
 
 from alphahebe.backends.verl.offline.off_policy import normalize_training_namespace
-from alphahebe.model_opt_methods.dpo.objective import (
+from alphahebe.optimization.methods.model.dpo.objective import (
     _validate_and_split_pairs,
     _validate_objective,
     sequence_logps,

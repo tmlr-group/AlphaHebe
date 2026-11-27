@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from alphahebe.model_opt_methods.grpo.advantages import episode_advantages
+from alphahebe.optimization.methods.model.grpo.advantages import episode_advantages
 
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")

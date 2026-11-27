@@ -6,11 +6,11 @@ from importlib.resources import files
 
 import pytest
 
-from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.integrations.diana.optimization.optimize import _envelopes
 from alphahebe.integrations.diana.runtime import provenance, worker
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
 
 
 @pytest.fixture

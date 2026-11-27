@@ -4,8 +4,8 @@ import copy
 from dataclasses import asdict
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
 
 
 def choice_id(method):

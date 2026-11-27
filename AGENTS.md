@@ -32,7 +32,7 @@
 - Isolate source workspaces and protected evaluation inputs. Separate search feedback
   from independent promotion evidence; preserve immutable artifacts, their digests,
   lineage, replay identities and historical records.
-- Put training algorithms/data semantics in `model_opt_methods` and optional engines
+- Put training algorithms/data semantics in `optimization/methods/model` and optional engines
   in `backends/verl` or `backends/megatron`. Keep Diana-backed sampling and evaluation
   optional. Keep provider-neutral optimization and ordinary Diana evaluation free of
   Apollo and trainer dependencies. The matched SkyDiscover Apollo + Pi example

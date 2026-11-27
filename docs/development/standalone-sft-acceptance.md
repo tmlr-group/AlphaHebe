@@ -2,7 +2,7 @@
 
 This is the concrete `standalone-sft-tiny-cuda` handoff for issue #69. It selects
 the existing native SFT implementation through
-`alphahebe.improvement_service.api.run_off_policy`; it introduces no trainer.
+`alphahebe.api.run_off_policy`; it introduces no trainer.
 The [profile](../../tests/profiles/standalone-sft-tiny-cuda.json) and
 [script](../../scripts/accept_standalone_sft.py) prepare four static red/blue
 conversation rows and a locally initialized one-layer Llama (hidden size 32,

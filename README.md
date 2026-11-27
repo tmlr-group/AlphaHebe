@@ -141,7 +141,7 @@ also have a dedicated profile with installed-provider provenance checks.
    restore a recorded version through `RunRepository`. Continuation checks the
    saved implementation identity and checkpoints before dispatching work.
    [Candidate history](docs/architecture/version-history.md) ·
-   [Optimizer recovery](alphahebe/optimizer/README.md)
+   [Optimizer recovery](alphahebe/optimization/optimizer/README.md)
 
 ### Method families
 
@@ -213,17 +213,25 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 
 ### Inside `alphahebe/`
 
-| Path | Responsibility |
-| --- | --- |
-| [`improvement_service/`](alphahebe/improvement_service/), [`workflows/`](alphahebe/workflows/) | Public service facade, fixed recipes, owned jobs and adaptive decisions. |
-| [`experiments/`](alphahebe/experiments/) | Baseline configuration, route selection, effective plans and dispatch. |
-| [`optimizer/`](alphahebe/optimizer/README.md), [`search/`](alphahebe/search/README.md), [`skills/`](alphahebe/skills/) | Optimizer sessions, method-independent trials and compute budgets, plus packaged optimization instructions. |
-| [`artifacts/`](alphahebe/artifacts/), [`control/`](alphahebe/control/), [`evidence/`](alphahebe/evidence/) | Immutable versions and mutation, authorization and promotion, and what measurements cross each boundary. |
-| [`runs/`](alphahebe/runs/) | Durable jobs and executions, lineage, history queries, replay linkage and recovery records. |
-| [`text_opt_methods/`](alphahebe/text_opt_methods/), [`model_opt_methods/`](alphahebe/model_opt_methods/) | Concrete text/source algorithms, model-update semantics and data selection. |
-| [`backends/`](alphahebe/backends/) | Optional trainer execution, model/checkpoint utilities and backend-owned recipes. |
-| [`integrations/`](alphahebe/integrations/) | AlphaDiana, AlphaApollo, Pi, model transports and source/target workspace bindings. |
-| [`_internal/`](alphahebe/_internal/) | Private shared helpers for source bindings, persistence and other implementation primitives. |
+```text
+alphahebe/
+├── api.py
+├── artifacts/
+├── optimization/
+│   ├── control/
+│   ├── evidence/
+│   ├── search/
+│   ├── optimizer/
+│   ├── methods/{text,model}/
+│   └── skills/
+├── workflows/             fixed, numeric and baselines
+├── runs/
+├── backends/
+├── integrations/
+└── _internal/
+```
+
+See the [module map](alphahebe/README.md) and [optimization components](alphahebe/optimization/README.md).
 
 ## Develop and validate
 

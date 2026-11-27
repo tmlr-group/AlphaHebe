@@ -15,7 +15,7 @@ from alphahebe.integrations.diana.serving.token_capture import (
     TokenCaptureEndpoint,
     completion_sse,
 )
-from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch, TrainingSample
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TrainingBatch, TrainingSample
 
 
 @pytest.fixture

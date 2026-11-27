@@ -8,12 +8,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from alphahebe.control.improvement.contracts import (
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
+from alphahebe.optimization.control.improvement.contracts import (
     ImprovementBudget,
     ImprovementPlan,
     ValidationPlan,
 )
-from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs
 from alphahebe.workflows.numeric.campaign import read_numeric_campaign, run_numeric_campaign

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.control.improvement.contracts import (
+from alphahebe.optimization.control.improvement.contracts import (
     DiagnosticRequest,
     ImprovementBudget,
     ImprovementJob,
@@ -18,8 +18,12 @@ from alphahebe.control.improvement.contracts import (
     Observation,
     ValidationPlan,
 )
-from alphahebe.control.improvement.serialization import decode, encode
-from alphahebe.control.improvement.tools import ImproverToolBackend, ToolServer, parse_journal
+from alphahebe.optimization.control.improvement.serialization import decode, encode
+from alphahebe.optimization.control.improvement.tools import (
+    ImproverToolBackend,
+    ToolServer,
+    parse_journal,
+)
 from examples.workflows.fixtures import (
     FixtureJobStore,
     FixtureObservationSource,
@@ -673,7 +677,9 @@ def test_interrupted_tail_repair_preserves_journal(tmp_path, monkeypatch):
         raise OSError("interrupted before journal replacement")
 
     with monkeypatch.context() as patch:
-        patch.setattr("alphahebe.control.improvement.tools.os.replace", interrupt_replace)
+        patch.setattr(
+            "alphahebe.optimization.control.improvement.tools.os.replace", interrupt_replace
+        )
         with pytest.raises(OSError, match="interrupted before journal replacement"):
             _backend_over(tmp_path, FixtureJobStore())
     assert path.read_bytes() == interrupted
@@ -741,7 +747,7 @@ class _RunningOnceStore(FixtureJobStore):
         job = self._resolve(job_id)
         if job.job_id not in self._polled:
             self._polled.add(job.job_id)
-            from alphahebe.control.improvement.contracts import ImprovementJob
+            from alphahebe.optimization.control.improvement.contracts import ImprovementJob
 
             return ImprovementJob(
                 job_id=job.job_id,
@@ -1015,7 +1021,7 @@ def test_non_finite_decision_literals_do_not_crash_the_campaign(tmp_path):
 
 
 def test_huge_int_wall_seconds_is_a_structured_rejection(tmp_path):
-    from alphahebe.control.improvement.tools import ToolError
+    from alphahebe.optimization.control.improvement.tools import ToolError
 
     engine = _backend_over(tmp_path, FixtureJobStore())
     payload = _payload(plan())
@@ -1039,7 +1045,7 @@ def test_valid_unterminated_line_is_normalized_for_future_appends(tmp_path):
 
 
 def test_tool_list_authorities_stay_in_sync():
-    from alphahebe.control.improvement.tools import TOOL_NAMES
+    from alphahebe.optimization.control.improvement.tools import TOOL_NAMES
     from examples.workflows._improver_demo.pi_podman import _TEMPLATE
 
     template = _TEMPLATE.read_text(encoding="utf-8")
@@ -1169,7 +1175,7 @@ def test_diagnostics_budget_survives_a_restart(tmp_path):
         tmp_path, FixtureJobStore(), budget=budget, diagnostics=FixtureDiagnostics()
     )
     assert second.budget_snapshot()["diagnostics"] == 0  # recovered, not refunded
-    from alphahebe.control.improvement.tools import ToolError
+    from alphahebe.optimization.control.improvement.tools import ToolError
 
     with pytest.raises(ToolError, match="diagnostics budget is exhausted"):
         second.call(
@@ -1183,7 +1189,7 @@ def test_diagnostics_budget_survives_a_restart(tmp_path):
 
 
 def test_snapshot_never_reports_negative_remainders(tmp_path):
-    from alphahebe.control.improvement.contracts import JobUsage
+    from alphahebe.optimization.control.improvement.contracts import JobUsage
 
     class OverReportingStore(FixtureJobStore):
         def status(self, job_id):
@@ -1222,7 +1228,7 @@ def test_snapshot_never_reports_negative_remainders(tmp_path):
 
 
 def test_foreign_poll_then_restart_mints_no_budget(tmp_path):
-    from alphahebe.control.improvement.contracts import JobUsage
+    from alphahebe.optimization.control.improvement.contracts import JobUsage
 
     class PartiallyMeasuredStore(FixtureJobStore):
         """Terminal jobs report only training steps (contract-legal)."""
@@ -1230,7 +1236,7 @@ def test_foreign_poll_then_restart_mints_no_budget(tmp_path):
         def status(self, job_id):
             job = self._resolve(job_id)
             if job.status == "running":
-                from alphahebe.control.improvement.contracts import ImprovementJob
+                from alphahebe.optimization.control.improvement.contracts import ImprovementJob
 
                 job = ImprovementJob(
                     job_id=job.job_id,
@@ -1298,7 +1304,7 @@ def test_own_submit_after_foreign_poll_and_restart_settles(tmp_path):
 
 
 def test_partial_usage_failed_job_keeps_the_attempt_consumed(tmp_path):
-    from alphahebe.control.improvement.contracts import ImprovementJob, JobUsage
+    from alphahebe.optimization.control.improvement.contracts import ImprovementJob, JobUsage
 
     class PartialStore(FixtureJobStore):
         def status(self, job_id):
@@ -1417,7 +1423,7 @@ def test_foreign_jobs_cannot_be_cancelled(tmp_path):
     owner = _backend_over(tmp_path, store)
     submitted = owner.call("submit", _payload(plan()))
     other = _backend_over(tmp_path / "other", store)
-    from alphahebe.control.improvement.tools import ToolError
+    from alphahebe.optimization.control.improvement.tools import ToolError
 
     with pytest.raises(ToolError, match="not one of this campaign's jobs"):
         other.call("cancel", {"job_id": submitted["job_id"]})
@@ -1534,7 +1540,7 @@ def test_cross_campaign_submissions_never_adopt_or_cancel(tmp_path):
     adopted = other.call("submit", _payload(plan()))
     assert adopted["job_id"] != submitted["job_id"]  # separate identities
     assert len(store.jobs) == 2
-    from alphahebe.control.improvement.tools import ToolError
+    from alphahebe.optimization.control.improvement.tools import ToolError
 
     with pytest.raises(ToolError, match="not one of this campaign's jobs"):
         other.call("cancel", {"job_id": submitted["job_id"]})
@@ -1569,7 +1575,7 @@ def test_incomplete_stream_maps_to_length_not_error():
 
 
 def test_uncertain_then_resolved_job_promotes_like_a_restart(tmp_path):
-    from alphahebe.control.improvement.contracts import ImprovementJob
+    from alphahebe.optimization.control.improvement.contracts import ImprovementJob
     from alphahebe.workflows.improvement import replay_campaign
 
     class UncertainThenResolvedStore(FixtureJobStore):
@@ -1831,7 +1837,7 @@ def test_unhashable_decision_action_is_an_error_not_a_crash(tmp_path):
 
 
 def test_unhashable_submit_action_gets_invalid_submission(tmp_path):
-    from alphahebe.control.improvement.tools import ToolError
+    from alphahebe.optimization.control.improvement.tools import ToolError
 
     engine = _backend_over(tmp_path, FixtureJobStore())
     with pytest.raises(ToolError) as excinfo:

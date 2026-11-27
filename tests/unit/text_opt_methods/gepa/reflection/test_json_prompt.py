@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from alphahebe.text_opt_methods.gepa.reflection.json_prompt import (
+from alphahebe.optimization.methods.text.gepa.reflection.json_prompt import (
     JSON_INSTRUCTION,
     JSONPromptReflectionAbort,
     JSONPromptReflectionLM,

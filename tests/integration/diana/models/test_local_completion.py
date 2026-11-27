@@ -9,7 +9,7 @@ pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.models.harness import LocalModelHarness
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TokenTurn
 
 torch = pytest.importorskip("torch")
 

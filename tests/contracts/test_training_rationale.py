@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.evidence import training_rationale
+from alphahebe.optimization.evidence import training_rationale
 
 
 @pytest.mark.parametrize(

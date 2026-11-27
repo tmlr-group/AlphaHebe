@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from alphahebe.experiments.config import SpecificationError
+from alphahebe.workflows.baselines.config import SpecificationError
 
 # This checkout's evaluator API is the one used by Diana's evox_problems adapter.
 REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"

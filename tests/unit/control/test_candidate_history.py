@@ -7,21 +7,21 @@ from dataclasses import dataclass
 
 import pytest
 
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.control.candidate_history import CandidateHistory
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.bindings.source import SourceMutationPolicy, SourceSelector, SourceTree
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
-from alphahebe.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.control.candidate_history import CandidateHistory
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.evidence import ExecutionEvidence
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs import IdempotencyConflict, RunRepository
 from alphahebe.runs.history import RunHistory
 from alphahebe.runs.restoration import fork_version, materialize_version, restore_version
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
 
 REVISION = "a" * 40
 TOKEN = "public-constructed-fixture-token"

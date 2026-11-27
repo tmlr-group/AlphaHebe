@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from alphahebe import ArtifactPayload, ExecutionCost, ExecutionEvidence, RunRepository
-from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
 from alphahebe.runs import IntegrityError
 from alphahebe.runs._storage.blobs import ContentAddressedBlobStore
 

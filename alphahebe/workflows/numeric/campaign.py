@@ -12,17 +12,17 @@ from urllib.parse import urlsplit
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.control.improvement.contracts import (
+from alphahebe.integrations.improver.local import LocalImproverRuntime
+from alphahebe.integrations.improver.pi import PiSdkRuntime
+from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
+from alphahebe.optimization.control.improvement.contracts import (
     ExecutionReference,
     ImprovementBudget,
     Observation,
     TrajectoryReference,
 )
-from alphahebe.control.improvement.tools import ImproverToolBackend
-from alphahebe.integrations.improver.local import LocalImproverRuntime
-from alphahebe.integrations.improver.pi import PiSdkRuntime
-from alphahebe.integrations.pi import PiOptimizerConfig
-from alphahebe.integrations.providers.bounded_chat import ChatOptimizerConfig, ChatOptimizerSession
+from alphahebe.optimization.control.improvement.tools import ImproverToolBackend
 from alphahebe.runs import RunRepository
 from alphahebe.runs.jobs import TERMINAL_JOB_STATES
 from alphahebe.runs.provenance import implementation_identity

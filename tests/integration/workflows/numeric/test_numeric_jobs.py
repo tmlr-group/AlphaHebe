@@ -15,12 +15,12 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-from alphahebe.control.improvement.contracts import (
+from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.optimization.control.improvement.contracts import (
     ImprovementBudget,
     ImprovementPlan,
     ValidationPlan,
 )
-from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.runs import RunRepository, UnknownRecordError
 from alphahebe.workflows.numeric import jobs as jobs_module
 from alphahebe.workflows.numeric.adaptive import NumericImprovementJobs

@@ -1,6 +1,6 @@
 # In-process improvement service
 
-Use `alphahebe.improvement_service.api` and require
+Use `alphahebe.api` and require
 `IMPROVEMENT_SERVICE_API_VERSION == 1` before selecting an operation. This port
 adds no job state, executor, trainer or automatic continuation. Each exported
 operation is the exact callable or class of its existing owner, with the same
@@ -9,7 +9,7 @@ configuration resource do not import optional training or business providers.
 Selecting an optional operation requires that operation's validated profile.
 
 ```python
-from alphahebe.improvement_service import api
+from alphahebe.api import api
 
 if api.IMPROVEMENT_SERVICE_API_VERSION != 1:
     raise RuntimeError("Unsupported Hebe improvement service")

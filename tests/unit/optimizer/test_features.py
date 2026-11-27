@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.optimizer.batched import BatchSearchConfig, BatchToolState
-from alphahebe.optimizer.features import parse_features
-from alphahebe.optimizer.legacy import GEPASearchConfig, compile_legacy
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.search import RevisionSearchConfig, TrialBudget
-from alphahebe.search.scoring import ScoringConfig
+from alphahebe.optimization.optimizer.batched import BatchSearchConfig, BatchToolState
+from alphahebe.optimization.optimizer.features import parse_features
+from alphahebe.optimization.optimizer.legacy import GEPASearchConfig, compile_legacy
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import RevisionSearchConfig, TrialBudget
+from alphahebe.optimization.search.scoring import ScoringConfig
 from alphahebe.workflows.fixed.config import PipelineConfigError, parse_pipeline_config
 from tests.fixtures.strategy import BatchTrials, Components, Session
 from tests.integration.workflows.fixed.test_config import recipe
@@ -176,7 +176,7 @@ def test_compiled_feature_recipe_is_idempotent_and_identity_changes_with_policy(
 
 
 def test_runtime_modules_have_no_named_method_dispatch():
-    root = Path(__file__).parents[3] / "alphahebe" / "optimizer"
+    root = Path(__file__).parents[3] / "alphahebe" / "optimization" / "optimizer"
     forbidden = {"gepa", "meta-harness", "auto"}
     for name in ("workflow", "search", "batched", "diagnosis", "mutation", "acceptance"):
         tree = ast.parse((root / f"{name}.py").read_text())
@@ -189,7 +189,7 @@ def test_runtime_modules_have_no_named_method_dispatch():
 
 
 def test_legacy_facade_reexports_canonical_batch_owner():
-    from alphahebe.optimizer.gepa import GEPAToolState
+    from alphahebe.optimization.optimizer.gepa import GEPAToolState
 
     assert GEPAToolState is BatchToolState
 

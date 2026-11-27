@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.optimization.methods.text.aflow.runtime import AFlowGraphUtils
 from alphahebe.runs import RunRepository
-from alphahebe.text_opt_methods.aflow.runtime import AFlowGraphUtils
 
 
 class FixedProposal:

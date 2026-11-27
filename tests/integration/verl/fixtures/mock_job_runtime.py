@@ -35,8 +35,8 @@ def main():
         DianaAgentConfigCodec,
         canonical_bytes,
     )
-    from alphahebe.model_opt_methods.sft.selection import SFTDataset
-    from alphahebe.search.model.sampling import (
+    from alphahebe.optimization.methods.model.sft.selection import SFTDataset
+    from alphahebe.optimization.search.model.sampling import (
         SamplingPlan,
         TokenTurn,
         TrainingBatch,

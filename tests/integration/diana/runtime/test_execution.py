@@ -20,8 +20,6 @@ from alphahebe.artifacts import (
 )
 from alphahebe.artifacts.prompt.proposal import text_digest
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.control import PromptOptimizationController
-from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
@@ -31,6 +29,8 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
+from alphahebe.optimization.control import PromptOptimizationController
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 
 
@@ -396,8 +396,8 @@ def test_private_capture_and_narrow_evaluation_share_bounded_worker(
     """Training capture retains private records without widening ordinary evidence."""
     from dataclasses import asdict
 
-    from alphahebe.evidence import ExecutionEvidence
     from alphahebe.integrations.diana.runtime import execution as execution_module
+    from alphahebe.optimization.evidence import ExecutionEvidence
 
     endpoint, requests = model_endpoint
     config = material(endpoint, "Perform addition")
@@ -495,11 +495,11 @@ def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_withou
     from types import SimpleNamespace
 
     import alphahebe._internal.deadline as deadlines
-    from alphahebe.control.controller import _MeteredSearchTrials
-    from alphahebe.control.resuming import JournalEvidenceCollector
     from alphahebe.integrations.diana.runtime import execution as execution_module
+    from alphahebe.optimization.control.controller import _MeteredSearchTrials
+    from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+    from alphahebe.optimization.search import TrialBudget
     from alphahebe.runs.search_journal import SearchJournal
-    from alphahebe.search import TrialBudget
 
     arrived, release = threading.Event(), threading.Event()
 

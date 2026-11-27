@@ -14,19 +14,19 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts import ArtifactVersion
-from alphahebe.control.batching import TaskBatchCollector
-from alphahebe.control.controller import _MeteredSearchTrials
-from alphahebe.control.promotion import gate_decision
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
+from alphahebe.optimization.control.batching import TaskBatchCollector
+from alphahebe.optimization.control.controller import _MeteredSearchTrials
+from alphahebe.optimization.control.promotion import gate_decision
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.search.scoring import ScoringConfig
 from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
-from alphahebe.search.scoring import ScoringConfig
 from alphahebe.workflows.fixed.task import (
     WorkflowTask,
     call_factory,
@@ -117,8 +117,8 @@ def configuration_candidate(*, repository, run_id, output, resume, agent, mutabl
 
 def training_projection(*, collector, executor):
     """Adapt the existing authorized Diana training records to a leaf projection."""
-    from alphahebe.evidence import SearchTrialFeedback
     from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
+    from alphahebe.optimization.evidence import SearchTrialFeedback
 
     project = TrainingFeedback(collector, executor)
 
@@ -130,8 +130,8 @@ def training_projection(*, collector, executor):
 
 def evox_training_projection(*, collector, executor, metric_keys=None):
     """Reuse the bounded EvoX/Circle projection, including authorized error verdicts."""
-    from alphahebe.evidence import SearchTrialFeedback
     from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
+    from alphahebe.optimization.evidence import SearchTrialFeedback
 
     options = {} if metric_keys is None else {"metric_keys": tuple(metric_keys)}
     project = EvoXTrainingFeedback(collector, executor, **options)

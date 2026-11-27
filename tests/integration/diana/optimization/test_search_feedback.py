@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.integrations.diana.benchmarks.ale_bench import (
     PiALEMetaHarnessFeedback,
     PublicALEPromptFeedback,
@@ -16,6 +15,7 @@ from alphahebe.integrations.diana.optimization.diagnosis import (
 )
 from alphahebe.integrations.diana.optimization.optimize import run
 from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
+from alphahebe.optimization.evidence.search import SearchNoSubmission
 from alphahebe.runs.search_journal import SearchJournal
 
 

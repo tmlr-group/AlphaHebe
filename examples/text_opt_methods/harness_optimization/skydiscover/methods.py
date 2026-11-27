@@ -10,7 +10,7 @@ from tempfile import mkdtemp
 
 from alphahebe._internal.json_file import write_json
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
-from alphahebe.search.errors import OutputRetryExhausted
+from alphahebe.optimization.search.errors import OutputRetryExhausted
 
 from .matched import (
     NO_SCORE,
@@ -174,11 +174,11 @@ def _textgrad(prompt, block, reflection):
     import textgrad as tg
     from textgrad.optimizer import TextualGradientDescent
 
-    from alphahebe.text_opt_methods.textgrad.optimizer import (
+    from alphahebe.optimization.methods.text.textgrad.optimizer import (
         _BACKWARD_ENGINE_LOCK,
         _ReflectionEngine,
     )
-    from alphahebe.text_opt_methods.textgrad.steps import TextGradSteps
+    from alphahebe.optimization.methods.text.textgrad.steps import TextGradSteps
 
     engine = _ReflectionEngine(reflection)
     harness = tg.Variable(prompt, requires_grad=True, role_description="Pi solver guidance")
@@ -221,7 +221,7 @@ def _skillopt(skill, block, reflection, seed, directory):
     from skillopt.optimizer.clip import rank_and_select
     from skillopt.optimizer.skill import apply_patch_with_report
 
-    from alphahebe.text_opt_methods.skillopt.optimizer import (
+    from alphahebe.optimization.methods.text.skillopt.optimizer import (
         _bridge_optimizer_model,
         _SkillOptBudgetAbort,
         _SkillOptDispatchAbort,
@@ -304,8 +304,8 @@ def _aflow(start, measurements, reflection, settings, root):
         INITIAL_PI_WORKFLOW,
         PiWorkflowArtifactAdapter,
     )
-    from alphahebe.text_opt_methods.aflow.contracts import AFlowTrialResult
-    from alphahebe.text_opt_methods.aflow.search import run_aflow_search
+    from alphahebe.optimization.methods.text.aflow.contracts import AFlowTrialResult
+    from alphahebe.optimization.methods.text.aflow.search import run_aflow_search
 
     mutable = ConfigSelector(("config", "pi_workflow"))
     adapter = PiWorkflowArtifactAdapter(

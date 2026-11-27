@@ -6,10 +6,10 @@ from dataclasses import asdict, replace
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana.models import evaluation as model_evaluation
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.evidence import ExecutionEvidence
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.history import RunHistory
 

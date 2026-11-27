@@ -12,7 +12,7 @@ from alphahebe.integrations.providers.bounded_chat import (
     ChatOptimizerSession,
     ChatSessionError,
 )
-from alphahebe.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
 
 
 def response(calls=None):

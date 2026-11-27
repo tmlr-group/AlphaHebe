@@ -8,7 +8,6 @@ from dataclasses import asdict
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -16,10 +15,11 @@ from alphahebe.integrations.bindings.source import (
     SourceWorkspaceMaterializer,
 )
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
-from alphahebe.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
 
 
 def _adapter():

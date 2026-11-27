@@ -8,7 +8,7 @@ from dataclasses import asdict
 import pytest
 
 from alphahebe.artifacts import ArtifactPayload
-from alphahebe.evidence import ExecutionEvidence
+from alphahebe.optimization.evidence import ExecutionEvidence
 from alphahebe.runs import IdempotencyConflict, IntegrityError, RepositoryError, RunRepository
 from alphahebe.runs.history import RunHistory, comparison_scope_id
 

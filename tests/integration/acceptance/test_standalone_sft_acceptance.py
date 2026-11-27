@@ -138,7 +138,7 @@ def test_real_tensor_update_passes_but_invalid_tensor_fails(acceptance):
 def test_child_uses_public_training_port_with_unmodified_config(acceptance, monkeypatch, tmp_path):
     from omegaconf import OmegaConf
 
-    from alphahebe.improvement_service import api
+    from alphahebe import api
 
     config = {"model": {"path": "model"}, "trainer": {"total_training_steps": 2}}
     OmegaConf.save(OmegaConf.create(config), tmp_path / "training-config.yaml")

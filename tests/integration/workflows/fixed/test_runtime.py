@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from alphahebe.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
 from alphahebe.workflows.fixed.config import load_pipeline_config
 from alphahebe.workflows.fixed.runtime import run_pipeline
 from alphahebe.workflows.fixed.task import call_factory, check_target_identity, factory_identity

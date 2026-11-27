@@ -20,11 +20,6 @@ from alphadiana.benchmarks.evox_problems import EvoXProblemsBenchmark
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.control.batching import TaskBatchCollector
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
@@ -52,12 +47,17 @@ from alphahebe.integrations.diana.runtime.execution import (
     EvaluationEnvelope,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.control.batching import TaskBatchCollector
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
 
 REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
 PROBLEM = "benchmarks/math/circle_packing"

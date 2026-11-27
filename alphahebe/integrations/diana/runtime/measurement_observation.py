@@ -31,17 +31,17 @@ def _improver_contracts() -> tuple[type, type, type]:
     """Load #10 contracts only at the integration boundary."""
 
     try:
-        from alphahebe.control.improvement.contracts import (
+        from alphahebe.optimization.control.improvement.contracts import (
             ExecutionReference,
             Observation,
             TrajectoryReference,
         )
     except ModuleNotFoundError as exc:
-        if not (exc.name or "").startswith("alphahebe.control.improvement"):
+        if not (exc.name or "").startswith("alphahebe.optimization.control.improvement"):
             raise
         raise MeasurementContractError(
             "Observation projection requires the shared #10 improver contracts; "
-            "install or merge alphahebe.control.improvement before projecting"
+            "install or merge alphahebe.optimization.control.improvement before projecting"
         ) from exc
     return Observation, ExecutionReference, TrajectoryReference
 

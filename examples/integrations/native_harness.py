@@ -21,8 +21,6 @@ from pathlib import Path
 
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.bindings.source import (
     SourceMutation,
     SourceMutationPolicy,
@@ -36,9 +34,11 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
-from alphahebe.search import TrialBudget
 
 
 def module_source(agent: str, marker: str) -> str:

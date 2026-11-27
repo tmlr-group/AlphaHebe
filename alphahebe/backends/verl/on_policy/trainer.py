@@ -58,7 +58,7 @@ class StepwisePPOTrainer(RayPPOTrainer):
                 CoDaPOLearning,
                 DuplicateBatchDataLoader,
             )
-            from alphahebe.model_opt_methods.codapo import CoDaPOConfig
+            from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
 
             self._codapo = CoDaPOLearning(CoDaPOConfig(**self.config.alphahebe.codapo))
             self.train_dataloader = DuplicateBatchDataLoader(self.train_dataloader)

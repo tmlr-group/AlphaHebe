@@ -4,9 +4,9 @@ from dataclasses import asdict, replace
 
 import pytest
 
-from alphahebe.control.improvement.contracts import ImprovementBudget
-from alphahebe.control.improvement.tools import ToolError
-from alphahebe.search.decision import TurnResult
+from alphahebe.optimization.control.improvement.contracts import ImprovementBudget
+from alphahebe.optimization.control.improvement.tools import ToolError
+from alphahebe.optimization.search.decision import TurnResult
 from alphahebe.workflows.improvement import ImproverCampaign
 from examples.workflows.fixtures import FixtureJobStore
 from tests.unit.workflows.improvement.test_review_fixes import _backend_over, _payload, plan
@@ -37,7 +37,7 @@ def test_campaign_budget_cannot_be_increased_after_restart(tmp_path):
 
 
 def test_completed_campaign_reopens_without_runtime_even_after_expiry(tmp_path, monkeypatch):
-    import alphahebe.control.improvement.tools as owner
+    import alphahebe.optimization.control.improvement.tools as owner
 
     now = [1000.0]
     monkeypatch.setattr(owner.time, "time", lambda: now[0])
@@ -78,7 +78,7 @@ def test_crash_with_unknown_turn_never_redispatches(tmp_path):
 
 
 def test_expired_campaign_keeps_reconciliation_and_cancel_available(tmp_path, monkeypatch):
-    import alphahebe.control.improvement.tools as owner
+    import alphahebe.optimization.control.improvement.tools as owner
 
     now = [1000.0]
     monkeypatch.setattr(owner.time, "time", lambda: now[0])
@@ -116,7 +116,7 @@ def test_unsupported_runtime_refused_before_turn_or_measurement(tmp_path):
 
 
 def test_capped_training_cannot_accept_uncapped_alternate_step_key(tmp_path):
-    from alphahebe.control.improvement.tools import CampaignLedger
+    from alphahebe.optimization.control.improvement.tools import CampaignLedger
 
     ledger = CampaignLedger(ImprovementBudget(1, 60, target_measurements=1, training_steps=2))
     request = plan(
@@ -175,7 +175,7 @@ def test_turn_intent_persistence_failure_never_calls_runtime(tmp_path, monkeypat
 
 
 def test_clock_rollback_cannot_extend_campaign_on_reopen(tmp_path, monkeypatch):
-    import alphahebe.control.improvement.tools as owner
+    import alphahebe.optimization.control.improvement.tools as owner
 
     now = [1000.0]
     monkeypatch.setattr(owner.time, "time", lambda: now[0])

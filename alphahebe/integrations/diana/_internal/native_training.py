@@ -22,7 +22,7 @@ from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.integrations.diana.serving.policy_server import PolicyServer
 from alphahebe.integrations.diana.serving.vllm_server import CheckpointServer
 from alphahebe.integrations.diana.training.capture import native_capture_type
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 _EXECUTION_ID = re.compile(r"[0-9a-f]{32}")
 _BOUND = {"checkpoint", "hebe_sampling", "hebe_checkpoint_contract", "device", "_execution_id"}

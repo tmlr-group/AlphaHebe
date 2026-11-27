@@ -4,17 +4,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.control.candidate_history import CandidateHistory
-from alphahebe.control.controller import _MeteredSearchTrials
-from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.bindings.source import SourceTree
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
-from alphahebe.optimizer.acceptance import BatchAcceptance
-from alphahebe.optimizer.mutation import BatchMutation
-from alphahebe.optimizer.search import WorkflowSearch
+from alphahebe.optimization.control.candidate_history import CandidateHistory
+from alphahebe.optimization.control.controller import _MeteredSearchTrials
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.optimizer.acceptance import BatchAcceptance
+from alphahebe.optimization.optimizer.mutation import BatchMutation
+from alphahebe.optimization.optimizer.search import WorkflowSearch
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs import IntegrityError, RunRepository
 from alphahebe.runs.history import RunHistory
-from alphahebe.search import TrialBudget
 from tests.unit.control.test_batch_candidate_history import BatchPythonCollector
 from tests.unit.control.test_candidate_history import REVISION, make_adapter, seed
 

@@ -13,7 +13,7 @@ from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe.integrations.diana._internal.native_tokens import prompt_token_ids
 from alphahebe.integrations.diana.runtime.worker import run_request
-from alphahebe.search.model.sampling import TokenTurn
+from alphahebe.optimization.search.model.sampling import TokenTurn
 
 
 def sample_with_diana(

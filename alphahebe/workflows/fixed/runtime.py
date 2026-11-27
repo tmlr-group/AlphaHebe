@@ -96,11 +96,11 @@ def compose_task(config, context):
 
 
 def _workflow_optimizer(config, task, session, journal):
-    from alphahebe.optimizer.batched import BatchSearchConfig
-    from alphahebe.optimizer.features import parse_features
-    from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-    from alphahebe.search.revisions import RevisionSearchConfig
-    from alphahebe.search.scoring import ScoringConfig
+    from alphahebe.optimization.optimizer.batched import BatchSearchConfig
+    from alphahebe.optimization.optimizer.features import parse_features
+    from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+    from alphahebe.optimization.search.revisions import RevisionSearchConfig
+    from alphahebe.optimization.search.scoring import ScoringConfig
 
     search = config.search
     batch = search["batches"]
@@ -143,7 +143,7 @@ def _json_result(value):
 
 
 def _run_workflow(config, task, session, context):
-    from alphahebe.search.trials import TrialBudget
+    from alphahebe.optimization.search.trials import TrialBudget
 
     identity = {
         "configuration": config.identity,
@@ -205,7 +205,7 @@ def _run_workflow(config, task, session, context):
 
 
 def _run_model(config, task, session, context):
-    from alphahebe.optimizer.model import AgentModelOptimizer
+    from alphahebe.optimization.optimizer.model import AgentModelOptimizer
 
     optimizer = AgentModelOptimizer(
         session=session,

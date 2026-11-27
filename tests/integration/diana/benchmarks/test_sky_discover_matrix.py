@@ -6,10 +6,10 @@ from argparse import Namespace
 
 import pytest
 
-from alphahebe.experiments.dispatch import prepare_plan
-from alphahebe.experiments.unified import compile_config
 from alphahebe.integrations.diana.harnesses.pi_workflow import INITIAL_PI_WORKFLOW
 from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.workflows.baselines.dispatch import prepare_plan
+from alphahebe.workflows.baselines.unified import compile_config
 from examples.text_opt_methods.harness_optimization import sky_discover_matrix
 
 TASKS = ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets")
@@ -196,7 +196,7 @@ def test_matrix_cli_rejects_unverified_aflow_before_output(
 
 
 def test_matrix_cli_freezes_executable_aflow_workflow_for_resume(matrix_cli, monkeypatch, capsys):
-    from alphahebe.text_opt_methods.aflow import upstream
+    from alphahebe.optimization.methods.text.aflow import upstream
 
     output, call = matrix_cli
     monkeypatch.setattr(

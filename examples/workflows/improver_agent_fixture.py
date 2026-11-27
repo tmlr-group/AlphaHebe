@@ -13,12 +13,12 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from alphahebe.control.improvement.contracts import (
+from alphahebe.optimization.control.improvement.contracts import (
     ExecutionReference,
     ImprovementBudget,
     Observation,
 )
-from alphahebe.control.improvement.tools import ImproverToolBackend
+from alphahebe.optimization.control.improvement.tools import ImproverToolBackend
 from alphahebe.workflows.improvement import ImproverCampaign, replay_campaign
 from examples.workflows.fixtures import (
     FixtureJobStore,

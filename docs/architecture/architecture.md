@@ -110,7 +110,7 @@ claim an unsupported lifecycle and is intentionally absent.
 
 - GEPA, TextGrad, and SkillOpt use artifact-neutral budgets from `search` and
   prompt-specific runtime contracts from `search.prompt`, while remaining concrete
-  methods under `alphahebe.text_opt_methods`.
+  methods under `alphahebe.optimization.methods.text`.
 - AFlow remains under `text_opt_methods.aflow`: it is a Workflow search method that consumes
   `search.trials` and provider-owned materialization. `search.workflow` is reserved for
   shared Workflow-specific runtime behavior, not for concrete algorithms.
@@ -118,42 +118,42 @@ claim an unsupported lifecycle and is intentionally absent.
   records both the frontend and selected engine and does not own a second candidate
   lifecycle.
 - AFlow's provider-neutral source loading and search mechanics live under
-  `alphahebe.text_opt_methods.aflow`; AlphaApollo-specific Workflow conversion and execution
+  `alphahebe.optimization.methods.text.aflow`; AlphaApollo-specific Workflow conversion and execution
   remain in the application adapter.
 - The application composition root injects a capability-checked optimizer resolver into
   configured prompt search. The generic `search` package never imports concrete methods.
   OptimizeAnything is selected through its explicit frontend request rather than the
   incompatible `optimize_text(...)` method registry contract.
 
-Supported `alphahebe.text_opt_methods` imports retain exact canonical objects for existing
+Supported `alphahebe.optimization.methods.text` imports retain exact canonical objects for existing
 callers and historical class deserialization. Internal callers use the canonical
 owners; forwarding modules do not contain algorithm implementations.
 
 ## Historical migration map
 
 The following table records the earlier #626 migration. Issue #69 subsequently
-moved concrete methods from `alphahebe.text_opt_methods` to `alphahebe.text_opt_methods`
+moved concrete methods from `alphahebe.optimization.methods.text` to `alphahebe.optimization.methods.text`
 and the OptimizeAnything frontend to `alphahebe.workflows.optimize_anything`, as
 described above. Those supported intermediate paths remain exact-object exports.
 The earlier ambiguous paths in this table were removed during #626:
 
 | Old path | Canonical path |
 | --- | --- |
-| `alphahebe.evaluation` | `alphahebe.evidence` |
-| `alphahebe.optimization` | `alphahebe.control` |
-| `alphahebe.optimizers` | `alphahebe.text_opt_methods` |
-| `alphahebe.text_opt` | `alphahebe.search.prompt` for prompt runtime; `alphahebe.text_opt_methods` for algorithms |
-| `alphahebe.prompt_search.*` | `alphahebe.search.prompt.*` |
-| `alphahebe.orchestration.budget` | `alphahebe.search.compute` |
-| `alphahebe.prompt_search.compute` | `alphahebe.search.compute`; prompt metering wrappers move to `alphahebe.search.prompt.metering` |
+| `alphahebe.evaluation` | `alphahebe.optimization.evidence` |
+| `alphahebe.optimization` | `alphahebe.optimization.control` |
+| `alphahebe.optimization.optimizers` | `alphahebe.optimization.methods.text` |
+| `alphahebe.text_opt` | `alphahebe.optimization.search.prompt` for prompt runtime; `alphahebe.optimization.methods.text` for algorithms |
+| `alphahebe.prompt_search.*` | `alphahebe.optimization.search.prompt.*` |
+| `alphahebe.orchestration.budget` | `alphahebe.optimization.search.compute` |
+| `alphahebe.prompt_search.compute` | `alphahebe.optimization.search.compute`; prompt metering wrappers move to `alphahebe.optimization.search.prompt.metering` |
 | `alphahebe.artifacts.contracts` | `alphahebe.artifacts.version` |
-| prompt artifact records in `alphahebe.control.contracts` | `alphahebe.artifacts.prompt` |
-| Workflow artifact records in `alphahebe.control.contracts` | `alphahebe.artifacts.workflow` |
-| bounded trial records in `alphahebe.control.contracts` | `alphahebe.search.trials` |
-| `alphahebe.orchestration.run_identity` | `alphahebe.search.prompt.run_identity` |
-| `alphahebe.ports.sampling` | `alphahebe.search.prompt.sampling` |
-| `alphaapollo.learning.text_opt.optimizers.*` | `alphahebe.text_opt_methods.*` |
-| `alphaapollo.learning.text_opt.*` runtime contracts | `alphahebe.search.prompt.*` |
+| prompt artifact records in `alphahebe.optimization.control.contracts` | `alphahebe.artifacts.prompt` |
+| Workflow artifact records in `alphahebe.optimization.control.contracts` | `alphahebe.artifacts.workflow` |
+| bounded trial records in `alphahebe.optimization.control.contracts` | `alphahebe.optimization.search.trials` |
+| `alphahebe.orchestration.run_identity` | `alphahebe.optimization.search.prompt.run_identity` |
+| `alphahebe.ports.sampling` | `alphahebe.optimization.search.prompt.sampling` |
+| `alphaapollo.learning.text_opt.optimizers.*` | `alphahebe.optimization.methods.text.*` |
+| `alphaapollo.learning.text_opt.*` runtime contracts | `alphahebe.optimization.search.prompt.*` |
 | `CandidateProposal` | `PromptCandidateProposal` |
 | `OptimizationResult` | `PromptOptimizationResult` |
 | `PromptPatch.operator` | `PromptPatch.method_id` |
@@ -165,7 +165,7 @@ The earlier ambiguous paths in this table were removed during #626:
 | `alphahebe.repository` | `alphahebe.runs.repository` |
 | `alphahebe._repository` | `alphahebe.runs._storage` |
 | `alphahebe.runs` module | `alphahebe.runs` package; operations live in `runs.operations` |
-| `alphahebe.control.history` | `alphahebe.control.recording` |
+| `alphahebe.optimization.control.history` | `alphahebe.optimization.control.recording` |
 
 All repository callers were updated atomically. These paths have no compatibility
 modules; the package root and domain `__init__.py` files remain the intentional public

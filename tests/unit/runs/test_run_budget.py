@@ -4,7 +4,7 @@ import pytest
 
 from alphahebe.runs.budget import RunBudget, RunBudgetExceeded, RunBudgetLedger
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.run_budget import BudgetedReflection
+from alphahebe.optimization.search.run_budget import BudgetedReflection
 
 
 def test_reserved_unknown_attempt_survives_restart_without_refund(tmp_path):

@@ -24,8 +24,8 @@ import numpy as np
 import torch
 from verl.trainer.ppo.core_algos import get_adv_estimator_fn, register_adv_est
 
-from alphahebe.model_opt_methods.codapo import CoDaPOConfig
-from alphahebe.model_opt_methods.codapo.weighting import codapo_advantages
+from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
+from alphahebe.optimization.methods.model.codapo.weighting import codapo_advantages
 
 logger = logging.getLogger(__name__)
 

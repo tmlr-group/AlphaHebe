@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from alphahebe.search.errors import OutputRetryExhausted
+from alphahebe.optimization.search.errors import OutputRetryExhausted
 from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _rounds
 
 

@@ -6,18 +6,18 @@ import re
 import pytest
 
 from alphahebe._internal import deterministic_json
-from alphahebe.optimizer.batched import BatchSearchConfig, BatchToolState
-from alphahebe.optimizer.features import (
+from alphahebe.optimization.optimizer.batched import BatchSearchConfig, BatchToolState
+from alphahebe.optimization.optimizer.features import (
     EvidencePagingPolicy,
     EvidencePagingState,
     parse_features,
 )
-from alphahebe.optimizer.workflow import (
+from alphahebe.optimization.optimizer.workflow import (
     AgentWorkflowOptimizer,
     _continuation_prompt,
     _method_system_prompt,
 )
-from alphahebe.search import TrialBudget
+from alphahebe.optimization.search import TrialBudget
 from tests.fixtures.strategy import BatchTrials, Components
 
 
