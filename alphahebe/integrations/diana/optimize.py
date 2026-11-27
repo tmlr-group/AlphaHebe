@@ -22,7 +22,7 @@ from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.diana.benchmarks.ale_submission import bind_pi_ale_workspace
+from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
 from alphahebe.integrations.diana.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
@@ -618,7 +618,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
         )
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import (
+        from alphahebe.integrations.diana.benchmarks.ale_bench import (
             PiALEMetaHarnessFeedback,
             RevisionSearchFeedback,
         )
@@ -1000,7 +1000,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
         and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
     ):
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import PiALEMetaHarnessFeedback
+        from alphahebe.integrations.diana.benchmarks.ale_bench import PiALEMetaHarnessFeedback
 
         feedback = PiALEMetaHarnessFeedback(collectors[0], executors[0])
     elif (
@@ -1008,7 +1008,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         and search_config["benchmark_name"] == search_config["scorer_name"] == "ale_bench"
         and search_config.get("scorer_config", {}).get("evaluation_mode") == "public"
     ):
-        from alphahebe.integrations.diana.benchmarks.ale_feedback import PublicALEPromptFeedback
+        from alphahebe.integrations.diana.benchmarks.ale_bench import PublicALEPromptFeedback
 
         feedback = PublicALEPromptFeedback(collectors[0], executors[0])
     score_only = options.get("feedback") == "score_only"

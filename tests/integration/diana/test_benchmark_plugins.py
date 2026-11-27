@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.benchmarks import ale_feedback as ale_bench
+from alphahebe.integrations.diana.benchmarks import ale_bench
 
 
 def test_ale_training_feedback_exposes_public_verdict_only(tmp_path):
