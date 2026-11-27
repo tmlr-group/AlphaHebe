@@ -5,6 +5,7 @@ include docs/architecture/public-interfaces.md
 include docs/architecture/version-history.md
 include docs/assets/alphahebe-logo.png
 include docs/assets/improvement-lifecycle.svg
+include docs/assets/agent-ecosystem.svg
 include docs/development/README.md
 include docs/development/publishing-docs.md
 include docs/guides/agent-driven-optimization.md
