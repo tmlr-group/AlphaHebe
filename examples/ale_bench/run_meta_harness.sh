@@ -1,32 +1,113 @@
 #!/usr/bin/env bash
-# Uses a caller-owned alphahebe.baseline-unified.v1 configuration.
-# Deployment, artifacts, models, budgets and scoring stay in that configuration.
-# This launcher does not reproduce retired matched #142/#151 protocols.
 set -euo pipefail
+# Edit experiment parameters here, or override their environment variables.
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   cat <<'HELP'
-Usage: ALE_TASK=ahc027 PYTHON=/absolute/env/bin/python \
-  bash examples/ale_bench/run_meta_harness.sh [validate|run] \
-  --config /absolute/unified.yaml --output /absolute/fresh-output [--resume] [--set PATH=VALUE]
-
-Method: meta_harness. Task: ALE_TASK.
-The configuration must use alphahebe.baseline-unified.v1 and measurement.benchmark.
-Start with validate. No matched-run checkpoints are imported or migrated.
-See docs/guides/quickstart.md for the configuration contract.
+Usage: bash examples/ale_bench/run_meta_harness.sh [validate|run] [--set PATH=VALUE] [--resume]
+All experiment parameters are embedded below. No --config file is needed.
+Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENAI_API_KEY, PI_BIN, WORK_ROOT.
 HELP
   exit 0
 fi
 command=run
-if [[ "${1:-}" == "validate" || "${1:-}" == "run" ]]; then
-  command="$1"
-  shift
-fi
+if [[ "${1:-}" == "validate" || "${1:-}" == "run" ]]; then command="$1"; shift; fi
+for arg in "$@"; do
+  if [[ "$arg" == --config || "$arg" == --config=* ]]; then
+    echo "Edit this script's parameters or use --set; no external --config is needed" >&2
+    exit 2
+  fi
+done
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-: "${ALE_TASK:?Set ALE_TASK to one ALE benchmark problem ID, for example ahc027}"
-if [[ ! "$ALE_TASK" =~ ^ahc[0-9]{3}$ ]]; then
-  echo "ALE_TASK must have the form ahcNNN" >&2
-  exit 2
+method=meta_harness
+task="${ALE_TASK:-ahc027}"
+work_root="${WORK_ROOT:-${TMPDIR:-/tmp}/alphahebe-examples}"
+output="${OUTPUT:-$work_root/$task-$method-$(date +%Y%m%d-%H%M%S)-$$}"
+mkdir -p -m 700 "$work_root" "$work_root/processes"
+model="${MODEL:-qwen3.8-27b-fp8}"
+api_base="${OPENAI_BASE_URL:-http://127.0.0.1:18952/v1}"
+pi_bin="${PI_BIN:-$(command -v pi || printf '%s' pi)}"
+iterations="${ITERATIONS:-2}"
+max_trials="${MAX_TRIALS:-12}"
+max_tokens="${MAX_TOKENS:-8192}"
+solver_timeout="${SOLVER_TIMEOUT:-600}"
+max_turns="${MAX_TURNS:-18}"
+max_tool_calls="${MAX_TOOL_CALLS:-16}"
+args=("$command" --output "$output"
+  --set "target.model.name=$model" --set "target.model.api_base=$api_base"
+  --set "target.config.pi_bin=$pi_bin" --set "target.config.process_root=$work_root/processes"
+  --set "target.config.max_tokens=$max_tokens" --set "target.config.timeout=$solver_timeout"
+  --set "target.config.max_turns=$max_turns" --set "target.config.max_tool_calls=$max_tool_calls")
+[[ "$task" =~ ^ahc[0-9]{3}$ ]] || { echo "ALE_TASK must have the form ahcNNN" >&2; exit 2; }
+args+=(--set "measurement.benchmark.config.problem_ids=[$task]")
+args+=(--set "search.iterations=$iterations" --set "search.max_trials=$max_trials")
+args+=(--set "internal_models.proposer.model=$model" --set "internal_models.proposer.base_url=$api_base")
+workspace="${HARNESS_WORKSPACE:-$output-seed}"
+if [[ ! -e "$workspace" ]]; then
+  mkdir -p "$workspace"
+  git -C "$workspace" init -q
+  cat > "$workspace/candidate.ts" <<'SEED'
+// Initial fixed Pi extension; Meta-Harness may evolve this file.
+export default function (pi) {
+  pi.on("session_start", async () => {});
+}
+SEED
+  git -C "$workspace" add candidate.ts
+  git -C "$workspace" -c user.name=Hebe -c user.email=hebe@example.invalid commit -qm 'Initial Pi harness'
 fi
-exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "$command" "$@" \
-  --set "method=meta_harness" --set "measurement.benchmark.name=ale_bench" \
-  --set "measurement.benchmark.config.problem_ids=[$ALE_TASK]"
+workspace="$(cd -- "$workspace" && pwd)"
+args+=(--set "artifact.source.workspace=$workspace")
+# The quoted here-document is the complete recipe; overrides carry deployment values.
+exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "${args[@]}" "$@" \
+  --config - --set "method=meta_harness" <<'CONFIG'
+schema: alphahebe.baseline-unified.v1
+method: meta_harness
+mode: optimization
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: qwen3.8-27b-fp8
+    api_base: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+  config:
+    pi_bin: /absolute/path/to/pi
+    process_root: /absolute/private/process-root
+    max_tokens: 8192
+    timeout: 600
+    max_turns: 18
+    max_tool_calls: 16
+artifact:
+  kind: source
+  source:
+    workspace: /absolute/clean/source
+    entrypoint: candidate.ts
+internal_models:
+  proposer:
+    kind: structured_chat
+    base_url: http://127.0.0.1:18952/v1
+    model: qwen3.8-27b-fp8
+search:
+  iterations: 2
+  max_trials: 12
+measurement:
+  benchmark:
+    name: ale_bench
+    config:
+      problem_ids:
+      - ahc027
+      lite_version: true
+      code_language: cpp20
+      execution_profile: docker
+    scorer_config:
+      public_num_seeds: 1
+      private_num_seeds: 1
+      execution_profile: docker
+      submission_source: response
+optimizer:
+  objective: Improve the single public problem without changing protected evaluation.
+run_budget:
+  search_measurements: 32
+  promotion_measurements: 2
+  proposer_calls: 2
+  wall_seconds: 7200
+CONFIG

@@ -33,7 +33,7 @@ entry points.
 | `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `optimization.methods.model.self_hpo` |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
 | `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Diana owns task definitions/scoring; the CLI resolves upstream asset catalogs |
-| [Text optimization shell examples](../../examples/) | Fixed task/method launchers for the unified baseline CLI | Callers own deployment, artifacts, budgets and scoring configuration; matched campaigns are retired |
+| [Text optimization shell examples](../../examples/) | Fixed task/method launchers for the unified baseline CLI | Shell recipes own experiment parameters; environment variables select deployment; matched campaigns remain retired |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 

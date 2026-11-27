@@ -1,4 +1,4 @@
-# Apollo trajectory input
+# Apollo integration
 
 [training.project_training_batch](training.py) receives already completed public
 `alphaapollo.native_runtime.AgentResult` objects and returns Hebe's existing
@@ -52,3 +52,12 @@ This is a receiving adapter in the current architecture. The removed
 `alpha-native-grpo` entry point, old `on_policy` trainer/collector, task recipes
 and historical capture schemas remain retired. It does not restart or migrate
 historical training runs. Ordinary text optimization remains independent of Apollo.
+
+## Optional tools for fixed Pi solution evolution
+
+[tools.ApolloPiTools](tools.py) binds an explicitly selected Apollo MCP service in
+a separate measured wheel interpreter. The fixed-solution runner grants its public
+workspace tools to Pi, uses the shell's declared per-session call and timeout limits and checks its closure
+receipt. Task rules and experiment parameters remain in the shell recipes. This
+route is selected only by `run_naive.sh` with `HARNESS_BACKEND=apollo_pi`; ordinary
+text optimization and trajectory projection do not initialize it.
