@@ -88,9 +88,10 @@ for Apollo execution, and score the saved answers with Diana.
 - `backends/verl/grpo.py`: isolated Ray job on explicitly selected GPUs and strict GRPO
   configuration. `grpo_runner.py` composes Hebe's stepwise trainer with native
   verl advantage/loss/update operations, exporting the actor checkpoint after every update.
-- `integrations/diana/training/collector.py` and `sampling.py`: a one-shot
-  cancellable Diana worker owns task dispatch, independent samples and scoring.
-  Only its low-level token client comes from the synchronized native trainer.
+- `integrations/diana/training/sampling.py`: the one-shot cancellable Diana
+  worker owns task dispatch, independent samples and scoring.
+- `backends/verl/diana_collector.py`: supplies the synchronized trainer's token
+  client and assembles the scored trajectories into verl rollout batches.
   Each next round verifies the previous checkpoint's durable manifest; native
   publication identity and content identity are both retained, not conflated.
 - `model_opt_methods/grpo/evidence.py`: reject stale/mixed identities, missing

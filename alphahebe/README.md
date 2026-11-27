@@ -54,8 +54,10 @@ current source, installed-resource and acceptance boundaries.
 - `backends/verl/`: optional SFT/DPO/GRPO execution, native trainer/data adapters,
   process jobs, HF rollout, checkpoint publication and pinned-source admission.
   Runtime recipes live in `backends/verl/configs`, beside their owner.
-- `integrations/diana/training/`: the explicitly selected Diana collector and
-  native/OpenCode sampling bridges. Their execution and scoring remain Diana-owned.
+- `backends/verl/diana_collector.py`: turns scored Diana trajectories into verl
+  rollout batches.
+- `integrations/diana/training/`: native and OpenCode sampling bridges for
+  Diana-owned task execution and scoring.
 - `backends/megatron/`: independent pretraining registries, model builders
   and checkpoint converters. Old `integrations.megatron` exports are removed.
   It has no verl or Apollo dependency.
