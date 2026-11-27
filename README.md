@@ -238,4 +238,4 @@ the [0.2 migration](docs/migrations/canonical-only-0.2.md) for removed imports
 and command paths. Older design documents and validation receipts are indexed
 in the [documentation](docs/README.md).
 
-[License](LICENSE)
+[Apache 2.0 license](LICENSE) · [Notices](NOTICE.txt)
