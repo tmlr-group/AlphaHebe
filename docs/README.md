@@ -60,7 +60,7 @@ training profiles have different requirements.
 
 | Workload | Read |
 | --- | --- |
-| Select trajectories and train SFT | [SFT selection](guides/sft_selection.md), [OpenCode SFT](guides/opencode_sft.md), [standalone SFT acceptance](development/standalone-sft-acceptance.md) |
+| Select trajectories and train SFT | [SFT selection](guides/sft_selection.md), [OpenCode SFT](guides/opencode_sft.md) |
 | Train on authorized AlphaApollo trajectories scored by AlphaDiana | [Training export example](https://example.invalid/private-reference) |
 | Run native on-policy training | [Model learning](guides/model_learning.md), [OpenCode GRPO](guides/opencode_grpo.md), [CoDaPO](guides/codapo.md) |
 | Run offline DPO | [Prepared pairs and reference-cache controls](guides/baseline-migration.md#offline-dpo-batch-and-cache-controls) |

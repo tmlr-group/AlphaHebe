@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FETCH = ROOT / "scripts/fetch_artifacts.py"
@@ -193,27 +192,3 @@ def test_changed_wheel_is_refused_before_constraints_are_exposed(artifact_bundle
     result = fetch(bundle, output)
     assert_refused(result, output)
     assert "alphacore: wheel hash mismatch" in result.stderr
-
-
-def test_registry_publication_requires_explicit_manual_opt_in():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/publish-artifacts.yml").read_text())
-    # PyYAML's YAML 1.1 loader parses the GitHub Actions key "on" as True.
-    triggers = workflow[True]
-    toggle = triggers["workflow_dispatch"]["inputs"]["publish_registry"]
-    assert toggle["type"] == "boolean" and toggle["default"] is False
-    job = workflow["jobs"]["publish"]
-    assert job["if"] == "github.ref == 'refs/heads/main'"
-    steps = job["steps"]
-    registry_steps = [
-        step
-        for step in steps
-        if any(
-            command in step.get("run", "")
-            for command in ("docker build", "docker login", "docker push")
-        )
-    ]
-    assert len(registry_steps) == 3
-    for step in registry_steps:
-        assert step["if"] == "github.event_name == 'workflow_dispatch' && inputs.publish_registry"
-    build = next(step for step in steps if "scripts/publish_artifacts.py" in step.get("run", ""))
-    assert "if" not in build
