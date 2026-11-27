@@ -1,16 +1,16 @@
-"""Native training entry API; command parsing belongs to the Core application."""
+"""Launch native episode training with the pinned verl engine."""
 
 NATIVE_TRAINING_API_VERSION = 1
 
 
 def run_native_training(config):
-    """Hydra entry point for AlphaApollo PPO training.
+    """Run verl PPO with Apollo's native episode task runner.
 
     Wires run_ppo(config, task_runner_class=ray.remote(NativeTaskRunner)).
     All heavy imports are inside this function so the module stays import-safe.
 
     Args:
-        config: Hydra config loaded from the Learning-owned on-policy config package.
+        config: Composed Hydra config supplied by the Core training command.
     """
     from alphahebe.backends.verl.provenance import verify_runtime
     from alphahebe.integrations.apollo.runtime import require_runtime

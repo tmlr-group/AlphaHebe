@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from alphahebe.integrations.apollo.adapters.rollout_tensors import build_rollout_row
+from alphahebe.backends.verl.rollout_tensors import build_rollout_row
 from alphahebe.integrations.apollo.on_policy.rollout.execution import (
     RolloutAttempt,
     RolloutGroupAdmission,

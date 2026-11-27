@@ -4,12 +4,12 @@ from importlib.util import find_spec
 
 import pytest
 
-from alphahebe.backends.verl import provenance
-from alphahebe.integrations.apollo import runtime, training
+from alphahebe.backends.verl import native_training, provenance
+from alphahebe.integrations.apollo import runtime
 
 
 def test_native_training_api_version_is_explicit():
-    assert training.NATIVE_TRAINING_API_VERSION == 1
+    assert native_training.NATIVE_TRAINING_API_VERSION == 1
 
 
 @pytest.mark.skipif(
@@ -43,4 +43,17 @@ def test_training_pin_failure_precedes_runtime_or_worker_allocation(monkeypatch)
     monkeypatch.setattr(provenance, "verify_runtime", wrong_pin)
     monkeypatch.setattr(runtime, "require_runtime", lambda: pytest.fail("Must validate pin first"))
     with pytest.raises(RuntimeError, match="Untrusted training source"):
-        training.run_native_training({})
+        native_training.run_native_training({})
+
+
+def test_native_runtime_failure_precedes_worker_allocation(monkeypatch):
+    checks = []
+
+    def wrong_runtime():
+        assert checks == ["verl"]
+        raise RuntimeError("Untrusted Apollo runtime")
+
+    monkeypatch.setattr(provenance, "verify_runtime", lambda: checks.append("verl"))
+    monkeypatch.setattr(runtime, "require_runtime", wrong_runtime)
+    with pytest.raises(RuntimeError, match="Untrusted Apollo runtime"):
+        native_training.run_native_training({})
