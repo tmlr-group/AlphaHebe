@@ -42,7 +42,8 @@ from verl.utils.debug import marked_timer
 from verl.utils.metric import reduce_metrics
 from verl.utils.tracking import Tracking
 
-from . import metrics as aa_metrics
+from alphahebe.backends.verl.metrics import compute_episode_metrics
+
 from .reward_manager import penalty as algos
 from .rollout.provenance import synchronize_rollout_weights, tokenizer_fingerprints
 
@@ -306,7 +307,7 @@ class NativeRayPPOTrainer(RayPPOTrainer):
                             _unpadded = batch[_real_idx]
                         else:
                             _unpadded = batch
-                        metrics.update(aa_metrics.compute_episode_metrics(_unpadded))
+                        metrics.update(compute_episode_metrics(_unpadded))
 
                     # ============ critic / actor update: reuse base class ============
                     if self.use_critic:
@@ -532,32 +533,9 @@ class NativeRayPPOTrainer(RayPPOTrainer):
         for k, v in success_rate.items():
             metric_dict[f"val/{k}"] = v
 
-        # ============ AlphaApollo metric augmentation (absent-safe) ============
-        # Merge episode/* keys from compute_episode_metrics into the returned dict.
-        # compute_episode_metrics reads traj_uid/tool_call_count/success from non_tensor_batch;
-        # build a synthetic DataProto from the concatenated rollout output to feed it.
-        if traj_uid_list:
-            import numpy as _np
-
-            _ntb: dict = {"traj_uid": traj_uids}
-            if tool_callings is not None:
-                _ntb["tool_call_count"] = tool_callings
-            # success field: collect per-step success flags if emitted by multi_turn_loop
-            # (absent-safe — compute_episode_metrics silently skips missing keys)
-            import torch as _torch
-            from verl import DataProto as _DP
-
-            _dummy_tensor = _torch.zeros(len(traj_uids), 1)
-            from tensordict import TensorDict as _TD
-
-            _ep_batch = _DP(
-                batch=_TD({"_dummy": _dummy_tensor}, batch_size=[len(traj_uids)]),
-                non_tensor_batch={
-                    k: _np.array(v) if not isinstance(v, _np.ndarray) else v
-                    for k, v in _ntb.items()
-                },
-            )
-            metric_dict.update(aa_metrics.compute_episode_metrics(_ep_batch))
+        metric_dict.update(
+            compute_episode_metrics({"traj_uid": traj_uids, "tool_callings": tool_callings})
+        )
 
         return metric_dict
 
