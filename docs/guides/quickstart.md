@@ -1,23 +1,36 @@
 # Quickstart
 
-Prepare the [installed providers](installation.md), pinned Pi runtime, task assets
-and model endpoint. Each `run_<method>.sh` embeds its recipe and accepts environment
-variables or `--set` overrides; it rejects external `--config` files.
+Run from the root of the matching source tree or unpacked sdist, with
+[providers](installation.md), pinned Pi, task assets and a model endpoint prepared.
+Each launcher embeds its recipe; use environment variables or `--set`, not `--config`.
 
 ## Direct commands
 
+For authenticated endpoints, set `OPENAI_API_KEY` in this shell. Choose a fresh
+`OUTPUT` for each independent run.
+
 ```bash
-# Keep the same installed environment for validation and execution.
+# Replace these values with your installed environment and serving configuration.
 export PYTHON=/absolute/env/bin/python
 export PI_BIN=/absolute/path/to/pi
+export MODEL=your-served-model
+export OPENAI_BASE_URL=https://your-model-service.example/v1
+export WORK_ROOT="$PWD/runs"
+export OUTPUT="$WORK_ROOT/ale-gepa-001"
 
-# ALE defaults to ahc027. Start with configuration validation.
+# ALE defaults to ahc027. Validate, then run in the same shell.
 bash examples/ale_bench/run_gepa.sh validate
-
-# Run with script defaults after preparing dependencies and the model endpoint.
 bash examples/ale_bench/run_gepa.sh
+"$PYTHON" -I scripts/run_baseline.py report --output "$OUTPUT"
+```
 
-# Select a SkyDiscover task by its directory.
+The example retains results under `runs/`; without overrides, scripts use unique
+directories in temporary storage.
+
+To switch to SkyDiscover, select a task launcher and a new output directory:
+
+```bash
+OUTPUT="$WORK_ROOT/circle-gepa-001" \
 SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
   bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh
 ```
@@ -25,6 +38,19 @@ SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
 ALE supports GEPA, Meta-Harness and naive. Each SkyDiscover task supports those
 plus TextGrad, SkillOpt and AFlow: 21 scripts total.
 See [task assets and scoring](benchmarks.md#task-assets-and-scoring) for upstream pins.
+
+## Find the results
+
+For the ALE run above, inspect `$OUTPUT`:
+
+| File | Contents |
+| --- | --- |
+| `resolved-plan.json` | Resolved unified recipe |
+| `execution-plan.json` | Settings passed to the selected runner |
+| `experiment.json` | Final run report, also printed by the `report` command |
+
+Validation writes plans, without producing scores. Check the report's measurements
+and selected result; keep the whole output directory for supported [resumes](history-and-recovery.md).
 
 ## Parameters in the shell
 
@@ -52,8 +78,7 @@ The scripts use an existing endpoint; they do not download or serve a model.
 `--set PATH=VALUE` overrides unified fields. `MAX_TOKENS` changes the solver limit;
 see [budget ownership](../reference/configuration.md) for other caps.
 `validate` may write a plan or initialize a Meta-Harness seed but dispatches no
-model/evaluator. `--help` needs no deployment inputs. For supported optimization
-resume, retain `OUTPUT`, settings and source; see [recovery](history-and-recovery.md).
+model/evaluator. `--help` needs no deployment inputs.
 
 ## Fixed harness solution evolution
 
@@ -63,9 +88,10 @@ initial solution still receives feedback for the next attempt.
 
 ```bash
 # Fixed Pi-only (default), 18 sequential solution attempts per task.
-bash examples/ale_bench/run_naive.sh
+OUTPUT="$WORK_ROOT/ale-naive-001" bash examples/ale_bench/run_naive.sh
 
 # Fixed Apollo tools + Pi. The provider is isolated in its own wheel environment.
+OUTPUT="$WORK_ROOT/ale-apollo-pi-001" \
 HARNESS_BACKEND=apollo_pi APOLLO_PYTHON=/absolute/apollo/bin/python \
 APOLLO_PACKAGE_SHA256=MEASURED_APPROVED_PACKAGE_DIGEST \
   bash examples/ale_bench/run_naive.sh
