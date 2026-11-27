@@ -2,9 +2,9 @@
 
 import pytest
 
+from alphahebe.optimization.lifecycle.metering import BudgetedReflection
 from alphahebe.runs.budget import RunBudget, RunBudgetExceeded, RunBudgetLedger
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.optimization.lifecycle.metering import BudgetedReflection
 
 
 def test_reserved_unknown_attempt_survives_restart_without_refund(tmp_path):
