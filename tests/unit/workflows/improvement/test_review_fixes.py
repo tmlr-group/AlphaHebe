@@ -3,6 +3,7 @@ job linkage, typed diagnostics, paired observations, serialization)."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from alphahebe.control.improvement.contracts import (
     ValidationPlan,
 )
 from alphahebe.control.improvement.serialization import decode, encode
-from alphahebe.control.improvement.tools import ImproverToolBackend, ToolServer
+from alphahebe.control.improvement.tools import ImproverToolBackend, ToolServer, parse_journal
 from examples.workflows.fixtures import (
     FixtureJobStore,
     FixtureObservationSource,
@@ -631,14 +632,56 @@ def test_out_of_order_polls_never_regress_the_incumbent(tmp_path):
 def test_torn_tail_survives_subsequent_appends(tmp_path):
     engine = _backend_over(tmp_path, FixtureJobStore())
     engine.call("observe", {})
+    original = engine._journal_path.read_bytes()
     with engine._journal_path.open("a", encoding="utf-8") as handle:
         handle.write('{"run_id": "run-1", "kind": "dec')  # crash-torn, no newline
     restarted = _backend_over(tmp_path, FixtureJobStore())
+    assert engine._journal_path.read_bytes() == original
     restarted.call("capabilities", {})
     again = _backend_over(tmp_path, FixtureJobStore())
     kinds = [entry.kind for entry in again.entries()]
     assert "capabilities_served" in kinds  # the post-torn append survived
     assert "observation_served" in kinds
+
+
+@pytest.mark.parametrize(
+    ("tail", "error"),
+    [(b'{"run_id":\n', json.JSONDecodeError), (b'{"run_id": "run-1"}\n', KeyError)],
+)
+def test_corrupt_terminated_record_refuses_recovery(tmp_path, tail, error):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    engine.call("observe", {})
+    path = engine._journal_path
+    corrupt = path.read_bytes() + tail
+    path.write_bytes(corrupt)
+
+    with pytest.raises(error):
+        parse_journal(path)
+    with pytest.raises(error):
+        _backend_over(tmp_path, FixtureJobStore())
+    assert path.read_bytes() == corrupt
+
+
+def test_interrupted_tail_repair_preserves_journal(tmp_path, monkeypatch):
+    engine = _backend_over(tmp_path, FixtureJobStore())
+    engine.call("observe", {})
+    path = engine._journal_path
+    interrupted = path.read_bytes() + b'{"run_id":'
+    path.write_bytes(interrupted)
+
+    def interrupt_replace(*args, **kwargs):
+        raise OSError("interrupted before journal replacement")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("alphahebe.control.improvement.tools.os.replace", interrupt_replace)
+        with pytest.raises(OSError, match="interrupted before journal replacement"):
+            _backend_over(tmp_path, FixtureJobStore())
+    assert path.read_bytes() == interrupted
+    restarted = _backend_over(tmp_path, FixtureJobStore())
+    assert [entry.kind for entry in restarted.entries()] == [
+        "campaign_budget",
+        "observation_served",
+    ]
 
 
 def test_loopback_bearer_gate():
@@ -823,8 +866,14 @@ def test_torn_tail_never_drops_a_valid_final_line(tmp_path):
         handle.seek(-1, 2)
         handle.truncate()
     restarted = _backend_over(tmp_path, FixtureJobStore())
+    restarted.call("observe", {})
     kinds = [item.kind for item in restarted.entries()]
-    assert kinds == ["campaign_budget", "observation_served", "capabilities_served"]
+    assert kinds == [
+        "campaign_budget",
+        "observation_served",
+        "capabilities_served",
+        "observation_served",
+    ]
 
 
 def test_interior_blank_lines_survive_recovery(tmp_path):

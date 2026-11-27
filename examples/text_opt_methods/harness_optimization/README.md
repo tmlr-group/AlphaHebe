@@ -326,7 +326,7 @@ Do not edit `candidate.ts` for the baseline preparation. The optimizer creates c
 ## Run GEPA
 
 ```bash
-python ../../scripts/run_baseline.py \
+python ../../../scripts/run_baseline.py \
   --harness pi \
   --model Qwen/Qwen3.8-27B \
   --algorithm gepa \
@@ -340,7 +340,7 @@ GEPA searches the prompt slot. It does not modify `candidate.ts` in the current 
 ## Run Meta-Harness
 
 ```bash
-python ../../scripts/run_baseline.py \
+python ../../../scripts/run_baseline.py \
   --harness pi \
   --model Qwen/Qwen3.8-27B \
   --algorithm meta_harness \
@@ -369,14 +369,14 @@ From this directory, replace `<problem>` with one of `ahc008`, `ahc011`, `ahc015
 
 ```bash
 # GEPA
-python ../../scripts/run_baseline.py \
+python ../../../scripts/run_baseline.py \
   --harness pi --model Qwen/Qwen3.8-27B \
   --algorithm gepa --benchmark ale_bench \
   --config "pi_gepa_ale/<problem>.yaml" \
   --output "runs/qwen3-8-27b_pi_gepa_ale_<problem>"
 
 # Meta-Harness
-python ../../scripts/run_baseline.py \
+python ../../../scripts/run_baseline.py \
   --harness pi --model Qwen/Qwen3.8-27B \
   --algorithm meta_harness --benchmark ale_bench \
   --config "pi_meta_ale/<problem>.yaml" \

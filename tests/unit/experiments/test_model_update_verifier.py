@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import runpy
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +16,27 @@ import pytest
 def verifier() -> dict:
     script = Path(__file__).parents[3] / "scripts" / "verify_model_update.py"
     return runpy.run_path(str(script), run_name="alphahebe_model_update_verifier_test")
+
+
+def test_verifier_prefers_installed_package(tmp_path: Path) -> None:
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    original = Path(__file__).resolve().parents[3] / "scripts" / "verify_model_update.py"
+    script = scripts / original.name
+    shutil.copyfile(original, script)
+    adjacent = tmp_path / "alphahebe"
+    adjacent.mkdir()
+    (adjacent / "__init__.py").write_text("raise AssertionError('source shadowed installation')\n")
+
+    result = subprocess.run(
+        [sys.executable, "-I", str(script), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--skip-full-reload" in result.stdout
 
 
 def _save_checkpoint(path: Path, tensors: dict) -> None:

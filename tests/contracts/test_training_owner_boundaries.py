@@ -40,6 +40,7 @@ for module in [
     'alphahebe.model_opt_methods.grpo.advantages',
     'alphahebe.model_opt_methods.grpo.evidence',
     'alphahebe.backends.verl.hf_training',
+    'alphahebe.backends.verl.rollout_tensors',
     'alphahebe.backends.verl.sft',
 ]:
     importlib.import_module(module)

@@ -1,6 +1,9 @@
 #!/usr/bin/env python
 """Verify that a model-arm export is a reloadable, numerically changed full model.
 
+Use the installed AlphaHebe when available, falling back to the adjacent
+checkout for standalone source use.
+
 The verifier deliberately compares one safetensors tensor at a time. It can
 therefore inspect a sharded checkpoint without assembling a second full state
 dict in memory. By default it also performs AlphaHebe's complete Transformers
@@ -15,13 +18,15 @@ import json
 import math
 import sys
 from collections import defaultdict
+from importlib.util import find_spec
 from pathlib import Path, PurePosixPath
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if find_spec("alphahebe") is None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.huggingface import load_checkpoint
-from alphahebe.runs.models import load_exported_model
+from alphahebe._internal.json_file import write_json  # noqa: E402
+from alphahebe.integrations.huggingface import load_checkpoint  # noqa: E402
+from alphahebe.runs.models import load_exported_model  # noqa: E402
 
 
 def _read_object(path: Path, label: str) -> dict:
