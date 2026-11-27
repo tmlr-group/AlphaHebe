@@ -10,7 +10,9 @@ evidence, and records which version was retained or promoted. Use it to run a
 fixed optimization recipe, control a measured adaptive campaign, or train and
 evaluate a new checkpoint through an explicitly selected backend.
 
-[Workflows](#how-it-fits-together) · [Quick start](#quick-start) · [Installation](INSTALL.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Documentation](docs/README.md) · [Repository layout](#repository-layout) · [Development](DEVELOPMENT.md)
+[Installation](INSTALL.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](DEVELOPMENT.md)
+
+[Workflows](#how-it-fits-together) · [Repository layout](#repository-layout)
 
 ## How it fits together
 
@@ -161,9 +163,9 @@ harness, data, and device requirements. [Installation profiles](INSTALL.md#choos
 
 ## Quick start
 
-From the checkout with the [CLI Quickstart environment](INSTALL.md#create-a-clean-quickstart-environment)
-active, validate the fixed numeric recipe and save the normalized
-configuration.
+Activate the [CLI Quickstart environment](INSTALL.md#create-a-clean-quickstart-environment).
+From the source root that matches the installed Hebe wheel, validate the fixed
+numeric recipe and save the normalized configuration.
 
 ```sh
 run_dir="$(mktemp -d)"
