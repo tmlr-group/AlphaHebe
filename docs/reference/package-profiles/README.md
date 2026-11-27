@@ -1,5 +1,7 @@
 # Current package profiles
 
+The current profile is `mac-arm64-core-layout-20261127`.
+
 These descriptors bind approved provider-wheel versions, source revisions and
 hashes for the current offline development/evaluator profile. They are source
 references for preparing a selected environment, rather than runtime package data.
@@ -16,7 +18,6 @@ replace the approved manifest's identities.
 
 The earlier canonical-only release lives in
 [historical package profiles](../../validation/package-profiles/canonical-only-0.2/README.md).
-The artifact-publication workflow still selects that historical combination.
-Moving these descriptors changes their location, not their hashes, provider pins,
-publication status or admission rules. Registry names alone do not establish that
+The historical manifests and earlier runtime admission remain unchanged.
+The current descriptors select the new offline artifacts and matching Diana pin. Registry names alone do not establish that
 images have been published.

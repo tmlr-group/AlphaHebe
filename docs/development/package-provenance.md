@@ -49,9 +49,9 @@ To prepare a reviewed pin update, build a wheel from the selected clean Diana
 checkout, then run:
 
 ```bash
-python scripts/freeze_diana_provenance.py \
+python "$ALPHAHEBE_ARTIFACT_BUNDLE/tools/freeze_diana_provenance.py" \
   --source /path/to/trusted/alphadiana \
-  --wheel /path/to/built/alphadiana-0.1.1-py3-none-any.whl \
+  --wheel /path/to/built/alphadiana-0.2.4-py3-none-any.whl \
   --pin alphahebe/integrations/diana/pin.json \
   --output alphahebe/integrations/diana/provenance-anchor.json
 ```
