@@ -19,12 +19,14 @@ set. The shell examples use Bash.
 
 ## Install verified artifacts
 
-Set `ALPHA_WHEELHOUSE` to the wheel directory and `ALPHA_REQUIREMENTS` to the lock
-file, including transitive dependencies. Use a fresh environment:
+`ALPHA_WHEELHOUSE` identifies the wheel directory and `ALPHA_REQUIREMENTS` the
+complete lock file, including transitive dependencies. Installation uses a fresh
+Conda environment. Python 3.12 is shown below; its version must match the selected
+platform/profile lock (Hebe requires Python 3.10 or newer).
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
+conda create -n alphahebe python=3.12 pip -y
+conda activate alphahebe
 : "${ALPHA_WHEELHOUSE:?Set the verified wheelhouse}"
 : "${ALPHA_REQUIREMENTS:?Set the complete hash-locked requirements file}"
 python -m pip install --no-index --find-links "$ALPHA_WHEELHOUSE" \
