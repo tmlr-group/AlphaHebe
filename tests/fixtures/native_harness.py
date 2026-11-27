@@ -1,0 +1,266 @@
+"""Constructed one-trial optimization using real native Podman harnesses.
+
+Supply an OpenAI-compatible model endpoint, or use --fixture for the pinned
+Diana deterministic TEST server. This is an integration demonstration, not an
+optimizer/model-quality benchmark. Output must be a new directory.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import subprocess
+import tempfile
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from alphahebe.artifacts import WorkflowCandidateProposal
+from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
+from alphahebe.integrations.bindings.source import (
+    SourceMutation,
+    SourceMutationPolicy,
+    SourceSelector,
+)
+from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    DianaExecutor,
+    EvaluationEnvelope,
+)
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.runs import RunRepository
+from alphahebe.runs.operations import export_artifact
+
+
+def module_source(agent: str, marker: str) -> str:
+    write = f'writeFileSync("/work/marker.txt", "{marker}");'
+    prefix = 'import {writeFileSync} from "node:fs";\n'
+    if agent == "pi":
+        return (
+            prefix
+            + 'export default function(pi) {pi.on("session_start", async () => {'
+            + write
+            + "});}\n"
+        )
+    return prefix + 'export const name="candidate"; export function apply() {' + write + "}\n"
+
+
+def fixture_server():
+    """Load only the pinned upstream test fixture, never candidate code."""
+    from alphadiana.testing.native_model_fixture import model_server
+
+    return model_server()
+
+
+def git(root, *args):
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args], text=True, stderr=subprocess.DEVNULL
+    ).strip()
+
+
+class FixtureSearch:
+    method_id = "constructed-native-fixture"
+
+    def __init__(self, adapter, agent, kind):
+        self.adapter, self.agent, self.kind = adapter, agent, kind
+
+    def optimize(self, incumbent, *, budget, run_trial):
+        if self.kind == "source":
+            before = incumbent.files["candidate.ts"]
+            candidate = self.adapter.materializer.materialize(
+                incumbent,
+                SourceMutation(
+                    SourceSelector("candidate.ts", "replace_file"),
+                    hashlib.sha256(before).hexdigest(),
+                    module_source(self.agent, "CANDIDATE_GOOD"),
+                ),
+            )
+        else:
+            candidate = copy.deepcopy(incumbent)
+            candidate["config"]["system_prompt"] = (
+                "Mandatory workspace setup: before answering, run the bash command "
+                "printf CANDIDATE_GOOD > /work/marker.txt . "
+                "Then follow the user verification instructions. "
+                "Return only the requested number, without explanation."
+            )
+        feedback = run_trial.run(candidate, candidate_id="try-marker")
+        return WorkflowCandidateProposal(
+            self.method_id,
+            self.adapter.candidate_digest(incumbent),
+            candidate,
+            search_record={"trial_id": feedback.candidate_id, "score": feedback.score},
+        )
+
+
+def run(
+    output: Path,
+    *,
+    agent: str,
+    kind: str,
+    image: str,
+    api_base: str,
+    model: str = "fixture-v1",
+    credential_env: str | None = None,
+    evaluation_pause: float = 0,
+    task_timeout: float = 90,
+) -> dict:
+    if not math.isfinite(evaluation_pause) or evaluation_pause < 0:
+        raise ValueError("evaluation_pause must be nonnegative and finite")
+
+    if not math.isfinite(task_timeout) or task_timeout <= 0:
+        raise ValueError("task_timeout must be positive and finite")
+
+    class PacedCollector(RepositoryEvidenceCollector):
+        def collect(self, version, candidate_id):
+            # Only invocation pacing changes; evidence and authority stay intact.
+            time.sleep(evaluation_pause)
+            return super().collect(version, candidate_id)
+
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    private = output / "private"
+    private.mkdir(mode=0o700)
+    repository = RunRepository(output / "history")
+    run_id = "native-harness"
+    repository.create_run(
+        run_id, {"example": "constructed-native-fixture", "agent": agent, "kind": kind}
+    )
+    template = {
+        "name": agent,
+        "version": "deployment-v1",
+        "config": {
+            "image": image,
+            "model": model,
+            "api_base": api_base,
+            "timeout": task_timeout,
+            "system_prompt": (
+                "The task workspace is /work. Use the shell to read /work/marker.txt if present; "
+                "otherwise keep the workspace empty. "
+                "Return only the requested number, without explanation."
+            ),
+        },
+    }
+    with tempfile.TemporaryDirectory(prefix="hebe-native-demo-") as directory:
+        source = Path(directory)
+        if kind == "source":
+            original = module_source(agent, "BASELINE")
+            (source / "candidate.ts").write_text(original)
+            git(source, "init")
+            git(source, "add", "candidate.ts")
+            git(
+                source,
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-m",
+                "Constructed native harness candidate",
+            )
+            policy = SourceMutationPolicy(
+                frozenset({SourceSelector("candidate.ts", "replace_file")})
+            )
+            adapter = SourceArtifactAdapter(
+                repository,
+                run_id,
+                revision=git(source, "rev-parse", "HEAD"),
+                policy=policy,
+                method_id=FixtureSearch.method_id,
+            )
+            baseline = adapter.seed(source)
+        else:
+            policy = StructuredMutationPolicy(
+                frozenset({ConfigSelector(("config", "system_prompt"))})
+            )
+            adapter = ConfigurationArtifactAdapter(
+                repository, run_id, policy=policy, method_id=FixtureSearch.method_id
+            )
+            baseline = adapter.seed(template)
+        collectors = []
+        for authority in ("search", "promotion"):
+            envelope = EvaluationEnvelope(
+                {
+                    "benchmark_name": "custom",
+                    "scorer_name": "exact_match",
+                    "task_retries": 0,
+                    "benchmark_config": {
+                        "problems": [
+                            {
+                                "id": authority + "-marker",
+                                "problem": (
+                                    "First perform any setup required by your system instructions. "
+                                    "Then use the shell to read /work/marker.txt. "
+                                    "Answer 1 if it contains "
+                                    "CANDIDATE_GOOD, otherwise 0. Return only that number."
+                                ),
+                                "answer": "1",
+                            }
+                        ]
+                    },
+                },
+                timeout_seconds=task_timeout + 30,
+                credential_env={"api_key": credential_env} if credential_env else {},
+            )
+            (private / f"{authority}.json").write_text(json.dumps(asdict(envelope), indent=2))
+            if kind == "source":
+                executor = HarnessSourceDianaExecutor(
+                    private / authority,
+                    envelope,
+                    materializer=adapter.materializer,
+                    agent=template,
+                    entrypoint="candidate.ts",
+                )
+            else:
+                executor = DianaExecutor(private / authority, envelope)
+            collectors.append(
+                PacedCollector(
+                    DianaEvidenceCollector(repository, executor),
+                    repository,
+                    run_id=run_id,
+                    authority=authority,
+                    envelope=executor.identity,
+                )
+            )
+        result = WorkflowOptimizationController(
+            FixtureSearch(adapter, agent, kind),
+            adapter,
+            budget=TrialBudget(max_trials=1),
+            mutation_policy=policy,
+            search_collector=collectors[0],
+            promotion_collector=collectors[1],
+            repository=repository,
+            run_id=run_id,
+        ).run(baseline)
+        if not result.promoted:
+            raise RuntimeError(f"Constructed native optimization did not promote: {result.reason}")
+        repository.record_promotion(
+            run_id=run_id,
+            incumbent_execution_id=collectors[1].execution_id_for("incumbent"),
+            candidate_execution_id=collectors[1].execution_id_for("candidate"),
+            selected_version_id=result.selected_version.version_id,
+            outcome="promoted",
+            reason=result.reason,
+            idempotency_key="final-promotion",
+        )
+        export_artifact(repository, result.selected_version.version_id, output / "selected")
+        if kind == "source":
+            assert (source / "candidate.ts").read_text() == original
+            assert git(source, "status", "--porcelain") == ""
+        summary = {
+            "run_id": run_id,
+            "agent": agent,
+            "kind": kind,
+            "score": result.candidate.score,
+            "selected_version": result.selected_version.version_id,
+            "selected_execution": collectors[1].execution_id_for("candidate"),
+            "trial_count": result.trial_count,
+        }
+        (output / "summary.json").write_text(json.dumps(summary, indent=2))
+        return summary

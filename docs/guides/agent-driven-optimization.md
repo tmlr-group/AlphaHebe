@@ -291,8 +291,8 @@ Two different mutation targets must not be confused:
 
 | Path | What the optimizer changes | Who produces the evaluated program |
 | --- | --- | --- |
-| `examples/circle_packing/run_native.py --target program` (default) | The Circle Packing solver's Python source. | The optimizer Pi. |
-| `examples/circle_packing/run_native.py --target pi-harness` | A declarative target-agent harness configuration. | A separate target Pi, during every evaluation. |
+| `examples/skydiscover_math_optimization/circle_packing/run_native.py --target program` (default) | The Circle Packing solver's Python source. | The optimizer Pi. |
+| `examples/skydiscover_math_optimization/circle_packing/run_native.py --target pi-harness` | A declarative target-agent harness configuration. | A separate target Pi, during every evaluation. |
 
 The second path tests harness optimization. The optimizer follows its method and
 diagnosis Skills, but its candidate is a harness configuration, not a replacement
@@ -408,7 +408,7 @@ resolved budgets; do not infer that an optimizer timeout extends target limits.
 
 ## Direct-program Circle-packing smoke example
 
-`examples/circle_packing/run_native.py` exercises both method Skills against the pinned
+`examples/skydiscover_math_optimization/circle_packing/run_native.py` exercises both method Skills against the pinned
 SkyDiscover circle-packing problem. Diana submits candidate programs to a fresh
 Docker container and validates their numeric results outside that container.
 Search and final independent re-evaluation use the same public objective; this
@@ -465,7 +465,7 @@ current upstream branch. Configure your optimizer model and one authorized
 credential source explicitly:
 
 ```bash
-python examples/circle_packing/run_native.py \
+python examples/skydiscover_math_optimization/circle_packing/run_native.py \
   --method gepa \
   --benchmark-repository /absolute/path/to/skydiscover \
   --output /absolute/path/to/new-circle-gepa-run \

@@ -22,11 +22,11 @@ assembles validated token batches; training execution belongs to
 [diana/training/self_hpo.py](diana/training/self_hpo.py).
 
 The [ALE-Bench](../../examples/ale_bench/) and
-[SkyDiscover](../../examples/_shared/skydiscover/)
+[SkyDiscover](../../examples/skydiscover_math_optimization/)
 examples own matched experiment rules and task catalogs. Their
-[recipe index](../../examples/_shared/skydiscover/PROTOCOLS.md)
+[recipe index](../../examples/skydiscover_math_optimization/PROTOCOLS.md)
 describes the optional Apollo tool profile. The baseline CLI's SkyDiscover catalog
-is [an example-owned adapter](../../examples/_shared/skydiscover/tasks.py).
+is [an example-owned adapter](../../examples/skydiscover_math_optimization/tasks.py).
 
 Current runnable text/harness tasks are indexed under examples. Generic improver and service demonstrations have been retired.
 See [examples](../../examples/README.md) and the
