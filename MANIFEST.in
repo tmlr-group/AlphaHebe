@@ -20,9 +20,6 @@ include docs/guides/text-edit-policy.md
 include docs/guides/text-optimization.md
 include docs/guides/training-rationale.md
 include docs/guides/verl-installation.md
-include docs/migrations/canonical-only-0.2.json
-include docs/migrations/repository-layout.json
-include docs/migrations/rsi-lifecycle.json
 include docs/reference/README.md
 include docs/reference/compatibility.md
 include docs/reference/configuration.md

@@ -39,14 +39,6 @@ change the runtime resource hashes in a wheel or source distribution.
 Developer instructions under `.agents`, `AGENTS.md` and `SKILLS.md` remain, with
 private case-study references expressed as general examples.
 
-Three source-layout mapping JSON files remain because source tests consume them.
-Their public revisions keep canonical code mappings and current manual links,
-while omitting internal source revisions and private document destinations. The
-complete original maps stay privately retained with their original content.
-These public maps have their own content identities; they are not raw experiment
-evidence or a claim that historical runs were revalidated. The consumer schema
-is unchanged and its existing tests must pass.
-
 ## Dependency and evidence readiness
 
 A public release needs its own verified, publicly retrievable provider combination.
