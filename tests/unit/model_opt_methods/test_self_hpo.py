@@ -8,9 +8,14 @@ import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
-from alphahebe.model_opt_methods.self_hpo import SelfHPOOptimizer
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.methods.model.self_hpo import SelfHPOOptimizer
+from alphahebe.optimization.search.model.sampling import (
+    SamplingPlan,
+    TokenTurn,
+    TrainingBatch,
+    TrainingSample,
+)
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 
 
 @pytest.fixture
@@ -126,9 +131,9 @@ class Forbid(importlib.abc.MetaPathFinder):
             raise AssertionError(fullname)
 
 sys.meta_path.insert(0, Forbid())
-from alphahebe.model_opt_methods.self_hpo import SelfHPOOptimizer as method
+from alphahebe.optimization.methods.model.self_hpo import SelfHPOOptimizer as method
 assert method.__name__ == 'SelfHPOOptimizer'
-assert method.__module__ == 'alphahebe.model_opt_methods.self_hpo.optimizer'
+assert method.__module__ == 'alphahebe.optimization.methods.model.self_hpo.optimizer'
 """
     result = subprocess.run(
         [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=15

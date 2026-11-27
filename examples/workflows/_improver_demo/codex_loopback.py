@@ -348,7 +348,7 @@ class CodexLoopback:
         # An operator-pinned effort outranks any request field: middleboxes on
         # the model path (the Pi harness clamps xhigh to high) must not be
         # able to silently downgrade the configured campaign mode. The tool
-        # server in alphahebe.control.improvement.tools is deliberately separate: its
+        # server in alphahebe.optimization.control.improvement.tools is deliberately separate: its
         # routes and session-token auth are a different contract.
         self._effort_pin = effort_pin
         self._server: ThreadingHTTPServer | None = None

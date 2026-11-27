@@ -21,13 +21,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from alphahebe.search.compute import (
-    ComputeBudget,
-    ComputeBudgetExceeded,
-    ComputeMeter,
-)
-from alphahebe.search.prompt.metering import MeteredLLM, MeteredTaskSampler
-from alphahebe.search.prompt.sampling import TaskSample
+from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded, ComputeMeter
+from alphahebe.optimization.search.prompt.metering import MeteredLLM, MeteredTaskSampler
+from alphahebe.optimization.search.prompt.sampling import TaskSample
 
 
 class _EchoLLM:

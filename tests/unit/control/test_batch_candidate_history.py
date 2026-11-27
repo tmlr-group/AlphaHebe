@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.control.controller import _MeteredSearchTrials
-from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.bindings.source import SourceTree
-from alphahebe.optimizer.acceptance import BatchAcceptance
-from alphahebe.optimizer.search import WorkflowSearch
+from alphahebe.optimization.control.controller import _MeteredSearchTrials
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.optimizer.acceptance import BatchAcceptance
+from alphahebe.optimization.optimizer.search import WorkflowSearch
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.history import RunHistory, comparison_scope_id
-from alphahebe.search import TrialBudget
 from tests.unit.control.test_candidate_history import (
     REVISION,
     PythonCollector,

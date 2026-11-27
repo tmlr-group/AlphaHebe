@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 from alphahebe.integrations._internal._chat_request import request_json
-from alphahebe.search.sampling import MessageLLMError, MessageLLMResult
+from alphahebe.optimization.search.sampling import MessageLLMError, MessageLLMResult
 
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _TOKENIZE_RETRIES = 2

@@ -37,8 +37,8 @@ class Forbid(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'torch', 'verl', 'ray', 'alphadiana', 'alphaapollo'}:
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())
-import alphahebe.model_opt_methods
-import alphahebe.model_opt_methods.dpo
+import alphahebe.optimization.methods.model
+import alphahebe.optimization.methods.model.dpo
 import alphahebe.backends
 import alphahebe.backends.verl
 from alphahebe.backends.verl.offline import off_policy
@@ -62,11 +62,11 @@ def test_backend_leaf_has_its_canonical_source_owner(leaf):
 def test_objective_math_and_canonical_pickle_resolve_without_verl():
     pytest.importorskip("torch")
     from alphahebe.backends.verl.offline import dpo as backend
-    from alphahebe.model_opt_methods.dpo import objective
+    from alphahebe.optimization.methods.model.dpo import objective
 
     assert backend.sequence_logps is objective.sequence_logps
     assert backend.sigmoid_dpo_losses is objective.sigmoid_dpo_losses
-    assert objective.__package__ == "alphahebe.model_opt_methods.dpo"
+    assert objective.__package__ == "alphahebe.optimization.methods.model.dpo"
     assert pickle.loads(b"calphahebe.backends.verl.offline.dpo\nsigmoid_dpo_losses\n.") is (
         objective.sigmoid_dpo_losses
     )
@@ -78,7 +78,7 @@ class Forbid(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'verl', 'ray', 'alphadiana', 'alphaapollo'}:
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())
-from alphahebe.model_opt_methods.dpo import objective
+from alphahebe.optimization.methods.model.dpo import objective
 from alphahebe.backends.verl.offline import dpo
 assert dpo.sigmoid_dpo_losses is objective.sigmoid_dpo_losses
 assert not any(name == 'verl' or name.startswith('verl.') for name in sys.modules)
@@ -89,7 +89,7 @@ def test_preference_contract_and_dataset_canonical_pickle_have_distinct_owners()
     pytest.importorskip("torch")
     pytest.importorskip("verl")
     from alphahebe.backends.verl.offline import preference_dataset as backend
-    from alphahebe.model_opt_methods.dpo import data
+    from alphahebe.optimization.methods.model.dpo import data
 
     for name in (
         "reference_model_identity",

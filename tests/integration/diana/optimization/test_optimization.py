@@ -9,8 +9,8 @@ import sys
 import pytest
 
 from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.optimization.search.sampling import MessageLLMResult
 from alphahebe.runs import RunRepository
-from alphahebe.search.sampling import MessageLLMResult
 from tests.integration.diana.runtime.test_execution import material
 from tests.integration.diana.runtime.test_execution import model_endpoint as _model_endpoint
 
@@ -302,8 +302,8 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     tmp_path, model_endpoint, monkeypatch
 ):
     pytest.importorskip("gepa")
-    import alphahebe.text_opt_methods.gepa.engine as engine
-    from alphahebe.search.compute import ComputeMeter
+    import alphahebe.optimization.methods.text.gepa.engine as engine
+    from alphahebe.optimization.search.compute import ComputeMeter
 
     endpoint, requests = model_endpoint
     clock = [0.0]
@@ -336,7 +336,9 @@ def test_completed_wall_budget_stop_resumes_without_restarting_search(
     def forbidden(*args, **kwargs):
         pytest.fail("A completed method must not restart the GEPA engine")
 
-    monkeypatch.setattr("alphahebe.text_opt_methods.gepa.workflow.optimize_text", forbidden)
+    monkeypatch.setattr(
+        "alphahebe.optimization.methods.text.gepa.workflow.optimize_text", forbidden
+    )
     assert run(config, output, resume=True, reflection=reflection) == original
     assert len(requests) == request_count and reflection.calls == 1
     assert repository.list_executions("gepa") == executions
@@ -473,8 +475,8 @@ def test_search_and_promotion_must_share_one_benchmark_family():
 
 
 def test_optimizer_option_fields_match_experiments_specification_validation():
-    from alphahebe.experiments.config import _OPTIMIZER_KEYS
     from alphahebe.integrations.diana.optimization.optimize import OPTIMIZER_OPTION_FIELDS
+    from alphahebe.workflows.baselines.config import _OPTIMIZER_KEYS
 
     assert _OPTIMIZER_KEYS == {key: set(OPTIMIZER_OPTION_FIELDS[key]) for key in _OPTIMIZER_KEYS}
 

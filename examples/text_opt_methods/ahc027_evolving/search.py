@@ -16,19 +16,19 @@ from solver import MODEL, save, sha
 
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
     validate_configuration_candidate,
 )
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.methods.text.aflow.optimizer import AFlowWorkflowOptimizer
+from alphahebe.optimization.methods.text.gepa.workflow import GEPAWorkflowOptimizer
+from alphahebe.optimization.search.compute import ComputeBudget
+from alphahebe.optimization.search.trials import TrialBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.compute import ComputeBudget
-from alphahebe.search.trials import TrialBudget
-from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
-from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
 
 POLICY = StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
 CODEC = DianaAgentConfigCodec()

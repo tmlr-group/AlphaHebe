@@ -5,8 +5,6 @@ from dataclasses import asdict
 
 import pytest
 
-from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -14,10 +12,12 @@ from alphahebe.integrations.bindings.source import (
     SourceWorkspaceMaterializer,
 )
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.evidence.search import SearchNoSubmission
+from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
+from alphahebe.optimization.methods.text.meta_harness.contracts import CodeProposal
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
-from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
-from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 
 
 def adapter():

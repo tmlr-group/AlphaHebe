@@ -7,7 +7,7 @@ lineage. It calls the provider only for the selected operation. The
 | Provider → consumer | Public entry | Compatibility and details |
 | --- | --- | --- |
 | AlphaCore → Hebe | `alphacore.identity.measure_package`, `alphacore.json_codec.canonical_json_bytes`, `alphacore.storage.FileLease`, `alphacore.execution.owned_process.run_process_group` | Hebe declares the Core 0.1 dependency range. Installed content identity also binds execution and replay. See [package provenance](../development/package-provenance.md). |
-| Hebe → AlphaCore CLI | `alphahebe.improvement_service.api` | `IMPROVEMENT_SERVICE_API_VERSION == 1`. The Core CLI owns commands and loads the exact Hebe operation on demand. See the [operation catalog](../guides/improvement-service.md). |
+| Hebe → AlphaCore CLI | `alphahebe.api` | `IMPROVEMENT_SERVICE_API_VERSION == 1`. The Core CLI owns commands and loads the exact Hebe operation on demand. See the [operation catalog](../guides/improvement-service.md). |
 | AlphaDiana → Hebe | `alphadiana.workflows.config.experiment_config.ExperimentConfig` and `alphadiana.workflows.runner.Runner` | Verified execution requires the exact package contents in Hebe's trusted anchor. The [provider guide](../guides/integration.md) documents workload, evidence, and replay. |
 | AlphaApollo → Hebe's matched Pi experiment | `alphaapollo.reasoning.agents.external.bridge.mcp_server` via `python -I -m` | Explicit Apollo interpreter and measured wheel digest. The [matched example](../../examples/text_opt_methods/harness_optimization/README.md) records the tool list, budget and completion receipt for that profile. |
 

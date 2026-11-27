@@ -6,7 +6,7 @@ import pytest
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactVersion
-from alphahebe.control.controller import _collect_evidence
+from alphahebe.optimization.control.controller import _collect_evidence
 
 
 @pytest.mark.parametrize("timeout", [True, False, 0, -1, float("nan"), float("inf"), "1"])

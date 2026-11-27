@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from alphahebe.control.improvement.contracts import (
+from alphahebe.optimization.control.improvement.contracts import (
     ImprovementJob,
     ImprovementPlan,
     JobUsage,
     MethodCapability,
     Observation,
 )
-from alphahebe.search.model.training import TrainingCost
+from alphahebe.optimization.search.model.training import TrainingCost
 from alphahebe.workflows.numeric._internal.publication import parent_configuration
 from alphahebe.workflows.numeric.jobs import NumericJobs
 from alphahebe.workflows.numeric.objective import fixed_recipe

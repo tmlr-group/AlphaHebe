@@ -11,9 +11,9 @@ import time
 from dataclasses import replace
 
 from alphahebe.artifacts import WorkflowCandidateProposal
-from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded
-from alphahebe.search.prompt.sampling import TaskSample
-from alphahebe.text_opt_methods.gepa.workflow import _workflow_reflection
+from alphahebe.optimization.methods.text.gepa.workflow import _workflow_reflection
+from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.optimization.search.prompt.sampling import TaskSample
 
 
 def validate_options(method, options):
@@ -123,7 +123,7 @@ class DianaPromptOptimizer:
             )
         started = time.monotonic()
         if self.method_id == "textgrad":
-            from alphahebe.text_opt_methods.textgrad.optimizer import optimize_text
+            from alphahebe.optimization.methods.text.textgrad.optimizer import optimize_text
         else:
             import importlib.util
 
@@ -131,7 +131,7 @@ class DianaPromptOptimizer:
                 raise RuntimeError(
                     "The pinned SkillOpt optional dependency is required before execution"
                 )
-            from alphahebe.text_opt_methods.skillopt.optimizer import optimize_text
+            from alphahebe.optimization.methods.text.skillopt.optimizer import optimize_text
         initial = execute(self.read_prompt(incumbent), self.compute.wall_time_s)
         remaining_time = self.compute.wall_time_s - (time.monotonic() - started)
         if remaining_time <= 0:

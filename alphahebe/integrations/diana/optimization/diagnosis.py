@@ -7,14 +7,14 @@ import os
 from dataclasses import asdict, replace
 from hashlib import sha256
 
-from alphahebe.evidence import DiagnosticTrace
-from alphahebe.evidence.summary import SummaryLimits, summarize_diagnosis
 from alphahebe.integrations.adamast.backend import (
     ADAMAST_VERSION,
     AdaMastBackendConfig,
     AdaMastDiagnosisBackend,
 )
 from alphahebe.integrations.adamast.validation import load_accepted_taxonomy, taxonomy_digest
+from alphahebe.optimization.evidence import DiagnosticTrace
+from alphahebe.optimization.evidence.summary import SummaryLimits, summarize_diagnosis
 
 # These are solver-visible Diana message fields, not evaluator/result metadata.
 _MESSAGE_FIELDS = {

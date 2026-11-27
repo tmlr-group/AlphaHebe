@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 import alphahebe
-from alphahebe.improvement_service import api
+from alphahebe import api
 
 
 def test_cold_service_and_resource_queries_import_no_optional_provider():
@@ -32,7 +32,7 @@ class Forbid(importlib.abc.MetaPathFinder):
         }:
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())
-from alphahebe.improvement_service import api
+from alphahebe import api
 assert api.IMPROVEMENT_SERVICE_API_VERSION == 1
 assert api.training_config_resource('off_policy') == 'pkg://alphahebe.backends.verl.configs'
 assert api.training_config_resource('hf') == 'pkg://alphahebe.backends.verl.configs'

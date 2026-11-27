@@ -19,9 +19,9 @@ from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
-from alphahebe.model_opt_methods.sft.selection import SFTDataset
-from alphahebe.search.model.sampling import TrainingBatch
-from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset
+from alphahebe.optimization.search.model.sampling import TrainingBatch
+from alphahebe.optimization.search.model.training import ModelTrainingRequest, TrainingCost
 
 
 def run_job(body: dict) -> None:

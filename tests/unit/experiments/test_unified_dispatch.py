@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.experiments.dispatch import _budget, prepare_plan, run_plan
-from alphahebe.experiments.unified import (
+from alphahebe.workflows.baselines.dispatch import _budget, prepare_plan, run_plan
+from alphahebe.workflows.baselines.unified import (
     BudgetLedger,
     BudgetSpec,
     UnifiedSpecificationError,
@@ -319,8 +319,8 @@ def test_target_credentials_reach_both_envelopes_and_conflicts_fail():
 
 
 def test_legacy_delegation_preserves_output_and_resume(tmp_path, monkeypatch):
-    from alphahebe.experiments import runner
-    from alphahebe.experiments.config import read_yaml
+    from alphahebe.workflows.baselines import runner
+    from alphahebe.workflows.baselines.config import read_yaml
 
     observed = []
 
@@ -423,8 +423,8 @@ def test_measurement_concurrency_and_timeout_reach_real_envelope_owner():
 
 
 def test_benchmark_concurrency_retains_historical_default_identity():
-    from alphahebe.experiments.config import load_spec
-    from alphahebe.experiments.runner import _envelope_kwargs
+    from alphahebe.workflows.baselines.config import load_spec
+    from alphahebe.workflows.baselines.runner import _envelope_kwargs
 
     raw = {
         "harness": {"name": "pi", "config": {"runtime": "process", "pi_bin": "/tmp/pi"}},
@@ -456,7 +456,7 @@ def test_gepa_engine_rejects_invalid_options_before_target_dispatch(tmp_path):
 
 
 def test_gepa_supported_engine_settings_reach_native_validator():
-    from alphahebe.text_opt_methods.gepa.engine import validate_options
+    from alphahebe.optimization.methods.text.gepa.engine import validate_options
 
     raw = native_config("gepa")
     engine = {
@@ -480,7 +480,7 @@ def test_gepa_supported_engine_settings_reach_native_validator():
 def test_relative_python_preserves_virtualenv_symlink(tmp_path):
     import sys
 
-    from alphahebe.experiments.unified import _resolve_relative_paths
+    from alphahebe.workflows.baselines.unified import _resolve_relative_paths
 
     (tmp_path / "venv-python").symlink_to(sys.executable)
     resolved = _resolve_relative_paths({"training": {"python": "venv-python"}}, tmp_path)
@@ -488,7 +488,7 @@ def test_relative_python_preserves_virtualenv_symlink(tmp_path):
 
 
 def test_proposer_rejects_unknown_settings_without_starting_runtime():
-    from alphahebe.experiments.dispatch import _proposer
+    from alphahebe.workflows.baselines.dispatch import _proposer
 
     with pytest.raises(ValueError, match="unexpected keyword"):
         _proposer(
@@ -577,9 +577,9 @@ def test_option_ledger_covers_canonical_training_and_transport_fields():
     import inspect
     from dataclasses import fields
 
-    from alphahebe.experiments.config import TrainingSpec
-    from alphahebe.experiments.unified import option_ledger
     from alphahebe.integrations.providers.openai import OpenAIMessageLLM
+    from alphahebe.workflows.baselines.config import TrainingSpec
+    from alphahebe.workflows.baselines.unified import option_ledger
 
     keys = {row["key"] for row in option_ledger()}
     assert {"training." + item.name for item in fields(TrainingSpec)} <= keys
@@ -604,7 +604,7 @@ def test_option_ledger_covers_canonical_training_and_transport_fields():
     ],
 )
 def test_proposer_transport_options_fail_before_runtime(tmp_path, monkeypatch, kind, change):
-    from alphahebe.experiments.dispatch import _proposer
+    from alphahebe.workflows.baselines.dispatch import _proposer
 
     def no_executable_lookup(*_):
         pytest.fail("Configuration validation must not inspect or start executables")
@@ -634,8 +634,8 @@ def test_proposer_transport_options_fail_before_runtime(tmp_path, monkeypatch, k
 def test_pi_proposer_delivery_policy_fails_before_sdk(
     tmp_path, monkeypatch, change, delivery_retries
 ):
-    from alphahebe.experiments.dispatch import _proposer
     from alphahebe.integrations.pi.session import PiOptimizerSession
+    from alphahebe.workflows.baselines.dispatch import _proposer
 
     def no_preflight(*_):
         pytest.fail("Configuration validation must not start the SDK")

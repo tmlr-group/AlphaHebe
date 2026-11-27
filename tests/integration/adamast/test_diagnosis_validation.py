@@ -7,11 +7,11 @@ from dataclasses import replace
 
 import pytest
 
-from alphahebe.evidence import DiagnosticTrace
 from alphahebe.integrations.adamast.validation import (
     load_accepted_taxonomy,
     validate_judgment,
 )
+from alphahebe.optimization.evidence import DiagnosticTrace
 
 TAXONOMY = {
     "status": "accepted",

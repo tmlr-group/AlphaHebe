@@ -8,10 +8,10 @@ from copy import deepcopy
 from pathlib import Path
 
 from alphahebe._internal.json_file import canonical, write_json
-from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan
-from alphahebe.experiments.unified import compile_config, write_plan
 from alphahebe.integrations.diana.harnesses.pi_workflow import INITIAL_PI_WORKFLOW
 from alphahebe.integrations.diana.runtime.provenance import verify_runtime
+from alphahebe.workflows.baselines.dispatch import effective_plan, prepare_plan, run_plan
+from alphahebe.workflows.baselines.unified import compile_config, write_plan
 
 SKYDISCOVER_REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
 OBJECTIVES = {
@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
 
         methods = (args.method,) if args.method else METHODS
         if "aflow" in methods:
-            from alphahebe.text_opt_methods.aflow.upstream import (
+            from alphahebe.optimization.methods.text.aflow.upstream import (
                 AFlowAdapterError,
                 aflow_source_digest,
             )

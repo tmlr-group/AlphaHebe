@@ -9,8 +9,8 @@ import sys
 import pytest
 
 from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.optimization.methods.text.meta_harness.contracts import CodeProposal
 from alphahebe.runs import RunRepository
-from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 from tests.integration.diana.harnesses.test_native_harness import IMAGE, load_demo
 
 

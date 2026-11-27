@@ -8,7 +8,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from alphahebe.integrations.pi.proposer import PiCodeProposer
-from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRejected, ProposalRequest
+from alphahebe.optimization.methods.text.meta_harness.contracts import (
+    ProposalRejected,
+    ProposalRequest,
+)
 from tests.integration.pi.test_session import real_pi as real_pi
 
 
@@ -765,7 +768,7 @@ def test_restored_tool_result_recovers_overflow_without_repeating_tool(
     tmp_path, real_pi, provider, monkeypatch, overflow
 ):
     from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession, PiSessionError
-    from alphahebe.optimizer.contracts import OptimizerTool
+    from alphahebe.optimization.optimizer.contracts import OptimizerTool
 
     monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
     url, calls, control = provider

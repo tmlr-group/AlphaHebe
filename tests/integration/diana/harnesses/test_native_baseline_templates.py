@@ -6,10 +6,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from alphahebe.experiments.config import AlgorithmSpec, BaselineSpec, BenchmarkSpec, load_target
-from alphahebe.experiments.dispatch import _legacy_from_unified
-from alphahebe.experiments.runner import _agent_material
-from alphahebe.experiments.unified import compile_config
+from alphahebe.workflows.baselines.config import (
+    AlgorithmSpec,
+    BaselineSpec,
+    BenchmarkSpec,
+    load_target,
+)
+from alphahebe.workflows.baselines.dispatch import _legacy_from_unified
+from alphahebe.workflows.baselines.runner import _agent_material
+from alphahebe.workflows.baselines.unified import compile_config
 
 
 @pytest.mark.parametrize("method", ["gepa", "textgrad", "skillopt", "meta_harness", "aflow"])

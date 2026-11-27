@@ -11,8 +11,8 @@ import pytest
 
 import alphahebe
 from alphahebe._internal.json_file import digest
-from alphahebe.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimizer.recovery import JournaledTrials
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.recovery import JournaledTrials
 from alphahebe.runs.search_journal import SearchJournal
 from tests.unit.optimizer.test_workflow import Trials, complete, diagnosis, optimize
 
@@ -85,7 +85,7 @@ def test_resume_keeps_proposal_and_reuses_baseline(tmp_path, method):
 
 
 def test_uncertain_trial_without_receipt_is_not_repeated_or_scored(tmp_path):
-    from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+    from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
     from tests.unit.optimizer.test_workflow import Files, ScriptedSession
 
     class FailingTrials(RestorableTrials):
@@ -105,7 +105,7 @@ def test_uncertain_trial_without_receipt_is_not_repeated_or_scored(tmp_path):
         objective="Improve reward",
         journal=SearchJournal(path, {}, resume=True),
     )
-    from alphahebe.search import TrialBudget
+    from alphahebe.optimization.search import TrialBudget
 
     with pytest.raises(RuntimeError, match="unresolved"):
         optimizer.optimize({"prompt.txt": "baseline"}, budget=TrialBudget(2), run_trial=trials)
@@ -206,8 +206,8 @@ fixture["optimize"](
 
 
 def test_unacknowledged_tool_result_survives_two_interrupted_resumes(tmp_path):
-    from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-    from alphahebe.search import TrialBudget
+    from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+    from alphahebe.optimization.search import TrialBudget
     from tests.unit.optimizer.test_workflow import Files
 
     path = tmp_path / "method.json"
@@ -269,9 +269,9 @@ def test_unacknowledged_tool_result_survives_two_interrupted_resumes(tmp_path):
 
 
 def test_transient_model_interruption_continues_without_repeating_completed_tool(tmp_path):
-    from alphahebe.optimizer.contracts import OptimizerSessionInterrupted
-    from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-    from alphahebe.search import TrialBudget
+    from alphahebe.optimization.optimizer.contracts import OptimizerSessionInterrupted
+    from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+    from alphahebe.optimization.search import TrialBudget
     from tests.unit.optimizer.test_workflow import Files
 
     class FlakyRuntime:
@@ -317,9 +317,9 @@ def test_transient_model_interruption_continues_without_repeating_completed_tool
 
 @pytest.mark.parametrize("error_type", [TimeoutError, "runtime-interruption"])
 def test_unfinished_tool_never_retries_against_partially_changed_state(tmp_path, error_type):
-    from alphahebe.optimizer.contracts import OptimizerSessionInterrupted
-    from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-    from alphahebe.search import TrialBudget
+    from alphahebe.optimization.optimizer.contracts import OptimizerSessionInterrupted
+    from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+    from alphahebe.optimization.search import TrialBudget
     from tests.unit.optimizer.test_workflow import Files
 
     error_type = OptimizerSessionInterrupted if error_type == "runtime-interruption" else error_type

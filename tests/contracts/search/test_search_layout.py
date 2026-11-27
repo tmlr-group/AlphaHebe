@@ -3,16 +3,16 @@
 from pathlib import Path
 
 import alphahebe
-from alphahebe.search.prompt.sampling import MessageLLM as PromptMessageLLM
-from alphahebe.search.sampling import MessageLLM
+from alphahebe.optimization.search.prompt.sampling import MessageLLM as PromptMessageLLM
+from alphahebe.optimization.search.sampling import MessageLLM
 
 
 def test_future_artifact_search_namespaces_state_their_entry_conditions() -> None:
     root = Path(alphahebe.__file__).parent
     placeholders = (
         root / "artifacts" / "tool" / "README.md",
-        root / "search" / "workflow" / "README.md",
-        root / "search" / "tool" / "README.md",
+        root / "optimization" / "search" / "workflow" / "README.md",
+        root / "optimization" / "search" / "tool" / "README.md",
     )
 
     for readme in placeholders:

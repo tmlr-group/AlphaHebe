@@ -82,7 +82,7 @@ publication and protected evaluation each have their own recorded inputs.
 - [Candidate history](architecture/version-history.md) and
   [durable runs](architecture/durable_runs.md) describe records, lineage and
   restore/replay operations. The durable-run page retains earlier provider examples.
-- [Optimizer recovery](../alphahebe/optimizer/README.md) addresses tool and
+- [Optimizer recovery](../alphahebe/optimization/optimizer/README.md) addresses tool and
   measurement receipts, session continuation and the limits of replay.
 - [Improvement service](guides/improvement-service.md) gives the application
   entry points for reading, exporting, restoring and reconciling. Inspect

@@ -21,7 +21,7 @@ from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 
 def create_tiny_checkpoint(directory: Path, *, hidden_size=32, num_attention_heads=4):

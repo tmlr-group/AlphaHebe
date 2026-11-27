@@ -12,15 +12,15 @@ from dataclasses import asdict, fields
 from pathlib import Path
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.control.model import ModelOptimizationController
-from alphahebe.model_opt_methods.codapo import CoDaPOConfig
-from alphahebe.model_opt_methods.opd.config import OPDConfig
-from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
-from alphahebe.model_opt_methods.sft.selection import SFTSelection
+from alphahebe.optimization.control.model import ModelOptimizationController
+from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
+from alphahebe.optimization.methods.model.opd.config import OPDConfig
+from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
+from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.training import ModelSearchBudget, ModelTrainingRequest
+from alphahebe.optimization.search.scoring import ScoringConfig
 from alphahebe.runs import RunRepository
-from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.training import ModelSearchBudget, ModelTrainingRequest
-from alphahebe.search.scoring import ScoringConfig
 from alphahebe.workflows.fixed.task import (
     ModelTask,
     call_factory,

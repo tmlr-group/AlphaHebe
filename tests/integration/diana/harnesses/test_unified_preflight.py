@@ -5,9 +5,9 @@ import sys
 
 import pytest
 
-from alphahebe.experiments.dispatch import prepare_plan, run_plan
-from alphahebe.experiments.unified import compile_config
 from alphahebe.integrations.diana.runtime.native import validate_target_config
+from alphahebe.workflows.baselines.dispatch import prepare_plan, run_plan
+from alphahebe.workflows.baselines.unified import compile_config
 
 
 def configuration(harness):
@@ -47,9 +47,9 @@ def configuration(harness):
 
 @pytest.fixture
 def no_run_effects(monkeypatch):
-    from alphahebe.experiments import dispatch
     from alphahebe.integrations.diana.optimization import optimize
     from alphahebe.runs.budget import RunBudgetLedger
+    from alphahebe.workflows.baselines import dispatch
 
     def unexpected(*args, **kwargs):
         pytest.fail("Target preflight dispatched work, wrote records or reserved budget")

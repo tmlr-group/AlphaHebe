@@ -32,8 +32,13 @@ from verl.workers import engine_workers
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.backends.verl.offline.off_policy import main_entry
-from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
+from alphahebe.optimization.search.model.sampling import (
+    SamplingPlan,
+    TokenTurn,
+    TrainingBatch,
+    TrainingSample,
+)
 
 
 class ComputeFailure(RuntimeError):

@@ -2,9 +2,9 @@
 
 import pytest
 
-from alphahebe.evidence.repair import compare_training_outputs
-from alphahebe.search.revisions import RevisionSearchConfig
-from alphahebe.search.scoring import ScoringConfig, resolve_scoring
+from alphahebe.optimization.evidence.repair import compare_training_outputs
+from alphahebe.optimization.search.revisions import RevisionSearchConfig
+from alphahebe.optimization.search.scoring import ScoringConfig, resolve_scoring
 
 
 def numeric_audit(before, after):

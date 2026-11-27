@@ -5,13 +5,13 @@ from dataclasses import asdict
 
 import pytest
 
-from alphahebe.optimizer.batched import BatchSearchConfig
-from alphahebe.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimizer.features import parse_features
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.optimizer.batched import BatchSearchConfig
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.features import parse_features
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import RevisionSearchConfig, TrialBudget
+from alphahebe.optimization.skills.bindings import compile_bindings
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import RevisionSearchConfig, TrialBudget
-from alphahebe.skills.bindings import compile_bindings
 from tests.fixtures.strategy import BatchTrials, Components
 
 
@@ -172,7 +172,7 @@ def test_phase_session_budget_is_shared_across_transitions():
 
 def test_committed_code_measurement_is_not_repeated_after_segment_crash(tmp_path, monkeypatch):
     pytest.importorskip("gepa")
-    from alphahebe.optimizer import stages
+    from alphahebe.optimization.optimizer import stages
 
     original = stages.run_stage
     crashed = False

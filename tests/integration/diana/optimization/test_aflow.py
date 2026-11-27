@@ -9,9 +9,9 @@ import pytest
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.integrations.diana.optimization.optimize import _aflow_policy, run
 from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
+from alphahebe.optimization.methods.text.aflow.contracts import AFlowTrialResult
+from alphahebe.optimization.methods.text.aflow.search import run_aflow_search
 from alphahebe.runs import RunRepository
-from alphahebe.text_opt_methods.aflow.contracts import AFlowTrialResult
-from alphahebe.text_opt_methods.aflow.search import run_aflow_search
 
 
 @pytest.fixture
@@ -108,9 +108,9 @@ def test_aflow_cli_composition_records_versions_and_independent_promotion(
     tmp_path, monkeypatch, run_id
 ):
     from alphahebe.artifacts.workflow import WorkflowCandidateProposal
-    from alphahebe.evidence import ExecutionEvidence
     from alphahebe.integrations.diana.optimization import optimize
-    from alphahebe.text_opt_methods.aflow import optimizer
+    from alphahebe.optimization.evidence import ExecutionEvidence
+    from alphahebe.optimization.methods.text.aflow import optimizer
 
     seen = []
 
@@ -163,7 +163,7 @@ def test_aflow_cli_composition_records_versions_and_independent_promotion(
     monkeypatch.setattr(optimize, "DianaExecutor", Executor)
     monkeypatch.setattr(optimize, "DianaEvidenceCollector", Collector)
     monkeypatch.setattr(optimizer, "AFlowWorkflowOptimizer", Method)
-    from alphahebe.text_opt_methods.aflow import upstream
+    from alphahebe.optimization.methods.text.aflow import upstream
 
     monkeypatch.setattr(upstream, "aflow_source_digest", lambda root: "a" * 64)
     config = {

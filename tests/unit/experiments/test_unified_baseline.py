@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.experiments.unified import (
+from alphahebe.workflows.baselines.unified import (
     BudgetLedger,
     CapabilityBlocked,
     UnifiedSpecificationError,
@@ -74,7 +74,7 @@ def test_ledger_has_public_owners():
 
 
 def test_prompt_methods_require_complete_native_configuration():
-    from alphahebe.experiments.dispatch import prepare_plan
+    from alphahebe.workflows.baselines.dispatch import prepare_plan
 
     plan = compile_config(textgrad_config())
     with pytest.raises(ValueError):

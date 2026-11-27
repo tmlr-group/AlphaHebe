@@ -1,22 +1,6 @@
 """Provider-neutral artifact search and promotion control."""
 
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
-from alphahebe.control import (
-    PROMPT_CONTROL_INTERFACE_VERSION,
-    WORKFLOW_CONTROL_INTERFACE_VERSION,
-    ExecutionCost,
-    ExecutionEvidence,
-    PromptCandidateProposal,
-    PromptOptimizationController,
-    PromptOptimizationResult,
-    PromptPatch,
-    RolePromptTarget,
-    TrialBudget,
-    WorkflowCandidateProposal,
-    WorkflowOptimizationController,
-    WorkflowOptimizationResult,
-)
-from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations import (
     ArtifactExecutor,
     BoundedStructuredConfigMaterializer,
@@ -33,6 +17,22 @@ from alphahebe.integrations import (
     StructuredMutationPolicy,
     structured_value_digest,
 )
+from alphahebe.optimization.control import (
+    PROMPT_CONTROL_INTERFACE_VERSION,
+    WORKFLOW_CONTROL_INTERFACE_VERSION,
+    ExecutionCost,
+    ExecutionEvidence,
+    PromptCandidateProposal,
+    PromptOptimizationController,
+    PromptOptimizationResult,
+    PromptPatch,
+    RolePromptTarget,
+    TrialBudget,
+    WorkflowCandidateProposal,
+    WorkflowOptimizationController,
+    WorkflowOptimizationResult,
+)
+from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.runs import (
     ExecutionReservation,
     MethodCheckpointRecord,

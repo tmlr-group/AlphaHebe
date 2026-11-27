@@ -13,7 +13,7 @@ from itertools import product
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.search.errors import OutputRetryExhausted
+from alphahebe.optimization.search.errors import OutputRetryExhausted
 
 if not __package__:
     # Preserve direct script invocation without shadowing an installed Hebe.

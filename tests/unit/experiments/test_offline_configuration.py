@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.experiments.offline import dpo_configuration
+from alphahebe.workflows.baselines.offline import dpo_configuration
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,7 @@ def cached_preferences(tmp_path):
     pytest.importorskip("verl")
     import pandas as pd
 
-    from alphahebe.model_opt_methods.dpo.data import (
+    from alphahebe.optimization.methods.model.dpo.data import (
         build_reference_metadata,
         reference_metadata_path,
     )
@@ -98,8 +98,8 @@ def cached_preferences(tmp_path):
 
 def test_controls_reach_actual_native_config(cached_preferences, tmp_path):
     from alphahebe.backends.verl.offline.dpo import _validate_config_objective
-    from alphahebe.experiments.dispatch import prepare_plan
-    from alphahebe.experiments.unified import compile_config
+    from alphahebe.workflows.baselines.dispatch import prepare_plan
+    from alphahebe.workflows.baselines.unified import compile_config
 
     plan = compile_config(
         {
@@ -183,7 +183,7 @@ def test_template_cache_type_identity_is_not_coerced(cached_preferences, tmp_pat
 
 
 def test_capability_inventory_names_actual_training_and_artifact_owners():
-    from alphahebe.experiments.unified import capability_matrix
+    from alphahebe.workflows.baselines.unified import capability_matrix
 
     rows = capability_matrix()
     assert {(row["target"], row["backend"]) for row in rows if row["method"] == "dpo"} == {

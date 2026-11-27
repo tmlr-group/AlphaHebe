@@ -15,8 +15,8 @@ import pytest
 import yaml
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import ExecutionEvidence
-from alphahebe.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.evidence import ExecutionEvidence
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
 from alphahebe.workflows.fixed.runtime import run_pipeline
 
 

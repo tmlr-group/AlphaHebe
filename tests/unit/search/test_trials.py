@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.search import TrialBudget
+from alphahebe.optimization.search import TrialBudget
 
 
 def test_trial_budget_accepts_zero_and_positive_limits() -> None:

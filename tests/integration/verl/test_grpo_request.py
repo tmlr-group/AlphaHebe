@@ -6,7 +6,7 @@ import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.backends.verl.on_policy.grpo import run_request
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 
 def request():

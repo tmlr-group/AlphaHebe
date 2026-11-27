@@ -2,8 +2,8 @@
 
 import pytest
 
-from alphahebe.experiments.dispatch import prepare_plan, run_plan
-from alphahebe.experiments.unified import compile_config
+from alphahebe.workflows.baselines.dispatch import prepare_plan, run_plan
+from alphahebe.workflows.baselines.unified import compile_config
 from tests.integration.diana.harnesses.test_unified_preflight import configuration
 from tests.integration.diana.harnesses.test_unified_preflight import (
     no_run_effects as _no_run_effects,

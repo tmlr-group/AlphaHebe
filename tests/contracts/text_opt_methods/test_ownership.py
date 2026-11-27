@@ -33,23 +33,23 @@ _LEAVES = (
 
 @pytest.mark.parametrize("name", _LEAVES)
 def test_method_leaf_is_owned_by_its_canonical_module(name: str) -> None:
-    module = importlib.import_module("alphahebe.text_opt_methods." + name)
-    assert module.__name__ == "alphahebe.text_opt_methods." + name
+    module = importlib.import_module("alphahebe.optimization.methods.text." + name)
+    assert module.__name__ == "alphahebe.optimization.methods.text." + name
     assert module.__spec__.origin.replace("\\", "/").endswith(
-        "text_opt_methods/" + name.replace(".", "/") + ".py"
+        "optimization/methods/text/" + name.replace(".", "/") + ".py"
     )
 
 
 def test_textgrad_optional_leaf_has_the_canonical_owner_when_installed() -> None:
     pytest.importorskip("textgrad")
-    owner = importlib.import_module("alphahebe.text_opt_methods.textgrad.optimizer")
-    assert owner.__name__ == "alphahebe.text_opt_methods.textgrad.optimizer"
-    assert owner.__spec__.origin.endswith("text_opt_methods/textgrad/optimizer.py")
+    owner = importlib.import_module("alphahebe.optimization.methods.text.textgrad.optimizer")
+    assert owner.__name__ == "alphahebe.optimization.methods.text.textgrad.optimizer"
+    assert owner.__spec__.origin.endswith("optimization/methods/text/textgrad/optimizer.py")
 
 
 def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> None:
-    from alphahebe.text_opt_methods.capabilities import OptimizerCapabilities
-    from alphahebe.text_opt_methods.registry import OptimizerSpec
+    from alphahebe.optimization.methods.text.capabilities import OptimizerCapabilities
+    from alphahebe.optimization.methods.text.registry import OptimizerSpec
     from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
 
     objects = (
@@ -65,7 +65,9 @@ def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> Non
         payload = pickle.dumps(original, protocol=0)
         restored = pickle.loads(payload)
         assert type(restored) is type(original) and restored == original
-        retired = payload.replace(b"alphahebe.text_opt_methods", b"alphahebe.methods").replace(
+        retired = payload.replace(
+            b"alphahebe.optimization.methods.text", b"alphahebe.methods"
+        ).replace(
             b"alphahebe.workflows.optimize_anything",
             b"alphahebe.methods.frontends.optimize_anything",
         )
@@ -77,12 +79,14 @@ def test_canonical_method_pickles_round_trip_and_retired_pickles_refuse() -> Non
 def test_method_global_is_used_by_the_actual_optimizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    canonical = importlib.import_module("alphahebe.text_opt_methods.meta_harness.archive")
+    canonical = importlib.import_module("alphahebe.optimization.methods.text.meta_harness.archive")
     sentinel = object()
     monkeypatch.setattr(canonical, "ProposalRequest", sentinel)
     assert canonical.ProposalRequest is sentinel
     assert canonical.SourceArchive.request.__globals__["ProposalRequest"] is sentinel
-    optimizer = importlib.import_module("alphahebe.text_opt_methods.meta_harness.optimizer")
+    optimizer = importlib.import_module(
+        "alphahebe.optimization.methods.text.meta_harness.optimizer"
+    )
     assert (
         optimizer.MetaHarnessOptimizer.optimize.__globals__["SourceArchive"]
         is canonical.SourceArchive
@@ -91,8 +95,8 @@ def test_method_global_is_used_by_the_actual_optimizer(
 
 def test_cold_package_exports_resolve_to_the_canonical_implementation() -> None:
     code = """
-from alphahebe.text_opt_methods.aflow import AFlowWorkflowOptimizer
-from alphahebe.text_opt_methods.aflow import optimizer
+from alphahebe.optimization.methods.text.aflow import AFlowWorkflowOptimizer
+from alphahebe.optimization.methods.text.aflow import optimizer
 assert AFlowWorkflowOptimizer is optimizer.AFlowWorkflowOptimizer
 from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
 assert OptimizeAnythingRequest.__module__ == 'alphahebe.workflows.optimize_anything'
@@ -112,8 +116,11 @@ class RefuseOptional(importlib.abc.MetaPathFinder):
                                      'skillopt', 'torch', 'ray', 'verl', 'megatron'}:
             raise AssertionError(fullname)
 sys.meta_path.insert(0, RefuseOptional())
-from alphahebe.text_opt_methods import builtin_optimizer_specs
-assert all(s.loader.startswith('alphahebe.text_opt_methods.') for s in builtin_optimizer_specs())
+from alphahebe.optimization.methods.text import builtin_optimizer_specs
+assert all(
+    s.loader.startswith('alphahebe.optimization.methods.text.')
+    for s in builtin_optimizer_specs()
+)
 assert 'alphahebe.workflows.optimize_anything' not in sys.modules
 from alphahebe.workflows.optimize_anything import OptimizeAnythingRequest
 assert OptimizeAnythingRequest.__module__ == "alphahebe.workflows.optimize_anything"

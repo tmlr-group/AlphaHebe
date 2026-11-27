@@ -13,9 +13,6 @@ from pathlib import Path
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.control.batching import TaskBatchCollector
-from alphahebe.evidence import ExecutionCost, ExecutionEvidence
 from alphahebe.integrations.bindings.source import SourceTree, SourceWorkspaceMaterializer
 from alphahebe.integrations.bindings.target_workspace import TargetWorkspace
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
@@ -25,11 +22,14 @@ from alphahebe.integrations.diana.runtime.container_program import (
     DockerPythonRunner,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
-from alphahebe.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.control.batching import TaskBatchCollector
+from alphahebe.optimization.evidence import ExecutionCost, ExecutionEvidence
+from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
 
 SEED = {
     "main.py": "from workflow import execute\ndef solve(request):\n    return execute(request)\n",

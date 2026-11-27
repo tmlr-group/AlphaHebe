@@ -9,8 +9,8 @@ import pytest
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.optimization.methods.text.aflow.runtime import AFlowGraphUtils
 from alphahebe.runs import RunRepository
-from alphahebe.text_opt_methods.aflow.runtime import AFlowGraphUtils
 from tests.integration.diana.runtime.test_execution import model_endpoint as _model_endpoint
 
 model_endpoint = _model_endpoint
@@ -105,7 +105,7 @@ def test_pinned_aflow_cli_uses_real_diana_execution_and_protected_promotion(
         run(changed, output, resume=True, reflection=reflection)
     with monkeypatch.context() as patch:
         patch.setattr(
-            "alphahebe.text_opt_methods.aflow.upstream.aflow_source_digest",
+            "alphahebe.optimization.methods.text.aflow.upstream.aflow_source_digest",
             lambda root: "a" * 64,
         )
         with pytest.raises(ValueError, match="source or replay identity changed"):

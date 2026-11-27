@@ -7,7 +7,12 @@ from types import MappingProxyType
 
 import pytest
 
-from alphahebe.evidence import DiagnosisRun, DiagnosticTrace, TaxonomySnapshot, TraceDiagnosis
+from alphahebe.optimization.evidence import (
+    DiagnosisRun,
+    DiagnosticTrace,
+    TaxonomySnapshot,
+    TraceDiagnosis,
+)
 
 
 def test_diagnostic_trace_is_immutable_and_emits_native_adamast_shape() -> None:

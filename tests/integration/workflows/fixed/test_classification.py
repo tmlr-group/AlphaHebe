@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 
 from alphahebe.integrations.bindings.classification_search import LabeledExample
-from alphahebe.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.search import RevisionSearchConfig, TrialBudget
-from alphahebe.search.batches import SearchBatch
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import RevisionSearchConfig, TrialBudget
+from alphahebe.optimization.search.batches import SearchBatch
 from alphahebe.workflows.fixed.config import load_pipeline_config, parse_pipeline_config
 from alphahebe.workflows.fixed.task import resolve_callable
 from alphahebe.workflows.fixed.tasks.classification import create_classification_task

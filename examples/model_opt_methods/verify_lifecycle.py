@@ -18,17 +18,17 @@ from pathlib import Path
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
-from alphahebe.control.model import ModelOptimizationController
 from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.model_opt_methods.sft.selection import SFTSelection
+from alphahebe.optimization.control.model import ModelOptimizationController
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
+from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 from alphahebe.runs import RunRepository
 from alphahebe.runs.models import export_model, resolve_exported_model
 from alphahebe.runs.operations import inspect_run
-from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.training import ModelTrainingRequest
 
 
 def parameter_layout(model):

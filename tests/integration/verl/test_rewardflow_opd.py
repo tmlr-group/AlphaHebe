@@ -11,10 +11,10 @@ from alphahebe.integrations.diana.training.rewardflow import (
     project_rewardflow,
     turn_digest,
 )
-from alphahebe.model_opt_methods.opd.config import OPDConfig
-from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
-from alphahebe.search.model.sampling import TokenTurn, TrainingBatch, TrainingSample
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.methods.model.opd.config import OPDConfig
+from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig
+from alphahebe.optimization.search.model.sampling import TokenTurn, TrainingBatch, TrainingSample
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("verl")
@@ -25,7 +25,7 @@ def test_rewardflow_binds_success_and_terminal_observations_to_real_turns(mode):
     pytest.importorskip("networkx")
     from alphahebe.artifacts.model import PolicyIdentity
     from alphahebe.backends.verl.on_policy.rewardflow import prepare_rewardflow
-    from alphahebe.search.model.sampling import SamplingPlan
+    from alphahebe.optimization.search.model.sampling import SamplingPlan
 
     policy = PolicyIdentity("a" * 64, "b" * 64, "c" * 64)
     plan = SamplingPlan("round", policy, ("mixed", "failed"), 2, 6, 1.0, 0)
@@ -94,7 +94,7 @@ def test_opd_composes_native_config_and_shared_pool(tmp_path):
 
     from alphahebe.artifacts.model import ModelCheckpoint
     from alphahebe.backends.verl.on_policy.opd import opd_overrides, shared_pool
-    from alphahebe.search.model.sampling import SamplingPlan
+    from alphahebe.optimization.search.model.sampling import SamplingPlan
 
     for name in ("config.json", "tokenizer.json", "template", "model.safetensors"):
         (tmp_path / name).write_text(name)
