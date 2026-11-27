@@ -12,14 +12,14 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import (
 )
 from alphahebe.optimization.search.errors import OutputRetryExhausted
 from alphahebe.optimization.search.sampling import MessageLLMResult
-from examples.text_opt_methods.harness_optimization.skydiscover import matched, methods
-from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _rounds
+from examples._shared.skydiscover import matched, methods
+from examples._shared.skydiscover.rounds import _rounds
 
 
 @pytest.mark.parametrize("script", ["sky_discover_fixed_pi.py", "sky_discover_matched.py"])
 def test_sky_example_runs_directly_from_an_independent_directory(script, tmp_path):
     root = Path(__file__).resolve().parents[4]
-    launcher = root / "examples/text_opt_methods/harness_optimization" / script
+    launcher = root / "examples/_shared/skydiscover" / script
     result = subprocess.run(
         [sys.executable, "-I", str(launcher), "--help"],
         capture_output=True,
@@ -323,7 +323,7 @@ def test_textgrad_retries_native_malformed_update(tmp_path, monkeypatch):
 
 
 def test_supervisor_leaves_output_retry_exhaustion_terminal(monkeypatch, tmp_path):
-    from examples.text_opt_methods.harness_optimization import sky_discover_matched as cli
+    from examples._shared.skydiscover import sky_discover_matched as cli
 
     task, method = "circle_packing", "gepa"
     monkeypatch.setattr(cli, "METRICS", {task: None})
@@ -387,7 +387,7 @@ def test_apollo_settings_replace_only_fixed_baseline(monkeypatch, tmp_path):
 
 
 def test_apollo_supervisor_records_six_methods_and_caps_live_workers(monkeypatch, tmp_path):
-    from examples.text_opt_methods.harness_optimization import sky_discover_matched as cli
+    from examples._shared.skydiscover import sky_discover_matched as cli
 
     task = "circle_packing"
     monkeypatch.setattr(cli, "METRICS", {task: None})

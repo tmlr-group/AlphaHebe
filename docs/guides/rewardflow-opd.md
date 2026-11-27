@@ -9,8 +9,8 @@ The port is based on Hebe `5fad194dc4a8cc72c83458dd9bb40ac564b5267c`.
 
 ## Configure a run
 
-Copy one of the [RewardFlow](../../examples/model_opt_methods/recipes/rewardflow.json)
-or [OPD](../../examples/model_opt_methods/recipes/opd-two-replicas.json) examples.
+Copy one of the [RewardFlow](https://example.invalid/private-reference)
+or [OPD](https://example.invalid/private-reference) examples.
 Supply an installed trainer Python, owned output directory, visible GPUs, verified
 checkpoint manifest paths, training benchmark and task IDs. Keep the protected
 evaluation in a separate Diana envelope. Run the following commands from the

@@ -7,7 +7,7 @@ import pytest
 
 from alphahebe.integrations.diana.benchmarks.ale_bench import public_rounds
 from alphahebe.integrations.diana.runtime import provenance
-from examples.text_opt_methods.harness_optimization.ale.rounds import measure_harness
+from examples.ale_bench.rounds import measure_harness
 
 
 def _record(*, direction="maximize", selected=2):

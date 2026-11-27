@@ -4,9 +4,9 @@
 Examples::
 
     python scripts/run_baseline.py validate \\
-        --config examples/method_templates/meta_harness.yaml --output out
+        --config examples/ale_bench/pi_ale_meta_harness.yaml --output out
     python scripts/run_baseline.py run \\
-        --config examples/method_templates/meta_harness.yaml --output out
+        --config examples/ale_bench/pi_ale_meta_harness.yaml --output out
     python scripts/run_baseline.py report --output out
 
 Validation writes only the requested/resolved plan and capability ledgers. It
@@ -46,10 +46,7 @@ def _task_catalog():
     """Load the optional source recipe only for SkyDiscover-specific CLI flags."""
     from importlib.util import module_from_spec, spec_from_file_location
 
-    path = (
-        Path(__file__).resolve().parents[1]
-        / "examples/text_opt_methods/harness_optimization/skydiscover/tasks.py"
-    )
+    path = Path(__file__).resolve().parents[1] / "examples/_shared/skydiscover/tasks.py"
     if not path.is_file():
         raise UnifiedSpecificationError("SkyDiscover flags require the repository source examples")
     spec = spec_from_file_location("hebe_skydiscover_catalog", path)

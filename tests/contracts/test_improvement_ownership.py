@@ -77,7 +77,7 @@ from alphahebe.integrations.improver import local as local_improver
 from alphahebe.integrations.providers.bounded_chat import ChatOptimizerSession
 assert 'examples' not in sys.modules
 sys.path.append(sys.argv[2])
-from examples.workflows._improver_demo import pi_podman
+from tests.fixtures.legacy_examples.workflows._improver_demo import pi_podman
 assert local_improver.ToolClient is pi_podman.ToolClient is ToolClient
 assert local_improver.TurnResult is pi_podman.TurnResult is TurnResult
 assert issubclass(local.PiSdkRuntime, local_improver.LocalImproverRuntime)

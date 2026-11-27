@@ -647,7 +647,10 @@ def test_external_initial_harness_rejects_duplicate_yaml_keys(
 
 
 def test_shipped_native_recipe_cli_validate_uses_medium_for_both_model_roles(tmp_path):
-    path = Path(__file__).resolve().parents[4] / "examples/workflows/fixed/pi-native-program.yaml"
+    path = (
+        Path(__file__).resolve().parents[4]
+        / "tests/fixtures/legacy_examples/workflows/fixed/pi-native-program.yaml"
+    )
     completed = subprocess.run(
         [sys.executable, "-m", "alphahebe.workflows.fixed", str(path), "--validate"],
         capture_output=True,

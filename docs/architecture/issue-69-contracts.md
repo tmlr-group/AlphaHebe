@@ -142,7 +142,7 @@ Apollo `native_runtime` version 1 is an independent contract and acceptance row.
 
 `standalone-numeric-local` uses the actual objective `10 + (x - 2)^2`, initial
 `x=0`, and the existing configuration adapter/controller behavior in
-`examples/workflows/fixed/numeric_demo.py`. Its declared bounds are one iteration, six
+`tests/fixtures/legacy_examples/workflows/fixed/numeric_demo.py`. Its declared bounds are one iteration, six
 trials, 64 tool calls, 30 seconds per candidate and 600 seconds per optimizer
 session. Only selected Core/Hebe and Pi dependencies may be present in the worker.
 The source example now imports the generic `artifacts.configuration` owner.

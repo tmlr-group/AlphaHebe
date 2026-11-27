@@ -11,12 +11,12 @@ from pathlib import Path
 import pytest
 
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
-from examples.integrations._service_source_demo import namespace_program
-from examples.integrations._service_source_demo.namespace_program import (
+from tests.fixtures.legacy_examples.integrations._service_source_demo import namespace_program
+from tests.fixtures.legacy_examples.integrations._service_source_demo.namespace_program import (
     NamespaceProgramConfig,
     NamespacePythonRunner,
 )
-from examples.integrations._service_source_demo.service_source import (
+from tests.fixtures.legacy_examples.integrations._service_source_demo.service_source import (
     HostService,
     ServiceSourceRunner,
 )
@@ -278,7 +278,8 @@ def test_killing_owner_terminates_namespace_processes(runner, tmp_path):
         return children
 
     code = (
-        "from examples.integrations._service_source_demo.namespace_program import "
+        "from tests.fixtures.legacy_examples.integrations._service_source_demo."
+        "namespace_program import "
         "NamespaceProgramConfig, NamespacePythonRunner; "
         f"runner=NamespacePythonRunner(NamespaceProgramConfig({runner.config.runtime!r}, "
         "timeout_seconds=60)); "

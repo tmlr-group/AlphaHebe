@@ -24,7 +24,7 @@ from alphahebe.optimization.control.improvement.tools import (
     ToolServer,
     parse_journal,
 )
-from examples.workflows.fixtures import (
+from tests.fixtures.legacy_examples.workflows.fixtures import (
     FixtureJobStore,
     FixtureObservationSource,
     ScriptedJob,
@@ -393,7 +393,7 @@ def test_submissions_reserve_budget_without_status_polls(tmp_path):
 
 def test_campaign_turn_limit_forces_stop(tmp_path):
     from alphahebe.workflows.improvement import ImproverCampaign
-    from examples.workflows.fixtures import ScriptedRuntime, ScriptedTurn
+    from tests.fixtures.legacy_examples.workflows.fixtures import ScriptedRuntime, ScriptedTurn
 
     runtime = ScriptedRuntime(
         turns=tuple(
@@ -412,7 +412,10 @@ def test_campaign_turn_limit_forces_stop(tmp_path):
 
 
 def test_restarted_backend_reconciles_instead_of_resubmiting(tmp_path):
-    from examples.workflows.fixtures import FixtureJobStore, FixtureObservationSource
+    from tests.fixtures.legacy_examples.workflows.fixtures import (
+        FixtureJobStore,
+        FixtureObservationSource,
+    )
 
     def build(store):
         return ImproverToolBackend(
@@ -479,7 +482,9 @@ def test_string_evidence_refs_are_rejected(tmp_path):
 
 
 def test_loopback_honors_reasoning_effort_field():
-    from examples.workflows._improver_demo.codex_loopback import _chat_to_responses
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _chat_to_responses,
+    )
 
     body = {
         "model": "gpt-5.6-terra",
@@ -520,7 +525,7 @@ def _backend_over(tmp_path, store, **overrides):
 
 
 def test_inflight_job_recovery_reserves_and_settles(tmp_path):
-    from examples.workflows.fixtures import FixtureJobStore
+    from tests.fixtures.legacy_examples.workflows.fixtures import FixtureJobStore
 
     # One-call campaign; the job is still running when the process crashes.
     store = FixtureJobStore(
@@ -695,7 +700,7 @@ def test_loopback_bearer_gate():
     import urllib.error
     import urllib.request
 
-    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     server = CodexLoopback()
     port = server.start()
@@ -716,7 +721,10 @@ def test_loopback_bearer_gate():
 
 
 def test_loopback_effort_pin_overrides_clamped_requests():
-    from examples.workflows._improver_demo.codex_loopback import CodexLoopback, _chat_to_responses
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        CodexLoopback,
+        _chat_to_responses,
+    )
 
     server = CodexLoopback(effort_pin="xhigh")
     body = {
@@ -812,7 +820,7 @@ def test_duplicate_resubmission_settles_and_promotes(tmp_path):
 
 
 def test_effort_pin_overrides_the_request_field_end_to_end():
-    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     captured = {}
 
@@ -991,7 +999,7 @@ def test_foreign_terminal_jobs_do_not_distort_the_ledger(tmp_path):
 
 def test_non_finite_decision_literals_do_not_crash_the_campaign(tmp_path):
     from alphahebe.workflows.improvement import ImproverCampaign
-    from examples.workflows.fixtures import ScriptedRuntime, ScriptedTurn
+    from tests.fixtures.legacy_examples.workflows.fixtures import ScriptedRuntime, ScriptedTurn
 
     runtime = ScriptedRuntime(
         turns=(
@@ -1046,7 +1054,7 @@ def test_valid_unterminated_line_is_normalized_for_future_appends(tmp_path):
 
 def test_tool_list_authorities_stay_in_sync():
     from alphahebe.optimization.control.improvement.tools import TOOL_NAMES
-    from examples.workflows._improver_demo.pi_podman import _TEMPLATE
+    from tests.fixtures.legacy_examples.workflows._improver_demo.pi_podman import _TEMPLATE
 
     template = _TEMPLATE.read_text(encoding="utf-8")
     registered = set(re.findall(r'pi\.registerTool\(\{\s*name: "([a-z]+)"', template))
@@ -1500,7 +1508,9 @@ def test_non_iterable_evidence_refs_do_not_crash_the_campaign(tmp_path):
 
 
 def test_truncated_sse_stream_is_an_error():
-    from examples.workflows._improver_demo.codex_loopback import _aggregate_sse
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _aggregate_sse,
+    )
 
     class TruncatedStream:
         def __iter__(self):
@@ -1548,7 +1558,9 @@ def test_cross_campaign_submissions_never_adopt_or_cancel(tmp_path):
 
 
 def test_incomplete_stream_maps_to_length_not_error():
-    from examples.workflows._improver_demo.codex_loopback import _aggregate_sse
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _aggregate_sse,
+    )
 
     class IncompleteStream:
         def __iter__(self):
@@ -1565,7 +1577,9 @@ def test_incomplete_stream_maps_to_length_not_error():
     aggregated = _aggregate_sse(IncompleteStream())
     assert aggregated["status"] == "incomplete"
     assert aggregated["usage"]["total_tokens"] == 10
-    from examples.workflows._improver_demo.codex_loopback import _responses_to_chat
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _responses_to_chat,
+    )
 
     chat = _responses_to_chat("gpt-5.6-terra", aggregated)
     assert chat["choices"][0]["finish_reason"] == "length"
@@ -1616,7 +1630,9 @@ def test_uncertain_then_resolved_job_promotes_like_a_restart(tmp_path):
 
 
 def test_chat_content_parts_fold_to_text_not_repr():
-    from examples.workflows._improver_demo.codex_loopback import _chat_to_responses
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _chat_to_responses,
+    )
 
     body = {
         "model": "gpt-5.6-terra-xhigh",
@@ -1646,7 +1662,10 @@ def test_chat_content_parts_fold_to_text_not_repr():
 
 
 def test_non_text_content_parts_are_refused():
-    from examples.workflows._improver_demo.codex_loopback import _BadRequest, _chat_to_responses
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _BadRequest,
+        _chat_to_responses,
+    )
 
     body = {
         "model": "gpt-5.6-terra",
@@ -1670,7 +1689,10 @@ def test_non_text_content_parts_are_refused():
 
 
 def test_tool_choice_is_honored_not_forced_to_auto():
-    from examples.workflows._improver_demo.codex_loopback import _BadRequest, _chat_to_responses
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import (
+        _BadRequest,
+        _chat_to_responses,
+    )
 
     tools = [
         {
@@ -1772,7 +1794,7 @@ def test_loopback_refuses_bad_requests_with_400_and_structured_404():
     import urllib.error
     import urllib.request
 
-    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     loopback = CodexLoopback(api_token="tok", auth_path="/nonexistent/auth.json")
     port = loopback.start()
@@ -1850,7 +1872,7 @@ def test_loopback_answers_every_malformed_shape_on_the_wire():
     import urllib.error
     import urllib.request
 
-    from examples.workflows._improver_demo.codex_loopback import CodexLoopback
+    from tests.fixtures.legacy_examples.workflows._improver_demo.codex_loopback import CodexLoopback
 
     loopback = CodexLoopback(api_token="tok", auth_path="/nonexistent/auth.json")
     port = loopback.start()

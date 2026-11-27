@@ -8,7 +8,7 @@ from alphahebe.optimization.control.improvement.contracts import ImprovementBudg
 from alphahebe.optimization.control.improvement.tools import ToolError
 from alphahebe.optimization.search.decision import TurnResult
 from alphahebe.workflows.improvement import ImproverCampaign
-from examples.workflows.fixtures import FixtureJobStore
+from tests.fixtures.legacy_examples.workflows.fixtures import FixtureJobStore
 from tests.unit.workflows.improvement.test_review_fixes import _backend_over, _payload, plan
 
 

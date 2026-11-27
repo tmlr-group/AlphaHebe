@@ -15,14 +15,11 @@ from alphahebe.integrations.diana.runtime import native, provenance
 from alphahebe.integrations.providers import openai
 from alphahebe.optimization.methods.text.gepa.provenance import backend_identity
 from alphahebe.optimization.search.sampling import MessageLLMResult
-from examples.text_opt_methods.harness_optimization.ale import gepa_recovery as ale_gepa_recovery
-from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
-from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import GepaRecovery
+from examples.ale_bench import gepa_recovery as ale_gepa_recovery
+from examples.ale_bench import matched as ale_matched
+from examples.ale_bench.gepa_recovery import GepaRecovery
 
-RECIPE = (
-    Path(__file__).resolve().parents[4]
-    / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
-)
+RECIPE = Path(__file__).resolve().parents[4] / "examples/ale_bench/ale_matched.json"
 IDENTITY = {"task": "ahc008"}
 PROMPTS = ("original", "revision-1", "revision-2")
 PRIVATE_MARKER = "PRIVATE-AUDIT-MUST-NOT-REACH-GEPA"

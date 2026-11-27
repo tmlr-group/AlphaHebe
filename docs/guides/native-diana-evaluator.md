@@ -117,7 +117,7 @@ Check each command's exit status before continuing.
   "$hebe_checkout/tests/integration/diana/harnesses/test_source_submission.py::test_source_submission_reaches_real_diana_scorer" \
   | tee "$run_root/scoring.log"
 
-"$python" -I "$hebe_checkout/examples/model_opt_methods/verify_sampling.py" \
+"$python" -I "$hebe_checkout/tests/fixtures/tiny_checkpoint.py" \
   "$run_root/sampling" | tee "$run_root/sampling.log"
 ```
 
