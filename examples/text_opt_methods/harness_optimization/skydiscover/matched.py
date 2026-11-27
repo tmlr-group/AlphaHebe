@@ -8,13 +8,6 @@ from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import (
-    DEFAULT_MAX_OUTPUT_RETRIES,
-    SkyDiscoverMeasurement,
-    run_fixed_pi,
-    run_owner,
-    summarize,
-)
 from alphahebe.integrations.diana.pi_workflow import _extension_source
 from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.integrations.source_search import validate_prompt_text
@@ -22,6 +15,14 @@ from alphahebe.integrations.structured_chat import parse_proposal
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.search.trials import TrialBudget
+
+from .rounds import (
+    DEFAULT_MAX_OUTPUT_RETRIES,
+    SkyDiscoverMeasurement,
+    run_fixed_pi,
+    run_owner,
+    summarize,
+)
 
 METHODS = ("fixed_pi", "gepa", "meta_harness", "aflow", "skillopt", "textgrad")
 OUTER_STEPS = 5
@@ -384,7 +385,7 @@ def run_cell(*, task_id, method, repository, output, settings, api_key):
                 max_output_retries=max_output_retries,
             )
         else:
-            from alphahebe.integrations.diana.benchmarks.skydiscover_methods import run_method
+            from .methods import run_method
 
             details = run_method(method, start, measurements, reflection, settings, output)
         write_json(output / "method.json", dict(details))

@@ -149,7 +149,7 @@ class RevisionSearchFeedback(TrainingFeedback):
         evidence = self.collector.evidence[feedback.candidate_id]
         if evidence.status == "failed":
             if "execution failed (SearchNoSubmission)" in evidence.error:
-                raise SearchNoSubmission("Five rounds yielded no eligible public source")
+                raise SearchNoSubmission("No revision yielded eligible public source")
             raise RuntimeError(evidence.error)
         (row,) = self._result(feedback)["records"]
         return {

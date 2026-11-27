@@ -1,14 +1,31 @@
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.benchmarks import skydiscover_matched as matched
-from alphahebe.integrations.diana.benchmarks import skydiscover_methods as methods
-from alphahebe.integrations.diana.benchmarks.skydiscover_rounds import _rounds
 from alphahebe.search.errors import OutputRetryExhausted
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal, ProposalRejected
+from examples.text_opt_methods.harness_optimization.skydiscover import matched, methods
+from examples.text_opt_methods.harness_optimization.skydiscover.rounds import _rounds
+
+
+@pytest.mark.parametrize("script", ["sky_discover_fixed_pi.py", "sky_discover_matched.py"])
+def test_sky_example_runs_directly_from_an_independent_directory(script, tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    launcher = root / "examples/text_opt_methods/harness_optimization" / script
+    result = subprocess.run(
+        [sys.executable, "-I", str(launcher), "--help"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--skydiscover" in result.stdout
 
 
 class Measurement:

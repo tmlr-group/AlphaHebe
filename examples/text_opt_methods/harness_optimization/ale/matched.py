@@ -15,14 +15,15 @@ from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.integrations.diana.benchmarks.ale_rounds import measure_harness
 from alphahebe.integrations.source_search import validate_prompt_text
 from alphahebe.search.compute import ComputeBudget
 from alphahebe.search.prompt.sampling import TaskSample
 from alphahebe.search.trials import TrialBudget
+from examples.text_opt_methods.harness_optimization._identity import experiment_source_digest
+from examples.text_opt_methods.harness_optimization.ale.rounds import measure_harness
 
 if TYPE_CHECKING:
-    from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import GepaRecovery
+    from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import GepaRecovery
 
 TASKS = frozenset(f"ahc{number:03d}" for number in (8, 11, 15, 16, 24, 25, 26, 27, 39, 46))
 OUTER_ROUNDS = 2
@@ -403,12 +404,15 @@ def main():
         "ale_feedback": recipe["ale_feedback"],
         "runtime": provenance,
         "recipe_sha256": digest(recipe),
+        "experiment_source_sha256": experiment_source_digest(Path(__file__).resolve().parent),
     }
     recovery = None
     if args.resume_baseline_from is not None:
         from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
 
-        from alphahebe.integrations.diana.benchmarks.ale_recovery import load_baseline_recovery
+        from examples.text_opt_methods.harness_optimization.ale.recovery import (
+            load_baseline_recovery,
+        )
 
         (task,) = ALEBenchBenchmark().load_tasks(recipe["benchmark"] | {"problem_ids": [args.task]})
         recovery = load_baseline_recovery(
@@ -450,7 +454,9 @@ def main():
     if args.resume_gepa_from is not None:
         from alphadiana.benchmarks.ale_bench import ALEBenchBenchmark
 
-        from alphahebe.integrations.diana.benchmarks.ale_gepa_recovery import load_gepa_recovery
+        from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import (
+            load_gepa_recovery,
+        )
 
         (task,) = ALEBenchBenchmark().load_tasks(recipe["benchmark"] | {"problem_ids": [args.task]})
         gepa_recovery = load_gepa_recovery(

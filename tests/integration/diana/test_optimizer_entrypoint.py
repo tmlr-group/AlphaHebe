@@ -69,6 +69,31 @@ def test_run_cannot_ignore_an_unresolved_preset(tmp_path):
     assert not (tmp_path / "not-created").exists()
 
 
+def test_public_search_accepts_the_bound_ale_problem(tmp_path, monkeypatch):
+    config = bound_configuration()
+    config["method"] = "meta_harness"
+    config["acceptance"] = {"promotion": "disabled"}
+    config["optimizer"] = {
+        "proposer": {"kind": "pi", "runtime": {"base_url": "http://proposer.invalid/v1"}}
+    }
+    del config["promotion"]
+    config["search"]["configuration"]["benchmark_config"].update(
+        problem_ids=["ahc026"], code_language="cpp20", judge_version="202301"
+    )
+
+    class BudgetReached(Exception):
+        pass
+
+    def stop_before_evaluation(_max_trials):
+        raise BudgetReached
+
+    monkeypatch.setattr(optimize, "TrialBudget", stop_before_evaluation)
+    output = tmp_path / "not-created"
+    with pytest.raises(BudgetReached):
+        optimize.run(config, output)
+    assert not output.exists()
+
+
 def test_unbound_endpoints_fail_before_output_or_model_construction(tmp_path, monkeypatch):
     monkeypatch.setattr(optimize, "_run_locked", lambda *_: pytest.fail("execution reached"))
     output = tmp_path / "not-created"
