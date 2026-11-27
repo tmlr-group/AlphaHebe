@@ -130,9 +130,12 @@ def test_removed_ambiguous_modules_do_not_return() -> None:
         "integrations/codex_loopback.py",
         "integrations/diana/namespace_program.py",
         "integrations/diana/service_source.py",
+        "integrations/diana/skydiscover_tasks.py",
         "integrations/diana/training/collector.py",
+        "integrations/harness_hooks.py",
         "integrations/improver_pi/extension_template.ts",
         "integrations/improver_pi/runner.py",
+        "integrations/mock_harness_provider.py",
         "backends/verl/native_training.py",
         "backends/verl/configs/native",
     )

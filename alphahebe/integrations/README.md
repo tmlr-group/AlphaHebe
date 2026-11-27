@@ -7,6 +7,7 @@ artifact format.
 | What you need | Where to start |
 | --- | --- |
 | Submit an evaluation, read its evidence, or replay it | [Diana execution](diana/execution.py), [worker](diana/worker.py), [replay](diana/replay.py), and [provider verification](diana/provenance.py) |
+| Check whether a candidate changes a harness request | [Harness source adapter](diana/harness_source.py) and its internal [preflight](diana/_internal/harness_preflight.py) and [extension helpers](diana/_internal/harness_hooks.py) |
 | Find the matched ALE-Bench or SkyDiscover workflow | [ALE-Bench](diana/benchmarks/ale_matched.py) and [SkyDiscover](diana/benchmarks/skydiscover_matched.py). The [matched recipes](../../examples/text_opt_methods/harness_optimization/README.md) describe the Pi and optional Apollo tool profiles. |
 | Capture scored trajectories for model training | [Diana capture](diana/capture.py) and [sampling](diana/sampling.py). The [verl collector](../backends/verl/diana_collector.py) assembles the resulting training batches. |
 | Generate and apply an optimizer proposal through Pi | [Pi SDK bridge](pi/README.md), [proposer](pi/proposer.py), [session and resume](pi/session.py), and [campaign runtime](improver_pi/local.py). The [versioned API references](api_docs/) are proposal inputs. |
@@ -17,6 +18,9 @@ The [ownership map](../../docs/architecture/ownership.md) describes the handoff
 between providers, Hebe workflows, and training backends. Diana owns benchmark
 execution and scoring. Hebe uses the returned evidence to select candidates or
 prepare training input.
+
+The baseline CLI lists and selects SkyDiscover tasks through the
+[experiment task catalog](../experiments/skydiscover_tasks.py).
 
 ## Source examples
 

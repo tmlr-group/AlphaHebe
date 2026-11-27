@@ -8,13 +8,13 @@ from dataclasses import replace
 
 import pytest
 
-from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
-from alphahebe.integrations.harness_hooks import harness_proposal_objective
-from alphahebe.integrations.mock_harness_provider import (
+from alphahebe.integrations.diana._internal.harness_hooks import harness_proposal_objective
+from alphahebe.integrations.diana._internal.harness_preflight import (
     harness_mock_provider,
     request_surface,
     unchanged_request_reason,
 )
+from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -358,7 +358,9 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
         surfaced.append(projected)
         return projected
 
-    monkeypatch.setattr("alphahebe.integrations.mock_harness_provider.request_surface", capture)
+    monkeypatch.setattr(
+        "alphahebe.integrations.diana._internal.harness_preflight.request_surface", capture
+    )
 
     from types import SimpleNamespace
 
@@ -427,8 +429,8 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
 
     # Cross the fresh Diana worker boundary too, with only a synthetic exact-match
     # task. This uses the same packaged candidate as the preflight and never ALE.
+    from alphahebe.integrations.diana._internal.harness_preflight import FIXTURE_ANSWER
     from alphahebe.integrations.diana.prompt_harness import AGENT_NAME
-    from alphahebe.integrations.mock_harness_provider import FIXTURE_ANSWER
 
     changed = mutation.apply_mutations(baseline, {slot: guidance})
     with harness_mock_provider(exercise_tools=False) as (port, requests):
