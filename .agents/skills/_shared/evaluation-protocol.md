@@ -1,6 +1,6 @@
 # Evaluation evidence and reproducibility
 
-Use this reference when preparing, running, or assessing system or research evaluations. The repository's benchmark definition is the authority for scoring and completion; this document describes the evidence to preserve. `DEVELOPMENT.md` governs protected changes, external work, and cross-repository identities.
+Use this reference when preparing, running, or assessing system or research evaluations. The repository's benchmark definition is the authority for scoring and completion; this document describes the evidence to preserve. `docs/development/README.md` governs protected changes, external work, and cross-repository identities.
 
 ## Run contract
 

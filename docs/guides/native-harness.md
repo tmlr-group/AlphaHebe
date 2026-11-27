@@ -12,7 +12,7 @@ integration's scope.
 ### Host process execution
 
 Install the approved independent Hebe and Diana wheels as described in the
-[installation guide](../../INSTALL.md). Select the `cli`, `diana`, `ale-bench`,
+[installation guide](installation.md). Select the `cli`, `diana`, `ale-bench`,
 `evox-problems` and `gepa` dependencies required by the intended recipe in its
 reviewed execution profile; do not substitute a floating provider version.
 The source examples require the corresponding Hebe checkout, but no Diana
@@ -70,7 +70,7 @@ official ALE/EvoX/HLE acceptance.
 
 ### Podman execution
 
-Install the approved Hebe/Diana wheels as described in [Installation](../../INSTALL.md). For this
+Install the approved Hebe/Diana wheels as described in [Installation](installation.md). For this
 source-based image build, explicitly provide a separate trusted Diana checkout
 whose clean revision matches Hebe's packaged pin. The build recipe is provider
 source material, not a path inferred from the installed Python package or Hebe's

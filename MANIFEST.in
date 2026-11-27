@@ -1,4 +1,4 @@
-include INSTALL.md
+include docs/guides/installation.md
 include docs/assets/alphahebe-logo.png
 include docs/architecture/public-interfaces.md
 include docs/guides/quickstart.md
@@ -18,3 +18,4 @@ recursive-include examples/validation/evox_native *.py
 recursive-include docs/reference/package-profiles *.json *.md
 recursive-include docs/validation/package-profiles *.json *.md
 include docs/guides/verl-installation.md
+include docs/development/README.md
