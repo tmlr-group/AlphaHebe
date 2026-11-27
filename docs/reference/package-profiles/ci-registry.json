@@ -1,0 +1,11 @@
+{
+  "images": {
+    "alphaapollo-v3": "registry.example.invalid/private-artifact",
+    "alphacore": "registry.example.invalid/private-artifact",
+    "alphadiana": "registry.example.invalid/private-artifact",
+    "alphahebe": "registry.example.invalid/private-artifact"
+  },
+  "manifest_sha256": "4209545beace6d156db0d5102969ab4feeaedcd59b3480887ff112f7be4cca81",
+  "schema_version": 1,
+  "validator_sha256": "4c792dd6ba1c8a9573d7697eee8100d17a97d0315e1a5ef354a705c09d5bbcc0"
+}

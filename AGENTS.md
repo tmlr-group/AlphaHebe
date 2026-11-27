@@ -46,7 +46,7 @@
 Use [SKILLS.md](SKILLS.md) and the exact Core bundle pinned in `.agents/core-skills.json`.
 Apply Hebe's policy, templates and existing task authorization; shared guidance does not
 adopt Apollo policy, initialize runtime providers or authorize pin changes.
-See [ownership](docs/architecture/ownership.md), [development](DEVELOPMENT.md) and
+See [ownership](docs/architecture/ownership.md), [development](docs/development/README.md) and
 [test profiles](tests/README.md) for module boundaries, commands and environments.
 
 ## Validation and delivery
@@ -54,7 +54,7 @@ See [ownership](docs/architecture/ownership.md), [development](DEVELOPMENT.md) a
 - Prose changes need diff, link and accuracy checks; instruction changes also need
   workflow-scenario checks. These alone do not require runtime suites or wheel installs.
 - For runtime changes, run affected tests, then the full applicable profile and static
-  checks in [DEVELOPMENT.md](DEVELOPMENT.md). Keep optional/native profiles distinct.
+  checks in [DEVELOPMENT.md](docs/development/README.md). Keep optional/native profiles distinct.
 - For packaging/provider changes, verify actual installed wheels and exact provenance,
   including source/wheel drift and worker identity rejection where affected. Isolated
   child interpreters must resolve the same candidate and approved providers.

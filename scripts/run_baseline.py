@@ -3,8 +3,10 @@
 
 Examples::
 
-    python scripts/run_baseline.py validate --config configs/baseline/meta.yaml --output out
-    python scripts/run_baseline.py run --config configs/baseline/meta.yaml --output out
+    python scripts/run_baseline.py validate \\
+        --config examples/method_templates/meta_harness.yaml --output out
+    python scripts/run_baseline.py run \\
+        --config examples/method_templates/meta_harness.yaml --output out
     python scripts/run_baseline.py report --output out
 
 Validation writes only the requested/resolved plan and capability ledgers. It

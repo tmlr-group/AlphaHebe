@@ -10,7 +10,7 @@ evidence, and records which version was retained or promoted. Use it to run a
 fixed optimization recipe, control a measured adaptive campaign, or train and
 evaluate a new checkpoint through an explicitly selected backend.
 
-[Installation](INSTALL.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](DEVELOPMENT.md)
+[Installation](INSTALL.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](docs/development/README.md)
 
 [Workflows](#how-it-fits-together) · [Repository layout](#repository-layout)
 
@@ -192,11 +192,9 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 ```text
 .
 ├── alphahebe/            Optimization package, APIs and packaged runtime resources
-├── configs/
-│   ├── baseline/         Unified method/mode configurations
-│   ├── baselines/        Earlier arm presets and pinned experiment fixtures
-│   └── acceptance/       Platform-specific bounded validation profiles
 ├── examples/
+│   ├── method_templates/ Unified method/mode configurations
+│   ├── comparison_recipes/ Earlier arm presets and pinned experiment fixtures
 │   ├── basic/            Deterministic source and measurement examples
 │   ├── workflows/        Fixed recipes and scripted/adaptive walkthroughs
 │   ├── text_opt_methods/ Prompt, skill, workflow and source examples
@@ -204,10 +202,9 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 │   ├── integrations/     AlphaDiana, Pi and other optional provider examples
 │   └── validation/       Bounded scenario witnesses with explicit prerequisites
 ├── scripts/              Baseline runner, artifact tools and validation entry points
-├── tests/                Unit, contract and integration checks and fixtures
-├── artifacts/            Application and CI wheel manifests and registry settings
-├── third_party/          Pinned verl and attribution for adapted source
-├── docs/                 Guides, architecture, migrations and evidence
+├── tests/                Unit, contract and integration checks, fixtures and profiles
+├── third_party/          Third-party licenses and attribution
+├── docs/                 Guides, development, package-profile references and evidence
 ├── .agents/              Shared development workflow bindings
 ├── .github/              Artifact publication workflow
 └── pyproject.toml        Distribution, optional profiles and packaged resources
@@ -229,7 +226,7 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 
 ## Develop and validate
 
-Use [Development](DEVELOPMENT.md) and the [test map](tests/README.md) for source,
+Use [Development](docs/development/README.md) and the [test map](tests/README.md) for source,
 installed-provider and platform checks. When an operation spawns child
 interpreters, those children must resolve the same candidate and approved
 providers. A source test and a separately installed wheel check exercise

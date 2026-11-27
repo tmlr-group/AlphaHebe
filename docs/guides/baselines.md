@@ -1,8 +1,8 @@
 # Unified baseline experiments
 
 The baseline runner supports unified method/mode configurations under
-[`configs/baseline/`](../../configs/baseline/) and earlier arm presets under
-[`configs/baselines/`](../../configs/baselines/). For a unified configuration,
+[`examples/method_templates/`](../../examples/method_templates/) and earlier arm presets under
+[`examples/comparison_recipes/`](../../examples/comparison_recipes/). For a unified configuration,
 start with [baseline configuration](baseline-migration.md) and the
 [route inventory](../reference/baseline-capability-matrix.md).
 
@@ -17,7 +17,7 @@ python scripts/run_baseline.py run \
   --model Qwen/Qwen3.6-35B-A3B \
   --algorithm grpo \
   --benchmark ale_bench \
-  --config configs/baselines/pi_qwen_grpo_ale.yaml \
+  --config examples/comparison_recipes/pi_qwen_grpo_ale.yaml \
   --output runs/pi_qwen_grpo_ale
 ```
 
@@ -164,7 +164,7 @@ their reruns must be explicit linked replays (`python -m
 alphahebe.integrations.diana.runtime.replay` / `DianaModelEvaluator.replay`), never
 silent re-execution.
 
-The entrypoint and the `configs/baselines/` examples live in the repository
+The entrypoint and the `examples/comparison_recipes/` examples live in the repository
 checkout; they are not part of the installed wheel. Run `scripts/run_baseline.py`
 from the matching Hebe checkout with the approved Diana wheel installed. The
 provider must pass Hebe's pin/anchor verification; no Diana submodule is required.
@@ -207,8 +207,8 @@ and failed runs are not relabeled.
 ### DeepSeek native training
 
 Set `harness.name: deepseek_harness` and `training.harness: hebe_deepseek` for
-SFT/GRPO. See `configs/baselines/deepseek_qwen_sft_ale.yaml` and
-`configs/baselines/deepseek_qwen_grpo_ale.yaml`; model paths, image digests and
+SFT/GRPO. See `examples/comparison_recipes/deepseek_qwen_sft_ale.yaml` and
+`examples/comparison_recipes/deepseek_qwen_grpo_ale.yaml`; model paths, image digests and
 trainer paths are deployment placeholders. These are recipes, not passed
 benchmark results. DeepSeek arms reject generic or Pi sampling substitutions.
 
@@ -347,16 +347,10 @@ Install a FlashAttention build matching Torch, then check the dependency resolve
 and actual trainer imports before sampling. See the pinned engine's installation guide and its V0 task-runner interface.
 
 Install the approved Hebe and Diana wheels into the isolated trainer environment
-using the [package installation procedure](../../INSTALL.md). The external
-verl source pin remains under `third_party/verl`; install that engine separately
-with path-based editable mode so its enclosing directory cannot shadow the
-installed package:
-
-```bash
-git submodule update --init --depth 1 third_party/verl
-python -m pip install --config-settings editable_mode=compat -e ./third_party/verl
-python -m pip check
-```
+using the [package installation procedure](../../INSTALL.md). Install the
+[external pinned verl checkout](verl-installation.md) outside the Hebe source
+tree with path-based editable mode. Retain its Git metadata and verify the
+actual imported source against Hebe's packaged pin.
 
 Verify the installed Alpha artifacts against the approved combination again after
 provisioning the trainer dependencies. Check imports and pin metadata outside the

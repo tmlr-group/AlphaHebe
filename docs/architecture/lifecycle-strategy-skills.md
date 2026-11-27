@@ -385,7 +385,7 @@ and its model/environment explicitly.
 
 This documentation PR requires relative-link, proposed-example syntax, whitespace,
 and contract-consistency checks; it does not establish runtime or research success.
-Follow-up code delivery follows `AGENTS.md` and `DEVELOPMENT.md` with actual focused
+Follow-up code delivery follows `AGENTS.md` and `docs/development/README.md` with actual focused
 tests, applicable full profile, lint/format, and fresh wheel/runtime checks.
 
 The implementation must demonstrate:

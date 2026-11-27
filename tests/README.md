@@ -10,6 +10,7 @@ preserves the original test; it is not additional acceptance evidence.
 | `contracts/` | Public exports, historical readers/imports, schemas, package resources, provenance, CI admission and dependency boundaries |
 | `integration/` | Composed fixed/adaptive workflows, optional adapters, installed providers, local transports and explicitly opted-in native runtimes |
 | `fixtures/` | Shared deterministic test inputs; these are not installed product resources |
+| `profiles/` | Platform and workload acceptance configuration, preserving each profile's prerequisites and opt-ins |
 
 `integration/workflows` contains both deterministic composition and real-provider
 opt-ins. `integration/verl`, `megatron` and `diana` preserve distinct
@@ -21,7 +22,7 @@ under `unit/experiments/`. Standalone EvoX diagnostic and preflight CLIs live in
 
 A provider directory is not permission to start a
 model, container or training job. Each case retains its existing prerequisite
-and skip condition; named profiles are in [configs/acceptance](../configs/acceptance).
+and skip condition; named profiles are in [profiles/](profiles/README.md).
 
 Run affected tests, then the full applicable profile. For installed acceptance,
 copy the exact candidate tests and examples outside the checkout and use only

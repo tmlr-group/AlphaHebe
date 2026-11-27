@@ -184,7 +184,8 @@ providers require an explicit new run or the original environment for replay.
 No startup operation pulls latest, updates a checkout or edits upstream code.
 Preserve any old standalone/submodule checkout containing user work separately;
 removing the first-party Gitlink is not permission to discard it. The external
-`third_party/verl` training pin is unaffected.
+verl's training revision is unchanged; use the
+[independent installation guide](verl-installation.md) for its external checkout.
 
 Private repository/artifact access is still required to prepare and run the
 hosted installation gate. Report unavailable credentials separately from local

@@ -13,7 +13,7 @@ on:
     paths:
       - scripts/publish_artifacts.py
       - scripts/package_combination.py
-      - artifacts/combination.json
+      - docs/validation/package-profiles/canonical-only-0.2/combination.json
       - .github/workflows/publish-artifacts.yml
 
 permissions:
@@ -47,7 +47,7 @@ jobs:
         run: |
           python scripts/publish_artifacts.py \
             --repository "$GITHUB_REPOSITORY" \
-            --manifest artifacts/combination.json \
+            --manifest docs/validation/package-profiles/canonical-only-0.2/combination.json \
             --build-python "$RUNNER_TEMP/alpha-artifact-builder/bin/python" \
             --output "$RUNNER_TEMP/alpha-artifact-publication"
       - name: Build artifact-only image without networking

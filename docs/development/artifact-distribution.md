@@ -1,21 +1,22 @@
 # Verified provider artifacts for Hebe
 
-Hebe validation consumes approved provider wheels. `artifacts/combination.json`
-binds package versions, exact source revisions and wheel SHA-256 values.
-`artifacts/registry.json` binds the reviewed
-common validation tool and reserves provider-owned GHCR image references. Those
-references are unpublished transport placeholders for this offline delivery;
-they are not evidence of available registry artifacts. With the required
-`--bundle` input, `scripts/fetch_artifacts.py` copies and validates the selected
-local wheels before exposing installation constraints. It does not install packages.
+Hebe validation consumes approved provider wheels. The current checkout uses
+[`ci-combination.json`](../reference/package-profiles/ci-combination.json) and
+[`ci-registry.json`](../reference/package-profiles/ci-registry.json) for offline
+provider preparation. They bind package versions, exact source revisions,
+wheel hashes, the reviewed validator and provider-owned transport references.
+The core, Pi and optional-method profiles select `alphacore,alphacore-cli`;
+the Diana integration profile adds the exact Diana wheel named by the manifest.
+The packaged Diana pin and trusted anchor govern evaluator admission separately.
 
-The checked-in publication artifacts identify a historical release. The
-current checkout uses `artifacts/ci-combination.json` and
-`artifacts/ci-registry.json` for offline provider preparation. The core, Pi and
-optional-method profiles select `alphacore,alphacore-cli`. The Diana integration profile
-adds the exact Diana wheel named by this manifest. Use the matching offline
-bundle supplied by your operator. The packaged Diana pin and trusted file
-anchor govern evaluator admission independently of transport.
+The earlier approved publication combination is preserved under
+[canonical-only 0.2](../validation/package-profiles/canonical-only-0.2/README.md).
+The publication workflow continues to select that historical combination;
+relocation does not upgrade its pins or make it the current evaluator profile.
+Registry references reserve transport names and do not prove published images
+are available. With the required `--bundle` input, `scripts/fetch_artifacts.py`
+copies and validates selected local wheels before exposing installation
+constraints. It does not install packages.
 
 The active `mac-arm64-coverage-closeout-20261126-c64c15f` profile pairs Diana 0.2.4 at
 `2133a5cc84ee6aa19bbce31b7d1b3be6ca1a61d9` with Core 0.1.4. The Mac operator
@@ -45,8 +46,8 @@ validation profile to establish Linux runtime acceptance.
 ## Offline or pre-provisioned runner
 
 Obtain the matching `mac-arm64-coverage-closeout-20261126-c64c15f` offline bundle. Its
-`manifest.json` must match `artifacts/ci-combination.json`, and
-`package_combination.py` must match the validator hash in `artifacts/ci-registry.json`.
+`manifest.json` must match `docs/reference/package-profiles/ci-combination.json`, and
+`package_combination.py` must match the validator hash in `docs/reference/package-profiles/ci-registry.json`.
 For the core profile, the `wheels/` directory only needs the Core and CLI wheels
 selected by that manifest.
 
@@ -59,8 +60,8 @@ python3 -m venv "$quick_root/env"
 . "$quick_root/env/bin/activate"
 
 python scripts/fetch_artifacts.py \
-  --manifest artifacts/ci-combination.json \
-  --registry artifacts/ci-registry.json \
+  --manifest docs/reference/package-profiles/ci-combination.json \
+  --registry docs/reference/package-profiles/ci-registry.json \
   --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" \
   --output "$quick_root/providers" \
   --packages alphacore,alphacore-cli --candidate alphahebe

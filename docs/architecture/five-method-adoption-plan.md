@@ -189,7 +189,7 @@ not the first test run. Keep old supported routes until migration acceptance.
 
 First qualify unchanged baselines and a controlled distinct artifact on all three
 targets. Then use one frozen ALE problem across the following cells, preferably
-the existing [ahc027 configuration](../../configs/baselines/pi_qwen_gepa_ale.yaml)
+the existing [ahc027 configuration](../../examples/comparison_recipes/pi_qwen_gepa_ale.yaml)
 after P0 confirms it runs. Each cell starts from its own target's baseline.
 
 | Method | Primary target | Additional first-round coverage |
@@ -230,7 +230,7 @@ Reuse existing tests, including [controller](../../tests/unit/control/test_workf
 and [frozen evaluation](../../tests/integration/adapters/test_frozen_evaluation.py).
 Official upstream packages with scripted models or marker tasks prove engineering
 paths, not real improvement. Missing required runtime tests cannot pass by skip.
-Follow [AGENTS.md](../../AGENTS.md) and [acceptance profiles](../../configs/acceptance/README.md):
+Follow [AGENTS.md](../../AGENTS.md) and [acceptance profiles](../../tests/profiles/README.md):
 focused tests, applicable full suite, lint/format, clean wheel, and relevant runtime
 qualification on the final candidate. Report CI separately, not as the delivery gate.
 
