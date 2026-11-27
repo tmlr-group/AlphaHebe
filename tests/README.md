@@ -18,7 +18,7 @@ training and capture routes. Diana cases follow the product's `runtime/`,
 `models/`, `training/`, `serving/`, `optimization/`, `harnesses/` and
 `benchmarks/` responsibilities. Unified baseline parsing and dispatch cases live
 under `unit/experiments/`. The examples directory now contains only ALE-Bench and SkyDiscover math optimization.
-Standalone example-only diagnostics and preflight CLIs are retired.
+Use the shell launchers for examples and the selected test profile for validation.
 
 A provider directory is not permission to start a
 model, container or training job. Each case retains its existing prerequisite

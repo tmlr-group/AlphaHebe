@@ -1,4 +1,4 @@
-# Public interfaces and execution boundaries
+# Interfaces and execution boundaries
 
 | Boundary | Current port | Contract |
 | --- | --- | --- |
@@ -8,31 +8,23 @@
 | Apollo → Hebe | `integrations.apollo.training.project_training_batch` | Completed native-runtime API v1 records, original tokens, caller scores and bound provenance |
 | Lifecycle → engines | `backends.verl`, `megatron`, `huggingface` | Explicit optional native dependencies, data/checkpoints and bounded job ownership |
 
-The [API catalog](../reference/public-api.md) lists application operations. The
-[integration guide](../guides/integration.md) describes provider setup and data
-requirements. A version string is not a substitute for an admitted artifact.
+See [API operations](../reference/public-api.md) and [provider setup](../guides/integration.md).
 
 ## Workspace and authority
 
-Editable source is a declared artifact in an independent workspace. Protected
-datasets, evaluators and credentials remain outside it. Source allowlists,
-workflow mutable paths and checkpoint identity are enforced by their owners;
-an optimizer may not change scoring or allocation policy as an artifact edit.
+Keep editable source in an independent workspace and protected data, evaluators
+and credentials outside it. Artifact edits cannot change scoring or allocation
+policy. Workers must use the same admitted providers as their parent.
 
-Native process ownership manages lifecycle and descendant cleanup. It does not
-establish filesystem isolation or data access permission. Containers have their
-own verified runtime/network/image requirements. The selected run must use the
-same admitted providers in its workers as in its parent.
+Native process ownership manages lifecycle and cleanup, not filesystem isolation.
+Containers require qualified images, networking and runtime profiles.
 
-## Completion and publication
+## Completion and export
 
-A model reply must satisfy its selected transport/answer contract. Truncation,
-tool calls and reasoning text are not interchangeable with a completed final
-artifact. An accepted proposal still needs measurement. `finish` is not
-deployment, and a search score is not independent promotion.
+A final artifact must satisfy its answer contract and be measured. Truncation,
+tool calls and reasoning alone do not qualify. Search selection and `finish` are
+separate from independent promotion and deployment.
 
-Artifact export requires an unoccupied destination and exclusive directory
-publication. macOS `RENAME_EXCL` or Linux `RENAME_NOREPLACE` support is required
-by the current implementation; unsupported filesystems fail with `ENOTSUP`.
-If the directory becomes visible before a final sync error, inspect/reconcile
-before retrying. See [recovery](../guides/history-and-recovery.md).
+Export requires a new destination and macOS `RENAME_EXCL` or Linux
+`RENAME_NOREPLACE`; unsupported filesystems fail with `ENOTSUP`. A final sync error
+may occur after publication: inspect before retrying. See [recovery](../guides/history-and-recovery.md).

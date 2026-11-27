@@ -7,6 +7,11 @@ guidance. Internal plans, experiment handoffs, raw validation logs and old desig
 narratives remain in the private development repository; a public archive is not
 a privacy boundary.
 
+Write public documentation in English. Describe current behavior, prerequisites
+and limits directly; remove issue/PR numbers, tracker links, internal handoffs
+and patch-by-patch narratives. General contribution workflows may explain how to
+report or review changes without referencing a particular development ticket.
+
 ## Review the three surfaces
 
 1. Review the documentation selected for the public Git tree, including root

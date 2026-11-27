@@ -48,10 +48,8 @@ tokens receive a training mask. SFT may omit behavior log probabilities; GRPO an
 other on-policy consumers require actual aligned native probabilities and complete
 groups. No text is re-tokenized and no probabilities are reconstructed.
 
-This is a receiving adapter in the current architecture. The removed
-`alpha-native-grpo` entry point, old `on_policy` trainer/collector, task recipes
-and historical capture schemas remain retired. It does not restart or migrate
-historical training runs. Ordinary text optimization remains independent of Apollo.
+Trajectory projection receives completed records; it does not launch training or
+resume another runtime's jobs. Ordinary text optimization is independent of Apollo.
 
 ## Optional tools for fixed Pi solution evolution
 

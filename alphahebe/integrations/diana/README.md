@@ -36,7 +36,6 @@ The [text optimization examples](../../../examples/) contain method shell launch
 Shell recipes embed budgets and scoring; environment variables select deployment.
 The baseline CLI resolves upstream task assets with its
 [SkyDiscover catalog](../../../scripts/skydiscover_catalog.py).
-Specialized matched campaigns and their recovery entry points are retired.
 Diana owns benchmark definitions and scoring. Hebe consumes the resulting
 evidence to select candidates and prepare training input. The
 [verl collector](../../backends/verl/rollouts/diana_collector.py) assembles training batches.

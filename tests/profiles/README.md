@@ -8,10 +8,9 @@ its frozen dependency inventories; there is no implicit registry fallback.
 `mac.yaml` describes the full source matrix and separate installed-contract
 qualification. Source-origin assertions retain their original purpose; the full
 source suite is not labeled a full installed-wheel run. `linux.yaml` describes the
-separate server handoff after that exact Mac candidate passes. Existing pytest
-opt-ins remain authoritative and each skip must be reported. Historical Linux
-receipts do not qualify a structurally changed wheel. Explicitly deferred GPU,
-training, Codex, container, ordinary Pi and numeric profiles stay unpassed.
+Linux qualification for the same candidate after the Mac matrix. Respect pytest
+opt-ins and report every skip. Each wheel requires its own evidence; unexecuted
+GPU, training, Codex, container, Pi and numeric profiles are not qualified.
 
 Runtime defaults remain packaged beside their owners. Supply explicit experiment
 configurations and seeds; acceptance manifests do not choose them. Constructed
