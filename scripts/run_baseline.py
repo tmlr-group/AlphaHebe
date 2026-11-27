@@ -29,7 +29,7 @@ if find_spec("alphahebe") is None:
     # independent installed candidate.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from alphahebe.workflows.baselines.config import merge_cli, read_yaml  # noqa: E402
+from alphahebe.workflows.baselines.config import merge_cli, parse_yaml, read_yaml  # noqa: E402
 from alphahebe.workflows.baselines.dispatch import (  # noqa: E402
     effective_plan,
     prepare_plan,
@@ -58,7 +58,7 @@ def _task_catalog():
 
 
 def _load(path: Path) -> dict[str, Any]:
-    return read_yaml(path)
+    return parse_yaml(sys.stdin.read()) if str(path) == "-" else read_yaml(path)
 
 
 def _overrides(values: list[str]) -> dict[str, Any]:
@@ -76,8 +76,9 @@ def _overrides(values: list[str]) -> dict[str, Any]:
 
 
 def _compile(args: argparse.Namespace):
-    config_path = Path(args.config).resolve()
-    raw = _load(config_path)
+    input_path = Path(args.config)
+    config_path = Path.cwd() / "stdin.yaml" if str(input_path) == "-" else input_path.resolve()
+    raw = _load(input_path)
     if "algorithm" in raw:
         raw = merge_cli(
             raw, {key: getattr(args, key) for key in ("harness", "model", "algorithm", "benchmark")}
@@ -116,6 +117,9 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--output", required=True, type=Path)
         command.add_argument("--set", dest="set_values", action="append", default=[])
         command.add_argument("--resume", action="store_true")
+        command.add_argument("--solution-rounds", type=int)
+        command.add_argument("--apollo-python", type=Path)
+        command.add_argument("--apollo-package-sha256")
         command.add_argument("--skydiscover-root", type=Path)
         command.add_argument("--skydiscover-task")
         for key in ("harness", "model", "algorithm", "benchmark"):
@@ -143,6 +147,37 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(json.loads(report_path.read_text()), indent=2, sort_keys=True))
             return 0
         plan = _compile(args)
+        if args.solution_rounds is not None:
+            from alphahebe.integrations.diana.optimization.solution import (
+                prepare_solution,
+                run_solution,
+            )
+
+            if args.resume:
+                raise UnifiedSpecificationError(
+                    "Fixed solution runs require a fresh output; resume is unsupported"
+                )
+            spec, settings, tools = prepare_solution(
+                plan,
+                rounds=args.solution_rounds,
+                apollo_python=args.apollo_python,
+                apollo_digest=args.apollo_package_sha256,
+            )
+            if args.command == "validate":
+                write_plan(plan, args.output)
+                from alphahebe._internal.json_file import write_json
+
+                write_json(args.output / "execution-plan.json", settings)
+                print(
+                    json.dumps(
+                        {"status": "validated", "route": "fixed_solution", "plan": plan.identity}
+                    )
+                )
+            else:
+                print(json.dumps(run_solution(plan, spec, settings, tools, args.output), indent=2))
+            return 0
+        if args.apollo_python is not None or args.apollo_package_sha256 is not None:
+            raise UnifiedSpecificationError("Apollo flags apply only to --solution-rounds")
         if args.command == "validate":
             route, execution = prepare_plan(plan, args.output)
             path = write_plan(plan, args.output)

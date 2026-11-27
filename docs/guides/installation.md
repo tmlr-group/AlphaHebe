@@ -22,6 +22,7 @@ while retaining commits that do not exist there.
 | CLI improvement operations | Above plus Core CLI | CLI must resolve `alphahebe.api`, API version 1 |
 | Native evaluation / harness optimization | Above plus Diana | Hebe's exact Diana pin and trusted file anchor; harness, task assets and an authorized model endpoint |
 | Apollo trajectory projection | Core, Hebe, Apollo | Native-runtime API version 1, completed token-native results and caller-authorized scores |
+| Fixed Pi + Apollo tools | Hebe `apollo-tools` extra; separate measured Apollo wheel environment with its `mcp` extra | Explicit interpreter/package digest and an admitted tool sandbox; never an automatic fallback |
 | Model training | Selected packages above | Backend-specific engine, checkpoint/data, device and native dependency profile |
 
 Version ranges in `pyproject.toml` express dependency bounds, not approval of every

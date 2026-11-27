@@ -52,6 +52,18 @@ score tasks, synthesize logprobs or infer permission from possession of a trace.
 An SFT-compatible batch can still be rejected by an on-policy consumer. The
 retired Apollo-native training launcher/collector is not restored by this adapter.
 
+## Apollo: optional fixed-solver tools
+
+The separate `integrations.apollo.tools.ApolloPiTools` boundary is selected only
+by the fixed-solution `run_naive.sh` route with `HARNESS_BACKEND=apollo_pi`.
+Install Hebe's `apollo-tools` extra and Apollo's `mcp` extra in a separate measured
+wheel environment; provide `APOLLO_PYTHON` and its measured package digest.
+The runtime grants only the selected public workspace tools, enforces configured
+session/call limits and verifies the closed-session receipt. It never silently
+falls back to Pi-only. Model/tool transport startup is not native sandbox
+qualification: the chosen platform must actually admit the requested tools.
+See [fixed solution settings](quickstart.md#fixed-harness-solution-evolution).
+
 ## Errors and evidence
 
 Preserve private evaluator requests, raw results, worker identities and original

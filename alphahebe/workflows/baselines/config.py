@@ -1301,6 +1301,12 @@ def read_yaml(path: str | Path) -> dict:
         raise SpecificationError(
             f"Configuration {str(path)!r} cannot be read: {type(exc).__name__}"
         ) from exc
+    return parse_yaml(text, label=str(path))
+
+
+def parse_yaml(text: str, *, label: str = "<stdin>") -> dict:
+    """Parse file or stdin configuration with identical duplicate-key checks."""
+    path = label
     try:
         document = yaml.load(text, Loader=_UniqueKeyLoader)
     except SpecificationError:

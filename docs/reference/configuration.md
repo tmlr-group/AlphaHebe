@@ -1,7 +1,9 @@
 # Configuration and budget ownership
 
 Use `alphahebe.baseline-unified.v1` with `scripts/run_baseline.py`. The
-[Quickstart](../guides/quickstart.md) contains a complete structural prompt recipe.
+[Quickstart](../guides/quickstart.md) points to the complete recipes embedded in
+the distributed shell scripts. The generic CLI also accepts a caller-owned YAML
+file; the shell launchers reject an external `--config` and accept `--set` instead.
 The Python compiler and selected method/provider validators are authoritative.
 
 | Section | Principal fields | Contract |

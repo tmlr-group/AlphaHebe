@@ -9,8 +9,10 @@ verified public package combination is available; see [compatibility](reference/
   entrypoint; older loader paths are removed without import aliases.
 - Training execution belongs to backend owners. The optional Apollo adapter
   accepts completed trajectories; it does not restore a native Apollo trainer.
-- `examples/` contains 17 task/method shell launchers with caller-owned unified
-  configuration. Old bespoke matched/matrix/round supervisors, preset assets and
+- `examples/` contains 21 task/method shell launchers with embedded unified
+  recipes and explicit deployment overrides. Fixed-harness solution evolution
+  supports Pi-only or separately selected Apollo tools. Old bespoke
+  matched/matrix/round supervisors, preset assets and
   example-specific recovery commands are not redistributed or migrated by them.
 - JSON histories retain their supported read contracts. Continuing old work still
   requires its original implementation/settings/provider identities.

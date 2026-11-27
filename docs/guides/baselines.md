@@ -3,8 +3,9 @@
 New experiments use `schema: alphahebe.baseline-unified.v1` and an explicit
 `method` and `mode`. The canonical compiler is
 `alphahebe.workflows.baselines.unified.compile_config`; the command entry is
-`scripts/run_baseline.py`. See the complete structural recipe in
-[Quickstart](quickstart.md) and [field ownership](../reference/configuration.md).
+`scripts/run_baseline.py`. The [Quickstart](quickstart.md) uses the distributed
+scripts with embedded recipes; [field ownership](../reference/configuration.md)
+also applies to caller-supplied files used directly with the generic CLI.
 
 ```bash
 python scripts/run_baseline.py validate --config experiment.yaml --output runs/plan-001
@@ -31,7 +32,8 @@ distinct fresh directories for independent runs.
   limits remain distinct; none of these counters denotes a complete benchmark.
 
 `--set PATH=YAML_VALUE` overrides the source configuration. Task launchers append
-their fixed task/method selections after caller overrides. Unknown keys,
+their method selection after caller overrides; deployment and task selection
+follow each script's explicit parameters. Unknown keys,
 conflicting configuration authorities and invalid explicit null limits are
 rejected. Inspect the resolved plan instead of relying on implicit defaults.
 

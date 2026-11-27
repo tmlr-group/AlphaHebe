@@ -34,8 +34,9 @@ evaluation, selection and continuation. Search feedback and independent promotio
 remain separate. Fixed method implementations and skill-guided agent decisions
 share these contracts without substituting one for the other.
 
-`examples/` contains 17 method shell launchers for ALE-Bench and three SkyDiscover
-mathematics tasks. Callers supply configuration, resources and budgets. The
+`examples/` contains 21 self-contained method shell launchers for ALE-Bench and
+three SkyDiscover mathematics tasks. Recipes and defaults are embedded in the
+scripts; callers select deployment, resources and explicit setting overrides. The
 launchers do not include pretrained models or a ready-to-run benchmark environment.
 
 See the [documentation index](docs/README.md), [public API](docs/reference/public-api.md),

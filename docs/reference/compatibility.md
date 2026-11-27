@@ -12,7 +12,7 @@ artifacts. Do not resolve private Alpha package names from an arbitrary index.
 | Core foundation | Declared `>=0.1.2,<0.2` range and actual required APIs | Exact compatible identity/storage/generation semantics |
 | Core CLI | Declared `>=0.2.0,<0.3`; loader must target `alphahebe.api` | Some older builds use the removed `alphahebe.improvement_service.api`; equal CLI versions can differ |
 | Diana | Exact `integrations/diana/pin.json` and trusted anchor | A matching 0.2.x version or same filename is insufficient |
-| Apollo | Native-runtime API version 1 for trajectory projection | Optional producer presence does not validate tokens, policy or authorization |
+| Apollo | Native-runtime API version 1 for trajectory projection; separate measured MCP environment for selected fixed-solver tools | Producer/service presence does not validate tokens, policy, authorization or native sandbox execution |
 | verl | External clean Git checkout at `1876b06d0a3e4e71e06230be10af14492ca8a75b` | A copied directory or wheel does not satisfy the selected provenance check |
 | Pi/OpenCode | Selected provider's pinned executable/SDK/image contract | Packaged API documentation does not install or qualify a harness |
 

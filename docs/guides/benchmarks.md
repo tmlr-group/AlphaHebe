@@ -1,55 +1,57 @@
-# Benchmark launchers and evidence
+# ALE-Bench and SkyDiscover launchers
 
-Current `examples/` contains only 17 shell entrypoints. They select a task/method
-and call the unified baseline runner with your configuration. They do not define
-a matched-comparison protocol, model service or scoring implementation.
+The current examples contain 21 self-contained shell scripts. Each embeds its
+unified recipe and sends it to `scripts/run_baseline.py` over stdin. Edit the
+script's parameters, use its environment variables or pass explicit `--set`
+overrides. The shell rejects an external `--config`; file-based configuration
+remains supported by the generic CLI. Dependencies and model services are prepared
+separately. See [Quickstart](quickstart.md) for complete usage and defaults.
 
-| Family | Task selection | Methods |
-| --- | --- | --- |
-| ALE-Bench | `ALE_TASK=ahcNNN` | `run_gepa.sh`, `run_meta_harness.sh` |
-| SkyDiscover mathematics | `circle_packing`, `third_autocorr_ineq`, `sums_diffs_finite_sets` directories | GEPA, Meta-Harness, TextGrad, SkillOpt and AFlow |
+| Task family | Launchers |
+| --- | --- |
+| `examples/ale_bench` | `gepa`, `meta_harness`, `naive` |
+| `examples/skydiscover_math_optimization/circle_packing` | `gepa`, `meta_harness`, `textgrad`, `skillopt`, `aflow`, `naive` |
+| `.../third_autocorr_ineq`, `.../sums_diffs_finite_sets` | The same six methods for each task |
 
-Each accepts `[validate|run] --config FILE --output NEW_DIR`; `--help` needs no
-provider. `PYTHON` selects the verified interpreter. Additional unified arguments
-are forwarded, but task/method selection remains fixed by the launcher.
+## Task assets and scoring
 
-## Sources and prerequisites
+ALE task/data and official scoring belong to [ALE-Bench](https://github.com/SakanaAI/ALE-Bench).
+Set `ALE_TASK` (default `ahc027`). Prepare its dataset/judge prerequisites; the
+embedded scorer uses response submission, public search seeds and a separate
+final audit. A successful solver response is not an accepted official submission.
 
-ALE uses the [ALE-Bench project](https://github.com/SakanaAI/ALE-Bench), its task
-assets and official judge. The optional dependency is pinned in `pyproject.toml`.
-Install the selected native harness and judge/runtime prerequisites separately.
-Keep public-search and private-seed promotion protocols explicit; training routes
-can additionally require disjoint problem inventories.
-
-SkyDiscover uses the [upstream repository](https://github.com/skydiscover-ai/skydiscover)
-at `700711ec4c37d0be677456f66d38461310c0bcf8`. `SKYDISCOVER_ROOT` must name the
-clean pinned checkout. The adjacent source catalog validates task assets and
-evaluator paths. Do not combine catalog selection with separately declared
-search/promotion envelopes.
+For SkyDiscover, set `SKYDISCOVER_ROOT` to a clean checkout at
+`700711ec4c37d0be677456f66d38461310c0bcf8` from
+[the upstream project](https://github.com/skydiscover-ai/skydiscover).
+The source catalog resolves the selected initial program and evaluator. AFlow
+also requires its admitted upstream checkout through `AFLOW_ROOT`.
 
 ```bash
-SKYDISCOVER_ROOT=/absolute/path/to/skydiscover PYTHON="$VIRTUAL_ENV/bin/python"   bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh validate   --config experiment.yaml --output runs/sky-plan-001
+SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
+PYTHON=/absolute/env/bin/python PI_BIN=/absolute/path/to/pi \
+  bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh validate
 ```
 
-Supply a compatible artifact for the selected method. Meta-Harness requires your
-own clean source workspace and entrypoint; AFlow requires its admitted workflow
-and upstream source. The distribution does not provide the retired seed files
-or frozen experiment settings.
+`validate` can create runtime directories, a resolved plan and a Meta-Harness
+seed workspace; it does not dispatch the model/evaluator. `--help` needs no model,
+task assets or provider environment. Run only after the selected prerequisites
+and resource authorization are satisfied.
 
-## Scoring and comparisons
+## Budgets and interpretation
 
-Circle packing maximizes valid radii sum. For C3, distinguish raw C3 minimization
-from an evaluator's higher-is-better transformed score. Sum-difference tasks use
-the selected evaluator's C6 bound. Do not reverse direction based only on a task
-name. Retain the evaluator revision and score definition in the resolved record.
+Defaults are two optimization iterations, twelve maximum trials, 8,192 solver
+tokens, 600 seconds per solver session, eighteen turns and sixteen tool calls.
+Reflection, method and outer limits are separately declared in each recipe;
+`MAX_TOKENS` changes the solver setting, not every independent budget.
+Record the effective plan rather than quoting one token limit for the whole run.
 
-At the selected SkyDiscover revision, some train/test modes share the same
-evaluation behavior. Calling one phase promotion does not by itself establish
-held-out evidence. Document an actually independent split before making that
-claim. Scientific comparisons additionally need matched tasks, seeds, models,
-budgets and valid completed measurements.
+Naive fixed-harness evolution defaults to eighteen sequential solution attempts.
+It uses public feedback and the best valid solution to propose the next solution,
+then audits the selected result once. It does not optimize the harness, feed the
+final audit back to search or support resume. Mathematics audit modes can share
+the same objective; this is not proof of held-out generalization.
 
-The old bespoke matrix/matched/round runners and their checkpoint import paths
-are retired. Keep their original source/settings for historical work; these shell
-launchers do not claim protocol equivalence. See [release notes](../release-notes.md)
-and [validation scope](../reference/validation.md).
+Ordinary optimization resume requires the original output, configuration and
+provider identities. The standalone recipes do not reproduce historical matched
+experiments or import their specialized checkpoints. Retain original environments
+for historical work; see [recovery](history-and-recovery.md).

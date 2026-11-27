@@ -42,10 +42,16 @@ even when an agent can choose similar lifecycle features.
 ## Source layout
 
 `examples/` holds method shell launchers. `scripts/run_baseline.py` compiles and
-dispatches their caller-owned configuration. Tests are grouped by unit,
+dispatches their embedded recipes; environment variables and explicit overrides
+select deployment and settings. Tests are grouped by unit,
 contract and integration responsibility; optional/native tests retain explicit
 prerequisites. The three retained directory-mapping JSON files are machine
 compatibility metadata used by source-layout tests, not a historical design guide.
 
 Read [artifact history](version-history.md), [execution boundaries](public-interfaces.md)
 and [development](../development/README.md) for the corresponding contracts.
+
+Fixed-solution evolution keeps the Pi harness unchanged and selects solution
+artifacts through the existing scorer. Its optional Apollo tool provider runs
+in a separately measured wheel environment. This is distinct from Apollo
+trajectory projection for training and from harness optimization.
