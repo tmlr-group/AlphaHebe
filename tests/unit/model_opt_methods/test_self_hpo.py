@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.model_opt_methods.self_hpo import SelfHPOOptimizer
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
 from alphahebe.search.model.training import ModelTrainingRequest

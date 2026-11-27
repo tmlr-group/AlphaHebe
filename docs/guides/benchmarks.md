@@ -40,7 +40,7 @@ judge error metadata and `valid_evaluation=false`; it is not treated as an
 incorrect answer with score zero.
 
 ```python
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
 hle = EvaluationEnvelope(
     {

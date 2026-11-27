@@ -20,14 +20,14 @@ import ray
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.rollout_tensors import build_rollout_row, stack_to_dataproto
-from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.provenance import (
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.provenance import (
     implementation_identity,
     plugin_identity,
     verify_runtime,
 )
-from alphahebe.integrations.diana.sampling import project_training_batch
+from alphahebe.integrations.diana.training.batch_sampling import project_training_batch
 from alphahebe.integrations.diana.training.sampling import sample_with_diana
 from alphahebe.search.model.sampling import SamplingPlan
 
@@ -360,7 +360,7 @@ class DianaCollector:
 
                 cleanup_execution(directory)
             elif self.harness is not None and self.harness.name == "hebe_opencode":
-                from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+                from alphahebe.integrations.diana.models.opencode_worker import cleanup_worker
 
                 cleanup_worker(directory)
         if result.get("runtime") != request["runtime"]:

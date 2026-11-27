@@ -81,7 +81,7 @@ class TrainingFeedback:
 
     def diagnostic_traces(self, feedback):
         """Read full search records through the canonical public diagnosis projection."""
-        from alphahebe.integrations.diana.diagnosis import diagnostic_traces
+        from alphahebe.integrations.diana.optimization.diagnosis import diagnostic_traces
 
         return diagnostic_traces(self._result(feedback)["records"], feedback.candidate_id)
 

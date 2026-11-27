@@ -157,14 +157,17 @@ def _native_composition(plan):
 
     from alphahebe.experiments.config import load_spec
     from alphahebe.experiments.runner import _agent_material, _envelope_kwargs, _source_revision
-    from alphahebe.integrations.diana.native import validate_target_config
-    from alphahebe.integrations.diana.optimize import (
+    from alphahebe.integrations.diana.harnesses.pi_workflow import (
+        PI_WORKFLOW_KEY,
+        split_pi_workflow_agent,
+    )
+    from alphahebe.integrations.diana.optimization.optimize import (
         OPTIMIZER_OPTION_FIELDS,
         _aflow_policy,
         _envelopes,
         _task_inventory,
     )
-    from alphahebe.integrations.diana.pi_workflow import PI_WORKFLOW_KEY, split_pi_workflow_agent
+    from alphahebe.integrations.diana.runtime.native import validate_target_config
 
     artifact = plan.artifact
     workflow = artifact.get("workflow")
@@ -315,7 +318,7 @@ def _native_composition(plan):
         if type(options["steps"]) is not int or options["steps"] < 0:
             raise UnifiedSpecificationError("GEPA steps must be a nonnegative integer")
     if "diagnosis" in options:
-        from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
+        from alphahebe.integrations.diana.optimization.diagnosis import diagnosis_configuration
 
         diagnosis_configuration(options["diagnosis"])
     if plan.method == "meta_harness":
@@ -331,7 +334,7 @@ def _native_composition(plan):
             raise UnifiedSpecificationError("Meta-Harness requires baseline plus iteration trials")
         source = artifact["source"]
         if source["entrypoint"].endswith(".txt"):
-            from alphahebe.integrations.diana.prompt_harness import validate_prompt_target
+            from alphahebe.integrations.diana.harnesses.prompt_harness import validate_prompt_target
 
             if "prompt" in artifact:
                 raise UnifiedSpecificationError(
@@ -373,7 +376,7 @@ def _native_composition(plan):
             config[authority]["configuration"].setdefault("task_retries", 0)
     _envelopes(config)
     if plan.run_budget:
-        from alphahebe.integrations.diana.optimize import validate_run_budget
+        from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
 
         validate_run_budget(config)
     if plan.method == "aflow":
@@ -392,7 +395,7 @@ def _native_composition(plan):
         if plan.search["max_trials"] < 2 * options.get("validation_rounds", 1):
             raise UnifiedSpecificationError("AFlow requires incumbent and child trial capacity")
     if plan.method in {"textgrad", "skillopt"}:
-        from alphahebe.integrations.diana.prompt_workflow import validate_options
+        from alphahebe.integrations.diana.optimization.prompt_workflow import validate_options
 
         validate_options(plan.method, options)
         cfg = search["configuration"]
@@ -570,7 +573,7 @@ def run_plan(plan, output, *, context=None, resume=False):
 
         result = run_dpo(config)
     elif route == "native":
-        from alphahebe.integrations.diana.optimize import run
+        from alphahebe.integrations.diana.optimization.optimize import run
 
         result = run(config, root / "native", resume=resume)
     elif route == "agent":

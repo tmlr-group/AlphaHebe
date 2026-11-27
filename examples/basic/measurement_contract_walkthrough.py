@@ -23,7 +23,7 @@ from alphadiana.measurement import (
     project_solver_record,
 )
 
-from alphahebe.integrations.diana.measurement_observation import project_observation
+from alphahebe.integrations.diana.runtime.measurement_observation import project_observation
 
 
 def fixture_record() -> dict[str, object]:

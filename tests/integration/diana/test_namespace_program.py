@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.diana.container_source import DockerSourceRunner
+from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
 from examples.integrations._service_source_demo import namespace_program
 from examples.integrations._service_source_demo.namespace_program import (
     NamespaceProgramConfig,

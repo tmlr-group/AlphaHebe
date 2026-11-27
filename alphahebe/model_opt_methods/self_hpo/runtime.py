@@ -7,8 +7,8 @@ import json
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.search.model.sampling import TrainingBatch
 
 
@@ -37,7 +37,7 @@ class DianaHarnessSampler:
         }
 
     def sample(self, checkpoint, harness, plan):
-        from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+        from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
 
         if checkpoint.policy != plan.policy:
             raise ValueError("sampling checkpoint differs from the requested policy")

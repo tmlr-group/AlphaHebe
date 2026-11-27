@@ -11,7 +11,7 @@ from typing import Any
 
 from alphahebe._internal.json_file import write_json
 from alphahebe.evidence.search import SearchNoSubmission
-from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
 
 _SOURCE_FILE = "solution.cpp"
 

@@ -13,10 +13,10 @@ from alphacore.execution.owned_process import ProcessGroupCleanupError
 
 from alphahebe.artifacts import ArtifactPayload
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.provenance import plugin_identity, verify_runtime
-from alphahebe.integrations.diana.replay import replay_execution
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.provenance import plugin_identity, verify_runtime
+from alphahebe.integrations.diana.runtime.replay import replay_execution
 from alphahebe.runs import RunRepository
 
 
@@ -51,7 +51,7 @@ def test_plugin_code_identity_tracks_sibling_changes(tmp_path, monkeypatch):
 
 
 def test_worker_refuses_changed_implementation_before_native_execution(monkeypatch):
-    from alphahebe.integrations.diana import worker
+    from alphahebe.integrations.diana.runtime import worker
 
     monkeypatch.setattr(worker, "verify_runtime", lambda **_: {})
     with pytest.raises(RuntimeError, match="implementation changed"):
@@ -69,7 +69,7 @@ def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
 
 
 def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):
-    import alphahebe.integrations.diana.provenance as provenance
+    import alphahebe.integrations.diana.runtime.provenance as provenance
 
     monkeypatch.setattr(provenance.importlib.util, "find_spec", lambda _: None)
     with pytest.raises(RuntimeError, match="Install the pinned"):
@@ -99,7 +99,7 @@ def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_pa
 def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
     tmp_path, monkeypatch, mode, harness
 ):
-    from alphahebe.integrations.diana import opencode_worker
+    from alphahebe.integrations.diana.models import opencode_worker
 
     cleaned = []
     monkeypatch.setattr(opencode_worker, "cleanup_worker", cleaned.append)
@@ -116,7 +116,7 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
     actual_popen = subprocess.Popen
 
     def spawn(args, *positional, **options):
-        if "alphahebe.integrations.diana.worker" in args:
+        if "alphahebe.integrations.diana.runtime.worker" in args:
             assert options["env"]["CUDA_VISIBLE_DEVICES"] == "3"
             assert "UNAUTHORIZED_TEST_SECRET" not in options["env"]
             args = [sys.executable, "-c", script]
@@ -155,7 +155,8 @@ def test_owned_worker_group_cleans_descendants_on_all_exit_paths(
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group lifetime contract")
 def test_container_cleanup_is_attempted_when_process_group_cleanup_fails(tmp_path, monkeypatch):
-    from alphahebe.integrations.diana import execution, opencode_worker
+    from alphahebe.integrations.diana.models import opencode_worker
+    from alphahebe.integrations.diana.runtime import execution
 
     executor = DianaExecutor(tmp_path / "private", envelope())
     cleaned = []

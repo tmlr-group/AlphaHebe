@@ -9,7 +9,7 @@ import hashlib
 import json
 from pathlib import PurePosixPath
 
-from alphahebe.integrations.diana.container_program import DockerPythonRunner
+from alphahebe.integrations.diana.runtime.container_program import DockerPythonRunner
 
 _BOOTSTRAP = """
 import importlib.util

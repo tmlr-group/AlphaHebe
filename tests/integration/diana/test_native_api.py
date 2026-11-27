@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.integrations.diana.native import native_harness
+from alphahebe.integrations.diana.runtime.native import native_harness
 
 
 def test_public_native_port_rejects_an_incompatible_provider(monkeypatch):

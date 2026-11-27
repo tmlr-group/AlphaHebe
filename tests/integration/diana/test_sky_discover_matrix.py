@@ -8,8 +8,8 @@ import pytest
 
 from alphahebe.experiments.dispatch import prepare_plan
 from alphahebe.experiments.unified import compile_config
-from alphahebe.integrations.diana.optimize import run
-from alphahebe.integrations.diana.pi_workflow import INITIAL_PI_WORKFLOW
+from alphahebe.integrations.diana.harnesses.pi_workflow import INITIAL_PI_WORKFLOW
+from alphahebe.integrations.diana.optimization.optimize import run
 from examples.text_opt_methods.harness_optimization import sky_discover_matrix
 
 TASKS = ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets")

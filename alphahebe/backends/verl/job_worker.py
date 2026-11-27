@@ -15,10 +15,10 @@ from pathlib import Path
 from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import CheckpointFile
 from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
 from alphahebe.model_opt_methods.sft.selection import SFTDataset
 from alphahebe.search.model.sampling import TrainingBatch
 from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost

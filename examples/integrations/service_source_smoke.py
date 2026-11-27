@@ -10,11 +10,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.container_program import (
+from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
+from alphahebe.integrations.diana.runtime.container_program import (
     ContainerProgramConfig,
     DockerPythonRunner,
 )
-from alphahebe.integrations.diana.container_source import DockerSourceRunner
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.pi.target import HARNESS_SCHEMA, TargetPiRunner
 from alphahebe.integrations.source import SourceTree

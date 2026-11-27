@@ -11,8 +11,8 @@ import pytest
 
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations import openai
-from alphahebe.integrations.diana import native, provenance
 from alphahebe.integrations.diana.benchmarks.ale_bench import public_rounds
+from alphahebe.integrations.diana.runtime import native, provenance
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.gepa.provenance import backend_identity
 from examples.text_opt_methods.harness_optimization.ale import gepa_recovery as ale_gepa_recovery

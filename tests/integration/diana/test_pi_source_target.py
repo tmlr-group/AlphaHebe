@@ -11,8 +11,8 @@ from alphadiana.benchmarks.base import BenchmarkTask
 
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana import pi_source_target as module
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.harnesses import pi_source_target as module
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetResult
 from alphahebe.integrations.source import (

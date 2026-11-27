@@ -10,10 +10,10 @@ from pathlib import Path
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.adamast.backend import AdaMastBackendConfig, AdaMastDiagnosisBackend
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.diagnosis import diagnostic_traces
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.diagnosis import diagnostic_traces
+from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 
 from .tasks import CONTRACT, build_splits
 

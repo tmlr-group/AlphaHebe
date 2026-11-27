@@ -14,6 +14,7 @@ _ALPHAHEBE_ROOT = _REPOSITORY_ROOT / "alphahebe"
 
 def test_core_and_source_runtime_import_without_target_projects():
     script = """
+import importlib
 import importlib.abc
 import sys
 class RejectTargets(importlib.abc.MetaPathFinder):
@@ -24,9 +25,13 @@ class RejectTargets(importlib.abc.MetaPathFinder):
         }:
             raise AssertionError('Target project imported: ' + fullname)
 sys.meta_path.insert(0, RejectTargets())
+for group in (
+    "runtime", "harnesses", "optimization", "models", "training", "serving", "benchmarks"
+):
+    importlib.import_module("alphahebe.integrations.diana." + group)
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.integrations.diana.container_source import DockerSourceRunner
+from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
 from alphahebe.integrations.prompt_workflow import PromptWorkflowAdapter
 from alphahebe.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
@@ -34,6 +39,11 @@ from alphahebe.backends.verl.jobs import VerlTrainingBackend
 from alphahebe.backends.verl.hf_training import run_hf_training
 """
     subprocess.run([sys.executable, "-c", script], check=True, cwd=_REPOSITORY_ROOT)
+
+
+def test_diana_root_contains_only_its_python_package_entrypoint():
+    root = _ALPHAHEBE_ROOT / "integrations" / "diana"
+    assert {path.name for path in root.glob("*.py")} == {"__init__.py"}
 
 
 def test_only_the_external_training_engine_uses_a_source_submodule() -> None:
@@ -193,7 +203,7 @@ sys.meta_path.insert(0, NoDiana())
 from alphahebe.control.improvement.contracts import Observation
 from alphahebe.control import PromptOptimizationController
 try:
-    import alphahebe.integrations.diana.measurement_observation
+    import alphahebe.integrations.diana.runtime.measurement_observation
 except ModuleNotFoundError as error:
     assert error.name == "alphadiana"
 else:

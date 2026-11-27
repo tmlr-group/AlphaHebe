@@ -15,8 +15,8 @@ import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl import jobs
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.sft.selection import SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
@@ -216,7 +216,7 @@ def test_rejects_unknown_allocator_strategy(tmp_path):
 
 
 def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeypatch):
-    from alphahebe.integrations.diana import opencode_worker
+    from alphahebe.integrations.diana.models import opencode_worker
 
     request, backend = request_and_backend(tmp_path)
     request = replace(request, algorithm="grpo", data_selection=None)
@@ -237,7 +237,7 @@ def test_grpo_container_cleanup_survives_process_cleanup_error(tmp_path, monkeyp
 
 
 def test_grpo_cleanup_checks_every_worker_and_keeps_training_error(tmp_path, monkeypatch):
-    from alphahebe.integrations.diana import opencode_worker
+    from alphahebe.integrations.diana.models import opencode_worker
 
     request, backend = request_and_backend(tmp_path)
     request = replace(request, algorithm="grpo", data_selection=None)

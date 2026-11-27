@@ -7,8 +7,8 @@ import os
 import pytest
 
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
-from alphahebe.integrations.diana.optimize import _aflow_policy, run
+from alphahebe.integrations.diana.optimization.optimize import _aflow_policy, run
+from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
 from alphahebe.runs import RunRepository
 from alphahebe.text_opt_methods.aflow.contracts import AFlowTrialResult
 from alphahebe.text_opt_methods.aflow.search import run_aflow_search
@@ -109,7 +109,7 @@ def test_aflow_cli_composition_records_versions_and_independent_promotion(
 ):
     from alphahebe.artifacts.workflow import WorkflowCandidateProposal
     from alphahebe.evidence import ExecutionEvidence
-    from alphahebe.integrations.diana import optimize
+    from alphahebe.integrations.diana.optimization import optimize
     from alphahebe.text_opt_methods.aflow import optimizer
 
     seen = []

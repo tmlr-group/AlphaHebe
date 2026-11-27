@@ -7,7 +7,7 @@ import pytest
 
 from alphahebe.experiments.dispatch import prepare_plan, run_plan
 from alphahebe.experiments.unified import compile_config
-from alphahebe.integrations.diana.native import validate_target_config
+from alphahebe.integrations.diana.runtime.native import validate_target_config
 
 
 def configuration(harness):
@@ -48,7 +48,7 @@ def configuration(harness):
 @pytest.fixture
 def no_run_effects(monkeypatch):
     from alphahebe.experiments import dispatch
-    from alphahebe.integrations.diana import optimize
+    from alphahebe.integrations.diana.optimization import optimize
     from alphahebe.runs.budget import RunBudgetLedger
 
     def unexpected(*args, **kwargs):
@@ -110,7 +110,7 @@ def test_process_target_checks_local_prerequisites_before_run_effects(
 def test_opencode_requires_its_versioned_public_validator(monkeypatch):
     from alphadiana.harness import opencode
 
-    from alphahebe.integrations.diana import native
+    from alphahebe.integrations.diana.runtime import native
 
     monkeypatch.setattr(
         native, "native_harness", lambda: pytest.fail("OpenCode is outside this public port")

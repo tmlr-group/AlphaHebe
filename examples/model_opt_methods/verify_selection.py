@@ -15,10 +15,10 @@ from types import SimpleNamespace
 from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.backends.verl.sft_dataset import NativeTokenDataset
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan

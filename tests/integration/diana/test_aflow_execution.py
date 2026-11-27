@@ -8,7 +8,7 @@ import shutil
 import pytest
 
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.optimize import run
 from alphahebe.runs import RunRepository
 from alphahebe.text_opt_methods.aflow.runtime import AFlowGraphUtils
 from tests.integration.diana.test_execution import model_endpoint as _model_endpoint

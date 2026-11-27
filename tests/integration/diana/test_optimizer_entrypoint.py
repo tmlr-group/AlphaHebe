@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from alphahebe.integrations.diana import optimize
+from alphahebe.integrations.diana.optimization import optimize
 
 
 def configuration():

@@ -9,8 +9,8 @@ import time
 
 import pytest
 
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="native macOS ownership")
 

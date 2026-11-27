@@ -28,9 +28,9 @@ from alphahebe.experiments.config import (
     spec_digest,
     task_ids,
 )
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
-from alphahebe.integrations.diana.execution import (
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
     EvaluationEnvelope,
@@ -58,7 +58,7 @@ def run_baseline(spec: BaselineSpec, output: str | Path, *, resume: bool = False
     elif algorithm in MODEL_ALGORITHMS:
         result = _run_model_arm(spec, output)
     else:
-        from alphahebe.integrations.diana.optimize import run as run_optimization
+        from alphahebe.integrations.diana.optimization.optimize import run as run_optimization
 
         result = run_optimization(_optimize_config(spec), output, resume=resume)
     experiment = {
@@ -153,7 +153,7 @@ def _agent_material(spec: BaselineSpec) -> dict:
     material = {"name": spec.harness.name, "version": spec.harness.version, "config": config}
     DianaAgentConfigCodec().validate(material)
     if spec.harness.name == "opencode":
-        from alphahebe.integrations.diana.native import validate_target_config
+        from alphahebe.integrations.diana.runtime.native import validate_target_config
 
         validate_target_config(material)
     return material
@@ -499,8 +499,8 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
 def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
     from alphahebe.backends.verl.jobs import VerlTrainingBackend
     from alphahebe.control.model import ModelOptimizationController
-    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-    from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+    from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+    from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
     from alphahebe.integrations.huggingface import capture_checkpoint
     from alphahebe.model_opt_methods.sft.selection import SFTSelection
     from alphahebe.search.model.sampling import SamplingPlan

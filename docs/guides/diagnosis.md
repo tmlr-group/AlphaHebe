@@ -7,7 +7,7 @@ wheels; no Diana source checkout is needed. Core Hebe imports require neither
 AdaMAST nor Apollo. The provider checks the installed AdaMAST version before use.
 
 Add this block to `optimizer` in an existing
-`python -m alphahebe.integrations.diana.optimize` configuration:
+`python -m alphahebe.integrations.diana.optimization.optimize` configuration:
 
 Diagnosis supports GEPA and Meta-Harness. AFlow rejects this option before
 creating run output or making model calls.

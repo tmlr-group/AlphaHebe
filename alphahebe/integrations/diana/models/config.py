@@ -14,8 +14,8 @@ from dataclasses import asdict, dataclass, field, replace
 
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,13 +55,13 @@ class ModelHarnessConfig:
     def envelope(self, envelope: EvaluationEnvelope) -> EvaluationEnvelope:
         imports = set(envelope.imports) | set(self.imports)
         if self.name == "hebe_local_model":
-            imports.add("alphahebe.integrations.diana.model_harness")
+            imports.add("alphahebe.integrations.diana.models.harness")
         elif self.name == "hebe_opencode":
-            imports.add("alphahebe.integrations.diana.opencode_training")
+            imports.add("alphahebe.integrations.diana.models.opencode")
         elif self.name == "hebe_deepseek":
-            imports.add("alphahebe.integrations.diana.deepseek_training")
+            imports.add("alphahebe.integrations.diana.models.deepseek")
         elif self.name == "hebe_pi":
-            imports.add("alphahebe.integrations.diana.pi_training")
+            imports.add("alphahebe.integrations.diana.models.pi")
         return replace(envelope, imports=tuple(sorted(imports)))
 
     def bind(self, checkpoint: ModelCheckpoint, *, device: str) -> dict:

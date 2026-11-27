@@ -17,7 +17,7 @@ from solver import MODEL, save, sha
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.integrations.diana.artifacts import (
+from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
     validate_configuration_candidate,

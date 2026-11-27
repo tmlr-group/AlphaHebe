@@ -14,7 +14,7 @@ from alphahebe.integrations.diana._internal.harness_preflight import (
     request_surface,
     unchanged_request_reason,
 )
-from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -108,7 +108,7 @@ def test_process_directory_normalization_preserves_actual_guidance(role, cwd):
 
 @pytest.mark.parametrize("role", ["system", "developer"])
 def test_prompt_effect_capture_accepts_both_instruction_roles(role):
-    from alphahebe.integrations.diana.harness_source import _solver_system_messages
+    from alphahebe.integrations.diana.harnesses.harness_source import _solver_system_messages
 
     messages = [{"role": role, "content": "Updated guidance"}, {"role": "user", "content": "Task"}]
     assert _solver_system_messages([{"messages": messages}], "pi") == ["Updated guidance"]
@@ -119,7 +119,7 @@ def test_process_public_ale_entrypoint_installs_effect_check(tmp_path, monkeypat
     import sys
     from types import SimpleNamespace
 
-    from alphahebe.integrations.diana.optimize import run
+    from alphahebe.integrations.diana.optimization.optimize import run
     from tests.integration.diana.test_optimizer_entrypoint import configuration
 
     source = tmp_path / "source"
@@ -430,7 +430,7 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
     # Cross the fresh Diana worker boundary too, with only a synthetic exact-match
     # task. This uses the same packaged candidate as the preflight and never ALE.
     from alphahebe.integrations.diana._internal.harness_preflight import FIXTURE_ANSWER
-    from alphahebe.integrations.diana.prompt_harness import AGENT_NAME
+    from alphahebe.integrations.diana.harnesses.prompt_harness import AGENT_NAME
 
     changed = mutation.apply_mutations(baseline, {slot: guidance})
     with harness_mock_provider(exercise_tools=False) as (port, requests):
@@ -461,7 +461,7 @@ def test_prompt_mutation_changes_real_solver_request_and_skips_noop(tmp_path, mo
             agent=binding,
             entrypoint=slot,
         )
-        assert "alphahebe.integrations.diana.prompt_harness" in worker.envelope.imports
+        assert "alphahebe.integrations.diana.harnesses.prompt_harness" in worker.envelope.imports
         measured = worker.execute(materializer.dump(changed), candidate_id="changed")
         assert measured.score == 1.0
         assert any(
@@ -482,7 +482,7 @@ def test_registered_prompt_runtime_refuses_tampered_bundle_and_private_task():
 
     from alphadiana.harness.registry import AgentRegistry
 
-    from alphahebe.integrations.diana.prompt_harness import AGENT_NAME, package_prompt
+    from alphahebe.integrations.diana.harnesses.prompt_harness import AGENT_NAME, package_prompt
 
     material = package_prompt(agent(), "trusted text")
     material["config"]["prompt"] = "replaced after packaging"

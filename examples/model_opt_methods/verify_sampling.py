@@ -17,9 +17,9 @@ from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.search.model.sampling import SamplingPlan
 
@@ -95,7 +95,7 @@ def main():
                 ]
             },
         },
-        imports=("alphahebe.integrations.diana.model_harness",),
+        imports=("alphahebe.integrations.diana.models.harness",),
         timeout_seconds=180,
     )
     payload = DianaAgentConfigCodec().dump(

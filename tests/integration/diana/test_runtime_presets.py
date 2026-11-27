@@ -5,7 +5,10 @@ import json
 
 import pytest
 
-from alphahebe.integrations.diana.runtime_presets import apply_runtime_preset, load_optimizer_config
+from alphahebe.integrations.diana.optimization.runtime_presets import (
+    apply_runtime_preset,
+    load_optimizer_config,
+)
 from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.integrations.pi import PiOptimizerConfig
 

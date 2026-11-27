@@ -16,9 +16,9 @@ from alphacore.execution.owned_process import run_process_group
 
 from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
-from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
@@ -35,7 +35,7 @@ def _cleanup_sampling(output: Path, harness: ModelHarnessConfig) -> None:
 
         cleanup, receipt = cleanup_execution, "native-execution.json"
     elif harness.name == "hebe_opencode":
-        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+        from alphahebe.integrations.diana.models.opencode_worker import cleanup_worker
 
         cleanup, receipt = cleanup_worker, "opencode-worker.json"
     else:

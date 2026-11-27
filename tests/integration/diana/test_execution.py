@@ -22,11 +22,11 @@ from alphahebe.artifacts.prompt.proposal import text_digest
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
 from alphahebe.control import PromptOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.integrations.diana.artifacts import (
+from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
 )
-from alphahebe.integrations.diana.execution import (
+from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     DianaExecutor,
     EvaluationEnvelope,
@@ -397,7 +397,7 @@ def test_private_capture_and_narrow_evaluation_share_bounded_worker(
     from dataclasses import asdict
 
     from alphahebe.evidence import ExecutionEvidence
-    from alphahebe.integrations.diana import execution as execution_module
+    from alphahebe.integrations.diana.runtime import execution as execution_module
 
     endpoint, requests = model_endpoint
     config = material(endpoint, "Perform addition")
@@ -447,7 +447,7 @@ def test_optional_deadline_reaches_actual_worker(
 ):
     from dataclasses import replace
 
-    from alphahebe.integrations.diana import execution as execution_module
+    from alphahebe.integrations.diana.runtime import execution as execution_module
 
     endpoint, calls = model_endpoint
     executor = DianaExecutor(
@@ -497,7 +497,7 @@ def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_withou
     import alphahebe._internal.deadline as deadlines
     from alphahebe.control.controller import _MeteredSearchTrials
     from alphahebe.control.resuming import JournalEvidenceCollector
-    from alphahebe.integrations.diana import execution as execution_module
+    from alphahebe.integrations.diana.runtime import execution as execution_module
     from alphahebe.runs.search_journal import SearchJournal
     from alphahebe.search import TrialBudget
 
@@ -708,7 +708,10 @@ def _stub_worker_interpreter(path, *, commit=None, code_digest=None, python="9.9
     """
     import json as _json
 
-    from alphahebe.integrations.diana.provenance import implementation_identity, verify_runtime
+    from alphahebe.integrations.diana.runtime.provenance import (
+        implementation_identity,
+        verify_runtime,
+    )
 
     expected = implementation_identity()
     report = _json.dumps(
@@ -740,7 +743,7 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
     the worker command must use the bound interpreter, GPU 3 and the
     configured library path — never the parent runtime or inherited device.
     """
-    import alphahebe.integrations.diana.execution as execution_module
+    import alphahebe.integrations.diana.runtime.execution as execution_module
     from alphahebe.artifacts import ArtifactPayload
 
     interpreter = _stub_worker_interpreter(tmp_path / "venv-python")
@@ -782,7 +785,7 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
     assert captured["argv"][:3] == [
         str(interpreter),
         "-m",
-        "alphahebe.integrations.diana.worker",
+        "alphahebe.integrations.diana.runtime.worker",
     ]
     assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "3"
     assert captured["env"]["LD_LIBRARY_PATH"] == "/opt/model-libs"
@@ -793,8 +796,8 @@ def test_executor_launch_binds_the_configured_runtime(tmp_path, monkeypatch):
 
 
 def test_pi_ale_workspace_dispatch_carries_both_frozen_fields(tmp_path, monkeypatch):
-    from alphahebe.integrations.diana import execution as execution_module
-    from alphahebe.integrations.diana import native
+    from alphahebe.integrations.diana.runtime import execution as execution_module
+    from alphahebe.integrations.diana.runtime import native
 
     material = {
         "name": "pi",
@@ -862,7 +865,7 @@ def test_pi_ale_worker_checks_runtime_before_constructing_runner(
     from alphadiana.benchmarks.ale_bench import ALEBenchScorer
     from alphadiana.workflows import runner
 
-    from alphahebe.integrations.diana import native, worker
+    from alphahebe.integrations.diana.runtime import native, worker
 
     calls = []
 
@@ -910,7 +913,7 @@ def test_pi_ale_worker_checks_runtime_before_constructing_runner(
 
 def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch):
     """Without a configured runtime the parent interpreter and GPU stay."""
-    import alphahebe.integrations.diana.execution as execution_module
+    import alphahebe.integrations.diana.runtime.execution as execution_module
     from alphahebe.artifacts import ArtifactPayload
 
     executor = DianaExecutor(tmp_path / "default", envelope())
@@ -1024,7 +1027,7 @@ def test_official_ale_worker_receives_only_its_selected_runtime_paths(
 def test_executor_identity_comes_from_the_configured_environment(tmp_path):
     """A configured interpreter's own report is the frozen identity, so the
     worker handshake matches across distinct parent/worker environments."""
-    from alphahebe.integrations.diana.provenance import (
+    from alphahebe.integrations.diana.runtime.provenance import (
         implementation_identity,
         verify_runtime,
     )
@@ -1054,8 +1057,11 @@ def test_executor_preflight_rejects_a_broken_configured_interpreter(tmp_path):
 
 def test_worker_still_rejects_a_stale_recorded_identity():
     """The provenance check itself must stay strict across environments."""
-    from alphahebe.integrations.diana import worker
-    from alphahebe.integrations.diana.provenance import implementation_identity, plugin_identity
+    from alphahebe.integrations.diana.runtime import worker
+    from alphahebe.integrations.diana.runtime.provenance import (
+        implementation_identity,
+        plugin_identity,
+    )
 
     request = {
         "implementation": {**implementation_identity(), "python": "0.0.0-foreign"},
@@ -1084,8 +1090,8 @@ def test_executor_probes_from_the_neutral_executor_root(tmp_path, monkeypatch):
     with a source checkout)."""
     import subprocess as subprocess_module
 
-    import alphahebe.integrations.diana.execution as execution_module
-    from alphahebe.integrations.diana.provenance import (
+    import alphahebe.integrations.diana.runtime.execution as execution_module
+    from alphahebe.integrations.diana.runtime.provenance import (
         implementation_identity,
         verify_runtime,
     )
@@ -1122,7 +1128,7 @@ def test_executor_probe_executes_under_a_real_interpreter(tmp_path):
     _IDENTITY_PROBE would otherwise ship green behind echo-stub tests."""
     import sys as _sys
 
-    from alphahebe.integrations.diana.provenance import (
+    from alphahebe.integrations.diana.runtime.provenance import (
         implementation_identity,
         verify_runtime,
     )

@@ -7,8 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana import pi_source_target, replay
-from alphahebe.integrations.diana.artifacts import canonical_bytes
+from alphahebe.integrations.diana.harnesses import pi_source_target
+from alphahebe.integrations.diana.runtime import replay
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.runs.records import TrialExecution
 from alphahebe.workflows.fixed.task import factory_identity
 from tests.integration.diana.test_pi_source_target import envelope, materializer, target

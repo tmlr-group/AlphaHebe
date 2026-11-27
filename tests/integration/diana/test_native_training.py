@@ -326,7 +326,7 @@ def test_native_diana_two_turn_capture_projects_to_hebe_batch(plan):
     """Use upstream capture validation, not a second Hebe capture implementation."""
     records_api = pytest.importorskip("alphadiana.harness.capture.records")
     producer_api = pytest.importorskip("alphadiana.harness.capture.producer")
-    from alphahebe.integrations.diana.sampling import project_training_batch
+    from alphahebe.integrations.diana.training.batch_sampling import project_training_batch
 
     identity = {
         "model_name": "owned-model",

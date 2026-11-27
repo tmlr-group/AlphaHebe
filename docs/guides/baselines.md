@@ -161,7 +161,7 @@ history, private access token, baseline record and call journals, the same
 `run_id` and an unchanged configuration — otherwise rerun into a fresh output
 directory. Evaluation and training arms reject `--resume`:
 their reruns must be explicit linked replays (`python -m
-alphahebe.integrations.diana.replay` / `DianaModelEvaluator.replay`), never
+alphahebe.integrations.diana.runtime.replay` / `DianaModelEvaluator.replay`), never
 silent re-execution.
 
 The entrypoint and the `configs/baselines/` examples live in the repository

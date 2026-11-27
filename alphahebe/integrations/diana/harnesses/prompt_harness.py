@@ -11,7 +11,7 @@ from alphadiana.harness.base import Agent
 from alphadiana.harness.registry import register_agent
 
 from alphahebe.integrations.diana._internal.harness_hooks import pi_prompt_extension
-from alphahebe.integrations.diana.native import native_harness, validate_target_config
+from alphahebe.integrations.diana.runtime.native import native_harness, validate_target_config
 
 AGENT_NAME = "hebe_prompt_harness"
 OPENCODE_AGENT = "hebe-prompt"

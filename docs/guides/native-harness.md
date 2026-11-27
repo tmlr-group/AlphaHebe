@@ -164,7 +164,7 @@ Networking permits the configured model service; it is not an egress filter.
 ## Replay and failure semantics
 
 ```bash
-python -m alphahebe.integrations.diana.replay \
+python -m alphahebe.integrations.diana.runtime.replay \
   runs/pi-source/history EXECUTION_ID PRIVATE_PROMOTION_ENVELOPE \
   --output runs/pi-source/private/replay --key replay-1
 ```

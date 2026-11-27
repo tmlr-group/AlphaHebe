@@ -148,11 +148,11 @@ def test_actual_container_replays_two_services_and_propagates_changes():
     image = os.environ.get("ALPHAHEBE_SOURCE_TEST_IMAGE")
     if not image:
         pytest.skip("Requires explicit immutable Docker image")
-    from alphahebe.integrations.diana.container_program import (
+    from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
+    from alphahebe.integrations.diana.runtime.container_program import (
         ContainerProgramConfig,
         DockerPythonRunner,
     )
-    from alphahebe.integrations.diana.container_source import DockerSourceRunner
 
     calls = []
 

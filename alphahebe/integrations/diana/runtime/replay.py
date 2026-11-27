@@ -9,9 +9,9 @@ from pathlib import Path
 
 import yaml
 
-from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.source import SourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.source import SourceDianaExecutor
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -155,7 +155,7 @@ def replay_saved_execution(
     ):
         pipeline_leaf, binding = binding, binding["executor"]
     if binding.get("target_executor") == "pi_target_harness":
-        from alphahebe.integrations.diana.pi_target import PiTargetDianaExecutor
+        from alphahebe.integrations.diana.harnesses.pi_target import PiTargetDianaExecutor
         from alphahebe.integrations.pi import PiOptimizerConfig
 
         if target_config is None:
@@ -178,7 +178,9 @@ def replay_saved_execution(
             binding["source_revision"], SourceMutationPolicy(**options)
         )
         if binding.get("source_executor") == "pi_native_source":
-            from alphahebe.integrations.diana.pi_source_target import PiSourceTargetDianaExecutor
+            from alphahebe.integrations.diana.harnesses.pi_source_target import (
+                PiSourceTargetDianaExecutor,
+            )
             from alphahebe.integrations.pi import PiOptimizerConfig
             from alphahebe.integrations.pi.source_target import PiSourceTargetConfig
 
@@ -194,7 +196,9 @@ def replay_saved_execution(
                 execution_context=binding["execution_context"],
             )
         elif binding.get("source_executor") == "native_harness":
-            from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
+            from alphahebe.integrations.diana.harnesses.harness_source import (
+                HarnessSourceDianaExecutor,
+            )
 
             executor = HarnessSourceDianaExecutor(
                 output,
@@ -204,7 +208,7 @@ def replay_saved_execution(
                 entrypoint=binding["source_entrypoint"],
             )
         elif binding.get("source_executor") == "benchmark_submission":
-            from alphahebe.integrations.diana.source_submission import (
+            from alphahebe.integrations.diana.harnesses.source_submission import (
                 SourceSubmissionDianaExecutor,
             )
 

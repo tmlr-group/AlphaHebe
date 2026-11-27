@@ -8,9 +8,9 @@ pytest.importorskip("psutil")
 
 from alphadiana.harness import native_program
 
-from alphahebe.integrations.diana import execution
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime import execution
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.pi import source_target
 
 

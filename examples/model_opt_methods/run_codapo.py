@@ -6,8 +6,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe.backends.verl.jobs import VerlTrainingBackend
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.huggingface import capture_checkpoint
 from alphahebe.search.model.training import ModelTrainingRequest
 

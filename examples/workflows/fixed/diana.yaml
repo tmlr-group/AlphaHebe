@@ -34,10 +34,10 @@ task:
               task_retries: 0
             imports:
               - alphadiana.benchmarks.ale_bench
-              - alphahebe.integrations.diana.source_submission
+              - alphahebe.integrations.diana.harnesses.source_submission
             timeout_seconds: 600
           executor: &source_executor
-            factory: alphahebe.integrations.diana.source_submission:SourceSubmissionDianaExecutor
+            factory: alphahebe.integrations.diana.harnesses.source_submission:SourceSubmissionDianaExecutor
             kwargs: {source_file: solver.cpp, trusted_source: false}
             inject: {output_root: output_root, envelope: envelope, materializer: materializer}
           projection:
@@ -64,7 +64,7 @@ task:
           task_retries: 0
         imports:
           - alphadiana.benchmarks.ale_bench
-          - alphahebe.integrations.diana.source_submission
+          - alphahebe.integrations.diana.harnesses.source_submission
         timeout_seconds: 600
       executor: *source_executor
 candidate:

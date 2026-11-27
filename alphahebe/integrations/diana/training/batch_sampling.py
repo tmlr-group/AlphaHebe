@@ -13,9 +13,9 @@ from pathlib import Path
 
 from alphahebe.artifacts import ArtifactPayload
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.capture import native_capture_type
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.training.capture import native_capture_type
 from alphahebe.search.model.sampling import (
     SamplingPlan,
     TokenTurn,

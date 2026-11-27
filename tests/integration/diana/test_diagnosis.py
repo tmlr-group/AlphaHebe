@@ -9,8 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from alphahebe.integrations.diana.diagnosis import diagnostic_traces
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.diagnosis import diagnostic_traces
+from alphahebe.integrations.diana.optimization.optimize import run
 from tests.integration.diana.test_optimization import Reflection, configuration
 
 
@@ -186,7 +186,7 @@ def test_real_diagnosis_search_promotion_and_resume(tmp_path, monkeypatch, diagn
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.replay",
+            "alphahebe.integrations.diana.runtime.replay",
             str(output / "history"),
             result["selected_execution"],
             str(output / "private/promotion.json"),
@@ -222,7 +222,10 @@ def test_unavailable_diagnosis_is_explicit_and_pending_dispatch_is_not_repeated(
 ):
     from alphahebe.evidence import SearchTrialFeedback
     from alphahebe.integrations.adamast import backend
-    from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
+    from alphahebe.integrations.diana.optimization.diagnosis import (
+        DiagnosisFeedback,
+        diagnosis_configuration,
+    )
     from alphahebe.runs.search_journal import SearchJournal
 
     config, limits, identity = diagnosis_configuration({"provider": "openai", "model": "fixture"})
@@ -284,7 +287,10 @@ def test_unavailable_diagnosis_is_explicit_and_pending_dispatch_is_not_repeated(
 
 def test_meta_harness_consumes_journaled_diagnosis_in_proposal(tmp_path, monkeypatch):
     from alphahebe.integrations.adamast import backend
-    from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
+    from alphahebe.integrations.diana.optimization.diagnosis import (
+        DiagnosisFeedback,
+        diagnosis_configuration,
+    )
     from alphahebe.integrations.source import SourceTree
     from alphahebe.runs.search_journal import SearchJournal
     from alphahebe.search import TrialBudget

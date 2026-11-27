@@ -4,11 +4,11 @@ from dataclasses import asdict
 
 import pytest
 
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import (
+from alphahebe.integrations.diana.models.config import (
     ModelHarnessConfig,
     validate_checkpoint_harness,
 )
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
 
 def test_config_is_frozen_and_roundtrips():
@@ -49,22 +49,22 @@ def test_imports_merge_without_selecting_a_fallback():
     )
     config = ModelHarnessConfig("external", imports=("agent_plugin",))
     assert config.envelope(envelope).imports == ("agent_plugin", "scorer_plugin")
-    assert "alphahebe.integrations.diana.model_harness" not in config.envelope(envelope).imports
+    assert "alphahebe.integrations.diana.models.harness" not in config.envelope(envelope).imports
 
 
 @pytest.mark.parametrize(
     "name,module",
     [
-        ("hebe_local_model", "model_harness"),
-        ("hebe_opencode", "opencode_training"),
-        ("hebe_pi", "pi_training"),
-        ("hebe_deepseek", "deepseek_training"),
+        ("hebe_local_model", "harness"),
+        ("hebe_opencode", "opencode"),
+        ("hebe_pi", "pi"),
+        ("hebe_deepseek", "deepseek"),
     ],
 )
 def test_checkpoint_adapters_import_only_their_own_implementation(name, module):
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
     assert ModelHarnessConfig(name).envelope(envelope).imports == (
-        f"alphahebe.integrations.diana.{module}",
+        f"alphahebe.integrations.diana.models.{module}",
     )
     assert ModelHarnessConfig("pi").envelope(envelope).imports == ()
 

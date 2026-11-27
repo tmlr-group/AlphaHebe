@@ -69,13 +69,13 @@ for Apollo execution, and score the saved answers with Diana.
   token turns and complete group validation. Both algorithms reject missing,
   duplicate or stale samples; GRPO additionally requires multiple samples and
   aligned behavior log probabilities.
-- `integrations/diana/sampling.py`: training-owned sampling envelopes and projection
+- `integrations/diana/training/batch_sampling.py`: training-owned sampling envelopes and projection
   of explicitly token-native records. Ordinary text-only or quantized evaluation
   traces are rejected, not retroactively converted into native training tokens.
 - Diana's existing isolated worker and native Runner/scorer are reused. Only
   generated tokens and training scores cross into training batches, not raw gold
   labels, scorer rationale or other protected fields from evaluation records.
-- `integrations/diana/model_harness.py`: actual stateless text-only local model
+- `integrations/diana/models/harness.py`: actual stateless text-only local model
   sampling with native tokens and temperature-softmax log probabilities. Diana
   dispatches groups; per-task/sample generators avoid shared random state.
 - `integrations/huggingface.py`: verified full safetensors loading, without hub
@@ -205,7 +205,7 @@ The public model-learning path consists of:
   process and private job composition. SFT data collection runs in Diana; GRPO
   uses the live Diana collector. The ordinary Hebe process need not install torch,
   Torch, Ray or verl. The explicit trainer Python must contain the pinned runtime.
-- `integrations/diana/model_evaluation.py`: independently loads the actual model
+- `integrations/diana/models/evaluation.py`: independently loads the actual model
   for final evaluation. Training task IDs must be disjoint from the protected
   task set. The public manifest stores evaluator/task digests, not hidden prompts
   or gold. Changes to the frozen training/evaluation binding fail closed.
@@ -242,7 +242,7 @@ The general Python entry is:
 ```python
 from alphahebe.control.model import ModelOptimizationController
 from alphahebe.backends.verl.jobs import VerlTrainingBackend
-from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
+from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.runs import RunRepository
 from alphahebe.search.model.training import ModelTrainingRequest
 
@@ -290,7 +290,7 @@ For linked replay, supply the original private evaluator specification (the exam
 writes `private-evaluation-spec.json`) and retain its exact source/runtime binding:
 
 ```bash
-python -m alphahebe.integrations.diana.model_evaluation \
+python -m alphahebe.integrations.diana.models.evaluation \
   /absolute/run/history /absolute/run/private-evaluation-spec.json \
   /absolute/run/private-replay EXECUTION_ID replay-001
 ```

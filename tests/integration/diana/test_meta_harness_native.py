@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.optimize import run
 from alphahebe.runs import RunRepository
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
 from tests.integration.diana.test_native_harness import IMAGE, load_demo
@@ -211,7 +211,7 @@ def test_native_population_search_resume_and_source_free_replay(
             [
                 sys.executable,
                 "-m",
-                "alphahebe.integrations.diana.replay",
+                "alphahebe.integrations.diana.runtime.replay",
                 str(repository.root),
                 result["selected_execution"],
                 str(output / "private/promotion.json"),

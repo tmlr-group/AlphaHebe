@@ -17,8 +17,11 @@ from pathlib import Path
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.source import SourceArtifactAdapter, SourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter, SourceDianaExecutor
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    EvaluationEnvelope,
+)
 from alphahebe.integrations.source import SourceMutation, SourceMutationPolicy, SourceSelector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.operations import export_artifact
