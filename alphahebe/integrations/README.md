@@ -6,6 +6,7 @@ existing contracts. Task rules and experiment settings belong to examples.
 | Boundary | Start here |
 | --- | --- |
 | Evaluator, native capture, checkpoint harness or serving runtime | [Diana directory index](diana/README.md) |
+| Already completed Apollo native trajectories to Hebe training samples | [Apollo adapter](apollo/README.md) |
 | Optimizer reflection/proposal transport | [providers/openai.py](providers/openai.py), [Codex](providers/codex.py), [bounded local chat](providers/bounded_chat.py), [structured chat](providers/structured_chat.py) |
 | Artifact materialization and feedback | [bindings/](bindings/): [configuration](bindings/configuration_search.py), [source](bindings/source_search.py), [classification](bindings/classification_search.py), [prompt workflow](bindings/prompt_workflow.py), [checkpoint format](bindings/huggingface.py) |
 | Pinned Pi SDK and target identity | [Pi bridge](pi/README.md), [proposer](pi/proposer.py), [session and resume](pi/session.py), [target identity](pi/target_identity.py) |
