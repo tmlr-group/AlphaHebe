@@ -192,11 +192,9 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 ```text
 .
 ├── alphahebe/            Optimization package, APIs and packaged runtime resources
-├── configs/
-│   ├── baseline/         Unified method/mode configurations
-│   ├── baselines/        Earlier arm presets and pinned experiment fixtures
-│   └── acceptance/       Platform-specific bounded validation profiles
 ├── examples/
+│   ├── method_templates/ Unified method/mode configurations
+│   ├── comparison_recipes/ Earlier arm presets and pinned experiment fixtures
 │   ├── basic/            Deterministic source and measurement examples
 │   ├── workflows/        Fixed recipes and scripted/adaptive walkthroughs
 │   ├── text_opt_methods/ Prompt, skill, workflow and source examples
@@ -204,10 +202,9 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 │   ├── integrations/     AlphaDiana, Pi and other optional provider examples
 │   └── validation/       Bounded scenario witnesses with explicit prerequisites
 ├── scripts/              Baseline runner, artifact tools and validation entry points
-├── tests/                Unit, contract and integration checks and fixtures
-├── artifacts/            Application and CI wheel manifests and registry settings
-├── third_party/          Pinned verl and attribution for adapted source
-├── docs/                 Guides, architecture, migrations and evidence
+├── tests/                Unit, contract and integration checks, fixtures and profiles
+├── third_party/          Third-party licenses and attribution
+├── docs/                 Guides, development, package-profile references and evidence
 ├── .agents/              Local development workflow skills and shared references
 ├── .claude/              Claude Code skill symlink -> ../.agents/skills
 ├── .github/              Artifact publication workflow

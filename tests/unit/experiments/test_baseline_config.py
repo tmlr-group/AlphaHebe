@@ -590,7 +590,7 @@ def test_task_ids_follow_authority_and_algorithm(checkpoint: Path) -> None:
 
 
 def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> None:
-    repository = Path(__file__).parents[3] / "configs" / "baselines"
+    repository = Path(__file__).parents[3] / "examples" / "comparison_recipes"
     assert repository.is_dir(), "shipped baseline configurations are missing"
     paths = sorted(repository.glob("*.yaml"))
     assert paths, "shipped baseline configuration set is empty"
@@ -633,7 +633,7 @@ def test_shipped_configurations_load_or_name_their_prerequisites(tmp_path) -> No
 
 @pytest.mark.parametrize("arm", ["none", "meta_harness", "sft", "grpo"])
 def test_evox_pi_presets_bind_frozen_problem_inventory(arm, tmp_path, checkpoint) -> None:
-    directory = Path(__file__).parents[3] / "configs" / "baselines"
+    directory = Path(__file__).parents[3] / "examples" / "comparison_recipes"
     config = read_yaml(directory / f"pi_qwen_{arm}_evox.yaml")
     config["benchmark"]["config"]["repository_path"] = str(tmp_path)
     if arm in {"sft", "grpo"}:

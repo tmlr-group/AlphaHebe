@@ -57,7 +57,7 @@ def test_removed_owners_are_not_present_or_aliased():
 
 @pytest.mark.parametrize("name,platform", [("mac", "darwin"), ("linux", "linux")])
 def test_acceptance_manifests_name_existing_checks_without_enabling_live_profiles(name, platform):
-    profile = yaml.safe_load((ROOT / "configs/acceptance" / f"{name}.yaml").read_text())
+    profile = yaml.safe_load((ROOT / "tests/profiles" / f"{name}.yaml").read_text())
     assert profile["schema"] == "alphahebe.acceptance-profile.v1"
     assert profile["platform"] == platform
     assert profile["prerequisites"] and profile["real_runtime_requires_separate_authorization"]

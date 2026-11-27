@@ -25,4 +25,4 @@ public provider contracts before creating run records or reserving budgets.
 OpenCode's strict configuration acceptance is separate from host/container
 installation qualification; its source-edit surface remains unsupported.
 See [migration and budget units](../guides/baseline-migration.md) and the bounded smoke
-configurations in `configs/baseline/`.
+configurations in `examples/method_templates/`.

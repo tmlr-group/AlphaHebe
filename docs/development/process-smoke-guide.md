@@ -56,7 +56,7 @@
 | [ ] | D04 | EvoX | DeepSeek | SFT | 从 DeepSeek SFT 模板派生，替换 benchmark |
 | [ ] | D05 | EvoX | DeepSeek | GRPO | 参考 `docs/validation/evox-deepseek-a800-20260930/grpo-config.yaml`，迁移本机路径/GPU |
 
-模板位于 `configs/baselines/`。当前没有完整 22 份开箱即用配置；表中“派生”项必须先生成并检查自己的 YAML。仅改 CLI 的 benchmark 名不能转换 benchmark 参数结构。
+当前模板位于 `examples/comparison_recipes/`；以下清单保留历史配置与验证范围。当前没有完整 22 份开箱即用配置；表中“派生”项必须先生成并检查自己的 YAML。仅改 CLI 的 benchmark 名不能转换 benchmark 参数结构。
 EvoX × Pi 的补充配置/修复另见尚未合并的 Hebe PR #21 和 Diana PR #100；不要直接混用未记录的分支或修改 submodule pin。
 
 ## 3. 机器准备与版本冻结

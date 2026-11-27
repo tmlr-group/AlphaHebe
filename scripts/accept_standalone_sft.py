@@ -21,7 +21,7 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-PROFILE = Path(__file__).resolve().parents[1] / "configs/acceptance/standalone-sft-tiny-cuda.json"
+PROFILE = Path(__file__).resolve().parents[1] / "tests/profiles/standalone-sft-tiny-cuda.json"
 
 
 def digest(path):

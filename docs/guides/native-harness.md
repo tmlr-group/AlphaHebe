@@ -19,11 +19,9 @@ The source examples require the corresponding Hebe checkout, but no Diana
 submodule. The older PR #15 branch instructions in the
 [process smoke guide](../development/process-smoke-guide.md) are historical validation context.
 
-Only model training needs the external pinned verl engine:
-
-```bash
-git submodule update --init --depth 1 third_party/verl
-```
+Only model training needs the [external pinned verl checkout](verl-installation.md).
+Install it outside the Hebe source tree in the selected trainer environment;
+harness evaluation and optimization do not need that engine.
 
 Native `runtime: process` requires the supported Linux process-isolation profile.
 The Darwin adapter refuses unsupported detached-process cleanup; a macOS install

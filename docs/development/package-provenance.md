@@ -6,12 +6,12 @@ registry and preserve timeout propagation rather than copying a provider tree.
 Hebe records the actual Core content digest from the first use of shared code.
 
 The default installation uses independent first-party wheels. The current
-Diana offline profile uses `artifacts/ci-combination.json` and its matching
-`artifacts/ci-registry.json`. Follow the [offline evaluator runbook](../guides/native-diana-evaluator.md)
+Diana offline profile uses `docs/reference/package-profiles/ci-combination.json` and its matching
+`docs/reference/package-profiles/ci-registry.json`. Follow the [offline evaluator runbook](../guides/native-diana-evaluator.md)
 to prepare the provider subset and run the installed evaluator and sampler.
 The canonical `package_combination.py` validator checks wheel hashes, package
 ownership and archive contents. Runtime admission separately checks the
-installed Diana bytes. The older `artifacts/combination.json` identifies its
+installed Diana bytes. The older `docs/validation/package-profiles/canonical-only-0.2/combination.json` identifies its
 original release. Ordinary dependencies are provisioned for each profile.
 See the [artifact distribution guide](artifact-distribution.md) for offline preparation
 and the [installation guide](../../INSTALL.md) for other profiles.

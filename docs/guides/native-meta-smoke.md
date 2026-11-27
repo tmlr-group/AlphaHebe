@@ -1,6 +1,6 @@
 # Bounded native Meta-Harness smoke
 
-`configs/baseline/smoke_meta_harness.yaml` runs the existing Meta-Harness source
+`examples/method_templates/smoke_meta_harness.yaml` runs the existing Meta-Harness source
 optimizer through the public baseline command. The target is the actual Pi
 process harness; the proposer and target use an existing local model endpoint.
 The source artifact is a single Pi extension, not a replacement solver or mocked
@@ -28,11 +28,11 @@ localhost as the verified deployment example; other endpoints need qualification
 
 ```sh
 python scripts/run_baseline.py validate \
-  --config configs/baseline/smoke_meta_harness.yaml --output /new/validation-dir
+  --config examples/method_templates/smoke_meta_harness.yaml --output /new/validation-dir
 python scripts/run_baseline.py run \
-  --config configs/baseline/smoke_meta_harness.yaml --output /new/meta-run
+  --config examples/method_templates/smoke_meta_harness.yaml --output /new/meta-run
 python scripts/run_baseline.py run \
-  --config configs/baseline/smoke_meta_harness.yaml --output /new/meta-run --resume
+  --config examples/method_templates/smoke_meta_harness.yaml --output /new/meta-run --resume
 ```
 
 Validation checks the source workspace, declared configuration and native host

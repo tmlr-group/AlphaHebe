@@ -330,7 +330,7 @@ def test_legacy_delegation_preserves_output_and_resume(tmp_path, monkeypatch):
         return {"result": {}, "spec_digest": "legacy"}
 
     monkeypatch.setattr(runner, "run_baseline", run)
-    raw = read_yaml("configs/baselines/pi_qwen_gepa_ale.yaml")
+    raw = read_yaml("examples/comparison_recipes/pi_qwen_gepa_ale.yaml")
     plan = compile_config(raw)
     assert run_plan(plan, tmp_path, resume=True)["spec_digest"] == "legacy"
     assert observed == [(tmp_path, True)]

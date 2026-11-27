@@ -25,7 +25,7 @@ configuration. The output file is created by the shell redirection.
 <!-- quickstart-check: hebe-plan -->
 ```sh
 python -I scripts/run_baseline.py validate \
-  --config configs/baseline/agent_driven.yaml \
+  --config examples/method_templates/agent_driven.yaml \
   --output "$quick_root/plan"
 
 python -I - "$quick_root/plan/execution-plan.json" <<'PY'
