@@ -64,7 +64,7 @@ def mock_grpo_runtime(tmp_path, monkeypatch):
     from verl.utils import tensordict_utils as tu
     from verl.workers.rollout.replica import TokenOutput
 
-    package = importlib.import_module("alphahebe.backends.verl")
+    package = importlib.import_module("alphahebe.backends.verl.on_policy")
     rollout_package = importlib.import_module("verl.workers.rollout")
     runner_name = "alphahebe.backends.verl.on_policy.grpo_runner"
     gpu_name = "verl.workers.rollout.vllm_rollout"

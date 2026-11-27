@@ -101,7 +101,9 @@ def test_source_examples_use_explicit_custom_selectors_without_registering(
         """
 import importlib, importlib.abc
 
-component, module, class_name = sys.argv[2:]
+component, module, class_name, example_root = sys.argv[2:]
+# Examples are source inputs copied beside the tests, not installed package data.
+sys.path.append(example_root)
 class ForbidNativeRuntime(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         blocked = {'megatron', 'verl', 'ray', 'transformers', 'alphadiana', 'alphaapollo'}
@@ -131,6 +133,7 @@ assert example_class.__module__ == module
         component,
         module,
         class_name,
+        str(Path(__file__).resolve().parents[2]),
     )
 
 
