@@ -1,5 +1,28 @@
 #!/usr/bin/env bash
+# Uses a caller-owned alphahebe.baseline-unified.v1 configuration.
+# Deployment, artifacts, models, budgets and scoring stay in that configuration.
+# This launcher does not reproduce retired matched #142/#151 protocols.
 set -euo pipefail
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  cat <<'HELP'
+Usage: SKYDISCOVER_ROOT=/absolute/pinned/checkout PYTHON=/absolute/env/bin/python \
+  bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh [validate|run] \
+  --config /absolute/unified.yaml --output /absolute/fresh-output [--resume] [--set PATH=VALUE]
+
+Method: gepa. Task: circle_packing.
+The configuration must use alphahebe.baseline-unified.v1 and measurement.benchmark.
+Start with validate. No matched-run checkpoints are imported or migrated.
+See docs/guides/quickstart.md for the configuration contract.
+HELP
+  exit 0
+fi
+command=run
+if [[ "${1:-}" == "validate" || "${1:-}" == "run" ]]; then
+  command="$1"
+  shift
+fi
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
-exec "${PYTHON:-python}" -I "$repo_root/examples/skydiscover_math_optimization/sky_discover_matrix.py" run \
-  --task circle_packing --method gepa "$@"
+: "${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned upstream checkout}"
+exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "$command" "$@" \
+  --skydiscover-root "$SKYDISCOVER_ROOT" --skydiscover-task "math/circle_packing" \
+  --set "method=gepa"

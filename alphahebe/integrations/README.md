@@ -21,13 +21,8 @@ assembles validated token batches; training execution belongs to
 [backends](../backends/README.md). Self-HPO's Diana sampling port is in
 [diana/training/self_hpo.py](diana/training/self_hpo.py).
 
-The [ALE-Bench](../../examples/ale_bench/) and
-[SkyDiscover](../../examples/skydiscover_math_optimization/)
-examples own matched experiment rules and task catalogs. Their
-[recipe index](../../examples/skydiscover_math_optimization/PROTOCOLS.md)
-describes the optional Apollo tool profile. The baseline CLI's SkyDiscover catalog
-is [an example-owned adapter](../../examples/skydiscover_math_optimization/tasks.py).
-
-Current runnable text/harness tasks are indexed under examples. Generic improver and service demonstrations have been retired.
-See [examples](../../examples/README.md) and the
+The ALE-Bench and SkyDiscover math examples are shell clients of the unified baseline CLI.
+Its optional SkyDiscover asset catalog is owned by `scripts/skydiscover_catalog.py`.
+Specialized matched experiment loops and their recovery modules are retired.
+See [examples](../../examples) and the
 [ownership map](../../docs/architecture/ownership.md) for their execution scope.

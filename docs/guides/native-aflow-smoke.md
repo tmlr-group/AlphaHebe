@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Bounded native AFlow smoke
 
 `tests/fixtures/legacy_examples/method_templates/smoke_aflow.yaml` runs the pinned official AFlow controller

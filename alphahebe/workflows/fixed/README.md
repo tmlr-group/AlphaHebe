@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../../../docs/guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Configurable pipelines
 
 Run a complete recipe with `python -m alphahebe.workflows.fixed recipe.yaml`.

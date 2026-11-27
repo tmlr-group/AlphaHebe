@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import subprocess
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 
 import pytest
 
 from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
-from examples.skydiscover_math_optimization import tasks as skydiscover_tasks
+
+spec = spec_from_file_location(
+    "hebe_test_skydiscover_catalog",
+    Path(__file__).resolve().parents[3] / "scripts/skydiscover_catalog.py",
+)
+skydiscover_tasks = module_from_spec(spec)
+spec.loader.exec_module(skydiscover_tasks)
 
 
 def test_static_catalog_preserves_variants_and_plain_prompt_assets(tmp_path, monkeypatch):

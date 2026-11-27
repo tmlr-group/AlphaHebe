@@ -3,8 +3,8 @@
 The dependency direction is methods and workflows toward neutral artifact,
 search, control, evidence and run records, with external execution behind selected
 integration/backend ports. Core provides mechanisms, Diana owns evaluation and
-native capture, and Apollo can provide tools for the matched Pi benchmark or
-completed native trajectories through an explicitly selected receiving adapter.
+native capture, and Apollo can supply completed native trajectories through an
+explicitly selected receiving adapter.
 The [public interface index](public-interfaces.md) lists provider and consumer
 entry points.
 
@@ -32,8 +32,8 @@ entry points.
 | `integrations.diana.models` | Checkpoint-bound evaluation and native harness selection | Runtime adapters implement the checkpoint contract |
 | `integrations.diana.training` | Native capture and trainer-owned sampling adapters, including Self-HPO's Diana sampler | Self-HPO phase and training-receipt logic remains in `optimization.methods.model.self_hpo` |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
-| `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
-| [Matched harness optimization examples](../../examples/skydiscover_math_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
+| `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Diana owns task definitions/scoring; the CLI resolves upstream asset catalogs |
+| [Text optimization shell examples](../../examples/) | Fixed task/method launchers for the unified baseline CLI | Callers own deployment, artifacts, budgets and scoring configuration; matched campaigns are retired |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
 
@@ -66,7 +66,7 @@ resource settings shared by the training launcher and owned checkpoint server.
   separately from product `alphahebe/artifacts/`.
 - [Development](../development/README.md) and [tests](../../tests/README.md) describe
   source, child-process and final installed validation.
-- [Examples](../../examples/README.md) distinguish constructed walkthroughs,
+- [Examples](../../examples) distinguish constructed walkthroughs,
   actual numeric jobs and optional provider/trainer paths.
 - [Workflow composition](../../alphahebe/workflows/README.md),
   [integration boundaries](../../alphahebe/integrations/README.md) and

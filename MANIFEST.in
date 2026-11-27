@@ -7,5 +7,6 @@ recursive-include docs/reference/package-profiles *.json *.md
 recursive-include docs/validation/package-profiles *.json *.md
 include docs/guides/verl-installation.md
 include docs/development/README.md
-recursive-include examples *.py *.json *.jsonl *.yaml *.md *.ts *.sh
+recursive-include examples *.sh
 prune tests
+include scripts/skydiscover_catalog.py
