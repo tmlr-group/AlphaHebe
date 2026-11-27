@@ -13,10 +13,10 @@ provenance checks.
 | --- | --- | --- |
 | Python artifact or history APIs | `alphacore,alphahebe` | `alphahebe` and its base dependencies. |
 | Fixed recipe, unified plan and fixture Quickstart | `alphacore,alphacore-cli,alphahebe` | `alphahebe[cli]` and the source assets that match the installed Hebe wheel. |
-| Standalone numeric fixed or adaptive job | Core and Hebe. Add Core CLI for commands. | Bounded decision and optimizer endpoints. The Pi route requires Node and its pinned SDK. GEPA requires its pinned helper source. See the [improvement service](docs/guides/improvement-service.md). |
-| Diana evaluation or native capture | Select the exact Core and Diana providers from `docs/reference/package-profiles/ci-combination.json`. Add its CLI wheel for commands. | `.[diana]` plus the selected harness dependencies and workload assets. Hebe verifies Diana's installed package against its pin and trusted file anchor. [Provider provenance](docs/development/package-provenance.md) |
-| Apple Silicon SFT | Core and Hebe for the trainer. Follow the example's additional provider selection for checkpoint consumption and scoring. | `apple-metal-sft`, Python 3.11+, MPS and a local verified checkpoint and batch. [MPS profile](docs/guides/model_learning.md#apple-silicon-sft) |
-| Linux/NVIDIA training | The approved provider combination for the selected training route. | Follow [model learning](docs/guides/model_learning.md) and the [independent pinned verl installation](docs/guides/verl-installation.md). Diana-backed training also requires the declared Diana sampling profile. |
+| Standalone numeric fixed or adaptive job | Core and Hebe. Add Core CLI for commands. | Bounded decision and optimizer endpoints. The Pi route requires Node and its pinned SDK. GEPA requires its pinned helper source. See the [improvement service](improvement-service.md). |
+| Diana evaluation or native capture | Select the exact Core and Diana providers from `docs/reference/package-profiles/ci-combination.json`. Add its CLI wheel for commands. | `.[diana]` plus the selected harness dependencies and workload assets. Hebe verifies Diana's installed package against its pin and trusted file anchor. [Provider provenance](../development/package-provenance.md) |
+| Apple Silicon SFT | Core and Hebe for the trainer. Follow the example's additional provider selection for checkpoint consumption and scoring. | `apple-metal-sft`, Python 3.11+, MPS and a local verified checkpoint and batch. [MPS profile](model_learning.md#apple-silicon-sft) |
+| Linux/NVIDIA training | The approved provider combination for the selected training route. | Follow [model learning](model_learning.md) and the [independent pinned verl installation](verl-installation.md). Diana-backed training also requires the declared Diana sampling profile. |
 
 ## Create a clean Quickstart environment
 
@@ -47,17 +47,17 @@ python -I -c 'from alphacore.identity import measure_package; import alphahebe; 
 Expect `No broken requirements found.` and a path inside the new environment.
 The standalone library path can use `alpha_packages=alphacore,alphahebe`
 and `alpha_requirements=(alphahebe)`. For the
-[Quickstart](docs/guides/quickstart.md), take the Hebe source commit from
+[Quickstart](quickstart.md), take the Hebe source commit from
 `packages.alphahebe.source.revision` in the selected manifest. Run the examples
 from that checkout or its matching source distribution with the wheel
-environment active. Use the [development workflow](DEVELOPMENT.md) for
+environment active. Use the [development workflow](../development/README.md) for
 editable source tests.
 
 ## Select a trusted Diana or training provider
 
-Use the [verified Diana evaluator runbook](docs/guides/native-diana-evaluator.md)
+Use the [verified Diana evaluator runbook](native-diana-evaluator.md)
 for a clean offline install, exact-match scoring and native sampling. See
-[verified provider artifacts](docs/development/artifact-distribution.md) for bundle staging. This checkout needs Core 0.1.2 or later
+[verified provider artifacts](../development/artifact-distribution.md) for bundle staging. This checkout needs Core 0.1.2 or later
 within the supported 0.1 range. The older `docs/validation/package-profiles/canonical-only-0.2/combination.json` binds
 Core 0.1.1 for the canonical-only release. The source and Diana CI profile
 uses `docs/reference/package-profiles/ci-combination.json`. Use that file and its matching registry
@@ -74,14 +74,14 @@ when changing more than one first-party package.
 
 A local Pi endpoint does not install or download a model. Its configuration must
 name the endpoint, model, SDK/Node, output/request limits and local credential
-variable explicitly. The [issue-69 ledger](docs/development/issue-69-baseline.md)
+variable explicitly. The [issue-69 ledger](../development/issue-69-baseline.md)
 separates actual bounded numeric evidence from pending final-combination checks.
 The tiny CUDA update/reload profile has its own Linux/NVIDIA acceptance
 requirements. Use the Apple Silicon SFT guide for the separate MPS profile.
 
 Existing package guides and the previous combination remain available for exact
-reproduction. Use [package provenance](docs/development/package-provenance.md) for trust and
-read/replay refusal, [the archived installation recipe](docs/archive/readme-before-final-layout.md#install) for the
-historical approved profile, and [development instructions](DEVELOPMENT.md) for a
+reproduction. Use [package provenance](../development/package-provenance.md) for trust and
+read/replay refusal, [the archived installation recipe](../archive/readme-before-final-layout.md#install) for the
+historical approved profile, and [development instructions](../development/README.md) for a
 new isolated source checkout. Do not initialize a Diana submodule or add a
 preserved old nested checkout to `PYTHONPATH`.

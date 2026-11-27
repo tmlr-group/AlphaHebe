@@ -10,7 +10,7 @@ evidence, and records which version was retained or promoted. Use it to run a
 fixed optimization recipe, control a measured adaptive campaign, or train and
 evaluate a new checkpoint through an explicitly selected backend.
 
-[Installation](INSTALL.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](DEVELOPMENT.md)
+[Installation](docs/guides/installation.md) · [Quickstart](#quick-start) · [Documentation](docs/README.md) · [Public interfaces](docs/architecture/public-interfaces.md) · [Development](docs/development/README.md)
 
 [Workflows](#how-it-fits-together) · [Repository layout](#repository-layout)
 
@@ -159,11 +159,11 @@ method, target, and artifact combinations.
 
 Use the profile for the Python API, CLI, native evaluation, or model training.
 The profiles record compatible first-party wheels and additional endpoint,
-harness, data, and device requirements. [Installation profiles](INSTALL.md#choose-an-installation)
+harness, data, and device requirements. [Installation profiles](docs/guides/installation.md#choose-an-installation)
 
 ## Quick start
 
-Activate the [CLI Quickstart environment](INSTALL.md#create-a-clean-quickstart-environment).
+Activate the [CLI Quickstart environment](docs/guides/installation.md#create-a-clean-quickstart-environment).
 From the source root that matches the installed Hebe wheel, validate the fixed
 numeric recipe and save the normalized configuration.
 
@@ -227,7 +227,7 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 
 ## Develop and validate
 
-Use [Development](DEVELOPMENT.md) and the [test map](tests/README.md) for source,
+Use [Development](docs/development/README.md) and the [test map](tests/README.md) for source,
 installed-provider and platform checks. When an operation spawns child
 interpreters, those children must resolve the same candidate and approved
 providers. A source test and a separately installed wheel check exercise
@@ -238,4 +238,4 @@ the [0.2 migration](docs/migrations/canonical-only-0.2.md) for removed imports
 and command paths. Older design documents and validation receipts are indexed
 in the [documentation](docs/README.md).
 
-[Apache 2.0 license](LICENSE) · [Notices](NOTICE.txt)
+[Apache 2.0 license](LICENSE) · [Notices](third_party/NOTICE.txt)

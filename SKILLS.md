@@ -1,6 +1,6 @@
 # Development Skills Guide
 
-AlphaHebe stores its complete development workflow skills and shared references directly in the repository-root `.agents/skills/` directory (also exposed to Claude Code via `.claude/skills -> ../.agents/skills`). Read this repository's [AGENTS.md](AGENTS.md), [DEVELOPMENT.md](DEVELOPMENT.md), [ownership map](docs/architecture/ownership.md), and [test map](tests/README.md) for local policy, module boundaries, authorization, and validation commands.
+AlphaHebe stores its complete development workflow skills and shared references directly in the repository-root `.agents/skills/` directory (also exposed to Claude Code via `.claude/skills -> ../.agents/skills`). Read this repository's [AGENTS.md](AGENTS.md), [DEVELOPMENT.md](docs/development/README.md), [ownership map](docs/architecture/ownership.md), and [test map](tests/README.md) for local policy, module boundaries, authorization, and validation commands.
 
 **Choose one primary skill for the task and continue from the existing state.** A small, well-defined fix can start with skill 2 without first creating an issue, opening a PR, or arranging an extra human review. The repository's adopted policy and current server requirements still apply.
 
@@ -124,7 +124,7 @@ Handoffs carry requirements, issues, code SHAs, PRs, review findings, and experi
 
 ## Shared references and local layout
 
-[AGENTS.md](AGENTS.md) keeps essential rules and brief routing; this guide explains usage; [DEVELOPMENT.md](DEVELOPMENT.md) defines development and validation workflow; [tests/README.md](tests/README.md) maps test suites; [docs/architecture/ownership.md](docs/architecture/ownership.md) defines runtime ownership. `.agents/skills/_shared/` holds local references loaded as needed. It has no `SKILL.md` and adds no discoverable workflow.
+[AGENTS.md](AGENTS.md) keeps essential rules and brief routing; this guide explains usage; [DEVELOPMENT.md](docs/development/README.md) defines development and validation workflow; [tests/README.md](tests/README.md) maps test suites; [docs/architecture/ownership.md](docs/architecture/ownership.md) defines runtime ownership. `.agents/skills/_shared/` holds local references loaded as needed. It has no `SKILL.md` and adds no discoverable workflow.
 
 | Previous content | Current local location and purpose |
 | --- | --- |
