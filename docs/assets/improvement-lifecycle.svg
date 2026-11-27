@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1156" viewBox="0 0 1400 1156" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="660" viewBox="0 0 1400 660" role="img" aria-labelledby="title description">
   <title id="title">AlphaHebe improvement lifecycle</title>
-  <desc id="description">The user supplies a target, allowed edits, tasks, evaluator, method and budget. Inside AlphaHebe, six responsibilities form an improvement loop: initialize the run; run and diagnose the baseline or parent; propose versioned edits or a trained checkpoint; evaluate candidates; select candidates and apply configured final promotion checks; retain history and continue within the remaining budget or return a selected result. Budget accounting, edit scope, version identity and durable records apply throughout. A separate optional workflow audits a frozen version outside search; its evidence does not feed proposal feedback. Methods may combine or repeat stages, and recovery support depends on the selected route.</desc>
+  <desc id="description">Choose a target, method and budget. Hebe diagnoses task feedback, proposes a harness edit or model update, measures candidates, and selects what to keep. The loop repeats within budget while saving versions, scores, lineage and decisions. The output is a selected harness or checkpoint. Optional independent audit is a separate workflow outside search.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#63728b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -11,141 +11,78 @@
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; }
       .eyebrow { font-size: 15px; font-weight: 700; letter-spacing: 1.4px; fill: #5a6680; }
-      .heading { font-size: 38px; font-weight: 700; fill: #18263b; }
-      .subtitle { font-size: 21px; fill: #526078; }
       .card { fill: #fff; stroke: #d5deeb; stroke-width: 1.5; }
-      .step-title { font-size: 26px; font-weight: 650; fill: #18263b; }
-      .body { font-size: 19px; fill: #43516b; }
-      .output { font-size: 17px; font-weight: 600; fill: #526078; }
+      .step-title { font-size: 28px; font-weight: 650; fill: #18263b; }
+      .body { font-size: 22px; fill: #43516b; }
       .number { font-size: 17px; font-weight: 700; text-anchor: middle; }
       .connector { fill: none; stroke: #63728b; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
     </style>
   </defs>
 
-  <rect width="1400" height="1156" rx="24" fill="#fff"/>
-  <text x="40" y="48" class="eyebrow">ALPHAHEBE</text>
-  <text x="40" y="101" class="heading">One improvement lifecycle</text>
-  <text x="40" y="140" class="subtitle">Turn task feedback into a measured, versioned harness or model update.</text>
+  <rect width="1400" height="660" rx="24" fill="#fff"/>
+  <text x="40" y="45" class="eyebrow">ALPHAHEBE · IMPROVEMENT LIFECYCLE</text>
 
-  <!-- Run inputs belong to the caller. -->
-  <rect x="40" y="176" width="1320" height="94" rx="16" fill="#edf2fa"/>
-  <text x="64" y="207" class="eyebrow">YOU DEFINE</text>
-  <text x="64" y="245" font-size="24" font-weight="600" fill="#263953">Target and edit scope · Tasks and evaluator · Method · Compute budget</text>
-  <path d="M 268 270 V 309" class="connector"/>
+  <rect x="40" y="72" width="1320" height="78" rx="16" fill="#edf2fa"/>
+  <text x="64" y="100" class="eyebrow">YOU SET</text>
+  <text x="64" y="132" font-size="26" font-weight="600" fill="#263953">Target · Method · Budget</text>
 
-  <!-- The lifecycle owns improvement decisions and durable state. -->
-  <rect x="40" y="310" width="1320" height="650" rx="22" fill="#f7f9fd" stroke="#d5deeb" stroke-width="1.5"/>
-  <text x="64" y="344" class="eyebrow">ALPHAHEBE · SHARED LIFECYCLE</text>
+  <rect x="40" y="196" width="1320" height="330" rx="22" fill="#f7f9fd" stroke="#d5deeb" stroke-width="1.5"/>
+  <path d="M 212 150 V 226" class="connector"/>
+  <path d="M 352 296 H 396" class="connector"/>
+  <path d="M 678 296 H 722" class="connector"/>
+  <path d="M 1004 296 H 1048" class="connector"/>
 
-  <path d="M 460 465 H 506" class="connector"/>
-  <path d="M 892 465 H 938" class="connector"/>
-  <path d="M 1132 560 V 648" class="connector"/>
-  <text x="1150" y="609" font-size="17" fill="#63728b">Candidate</text>
-  <path d="M 940 745 H 894" class="connector"/>
-  <path d="M 508 745 H 462" class="connector"/>
-
-  <!-- Continue without resetting scope, evidence or the remaining budget. -->
-  <path d="M 268 650 V 606 Q 268 598 276 598 H 692 Q 700 598 700 590 V 562" fill="none" stroke="#6654b8" stroke-width="2.2" stroke-dasharray="7 6" stroke-linecap="round" marker-end="url(#loop-arrow)"/>
-  <text x="484" y="586" text-anchor="middle" font-size="17" font-weight="600" fill="#6654b8">Next round · remaining budget</text>
-
-  <g id="initialize">
-    <rect x="76" y="370" width="384" height="190" rx="16" class="card"/>
-    <circle cx="112" cy="407" r="17" fill="#e9eef9"/>
-    <text x="112" y="413" class="number" fill="#42639c">1</text>
-    <text x="144" y="416" class="step-title">Initialize</text>
-    <text x="100" y="458" class="body">
-      <tspan x="100">Bind the target, editable scope,</tspan>
-      <tspan x="100" dy="27">method, evaluator and budget.</tspan>
-    </text>
-    <path d="M 100 514 H 436" stroke="#e8edf5"/>
-    <text x="100" y="540" class="output">Frozen run configuration</text>
-  </g>
-
-  <g id="run-diagnose">
-    <rect x="508" y="370" width="384" height="190" rx="16" class="card"/>
-    <circle cx="544" cy="407" r="17" fill="#e3f2ed"/>
-    <text x="544" y="413" class="number" fill="#28735e">2</text>
-    <text x="576" y="416" class="step-title">Run &amp; diagnose</text>
-    <text x="532" y="449" class="body">
-      <tspan x="532">Call the target's runtime.</tspan>
-      <tspan x="532" dy="27">Inspect allowed task feedback</tspan>
-      <tspan x="532" dy="27">to identify what to improve.</tspan>
-    </text>
-    <path d="M 532 514 H 868" stroke="#e8edf5"/>
-    <text x="532" y="540" class="output">Evidence for the next change</text>
+  <!-- Inputs and retained history frame the four recurring improvement actions. -->
+  <g id="diagnose">
+    <rect x="72" y="228" width="280" height="136" rx="16" class="card"/>
+    <circle cx="101" cy="263" r="14" fill="#e3f2ed"/>
+    <text x="101" y="269" class="number" fill="#28735e">1</text>
+    <text x="128" y="273" class="step-title">Diagnose</text>
+    <text x="96" y="329" class="body">Read task feedback</text>
   </g>
 
   <g id="propose">
-    <rect x="940" y="370" width="384" height="190" rx="16" class="card"/>
-    <circle cx="976" cy="407" r="17" fill="#eee9fa"/>
-    <text x="976" y="413" class="number" fill="#7251a6">3</text>
-    <text x="1008" y="416" class="step-title">Propose changes</text>
-    <text x="964" y="449" class="body">
-      <tspan x="964">Edit prompts, skills or workflows,</tspan>
-      <tspan x="964" dy="27">change source, or request training</tspan>
-      <tspan x="964" dy="27">through the selected backend.</tspan>
+    <rect x="398" y="228" width="280" height="136" rx="16" class="card"/>
+    <circle cx="427" cy="263" r="14" fill="#eee9fa"/>
+    <text x="427" y="269" class="number" fill="#7251a6">2</text>
+    <text x="454" y="273" class="step-title">Propose</text>
+    <text x="422" y="318" class="body">
+      <tspan x="422">Harness edit</tspan>
+      <tspan x="422" dy="26">or model update</tspan>
     </text>
-    <path d="M 964 514 H 1300" stroke="#e8edf5"/>
-    <text x="964" y="540" class="output">Versioned candidate</text>
   </g>
 
   <g id="evaluate">
-    <rect x="940" y="650" width="384" height="190" rx="16" class="card"/>
-    <circle cx="976" cy="687" r="17" fill="#e3f2ed"/>
-    <text x="976" y="693" class="number" fill="#28735e">4</text>
-    <text x="1008" y="696" class="step-title">Evaluate candidates</text>
-    <text x="964" y="729" class="body">
-      <tspan x="964">Call the bound evaluator.</tspan>
-      <tspan x="964" dy="27">Record scores, execution status,</tspan>
-      <tspan x="964" dy="27">repair checks and cost.</tspan>
-    </text>
-    <path d="M 964 794 H 1300" stroke="#e8edf5"/>
-    <text x="964" y="820" class="output">Measured candidate evidence</text>
+    <rect x="724" y="228" width="280" height="136" rx="16" class="card"/>
+    <circle cx="753" cy="263" r="14" fill="#e3f2ed"/>
+    <text x="753" y="269" class="number" fill="#28735e">3</text>
+    <text x="780" y="273" class="step-title">Evaluate</text>
+    <text x="748" y="329" class="body">Measure score &amp; cost</text>
   </g>
 
-  <g id="select-promote">
-    <rect x="508" y="650" width="384" height="190" rx="16" class="card"/>
-    <circle cx="544" cy="687" r="17" fill="#e9eef9"/>
-    <text x="544" y="693" class="number" fill="#42639c">5</text>
-    <text x="576" y="696" class="step-title">Select &amp; promote</text>
-    <text x="532" y="729" class="body">
-      <tspan x="532">Rank and admit candidates.</tspan>
-      <tspan x="532" dy="27">At search end, freeze the result;</tspan>
-      <tspan x="532" dy="27">apply configured promotion checks.</tspan>
-    </text>
-    <path d="M 532 794 H 868" stroke="#e8edf5"/>
-    <text x="532" y="820" class="output">Next parent or retained result</text>
+  <g id="select">
+    <rect x="1050" y="228" width="280" height="136" rx="16" class="card"/>
+    <circle cx="1079" cy="263" r="14" fill="#e9eef9"/>
+    <text x="1079" y="269" class="number" fill="#42639c">4</text>
+    <text x="1106" y="273" class="step-title">Select</text>
+    <text x="1074" y="329" class="body">Keep or reject</text>
   </g>
 
-  <g id="retain-continue">
-    <rect x="76" y="650" width="384" height="190" rx="16" class="card"/>
-    <circle cx="112" cy="687" r="17" fill="#eee9fa"/>
-    <text x="112" y="693" class="number" fill="#7251a6">6</text>
-    <text x="144" y="696" class="step-title">Retain &amp; continue</text>
-    <text x="100" y="729" class="body">
-      <tspan x="100">Save versions, lineage and receipts.</tspan>
-      <tspan x="100" dy="27">Resume supported saved runs.</tspan>
-      <tspan x="100" dy="27">Stop, or continue within budget.</tspan>
-    </text>
-    <path d="M 100 794 H 436" stroke="#e8edf5"/>
-    <text x="100" y="820" class="output">Recoverable run history</text>
-  </g>
+  <path d="M 1190 364 V 400 Q 1190 408 1182 408 H 220 Q 212 408 212 400 V 366" fill="none" stroke="#6654b8" stroke-width="2.2" stroke-dasharray="7 6" stroke-linecap="round" marker-end="url(#loop-arrow)"/>
+  <text x="700" y="396" text-anchor="middle" font-size="21" font-weight="600" fill="#6654b8">Repeat within budget</text>
 
-  <path d="M 64 874 H 1336" stroke="#dce4f0"/>
-  <text x="76" y="904" class="eyebrow">APPLIES THROUGHOUT</text>
-  <text x="76" y="937" font-size="22" fill="#43516b">Budget accounting · Allowed edits · Version identity · Durable evidence and decisions</text>
+  <path d="M 64 442 H 1336" stroke="#dce4f0"/>
+  <text x="76" y="472" class="eyebrow">SAVED THROUGHOUT</text>
+  <text x="76" y="506" font-size="25" fill="#43516b">Versions · Scores · Lineage · Decisions</text>
 
-  <!-- Audit is an explicit outer workflow, with no feedback edge into search. -->
-  <path d="M 455 960 V 1000" class="connector"/>
-  <text x="475" y="986" font-size="17" fill="#63728b">When the run ends</text>
-  <rect x="40" y="1002" width="830" height="122" rx="16" fill="#edf2fa"/>
-  <text x="64" y="1032" class="eyebrow">YOU GET</text>
-  <text x="64" y="1069" font-size="26" font-weight="650" fill="#18263b">Selected harness or checkpoint</text>
-  <text x="64" y="1103" font-size="21" fill="#43516b">With its measurements, cost and recorded history.</text>
-  <path d="M 870 1063 H 908" class="connector" stroke-dasharray="5 5"/>
-  <rect x="910" y="1002" width="450" height="122" rx="16" fill="#f2f8f5" stroke="#6e9b87" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="934" y="1030" class="eyebrow" fill="#376b54">OPTIONAL · OUTSIDE SEARCH</text>
-  <text x="934" y="1063" font-size="25" font-weight="650" fill="#234d3c">Independent audit</text>
-  <text x="934" y="1091" font-size="18" fill="#435e50">Separate workflow over a frozen version.</text>
-  <text x="934" y="1115" font-size="18" fill="#435e50">Audit evidence stays outside search.</text>
+  <path d="M 540 526 V 566" class="connector"/>
+  <rect x="40" y="568" width="1000" height="68" rx="16" fill="#edf2fa"/>
+  <text x="64" y="594" class="eyebrow">YOU GET</text>
+  <text x="64" y="623" font-size="26" font-weight="650" fill="#18263b">Selected harness or checkpoint</text>
+
+  <!-- Independent audit has no feedback edge into search. -->
+  <path d="M 1040 602 H 1098" class="connector" stroke-dasharray="5 5"/>
+  <rect x="1100" y="568" width="260" height="68" rx="16" fill="#f2f8f5" stroke="#6e9b87" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="1124" y="598" font-size="22" font-weight="650" fill="#234d3c">Optional audit</text>
+  <text x="1124" y="624" font-size="18" fill="#435e50">Outside search</text>
 </svg>
