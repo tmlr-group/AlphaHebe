@@ -36,5 +36,5 @@ plan. See [budget ownership](../reference/configuration.md). A completed respons
 still needs a valid official score. Final audit feedback must not enter search;
 mathematics audits can share the search objective and do not prove held-out gains.
 
-These recipes do not reproduce historical matched experiments or migrate their
-checkpoints. Keep original environments for that work; see [recovery](history-and-recovery.md).
+For reproducible comparisons, retain the exact recipe, environment and output.
+Resume requires compatible run identities; see [recovery](history-and-recovery.md).
