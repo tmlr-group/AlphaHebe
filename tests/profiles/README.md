@@ -14,4 +14,5 @@ receipts do not qualify a structurally changed wheel. Explicitly deferred GPU,
 training, Codex, container, ordinary Pi and numeric profiles stay unpassed.
 
 Runtime defaults remain packaged beside their owners. Experiment data and seeds
-remain under `../baselines`; acceptance manifests do not duplicate them.
+remain under [comparison recipes](../../examples/comparison_recipes/README.md);
+acceptance manifests do not duplicate them.

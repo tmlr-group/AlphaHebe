@@ -9,7 +9,7 @@ from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.search.model.training import ModelTrainingRequest
 from examples.model_opt_methods.run_codapo import load_recipe
 
-RECIPE = Path(__file__).resolve().parents[3] / "configs" / "acceptance" / "codapo.example.json"
+RECIPE = Path(__file__).resolve().parents[3] / "tests" / "profiles" / "codapo.example.json"
 
 
 def test_recipe_binds_checkpoint_and_step_budget(tmp_path):

@@ -1,6 +1,5 @@
-# GRPO arm: on-policy group sampling around the frozen baseline, followed by
-# policy updates and fresh sampling each round. Sampling runs through the
-# trainer's native token client through Diana's DeepSeek harness. Training feedback uses
+# SFT arm: updated weights from selected trajectories, fixed baseline DeepSeek.
+# Sampling runs through Diana's DeepSeek checkpoint-v1 adapter; training feedback uses
 # ALE-Bench public seeds on the training problems, promotion uses private seeds
 # on the disjoint held-out problems.
 #
@@ -8,19 +7,24 @@
 # evaluation run from the local checkpoint inside the trainer environment.
 #
 # Required before running:
-#   - model.checkpoint_path, training.python and two selected GPUs: see deepseek_qwen_sft_ale.
-#   - Build the pinned Diana DeepSeek image and replace the image digest below.
+#   - model.checkpoint_path: local full safetensors checkpoint of the frozen
+#     Qwen3.6-35B-A3B baseline.
+#   - training.python: the isolated trainer-environment python (torch + verl +
+#     the pinned AlphaApollo checkout) with this exact alphahebe build
+#     installed (the evaluator preflights the trainer environment's Hebe
+#     implementation and Diana pin before any training starts); select the
+#     selected GPUs with training.gpu (the trainer job receives them as
+#     CUDA_VISIBLE_DEVICES).
 #   - Freeze train/heldout problem ids during preflight; they must be disjoint.
-#   - train problem count x group_size must divide into micro_batch_size.
-#   - Training sampling is text-only: prefer ALE problems without statement
-#     images.
+#   - Build the pinned Diana DeepSeek image and replace the image digest below.
+#   - Prefer ALE problems without statement images for the first smoke test.
 #
 # python scripts/run_baseline.py --harness deepseek_harness --model Qwen/Qwen3.6-35B-A3B \
-#   --algorithm grpo --benchmark ale_bench \
-#   --config configs/baselines/deepseek_qwen_grpo_ale.yaml --output runs/deepseek_qwen_grpo_ale
+#   --algorithm sft --benchmark ale_bench \
+#   --config examples/comparison_recipes/deepseek_qwen_sft_ale.yaml --output runs/deepseek_qwen_sft_ale
 
 schema: alphahebe.baseline-experiment.v1
-run_id: deepseek-qwen-grpo-ale
+run_id: deepseek-qwen-sft-ale
 
 harness:
   name: deepseek_harness
@@ -42,9 +46,10 @@ benchmark:
   heldout_problem_ids: [ahc026]
 
 algorithm:
-  name: grpo
+  name: sft
 
 training:
+  # Trainer-environment python; must not be the API-only Hebe virtualenv.
   python: /opt/apollo-venv/bin/python
   gpu: "0,1"
   harness: hebe_deepseek
@@ -62,17 +67,19 @@ training:
     system_prompt: >-
       Solve the competitive programming task. Return a complete contest
       submission as a single fenced code block.
-  timeout_seconds: 604800
-  total_steps: 4
-  learning_rate: 1.0e-6
-  micro_batch_size: 8
+  timeout_seconds: 172800
+  total_steps: 8
+  learning_rate: 1.0e-5
+  micro_batch_size: 2
   max_prompt_tokens: 32768
-  max_rollout_logprob_error: 1.0
   max_new_tokens: 16384
   temperature: 1.0
   seed: 23
-  group_size: 8
+  group_size: 2
   device: cuda
   lora:
     rank: 8
     alpha: 16
+  selection:
+    policy: success_only
+    top_k_per_task: 2

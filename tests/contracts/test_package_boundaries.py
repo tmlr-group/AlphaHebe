@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import configparser
 import subprocess
 import sys
 from pathlib import Path
@@ -46,14 +45,9 @@ def test_diana_root_contains_only_its_python_package_entrypoint():
     assert {path.name for path in root.glob("*.py")} == {"__init__.py"}
 
 
-def test_only_the_external_training_engine_uses_a_source_submodule() -> None:
-    modules = configparser.ConfigParser()
-    modules.read(_REPOSITORY_ROOT / ".gitmodules")
-    assert set(modules.sections()) == {'submodule "third_party/verl"'}
-    assert modules['submodule "third_party/verl"']["path"] == "third_party/verl"
-    assert modules['submodule "third_party/verl"']["url"] == (
-        "https://github.com/verl-project/verl.git"
-    )
+def test_optional_training_engine_is_not_an_embedded_source_submodule() -> None:
+    assert not (_REPOSITORY_ROOT / ".gitmodules").exists()
+    assert not (_REPOSITORY_ROOT / "third_party" / "verl").exists()
 
 
 def _imported_modules(path: Path) -> tuple[str, ...]:

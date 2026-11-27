@@ -53,7 +53,7 @@ selection logic.
 
 ## CUDA run
 
-Copy [the example recipe](../../configs/acceptance/codapo.example.json) and bind
+Copy [the example recipe](../../tests/profiles/codapo.example.json) and bind
 your own checkpoint, training benchmark, task IDs, resources and output
 directory. Use a separate held-out Diana envelope for evaluation. In the
 verified Linux trainer environment run:

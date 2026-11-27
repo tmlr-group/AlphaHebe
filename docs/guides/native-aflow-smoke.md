@@ -1,6 +1,6 @@
 # Bounded native AFlow smoke
 
-`configs/baseline/smoke_aflow.yaml` runs the pinned official AFlow controller
+`examples/method_templates/smoke_aflow.yaml` runs the pinned official AFlow controller
 through the same public baseline command as the other methods. It proposes a
 serialized Diana configuration, permits only `config.system_prompt` to change,
 and evaluates the actual Pi target. It does not claim arbitrary workflow graph
@@ -17,12 +17,12 @@ through `OPENAI_API_KEY`; no credential belongs in the YAML.
 ```sh
 export LITELLM_LOCAL_MODEL_COST_MAP=True
 python scripts/run_baseline.py validate \
-  --config configs/baseline/smoke_aflow.yaml --output aflow-plan \
+  --config examples/method_templates/smoke_aflow.yaml --output aflow-plan \
   --set "target.config.pi_bin=$PI_BIN" \
   --set "target.config.process_root=$PROCESS_ROOT" \
   --set "optimizer.root=$AFLOW_ROOT"
 python scripts/run_baseline.py run \
-  --config configs/baseline/smoke_aflow.yaml --output aflow-run \
+  --config examples/method_templates/smoke_aflow.yaml --output aflow-run \
   --set "target.config.pi_bin=$PI_BIN" \
   --set "target.config.process_root=$PROCESS_ROOT" \
   --set "optimizer.root=$AFLOW_ROOT"

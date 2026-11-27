@@ -58,7 +58,8 @@ resource settings shared by the training launcher and owned checkpoint server.
 ## Repository navigation
 
 - [Installation](../../INSTALL.md) selects independent wheel profiles; distribution
-  manifests under `artifacts/` are distinct from product `alphahebe/artifacts/`.
+  descriptors live in [package profiles](../reference/package-profiles/README.md),
+  separately from product `alphahebe/artifacts/`.
 - [Development](../../DEVELOPMENT.md) and [tests](../../tests/README.md) describe
   source, child-process and final installed validation.
 - [Examples](../../examples/README.md) distinguish constructed walkthroughs,
@@ -66,7 +67,7 @@ resource settings shared by the training launcher and owned checkpoint server.
 - [Workflow composition](../../alphahebe/workflows/README.md),
   [integration boundaries](../../alphahebe/integrations/README.md) and
   [training backends](../../alphahebe/backends/README.md) index their internal owners.
-- [Baseline presets](../../configs/baselines) retain their inputs and existing
+- [Baseline presets](../../examples/comparison_recipes) retain their inputs and existing
   `scripts/run_baseline.py` entry; do not rewrite them as new acceptance evidence.
 - [Documentation index](../README.md) separates current guides, migration records
   and historical receipts. [Issue-69 contracts](issue-69-contracts.md) and its
@@ -74,7 +75,8 @@ resource settings shared by the training launcher and owned checkpoint server.
 
 No empty setup framework is introduced. Existing scripts keep their names and
 roles; shared development skills remain exact Core forwards. Existing external
-`third_party/verl` is preserved, while no first-party source gitlink is needed.
+The optional pinned verl runtime is [installed independently](../guides/verl-installation.md).
+`third_party/` retains source attribution and licenses; no source gitlink is required.
 
 ## Final source organization
 

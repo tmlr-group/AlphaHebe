@@ -381,7 +381,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--manifest", type=Path, default=Path("artifacts/combination.json"))
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("docs/validation/package-profiles/canonical-only-0.2/combination.json"),
+    )
     parser.add_argument("--build-python", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)

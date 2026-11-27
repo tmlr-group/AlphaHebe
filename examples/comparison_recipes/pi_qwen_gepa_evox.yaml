@@ -24,7 +24,7 @@
 #
 # python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
 #   --algorithm gepa --benchmark evox_problems \
-#   --config configs/baselines/pi_qwen_gepa_evox.yaml --output runs/pi_qwen_gepa_evox
+#   --config examples/comparison_recipes/pi_qwen_gepa_evox.yaml --output runs/pi_qwen_gepa_evox
 
 schema: alphahebe.baseline-experiment.v1
 run_id: pi-qwen-gepa-evox
