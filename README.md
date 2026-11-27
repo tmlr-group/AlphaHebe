@@ -49,7 +49,14 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 
 ![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
 
-Results will be added here when available.
+| Method | Circle Packing ↑ | C₃ ↓ | C₆ ↑ |
+| --- | ---: | ---: | ---: |
+| Fixed Apollo + Pi | 2.577889 ± 0.033125 | 1.497744 ± 0.057713 | 1.109678 ± 0.000234 |
+| GEPA | 2.590870 ± 0.046141 | 1.472900 ± 0.009326 | 1.114829 ± 0.008933 |
+| Meta-Harness | 2.607427 ± 0.017473 | 1.473075 ± 0.008375 | 1.109629 ± 0.000149 |
+| AFlow | 2.600394 ± 0.029446 | 1.479199 ± 0.020698 | 1.109764 ± 0.000205 |
+| SkillOpt | 2.578306 ± 0.038376 | 1.464818 ± 0.003469 | 1.112581 ± 0.003223 |
+| TextGrad | 2.576881 ± 0.037332 | 1.517116 ± 0.074341 | 1.109543 ± 0.000000 |
 
 ## Installation
 
