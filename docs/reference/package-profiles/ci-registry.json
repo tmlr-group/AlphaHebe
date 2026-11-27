@@ -5,7 +5,7 @@
     "AlphaDiana": "registry.example.invalid/private-artifact",
     "AlphaHebe": "registry.example.invalid/private-artifact"
   },
-  "manifest_sha256": "4209545beace6d156db0d5102969ab4feeaedcd59b3480887ff112f7be4cca81",
+  "manifest_sha256": "95c9de12c2a1ad5395cb553bb51c22e492315c84a298d7ac7f1305277e73bd1f",
   "schema_version": 1,
-  "validator_sha256": "4c792dd6ba1c8a9573d7697eee8100d17a97d0315e1a5ef354a705c09d5bbcc0"
+  "validator_sha256": "276a7031e11e185395ba01368247fd478e3c7e321e2acc08c81bc6d5cac37bb6"
 }

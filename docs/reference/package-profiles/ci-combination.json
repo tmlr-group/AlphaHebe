@@ -6,63 +6,63 @@
     "source_date_epoch": 1700000000,
     "uv": "0.13.7"
   },
-  "combination_id": "mac-arm64-coverage-closeout-20261126-c64c15f",
+  "combination_id": "mac-arm64-core-layout-20261127",
   "packages": {
     "alphaapollo": {
-      "sha256": "f590e39310e6895c2af2a2a052f7241c997aff3840cd71985551a983c7f9a232",
+      "sha256": "9a6d2a2e621f6dd3c17454921d12933c35d6a9e4c2f230c27c4b09e6b8932b70",
       "source": {
         "repository": "https://example.invalid/private-reference",
-        "revision": "c64c15fd006268f8f4d3af4ca7505cf92d49937a",
+        "revision": "43dd3a37b11dc5ae37810eb241cca5dbbbc0c97e",
         "subdirectory": "."
       },
       "version": "4.0.0.dev0",
       "wheel_filename": "alphaapollo-4.0.0.dev0-py3-none-any.whl"
     },
     "alphacore": {
-      "sha256": "a41b08fb825fa375655246151cf005d66223592f2fbd5aa49e2fc7a79c9d3a49",
+      "sha256": "23c415074a4547451ea3da535027e5ddb7a6422ae2b852aa454f383081e7a953",
       "source": {
         "repository": "https://example.invalid/private-reference",
-        "revision": "01a6b214c91fa06d108e93851b0d44cbd7e89f62",
+        "revision": "1870e77f249a5e11a4c2fad928fc8ca366b1a5de",
         "subdirectory": "."
       },
       "version": "0.1.4",
       "wheel_filename": "alphacore-0.1.4-py3-none-any.whl"
     },
     "alphacore-cli": {
-      "sha256": "e1b62b7dd647b529a37a8a8da147630ed2b2a72f7e60aeaa4b3d4f5ae7e90bd9",
+      "sha256": "b42f4348ed149edd975dff41dcf6807e6f562e17cdd5065b73aaa05c5cdecc7f",
       "source": {
         "repository": "https://example.invalid/private-reference",
-        "revision": "01a6b214c91fa06d108e93851b0d44cbd7e89f62",
-        "subdirectory": "apps/cli"
+        "revision": "1870e77f249a5e11a4c2fad928fc8ca366b1a5de",
+        "subdirectory": "alphacore/interfaces/cli"
       },
       "version": "0.2.2",
       "wheel_filename": "alphacore_cli-0.2.2-py3-none-any.whl"
     },
     "alphacore-gui": {
-      "sha256": "5897359d66722379f12c9a58ab3572a313887b931d95f3b0e500ee55ce7e8ea1",
+      "sha256": "fc244669d49ee00a3e792092f9634ad4fc0013348188de92a526a1eea7eee15a",
       "source": {
         "repository": "https://example.invalid/private-reference",
-        "revision": "01a6b214c91fa06d108e93851b0d44cbd7e89f62",
-        "subdirectory": "apps/gui"
+        "revision": "1870e77f249a5e11a4c2fad928fc8ca366b1a5de",
+        "subdirectory": "alphacore/interfaces/gui"
       },
       "version": "0.2.4",
       "wheel_filename": "alphacore_gui-0.2.4-py3-none-any.whl"
     },
     "alphadiana": {
-      "sha256": "25d93ef01c4abb28e836ad3402edc808b40d7819de0e9cfbb01f98915ba97ab5",
+      "sha256": "a51ef27489960b1587ccec01d0ee3ffb3905a230d464ed8fb6c8491b5a3851ec",
       "source": {
         "repository": "https://example.invalid/private-reference",
-        "revision": "2133a5cc84ee6aa19bbce31b7d1b3be6ca1a61d9",
+        "revision": "5f50a69b83c8f024d7000931ee9b892fa3495cfe",
         "subdirectory": "."
       },
       "version": "0.2.4",
       "wheel_filename": "alphadiana-0.2.4-py3-none-any.whl"
     },
     "alphahebe": {
-      "sha256": "374c54310d43f90b524559e9f162d96c82676d1c8cc13b78d3499b900e2cf644",
+      "sha256": "0e25f78d92f9a1ba68293f24723981218c35562d3155ad7fd6dbee40a161ce1f",
       "source": {
         "repository": "https://example.invalid/private-reference",
-        "revision": "a8d4409588a8df6366d0d6b71d4ecae2b0fdf3e3",
+        "revision": "e1d78a4531e803bf15a6fedb0d2441c0a644f71b",
         "subdirectory": "."
       },
       "version": "0.2.0",
