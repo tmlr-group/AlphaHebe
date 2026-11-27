@@ -8,7 +8,8 @@ artifact format.
 | --- | --- |
 | Submit an evaluation, read its evidence, or replay it | [Diana execution](diana/execution.py), [worker](diana/worker.py), [replay](diana/replay.py), and [provider verification](diana/provenance.py) |
 | Check whether a candidate changes a harness request | [Harness source adapter](diana/harness_source.py) and its internal [preflight](diana/_internal/harness_preflight.py) and [extension helpers](diana/_internal/harness_hooks.py) |
-| Find the matched ALE-Bench or SkyDiscover workflow | [ALE-Bench](diana/benchmarks/ale_matched.py) and [SkyDiscover](diana/benchmarks/skydiscover_matched.py). The [matched recipes](../../examples/text_opt_methods/harness_optimization/README.md) describe the Pi and optional Apollo tool profiles. |
+| Submit retained source or adapt ALE feedback | [Source submission](diana/source_submission.py) and [ALE-Bench adapter](diana/benchmarks/ale_bench.py) |
+| Find the matched ALE-Bench or SkyDiscover workflow | [ALE-Bench example](../../examples/text_opt_methods/harness_optimization/ale/) and [SkyDiscover example](../../examples/text_opt_methods/harness_optimization/skydiscover/). The [matched recipes](../../examples/text_opt_methods/harness_optimization/README.md) describe the Pi and optional Apollo tool profiles. |
 | Capture scored trajectories for model training | [Diana capture](diana/capture.py) and [sampling](diana/sampling.py). The [verl collector](../backends/verl/diana_collector.py) assembles the resulting training batches. |
 | Generate and apply an optimizer proposal through Pi | [Pi SDK bridge](pi/README.md), [proposer](pi/proposer.py), [session and resume](pi/session.py), and [campaign runtime](improver_pi/local.py). The [versioned API references](api_docs/) are proposal inputs. |
 | Call a different model or diagnosis provider | [OpenAI-compatible transport](openai.py), [Codex proposer](codex.py), [bounded local chat](bounded_chat.py), or [AdaMAST diagnosis](adamast/backend.py) |

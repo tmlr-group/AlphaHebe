@@ -7,7 +7,12 @@ import pytest
 from alphahebe.experiments.config import load_spec, read_yaml
 
 PACKAGE = Path(__file__).resolve().parents[3] / "examples/text_opt_methods/harness_optimization"
-CONFIGS = sorted(path for path in PACKAGE.rglob("*.yaml") if path.parent.name != "manifests")
+REVISION_CONFIG = PACKAGE / "ale" / "pi_ale_revisions.yaml"
+CONFIGS = sorted(
+    path
+    for path in PACKAGE.rglob("*.yaml")
+    if path.parent.name != "manifests" and path != REVISION_CONFIG
+)
 MODEL = "Qwen/Qwen3.8-27B"
 
 
@@ -30,9 +35,22 @@ def test_harness_package_inventory_and_run_ids_are_distinct():
     assert len(set(run_ids)) == len(run_ids)
 
 
+def test_ale_revision_recipe_sets_its_own_round_budget(tmp_path):
+    config = read_yaml(REVISION_CONFIG)
+    assert config["benchmark"]["ale_feedback"]["rounds"] == 5
+    assert (REVISION_CONFIG.parent / config["harness"]["source"]["workspace"]).resolve() == (
+        PACKAGE.parents[2] / ".runtime" / "baseline"
+    )
+    (tmp_path / "candidate.ts").write_text("export default function () {}\n")
+    config["harness"]["source"]["workspace"] = str(tmp_path)
+    config["benchmark"]["ale_feedback"]["rounds"] = 3
+    spec = load_spec(config, base_dir=REVISION_CONFIG.parent)
+    assert spec.benchmark.ale_feedback == {"rounds": 3, "parallel_judges": 1}
+
+
 def test_protocol_manifests_match_model_and_preserve_comparison_population():
-    ale = read_yaml(PACKAGE / "manifests" / "ale_protocol.yaml")
-    scientific = read_yaml(PACKAGE / "manifests" / "sky_discover_protocol.yaml")
+    ale = read_yaml(PACKAGE / "ale" / "manifests" / "ale_protocol.yaml")
+    scientific = read_yaml(PACKAGE / "skydiscover" / "manifests" / "sky_discover_protocol.yaml")
     assert ale["target_model"] == scientific["target_model"] == MODEL
     assert ale["problems"] == [
         "ahc008",

@@ -107,7 +107,7 @@ harness:
       \    time_limit=2.0 memory_limit=1073741824\n"
     runtime: podman
   source:
-    workspace: ../pi_extension_baseline
+    workspace: ../../pi_extension_baseline
     entrypoint: candidate.ts
 model:
   name: Qwen/Qwen3.8-27B
