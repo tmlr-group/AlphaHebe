@@ -38,6 +38,6 @@ Evaluation replay is a new linked execution using a retained artifact and frozen
 envelope, distinct from reading history or continuing an optimizer. Changed
 providers, tasks, model, skills, budgets or implementation may require a new run.
 
-Supported JSON histories remain readable. Historical pickles and retired matched
-checkpoints require their original environments; current launchers do not migrate
-them or provide aliases for retired Python paths.
+Read JSON histories through the supported schema. Pickles and resumable
+checkpoints require their recorded implementation and environment; launchers do
+not convert checkpoints between incompatible run formats.

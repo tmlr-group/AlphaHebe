@@ -23,6 +23,5 @@ assembles validated token batches; training execution belongs to
 
 The ALE-Bench and SkyDiscover math examples are shell clients of the unified baseline CLI.
 Its optional SkyDiscover asset catalog is owned by `scripts/skydiscover_catalog.py`.
-Specialized matched experiment loops and their recovery modules are retired.
 See [examples](../../examples) and the
 [ownership map](../../docs/architecture/ownership.md) for their execution scope.

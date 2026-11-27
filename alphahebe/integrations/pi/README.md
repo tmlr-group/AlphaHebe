@@ -95,21 +95,14 @@ entitlement or a server-enforced output cap. Supplement pricing is unknown:
 `reported_cost` is `null`, never a claim of zero subscription usage. The bridge
 and shared model-runtime digests bind these definitions into runtime/checkpoint identity.
 
-For the bounded Circle Packing harness-search example, pass
-`--target pi-harness --provider openai-codex --model gpt-6-luna`
-`--target-provider openai-codex --target-model gpt-6-luna`
-`--codex-auth-file /private/authorized/codex-auth.json --thinking-level medium`,
-together with the existing explicit Node/SDK, benchmark, container and output
-arguments. The outer optimizer and inner target remain distinct sessions. Model
-availability depends on the signed-in account/workspace; local preflight and
-synthetic transport tests cannot establish it. Do not commit the auth file or
-include it in experiment exports. A real end-to-end claim additionally needs an
-authorized model run and working candidate-container runtime.
+Configure optimizer and target sessions separately. Model availability depends
+on the signed-in account/workspace; synthetic transport checks do not establish
+live access. Keep auth files out of source control and experiment exports.
+End-to-end validation also requires a working target sandbox.
 
-If the experiment host requires a proxy, explicitly set `http_proxy` (or the
-example's `--http-proxy`) to a credential-free HTTP(S) origin. The setting reaches
-both optimizer and target through their fixed runtime configuration, including
-Diana's isolated worker; ambient shell proxies are not inherited. The bridge
+For a proxy, set `PiOptimizerConfig.http_proxy` to a credential-free HTTP(S)
+origin on each optimizer or target session that needs it. Ambient shell proxies
+are not inherited. The bridge
 initializes the pinned SDK's HTTP dispatcher just as its CLI does, retaining TLS
 verification. The proxy origin enters session identity, so changing it is not a
 silent resume change. Proxy credentials, paths, query strings and SOCKS URLs are
@@ -235,10 +228,10 @@ neutral reminder. It must then make a real authorized tool call; ordinary text
 is never converted into a call or accepted as a submission. Original messages,
 tool receipts and both requests' usage remain in the trace, under the original
 session deadline. Model/transport failures, failed handlers and already completed
-tool calls receive no reminder. Tool-free planning stages are unchanged. The
-Circle Packing example enables this only for the target; its final stage still
-requires exactly one validated `submit_answer`. Durable sessions reject the
-option before launch because resumable reminder state is not yet supported.
+tool calls receive no reminder. Tool-free planning stages are unchanged. A
+`submit_answer` target must still provide exactly one validated final call.
+Durable sessions reject the option before launch because resumable reminder state
+is not yet supported.
 
 `run()` retains its fresh-session contract. `run_durable()` accepts the same
 arguments plus `checkpoint` and a required synchronous `on_checkpoint` callback.
@@ -369,10 +362,8 @@ retains the baseline, re-execute that baseline for its final check. Replaying on
 the previously generated programs is a different, weaker check.
 
 See [agent-driven optimization](../../../docs/guides/agent-driven-optimization.md)
-for `examples/skydiscover_math_optimization/circle_packing/run_native.py --target program|pi-harness`, the target-harness
-acceptance matrix and scope limits. The harness mode exposes `agent.json` as a
-proposal view, but stores a real configuration artifact with a fixed schema and
-only three mutable harness fields. The program mode has a different mutation
-surface. Neither mode qualifies arbitrary extension-source
-optimization, or Pi-callable SFT/GRPO. Optimizer and target model bindings are
-explicit; using the same authorized account does not share their SDK contexts.
+for controller setup and [benchmark launchers](../../../docs/guides/benchmarks.md)
+for supported command entrypoints. A harness proposal exposes `agent.json` but
+stores a configuration artifact with a fixed schema and three mutable fields.
+Program mutation uses a separate artifact contract. Optimizer and target model
+bindings remain explicit; a shared account does not share their SDK contexts.

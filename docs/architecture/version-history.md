@@ -25,5 +25,5 @@ record relationships without replacing history.
 ## Compatibility
 
 Readable history does not imply resumability under changed code, providers,
-settings or runtime skills. Old pickles require their original environment;
-retired Python paths have no forwarding aliases. See [recovery](../guides/history-and-recovery.md).
+settings or runtime skills. Load pickles in their recorded environment and use
+canonical imports. See [recovery](../guides/history-and-recovery.md).

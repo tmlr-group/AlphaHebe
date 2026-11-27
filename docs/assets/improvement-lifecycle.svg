@@ -1,101 +1,105 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="672" viewBox="0 0 1400 672" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="620" viewBox="0 0 1440 620" role="img" aria-labelledby="title description">
   <title id="title">Run and the AlphaHebe improvement lifecycle</title>
-  <desc id="description">The model/agent runtime performs Run: inference that produces trajectories and task feedback. AlphaHebe owns steps 1 Diagnose, 2 Propose a harness edit or model update, 3 Evaluate, and 4 Select. The selected version returns to Run within budget. Hebe saves versions, scores, lineage and decisions throughout. Optional independent audit is outside search.</desc>
+  <desc id="description">The model/agent runtime performs Run and produces trajectories and feedback. AlphaHebe owns 1 Diagnose, 2 Propose, 3 Evaluate and 4 Select. The selected version returns to Run within budget. Runtime and Hebe stages share an aligned grid; run history is retained throughout. The selected artifact is a harness or checkpoint. Optional audit remains outside search.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#63728b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#6c7b91" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; }
-      .eyebrow { font-size: 15px; font-weight: 700; letter-spacing: 1.4px; fill: #5a6680; }
-      .card { fill: #fff; stroke: #d5deeb; stroke-width: 1.5; }
-      .runtime { fill: #eef8f4; stroke: #85aa9a; }
-      .step-title { font-size: 28px; font-weight: 650; fill: #18263b; }
-      .body { font-size: 22px; fill: #43516b; }
-      .number { font-size: 17px; font-weight: 700; text-anchor: middle; }
-      .connector { fill: none; stroke: #63728b; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .heading { font-size: 28px; font-weight: 600; fill: #202e42; }
+      .label { font-size: 13px; font-weight: 600; letter-spacing: 1.1px; fill: #607087; }
+      .owner { font-size: 15px; font-weight: 700; letter-spacing: 1px; fill: #4d5d78; }
+      .card { fill: #fff; stroke: #d8e1eb; stroke-width: 1.2; }
+      .step-title { font-size: 26px; font-weight: 600; fill: #202e42; }
+      .body { font-size: 21px; fill: #49596f; }
+      .number { font-size: 16px; font-weight: 600; text-anchor: middle; fill: #6654b8; }
+      .connector { fill: none; stroke: #6c7b91; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
     </style>
   </defs>
 
-  <rect width="1400" height="672" rx="24" fill="#fff"/>
-  <text x="40" y="45" class="eyebrow">IMPROVEMENT LIFECYCLE</text>
-  <rect x="40" y="72" width="1320" height="78" rx="16" fill="#edf2fa"/>
-  <text x="64" y="100" class="eyebrow">RUN CONFIGURATION</text>
-  <text x="64" y="132" font-size="26" font-weight="600" fill="#263953">Target · Method · Budget</text>
-  <path d="M 155 150 V 194" class="connector"/>
+  <rect width="1440" height="620" fill="#fff"/>
+  <text x="40" y="48" class="heading">Runtime and optimization</text>
+  <text x="1400" y="27" text-anchor="end" class="label">RUN CONFIGURATION</text>
+  <text x="1400" y="54" text-anchor="end" class="body">Target · Method · Budget</text>
+  <path d="M 40 76 H 1400" stroke="#e0e6ee"/>
 
-  <!-- Run belongs to the model/agent runtime, outside Hebe's four stages. -->
-  <g id="run" class="stage" data-owner="runtime">
-    <rect x="40" y="196" width="230" height="188" rx="16" class="card runtime"/>
-    <text x="64" y="226" class="eyebrow">MODEL / AGENT</text>
-    <text x="64" y="293" class="step-title">Run</text>
-    <text x="64" y="336" class="body">Model inference</text>
-    <text x="64" y="370" font-size="17" fill="#435e50">Trajectories + feedback</text>
+  <!-- Both owners and all five stage cards use the same grid and baselines. -->
+  <g id="runtime" data-owner="runtime">
+    <rect x="40" y="140" width="282" height="312" rx="18" fill="#f2f8f5" stroke="#cbded4" stroke-width="1.2"/>
+    <text x="72" y="172" class="owner">MODEL / AGENT</text>
+    <g id="run" class="stage" data-owner="runtime">
+      <rect x="72" y="206" width="218" height="144" rx="12" class="card"/>
+      <text x="96" y="247" class="step-title">Run</text>
+      <text x="96" y="292" class="body">Model inference</text>
+    </g>
+    <path d="M 72 376 H 290" stroke="#dce7e1"/>
+    <text x="72" y="403" class="label">EXECUTION OUTPUT</text>
+    <text x="72" y="429" font-size="18" fill="#496357">Trajectories · Feedback</text>
   </g>
 
   <g id="hebe" data-owner="AlphaHebe">
-    <rect x="314" y="196" width="1046" height="340" rx="22" fill="#f7f9fd" stroke="#d5deeb" stroke-width="1.5"/>
-    <text x="338" y="226" class="eyebrow">ALPHAHEBE</text>
-    <path d="M 568 316 H 592" class="connector"/>
-    <path d="M 824 316 H 848" class="connector"/>
-    <path d="M 1080 316 H 1104" class="connector"/>
+    <rect x="362" y="140" width="1038" height="312" rx="18" fill="#f6f7fb" stroke="#d6ddeb" stroke-width="1.2"/>
+    <text x="394" y="172" class="owner">ALPHAHEBE</text>
+    <path d="M 612 278 H 644" class="connector"/>
+    <path d="M 864 278 H 896" class="connector"/>
+    <path d="M 1116 278 H 1148" class="connector"/>
 
     <g id="diagnose" class="stage">
-      <rect x="338" y="248" width="230" height="136" rx="16" class="card"/>
-      <circle cx="367" cy="283" r="14" fill="#e3f2ed"/>
-      <text x="367" y="289" class="number" fill="#28735e">1</text>
-      <text x="394" y="293" class="step-title">Diagnose</text>
-      <text x="362" y="349" class="body">Feedback analysis</text>
+      <rect x="394" y="206" width="218" height="144" rx="12" class="card"/>
+      <circle cx="418" cy="241" r="12" fill="#edeafa"/>
+      <text x="418" y="247" class="number">1</text>
+      <text x="442" y="247" class="step-title">Diagnose</text>
+      <text x="418" y="292" class="body">Feedback analysis</text>
     </g>
 
     <g id="propose" class="stage">
-      <rect x="594" y="248" width="230" height="136" rx="16" class="card"/>
-      <circle cx="623" cy="283" r="14" fill="#eee9fa"/>
-      <text x="623" y="289" class="number" fill="#7251a6">2</text>
-      <text x="650" y="293" class="step-title">Propose</text>
-      <text x="618" y="338" class="body">
-        <tspan x="618">Harness edit</tspan>
-        <tspan x="618" dy="26">or model update</tspan>
+      <rect x="646" y="206" width="218" height="144" rx="12" class="card"/>
+      <circle cx="670" cy="241" r="12" fill="#edeafa"/>
+      <text x="670" y="247" class="number">2</text>
+      <text x="694" y="247" class="step-title">Propose</text>
+      <text x="670" y="292" class="body">
+        <tspan x="670">Harness edit</tspan>
+        <tspan x="670" dy="26">or model update</tspan>
       </text>
     </g>
 
     <g id="evaluate" class="stage">
-      <rect x="850" y="248" width="230" height="136" rx="16" class="card"/>
-      <circle cx="879" cy="283" r="14" fill="#e3f2ed"/>
-      <text x="879" y="289" class="number" fill="#28735e">3</text>
-      <text x="906" y="293" class="step-title">Evaluate</text>
-      <text x="874" y="349" class="body">Score &amp; cost</text>
+      <rect x="898" y="206" width="218" height="144" rx="12" class="card"/>
+      <circle cx="922" cy="241" r="12" fill="#edeafa"/>
+      <text x="922" y="247" class="number">3</text>
+      <text x="946" y="247" class="step-title">Evaluate</text>
+      <text x="922" y="292" class="body">Score &amp; cost</text>
     </g>
 
     <g id="select" class="stage">
-      <rect x="1106" y="248" width="230" height="136" rx="16" class="card"/>
-      <circle cx="1135" cy="283" r="14" fill="#e9eef9"/>
-      <text x="1135" y="289" class="number" fill="#42639c">4</text>
-      <text x="1162" y="293" class="step-title">Select</text>
-      <text x="1130" y="349" class="body">Accept / reject</text>
+      <rect x="1150" y="206" width="218" height="144" rx="12" class="card"/>
+      <circle cx="1174" cy="241" r="12" fill="#edeafa"/>
+      <text x="1174" y="247" class="number">4</text>
+      <text x="1198" y="247" class="step-title">Select</text>
+      <text x="1174" y="292" class="body">Accept / reject</text>
     </g>
 
-    <path d="M 338 450 H 1336" stroke="#dce4f0"/>
-    <text x="338" y="480" class="eyebrow">RUN HISTORY</text>
-    <text x="338" y="514" font-size="25" fill="#43516b">Versions · Scores · Lineage · Decisions</text>
+    <path d="M 394 376 H 1368" stroke="#e0e5ef"/>
+    <text x="394" y="403" class="label">RUN HISTORY</text>
+    <text x="394" y="429" font-size="20" fill="#49596f">Versions · Scores · Lineage · Decisions</text>
   </g>
 
-  <path d="M 270 316 H 336" class="connector"/>
+  <path d="M 290 278 H 392" class="connector"/>
 
-  <!-- The selected version is used by the next external Run. -->
-  <path id="selection-return" d="M 1221 384 V 428 H 18 V 290 H 26" fill="none" stroke="#6654b8" stroke-width="2.4" stroke-dasharray="7 6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M 18 290 H 28" fill="none" stroke="#6654b8" stroke-width="2.4" stroke-linecap="round"/>
-  <path id="selection-return-head" d="M 26 283 L 38 290 L 26 297 Z" fill="#6654b8"/>
-  <text x="820" y="416" text-anchor="middle" font-size="19" font-weight="600" fill="#6654b8">Selected version · next run within budget</text>
+  <!-- The return lane stays outside the owner panels and uses a solid arrowhead. -->
+  <path id="selection-return" d="M 1368 278 H 1408 Q 1420 278 1420 266 V 126 Q 1420 114 1408 114 H 32 Q 20 114 20 126 V 266 Q 20 278 32 278 H 60" fill="none" stroke="#6654b8" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 32 278 H 60" fill="none" stroke="#6654b8" stroke-width="2.2" stroke-linecap="round"/>
+  <path id="selection-return-head" d="M 58 271 L 70 278 L 58 285 Z" fill="#6654b8"/>
+  <text x="830" y="102" text-anchor="middle" font-size="17" font-weight="600" fill="#6654b8">Selected version · next run within budget</text>
 
-  <path d="M 677 536 V 576" class="connector"/>
-  <rect x="314" y="578" width="726" height="68" rx="16" fill="#edf2fa"/>
-  <text x="338" y="604" class="eyebrow">SELECTED ARTIFACT</text>
-  <text x="338" y="633" font-size="26" font-weight="650" fill="#18263b">Harness or checkpoint</text>
+  <path d="M 703 452 V 498" class="connector"/>
+  <rect x="362" y="500" width="682" height="88" rx="12" fill="#f0f4f9" stroke="#dce4ee" stroke-width="1.2"/>
+  <text x="394" y="528" class="label">SELECTED ARTIFACT</text>
+  <text x="394" y="562" font-size="24" font-weight="600" fill="#27374d">Harness or checkpoint</text>
 
-  <!-- Independent audit has no feedback edge into search. -->
-  <path d="M 1040 612 H 1098" class="connector" stroke-dasharray="5 5"/>
-  <rect x="1100" y="578" width="260" height="68" rx="16" fill="#f2f8f5" stroke="#6e9b87" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="1124" y="608" font-size="22" font-weight="650" fill="#234d3c">Optional audit</text>
-  <text x="1124" y="634" font-size="18" fill="#435e50">Outside search</text>
+  <path d="M 1044 544 H 1090" class="connector" stroke-dasharray="4 4"/>
+  <rect x="1092" y="500" width="308" height="88" rx="12" fill="#f7fbf8" stroke="#acc7b9" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <text x="1124" y="528" class="label">OPTIONAL AUDIT</text>
+  <text x="1124" y="562" font-size="22" fill="#496357">Outside search</text>
 </svg>

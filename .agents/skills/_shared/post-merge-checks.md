@@ -1,6 +1,6 @@
 # Verify main after integration
 
-Apply after **every** authorized merge or direct-main push, regardless of the active workflow. This is the procedure for `docs/development/README.md` section 5.4. A PR-only task reports this phase as not applicable yet; it must not merge merely to test this procedure.
+Apply after **every** authorized merge or direct-main push, regardless of the active workflow. Use the validation requirements in `docs/development/README.md`. A PR-only task reports this phase as not applicable yet; it must not merge merely to test this procedure.
 
 ## Identify what landed
 

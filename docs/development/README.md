@@ -45,8 +45,8 @@ tree. A source pass does not qualify a final multi-package release or GPU run.
 ## Preserve contracts
 
 Keep shared logic provider-neutral and optional imports at their owner boundary.
-Do not add forwarding modules for retired Python paths. Keep stable wire formats
-and original implementation identities. Historical pickles use their original
+Use canonical Python imports without forwarding aliases. Keep stable wire formats
+and original implementation identities. Pickles use their recorded
 environment. Read/reconcile/export is distinct from optimizer continuation.
 Unknown external effects require durable owner evidence before retry.
 
