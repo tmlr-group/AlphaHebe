@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from alphahebe.integrations.diana import skydiscover_tasks
+from alphahebe.experiments import skydiscover_tasks
 from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
 
 

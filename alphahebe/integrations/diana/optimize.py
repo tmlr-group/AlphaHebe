@@ -816,9 +816,9 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             if resume and saved_run.manifest.get("aflow") != aflow_identity:
                 raise ValueError("AFlow source or replay identity changed")
     else:
+        from alphahebe.integrations.diana._internal.harness_hooks import harness_proposal_objective
         from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.source import SourceArtifactAdapter
-        from alphahebe.integrations.harness_hooks import harness_proposal_objective
 
         if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")

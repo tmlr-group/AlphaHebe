@@ -29,14 +29,14 @@ if find_spec("alphahebe") is None:
 
 from alphahebe.experiments.config import merge_cli, read_yaml  # noqa: E402
 from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan  # noqa: E402
+from alphahebe.experiments.skydiscover_tasks import (  # noqa: E402
+    benchmark_for_task,
+    static_tasks,
+)
 from alphahebe.experiments.unified import (  # noqa: E402
     UnifiedSpecificationError,
     compile_config,
     write_plan,
-)
-from alphahebe.integrations.diana.skydiscover_tasks import (  # noqa: E402
-    benchmark_for_task,
-    static_tasks,
 )
 
 
