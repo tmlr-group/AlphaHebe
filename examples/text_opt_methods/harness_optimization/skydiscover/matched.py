@@ -7,14 +7,14 @@ import json
 from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
-from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
 from alphahebe.integrations.diana.harnesses.pi_workflow import _extension_source
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.integrations.providers.structured_chat import parse_proposal
+from alphahebe.optimization.evidence.search import SearchNoSubmission, SearchTrialFeedback
+from alphahebe.optimization.search.sampling import MessageLLMResult
+from alphahebe.optimization.search.trials import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.sampling import MessageLLMResult
-from alphahebe.search.trials import TrialBudget
 
 from .rounds import (
     DEFAULT_MAX_OUTPUT_RETRIES,
@@ -150,8 +150,8 @@ def _gepa(
     retry_proposer_output=False,
     max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
 ):
-    from alphahebe.search.compute import ComputeBudget
-    from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
+    from alphahebe.optimization.methods.text.gepa.workflow import GEPAWorkflowOptimizer
+    from alphahebe.optimization.search.compute import ComputeBudget
 
     class Trials:
         trials_used = 0
@@ -253,7 +253,7 @@ def _meta(
     max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
 ):
     from alphahebe.integrations.pi.proposer import PiCodeProposer
-    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+    from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
     proposer_config = {**proposer_config, "api_reference": "pi"}
     proposer = PiCodeProposer(workspace=root / "proposer", **proposer_config)
@@ -280,7 +280,7 @@ def _meta(
             )
 
     def reconcile(saved):
-        from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
+        from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalRequest
 
         request = ProposalRequest(**saved["input"])
         directory = proposer.workspace / f"iteration-{request.iteration:06d}"

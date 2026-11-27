@@ -4,8 +4,8 @@ import copy
 
 import pytest
 
-from alphahebe.experiments.dispatch import prepare_plan
-from alphahebe.experiments.unified import compile_config
+from alphahebe.workflows.baselines.dispatch import prepare_plan
+from alphahebe.workflows.baselines.unified import compile_config
 from tests.unit.experiments.test_baseline_config import ale_model_arm
 from tests.unit.experiments.test_baseline_runner import resolved_none_config
 from tests.unit.experiments.test_unified_dispatch import native_config
@@ -84,7 +84,7 @@ def test_legacy_control_arm_also_preflights_opencode(provider_calls):
 
 @pytest.mark.parametrize("algorithm", ["sft", "grpo", "codapo"])
 def test_checkpoint_training_keeps_its_harness_owner(algorithm, tmp_path, monkeypatch):
-    from alphahebe.experiments import runner
+    from alphahebe.workflows.baselines import runner
 
     def unexpected_remote_agent(spec):
         pytest.fail("Checkpoint training must not resolve remote agent endpoints")

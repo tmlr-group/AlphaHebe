@@ -7,13 +7,13 @@ import os
 import pytest
 
 from alphahebe.artifacts.errors import CandidateValidationError
-from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.search import TrialBudget
-from alphahebe.search.errors import OutputRetryExhausted
-from alphahebe.text_opt_methods.aflow.contracts import AFlowTrialResult
-from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
-from alphahebe.text_opt_methods.aflow.search import run_aflow_search
-from alphahebe.text_opt_methods.aflow.steps import AFlowSteps
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.methods.text.aflow.contracts import AFlowTrialResult
+from alphahebe.optimization.methods.text.aflow.optimizer import AFlowWorkflowOptimizer
+from alphahebe.optimization.methods.text.aflow.search import run_aflow_search
+from alphahebe.optimization.methods.text.aflow.steps import AFlowSteps
+from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.search.errors import OutputRetryExhausted
 from tests.unit.text_opt_methods.aflow.test_provider_neutral import _Artifact, _ArtifactAdapter
 
 

@@ -3,12 +3,12 @@
 import pytest
 
 from alphahebe import ExecutionEvidence, RunRepository
-from alphahebe.control.batching import TaskBatchCollector
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.optimization.control.batching import TaskBatchCollector
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.search.batches import SearchBatch
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.batches import SearchBatch
 from tests.unit.control.test_recording import _seed
 
 

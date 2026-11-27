@@ -11,9 +11,9 @@ from alphahebe.integrations.bindings.classification_search import (
     LabeledExample,
     RepeatedClassificationTrials,
 )
-from alphahebe.optimizer.recovery import JournaledTrials
+from alphahebe.optimization.optimizer.recovery import JournaledTrials
+from alphahebe.optimization.search.batches import SearchBatch
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.batches import SearchBatch
 
 
 class Adapter:
@@ -192,9 +192,9 @@ def test_default_measurement_does_not_add_receipt_serialization_requirements():
 
 
 def test_real_optimizer_restores_classification_owner_after_interruption(tmp_path):
-    from alphahebe.optimizer.gepa import GEPASearchConfig
-    from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-    from alphahebe.search import TrialBudget
+    from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+    from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+    from alphahebe.optimization.search import TrialBudget
 
     calls = []
     owners = []

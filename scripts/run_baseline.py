@@ -29,9 +29,13 @@ if find_spec("alphahebe") is None:
     # independent installed candidate.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from alphahebe.experiments.config import merge_cli, read_yaml  # noqa: E402
-from alphahebe.experiments.dispatch import effective_plan, prepare_plan, run_plan  # noqa: E402
-from alphahebe.experiments.unified import (  # noqa: E402
+from alphahebe.workflows.baselines.config import merge_cli, read_yaml  # noqa: E402
+from alphahebe.workflows.baselines.dispatch import (  # noqa: E402
+    effective_plan,
+    prepare_plan,
+    run_plan,
+)
+from alphahebe.workflows.baselines.unified import (
     UnifiedSpecificationError,
     compile_config,
     write_plan,

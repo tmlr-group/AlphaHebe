@@ -31,7 +31,7 @@ earlier baseline implementation, not a substitute for testing these changes.
 ## Apple Silicon SFT
 
 The optional `apple-metal-sft` profile runs text-only, single-device SFT on
-PyTorch MPS. `alphahebe.improvement_service.api.run_apple_metal_sft` accepts a
+PyTorch MPS. `alphahebe.api.run_apple_metal_sft` accepts a
 hash-bound `SFTDataset` and a verified local Hugging Face safetensors checkpoint.
 The profile supports unsharded checkpoints up to 50 million tensor elements,
 training batches up to 16 MiB, and optional `[rank, alpha]` LoRA with rank up to
@@ -240,11 +240,11 @@ The example creates local tiny weights; it is not a pretrained-model downloader.
 The general Python entry is:
 
 ```python
-from alphahebe.control.model import ModelOptimizationController
+from alphahebe.optimization.control.model import ModelOptimizationController
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.runs import RunRepository
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 
 # baseline: captured ModelCheckpoint; plan: SamplingPlan bound to that checkpoint.
 # training_envelope and heldout_envelope: separately authorized EvaluationEnvelope.

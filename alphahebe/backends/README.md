@@ -1,7 +1,7 @@
 # Training backends
 
 Backends own framework allocation, training execution and weight publication.
-Method semantics live in [model_opt_methods](../model_opt_methods/); evaluator
+Method semantics live in [model_opt_methods](../optimization/methods/model); evaluator
 and sampling adapters live in [integrations](../integrations/README.md).
 
 | Backend | Responsibility |

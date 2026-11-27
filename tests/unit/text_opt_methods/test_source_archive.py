@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.text_opt_methods.meta_harness.archive import SourceArchive
-from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
+from alphahebe.optimization.methods.text.meta_harness.archive import SourceArchive
+from alphahebe.optimization.methods.text.meta_harness.contracts import CodeProposal
 
 
 def archive():

@@ -25,8 +25,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from alphahebe.search.prompt.run_identity import _callable_descriptor
-from alphahebe.search.prompt.runner import _load_examples, _prompt_search_config
+from alphahebe.optimization.search.prompt.run_identity import _callable_descriptor
+from alphahebe.optimization.search.prompt.runner import _load_examples, _prompt_search_config
 
 
 def test_load_examples_preserves_provider_fields(tmp_path) -> None:
@@ -120,7 +120,7 @@ def test_run_prompt_search_dispatches_all_official_backends(
     tmp_path,
     optimizer_name,
 ) -> None:
-    import alphahebe.search.prompt.runner as main_module
+    import alphahebe.optimization.search.prompt.runner as main_module
 
     received: dict = {}
 
@@ -136,9 +136,9 @@ def test_run_prompt_search_dispatches_all_official_backends(
         }
 
     module_name = {
-        "textgrad": "alphahebe.text_opt_methods.textgrad.optimizer",
-        "gepa": "alphahebe.text_opt_methods.gepa.engine",
-        "skillopt": "alphahebe.text_opt_methods.skillopt.optimizer",
+        "textgrad": "alphahebe.optimization.methods.text.textgrad.optimizer",
+        "gepa": "alphahebe.optimization.methods.text.gepa.engine",
+        "skillopt": "alphahebe.optimization.methods.text.skillopt.optimizer",
     }[optimizer_name]
     optimizer_module = types.ModuleType(module_name)
     optimizer_module.optimize_text = fake_optimize_text
@@ -246,7 +246,7 @@ def test_scorer_fingerprint_is_independent_of_install_path() -> None:
 def test_run_prompt_search_rejects_empty_validation_before_constructing_models(
     tmp_path,
 ) -> None:
-    from alphahebe.search.prompt.runner import run_prompt_search
+    from alphahebe.optimization.search.prompt.runner import run_prompt_search
 
     config = {
         "alphahebe": {

@@ -11,7 +11,6 @@ from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactPayload
 from alphahebe.artifacts.configuration import validate_configuration_candidate
 from alphahebe.artifacts.structured import ConfigSelector
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
@@ -19,6 +18,7 @@ from alphahebe.integrations.diana.runtime.artifacts import (
 )
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.runtime.native import native_harness
+from alphahebe.optimization.evidence import ExecutionEvidence
 
 PI_WORKFLOW_KEY = "pi_workflow"
 INITIAL_PI_WORKFLOW = {"draft_guidance": "", "steps": []}

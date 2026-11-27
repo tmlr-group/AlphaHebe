@@ -27,7 +27,7 @@ from torch.utils.data import Dataset
 from verl.utils import tensordict_utils as tu
 from verl.utils.fs import copy_local_path_from_hdfs
 
-from alphahebe.model_opt_methods.dpo.data import (
+from alphahebe.optimization.methods.model.dpo.data import (
     REF_CHOSEN_COLUMN,
     REF_REJECTED_COLUMN,
     REFERENCE_METADATA_SCHEMA_VERSION,

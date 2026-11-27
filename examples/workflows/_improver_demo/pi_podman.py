@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from alphahebe.integrations.improver.local import SYSTEM_PROMPT
-from alphahebe.search.decision import ToolClient, TurnResult
+from alphahebe.optimization.search.decision import ToolClient, TurnResult
 
 _TEMPLATE = Path(__file__).with_name("extension_template.ts")
 # The per-turn instructions in alphahebe.workflows.improvement are the single

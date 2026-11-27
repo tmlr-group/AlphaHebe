@@ -10,7 +10,6 @@ import pytest
 from alphadiana.benchmarks.base import BenchmarkTask
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -21,6 +20,7 @@ from alphahebe.integrations.diana.harnesses import pi_source_target as module
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetResult
+from alphahebe.optimization.evidence import ExecutionEvidence
 
 SOURCE = "def solve():\n    return 0.4\n"
 FILES = {"harness.mjs": b"export default async ({submit}) => { submit('fixture'); };\n"}

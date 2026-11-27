@@ -11,14 +11,14 @@ import pytest
 pytest.importorskip("psutil")
 
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.control.contracts import WorkflowOptimizationResult
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana.harnesses import pi_target
 from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
+from alphahebe.optimization.control.contracts import WorkflowOptimizationResult
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.evidence import ExecutionEvidence
 from alphahebe.runs import RunRepository
 from alphahebe.runs.search_journal import SearchJournal
 

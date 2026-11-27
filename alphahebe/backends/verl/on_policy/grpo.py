@@ -17,10 +17,10 @@ from alphahebe.backends.verl.runtime.provenance import preflight_training, verif
 from alphahebe.integrations.bindings.huggingface import resolve_checkpoint, validate_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.model_opt_methods.codapo import CoDaPOConfig
-from alphahebe.model_opt_methods.opd.config import OPDConfig
-from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
+from alphahebe.optimization.methods.model.opd.config import OPDConfig
+from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig
+from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 
 def prepare_qwen_worker():

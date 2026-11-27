@@ -12,9 +12,9 @@ from pathlib import Path
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.optimizer.contracts import OptimizerTool
+from alphahebe.optimization.optimizer.contracts import OptimizerTool
+from alphahebe.optimization.search.decision import ToolClient, TurnResult
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.decision import ToolClient, TurnResult
 
 SYSTEM_PROMPT = (
     "You are the AlphaHebe improver agent. Follow the per-turn instructions "

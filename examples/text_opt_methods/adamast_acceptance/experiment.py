@@ -169,7 +169,7 @@ def heldout(output, splits):
 
 
 def audit(output):
-    from alphahebe.evidence import DiagnosticTrace
+    from alphahebe.optimization.evidence import DiagnosticTrace
 
     backend = AdaMastDiagnosisBackend(
         output / "heldout-diagnosis", AdaMastBackendConfig(enabled=True, freeze=True, **JUDGE)

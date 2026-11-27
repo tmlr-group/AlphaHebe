@@ -6,13 +6,13 @@ from dataclasses import asdict
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback
-from alphahebe.evidence.changes import compare_execution_steps, component_mapping
 from alphahebe.integrations.bindings.classification_search import compact_classification_feedback
-from alphahebe.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.search import TrialBudget
+from alphahebe.optimization.evidence import SearchTrialFeedback
+from alphahebe.optimization.evidence.changes import compare_execution_steps, component_mapping
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import TrialBudget
 from tests.fixtures.strategy import choice_id
 
 MAP = {
@@ -322,7 +322,7 @@ def test_invalid_component_map_fails_early(entry):
 
 
 def test_retained_request_is_not_an_output_repair_promise():
-    from alphahebe.evidence.repair import bind_checks
+    from alphahebe.optimization.evidence.repair import bind_checks
 
     measured = Trials().run(
         {"a": "seed", "b": "seed"}, candidate_id="m", parent_id=None, timeout_s=1
@@ -384,8 +384,8 @@ def test_changed_or_incomplete_execution_is_not_a_comparable_pair(failure):
 def test_duplicate_occurrence_uses_original_diagnosis_not_latest_parent_feedback():
     from types import SimpleNamespace
 
-    from alphahebe.optimizer.diagnosis import WorkflowDiagnosis
-    from alphahebe.optimizer.search import WorkflowSearch
+    from alphahebe.optimization.optimizer.diagnosis import WorkflowDiagnosis
+    from alphahebe.optimization.optimizer.search import WorkflowSearch
 
     row = (
         Trials()

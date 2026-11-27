@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.experiments.offline import run_dpo, validate_dpo_launch
+from alphahebe.workflows.baselines.offline import run_dpo, validate_dpo_launch
 
 
 def config(tmp_path):
@@ -69,7 +69,7 @@ def test_backend_without_checkpoint_cannot_report_success(tmp_path, monkeypatch)
 
 
 def test_policy_checkpoint_has_one_authority_before_reading_cache(tmp_path):
-    from alphahebe.experiments.offline import dpo_configuration
+    from alphahebe.workflows.baselines.offline import dpo_configuration
 
     plan = SimpleNamespace(
         training={"checkpoint": "first"}, target={"model": {"checkpoint_path": "second"}}
@@ -79,7 +79,7 @@ def test_policy_checkpoint_has_one_authority_before_reading_cache(tmp_path):
 
 
 def test_mac_verl_dpo_refuses_before_writing_dispatch(tmp_path, monkeypatch):
-    from alphahebe.experiments import dispatch, offline
+    from alphahebe.workflows.baselines import dispatch, offline
 
     output = tmp_path / "output"
     plan = SimpleNamespace(resume={}, legacy=None)

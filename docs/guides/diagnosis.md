@@ -87,7 +87,7 @@ The adapter records judge call count and wall time; upstream's text-only provide
 interface does not expose token/currency usage. Trace inputs over the configured
 limit are recorded as failures rather than silently truncated.
 
-`alphahebe.search.diagnosis.DiagnosisContextLLM` remains the programmatic option
+`alphahebe.optimization.search.diagnosis.DiagnosisContextLLM` remains the programmatic option
 for callers supplying an already validated fixed `OptimizationContext` to prompt
 search. The workflow CLI uses per-trial feedback, so candidate diagnoses remain
 associated with the candidate that produced them.

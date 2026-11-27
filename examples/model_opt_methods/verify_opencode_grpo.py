@@ -18,8 +18,8 @@ from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TrainingBatch
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 
 
 def verify(output):

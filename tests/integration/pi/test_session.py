@@ -28,9 +28,9 @@ from alphahebe.integrations.pi import (
     PiSessionInterrupted,
 )
 from alphahebe.integrations.pi.checkpoint import same_json
-from alphahebe.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionInterrupted, OptimizerTool
+from alphahebe.optimization.skills import SkillBundle, load_skill
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.skills import SkillBundle, load_skill
 
 
 @pytest.mark.parametrize(

@@ -5,10 +5,10 @@ import sys
 
 import pytest
 
-from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded
-from alphahebe.search.prompt.sampling import TaskSample
-from alphahebe.search.sampling import MessageLLMResult
-from alphahebe.text_opt_methods.gepa import engine
+from alphahebe.optimization.methods.text.gepa import engine
+from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.optimization.search.prompt.sampling import TaskSample
+from alphahebe.optimization.search.sampling import MessageLLMResult
 
 
 class Solver:

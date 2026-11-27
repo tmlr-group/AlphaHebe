@@ -9,11 +9,11 @@ It does not call the existing native GEPA or Meta-Harness Python loop.
 
 | Owner | Responsibility |
 | --- | --- |
-| `alphahebe/skills/optimize/SKILL.md` | Feature-driven parent selection, reflection, mutation, measurement and selection protocol. |
-| `alphahebe/skills/diagnose/SKILL.md` | Evidence-linked observations, hypotheses, repair suggestions, and falsification plans. |
-| `alphahebe/optimizer/` | Provider-neutral session/tool contracts and bounded search state. |
+| `alphahebe/optimization/skills/optimize/SKILL.md` | Feature-driven parent selection, reflection, mutation, measurement and selection protocol. |
+| `alphahebe/optimization/skills/diagnose/SKILL.md` | Evidence-linked observations, hypotheses, repair suggestions, and falsification plans. |
+| `alphahebe/optimization/optimizer/` | Provider-neutral session/tool contracts and bounded search state. |
 | `alphahebe/integrations/pi/` | The pinned Pi SDK process and its explicit tool bridge. |
-| `alphahebe/control/` and `alphahebe/runs/` | Execution authority, budgets, artifact identity, lineage, durable records, and promotion. |
+| `alphahebe/optimization/control/` and `alphahebe/runs/` | Execution authority, budgets, artifact identity, lineage, durable records, and promotion. |
 | `alphahebe/integrations/diana/` | Independent target execution and scoring. |
 
 One optimizer agent uses the optimization and shared diagnosis skills. Diagnosis
@@ -29,7 +29,7 @@ shared. A measured repair boundary can switch choices while retaining the origin
 comparison parent, batch, checks and component scope.
 
 These runtime Skills are package resources, separate from developer instructions
-under `.agents/skills/`. `alphahebe.skills.load_skill(name)` returns the exact
+under `.agents/skills/`. `alphahebe.optimization.skills.load_skill(name)` returns the exact
 instructions and their SHA-256 digest. Sessions record that digest; changing the
 instructions is a change to experimental provenance.
 
@@ -87,9 +87,9 @@ not silently substituted for the paired GEPA objective.
 Compose existing per-example collectors with the generic batch adapter:
 
 ```python
-from alphahebe.control.batching import TaskBatchCollector
-from alphahebe.optimizer.batched import BatchSearchConfig
-from alphahebe.optimizer.features import parse_features
+from alphahebe.optimization.control.batching import TaskBatchCollector
+from alphahebe.optimization.optimizer.batched import BatchSearchConfig
+from alphahebe.optimization.optimizer.features import parse_features
 
 # Each value is (existing_leaf_collector, authorized_training_projection).
 # A projection accepts ExecutionEvidence and supplies necessary input, target,
@@ -122,7 +122,7 @@ records. Agent-controlled search now saves each tool and measurement separately;
 interrupted sessions reconstruct the committed search state and, with a
 checkpointed runtime, continue the saved conversation. A measurement with unknown
 completion still requires a verified execution receipt, not an automatic rerun.
-See [the recovery contracts](../../alphahebe/optimizer/README.md).
+See [the recovery contracts](../../alphahebe/optimization/optimizer/README.md).
 
 When batch leaves own the durable journals, `TaskBatchCollector.reconcile` peeks
 at every ordered occurrence before consuming any receipt. Repeated occurrences

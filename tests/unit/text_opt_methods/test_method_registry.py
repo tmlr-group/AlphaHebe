@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from alphahebe.text_opt_methods import (
+from alphahebe.optimization.methods.text import (
     OptimizerCapabilities,
     OptimizerRegistry,
     OptimizerSpec,
@@ -18,7 +18,7 @@ def test_capabilities_reject_before_optional_import(monkeypatch) -> None:
     imported: list[str] = []
 
     monkeypatch.setattr(
-        "alphahebe.text_opt_methods.registry.import_module",
+        "alphahebe.optimization.methods.text.registry.import_module",
         lambda name: imported.append(name),
     )
 
@@ -105,7 +105,7 @@ def test_meta_harness_resolves_the_materialized_source_payload():
         SourceTree,
         SourceWorkspaceMaterializer,
     )
-    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+    from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
     materializer = SourceWorkspaceMaterializer(
         "a" * 40,

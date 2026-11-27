@@ -7,7 +7,7 @@ import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.training.batch_sampling import project_training_batch
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TokenTurn
 
 
 def plan():

@@ -175,7 +175,7 @@ def opd(payload):
 
 
 def dpo(payload):
-    from alphahebe.model_opt_methods.dpo.objective import (
+    from alphahebe.optimization.methods.model.dpo.objective import (
         sequence_logps,
         sigmoid_dpo_losses,
     )
@@ -219,7 +219,7 @@ def main():
     elif method == "dpo":
         from importlib.util import find_spec
 
-        module = find_spec("alphahebe.model_opt_methods.dpo.objective")
+        module = find_spec("alphahebe.optimization.methods.model.dpo.objective")
         if (
             hashlib.sha256(Path(module.origin).read_bytes()).hexdigest()
             != manifest["dpo"]["objective_sha256"]

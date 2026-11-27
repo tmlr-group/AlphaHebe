@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from alphahebe.model_opt_methods.codapo import CoDaPOConfig
+from alphahebe.optimization.methods.model.codapo import CoDaPOConfig
 
 torch = pytest.importorskip("torch")
 DataProto = pytest.importorskip("verl").DataProto
@@ -164,7 +164,7 @@ def test_registry_is_lazy_in_a_fresh_interpreter():
             """
 import sys
 from verl.trainer.ppo.core_algos import ADV_ESTIMATOR_REGISTRY
-import alphahebe.search.model.training
+import alphahebe.optimization.search.model.training
 import alphahebe.backends.verl.on_policy.grpo
 assert "alphahebe.backends.verl.on_policy.codapo" not in sys.modules
 assert "codapo" not in ADV_ESTIMATOR_REGISTRY

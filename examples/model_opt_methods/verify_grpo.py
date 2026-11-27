@@ -20,7 +20,7 @@ from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.runtime.provenance import verify_runtime
 from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 
 def verify_numeric_boundary(job, rounds, baseline):
@@ -31,7 +31,7 @@ def verify_numeric_boundary(job, rounds, baseline):
     )
     from verl.utils.config import omega_conf_to_dataclass
 
-    from alphahebe.search.model.sampling import TrainingBatch
+    from alphahebe.optimization.search.model.sampling import TrainingBatch
 
     reports = []
     actor_config = omega_conf_to_dataclass(

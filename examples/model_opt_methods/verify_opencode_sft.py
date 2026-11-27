@@ -18,15 +18,15 @@ from types import SimpleNamespace
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.offline.sft_dataset import NativeTokenDataset
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
-from alphahebe.control.model import ModelOptimizationController
 from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
+from alphahebe.optimization.control.model import ModelOptimizationController
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TrainingBatch
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 from alphahebe.runs import RunRepository
-from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
-from alphahebe.search.model.training import ModelTrainingRequest
 
 
 def verify_multiturn_results(directory, expected_runs):

@@ -22,8 +22,8 @@ from alphahebe.integrations.diana._internal.harness_preflight import (
     unchanged_request_reason,
 )
 from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
-from alphahebe.search import TrialBudget
-from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
+from alphahebe.optimization.search import TrialBudget
 from tests.integration.diana.harnesses.test_native_harness import (
     IMAGE,
     agent,
@@ -180,7 +180,9 @@ def test_process_public_ale_entrypoint_installs_effect_check(tmp_path, monkeypat
         assert expected in kwargs["objective"]
         raise CheckedBeforeEvaluation
 
-    monkeypatch.setattr("alphahebe.text_opt_methods.meta_harness.MetaHarnessOptimizer", inspect)
+    monkeypatch.setattr(
+        "alphahebe.optimization.methods.text.meta_harness.MetaHarnessOptimizer", inspect
+    )
     with pytest.raises(CheckedBeforeEvaluation):
         run(config, tmp_path / "run", proposer=SimpleNamespace(identity={"fixture": "probe"}))
 

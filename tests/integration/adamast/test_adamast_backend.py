@@ -14,11 +14,11 @@ from typing import Any
 import pytest
 
 import alphahebe.integrations.adamast.backend as adapter_module
-from alphahebe.evidence import DiagnosticTrace
 from alphahebe.integrations.adamast.backend import (
     AdaMastBackendConfig,
     AdaMastDiagnosisBackend,
 )
+from alphahebe.optimization.evidence import DiagnosticTrace
 
 
 def _trace(trace_id: str) -> DiagnosticTrace:
@@ -618,7 +618,7 @@ def test_publication_failure_preserves_caller_result_and_releases_reservation(
 def test_released_api_keeps_codebook_evidence_and_two_batch_summary(tmp_path, monkeypatch):
     """Real released lifecycle/judge/parser; only the text provider is a stub."""
     native = pytest.importorskip("adamast.judges.contract")
-    from alphahebe.evidence.summary import summarize_diagnosis
+    from alphahebe.optimization.evidence.summary import summarize_diagnosis
 
     document = {
         "schema_version": 1,

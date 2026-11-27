@@ -24,12 +24,17 @@ from alphadiana.harness.base import AgentResponse
 from alphadiana.scorer.exact_match import ExactMatchScorer
 from verify_sampling import create_tiny_checkpoint
 
+from alphahebe.api import run_apple_metal_sft
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.huggingface.sft import MetalSFTCancelled
-from alphahebe.improvement_service.api import run_apple_metal_sft
 from alphahebe.integrations.bindings.huggingface import load_checkpoint
-from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
+from alphahebe.optimization.search.model.sampling import (
+    SamplingPlan,
+    TokenTurn,
+    TrainingBatch,
+    TrainingSample,
+)
 
 
 def template_ids(tokenizer, messages):
@@ -216,7 +221,7 @@ def main():
         [
             sys.executable,
             "-c",
-            "import json, sys; from alphahebe.improvement_service.api import run_apple_metal_sft;"
+            "import json, sys; from alphahebe.api import run_apple_metal_sft;"
             "run_apple_metal_sft(json.loads(sys.argv[1]), resume=True)",
             json.dumps(interrupted),
         ],

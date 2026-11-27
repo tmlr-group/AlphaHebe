@@ -9,7 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from alphahebe.evidence import DiagnosticTrace, TraceDiagnosis
+from alphahebe.optimization.evidence import DiagnosticTrace, TraceDiagnosis
 
 _ANCHOR = re.compile(r"(?m)^\[(branch=\d+ step=[^\]\n]+ event=[^\]\n]+)\]")
 

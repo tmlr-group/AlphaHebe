@@ -29,9 +29,9 @@ from alphadiana.benchmarks.evox.catalog import _tree_digest
 from alphadiana.harness.native_program import NativeProgramConfig
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.pi import PiOptimizerSession
-from alphahebe.optimizer.contracts import OptimizerSessionResult
+from alphahebe.optimization.evidence import ExecutionEvidence
+from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.fixed import load_pipeline_config, parse_pipeline_config
 from alphahebe.workflows.fixed.runtime import run_pipeline

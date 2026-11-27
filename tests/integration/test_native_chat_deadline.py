@@ -11,7 +11,7 @@ import pytest
 
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
-from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
+from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalRequest
 
 
 @contextmanager

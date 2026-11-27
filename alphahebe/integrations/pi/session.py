@@ -28,12 +28,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from alphahebe._internal import deterministic_json
-from alphahebe.optimizer.contracts import (
+from alphahebe.optimization.optimizer.contracts import (
     OptimizerSessionInterrupted,
     OptimizerSessionResult,
     OptimizerTool,
 )
-from alphahebe.skills import SkillBundle
+from alphahebe.optimization.skills import SkillBundle
 
 from .checkpoint import checkpoint_usage, same_json, session_checkpoint
 

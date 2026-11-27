@@ -17,23 +17,23 @@ pytest.importorskip("verl")
 
 from verl.trainer.ppo.core_algos import compute_grpo_outcome_advantage  # noqa: E402
 
-from alphahebe.model_opt_methods.rewardflow.advantage import (  # noqa: E402
+from alphahebe.optimization.methods.model.rewardflow.advantage import (  # noqa: E402
     compute_rewardflow_outcome_advantage,
     episode_norm_reward,
 )
-from alphahebe.model_opt_methods.rewardflow.config import RewardFlowConfig  # noqa: E402
-from alphahebe.model_opt_methods.rewardflow.propagation import (  # noqa: E402
+from alphahebe.optimization.methods.model.rewardflow.config import RewardFlowConfig  # noqa: E402
+from alphahebe.optimization.methods.model.rewardflow.propagation import (  # noqa: E402
     get_personalization,
     propagate_reward_bfs_ppr,
     propagate_reward_decay,
     propagate_reward_pagerank,
 )
-from alphahebe.model_opt_methods.rewardflow.state_normalization import (  # noqa: E402
+from alphahebe.optimization.methods.model.rewardflow.state_normalization import (  # noqa: E402
     STATE_CONTEXT_KEY,
     clean_transition_sequence,
     normalize_trajectory,
 )
-from alphahebe.model_opt_methods.rewardflow.trajectory import (  # noqa: E402
+from alphahebe.optimization.methods.model.rewardflow.trajectory import (  # noqa: E402
     apply_rewardflow_propagation,
 )
 

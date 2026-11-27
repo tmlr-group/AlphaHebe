@@ -8,7 +8,7 @@ dataset digest, unique task identity and label association before joining notes.
 Do not depend on a public-task projection to retain private annotations.
 
 ```python
-from alphahebe.evidence import training_rationale
+from alphahebe.optimization.evidence import training_rationale
 
 # All names below are caller configuration, not framework-specific task fields.
 annotation = training_rationale(

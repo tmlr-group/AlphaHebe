@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.providers import structured_chat as module
-from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
+from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalRequest
 
 
 @pytest.fixture

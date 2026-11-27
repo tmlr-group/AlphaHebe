@@ -8,7 +8,7 @@ from alphahebe.integrations.bindings.classification_search import (
     RepeatedClassificationTrials,
     compact_classification_feedback,
 )
-from alphahebe.search.batches import SearchBatch
+from alphahebe.optimization.search.batches import SearchBatch
 
 
 def examples():
@@ -100,7 +100,7 @@ def test_callback_exception_is_not_swallowed():
     "evidence", [{"id": "observed"}, {}, [], [1, "fact"], "reply", 7, False, None]
 )
 def test_compact_feedback_preserves_generic_json_without_inventing_trace(evidence):
-    from alphahebe.evidence.changes import compare_execution_steps
+    from alphahebe.optimization.evidence.changes import compare_execution_steps
 
     runner = make(lambda *a, **k: {"prediction": "a", "evidence": evidence}, repeats=1)
     measured = runner.run(
@@ -168,7 +168,7 @@ def test_compact_feedback_retains_partial_call_facts_without_request_duplicates(
 
 
 def test_compact_feedback_keeps_mixed_repeat_results_and_generic_repair_paths():
-    from alphahebe.evidence.repair import assess_checks, bind_checks
+    from alphahebe.optimization.evidence.repair import assess_checks, bind_checks
 
     def execute(candidate, public, *, execution_id, timeout_s):
         evidence = {"result": None} if execution_id.endswith("repeat-0") else {"id": "observed"}
@@ -198,7 +198,11 @@ def test_compact_feedback_keeps_mixed_repeat_results_and_generic_repair_paths():
 
 
 def test_compact_feedback_preserves_repair_contract_without_transport_duplicates():
-    from alphahebe.evidence.repair import assess_checks, bind_checks, compare_training_outputs
+    from alphahebe.optimization.evidence.repair import (
+        assess_checks,
+        bind_checks,
+        compare_training_outputs,
+    )
 
     def execute(candidate, public, **kwargs):
         return {

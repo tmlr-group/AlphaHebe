@@ -33,7 +33,7 @@ caller and a testable contract; not every internal function needs a tool wrapper
 
 Use characteristic skill IDs and attributed method recipes. Keep parent selection,
 task selection, admission, and continuation as separate decisions. Reuse current
-[optimization owners](../../alphahebe/optimizer/README.md), controllers, journals,
+[optimization owners](../../alphahebe/optimization/optimizer/README.md), controllers, journals,
 artifact adapters, and public Diana ports; do not create five parallel engines.
 
 Before optimization, the outer workflow freezes editable components/paths/fields,
@@ -113,11 +113,11 @@ GEPA admission. Give it its own recipe and provenance; compare it with the
 reference recipe. Do not nest the entire SkillOpt loop inside GEPA reflection or
 claim the hybrid is an unchanged implementation of either method.
 
-Current code: [GEPA](../../alphahebe/text_opt_methods/gepa/engine.py),
-[Meta-Harness](../../alphahebe/text_opt_methods/meta_harness/optimizer.py),
-[TextGrad](../../alphahebe/text_opt_methods/textgrad/optimizer.py),
-[SkillOpt](../../alphahebe/text_opt_methods/skillopt/optimizer.py), and
-[AFlow](../../alphahebe/text_opt_methods/aflow/optimizer.py).
+Current code: [GEPA](../../alphahebe/optimization/methods/text/gepa/engine.py),
+[Meta-Harness](../../alphahebe/optimization/methods/text/meta_harness/optimizer.py),
+[TextGrad](../../alphahebe/optimization/methods/text/textgrad/optimizer.py),
+[SkillOpt](../../alphahebe/optimization/methods/text/skillopt/optimizer.py), and
+[AFlow](../../alphahebe/optimization/methods/text/aflow/optimizer.py).
 
 ## 3. Current capabilities and integration gaps
 
