@@ -12,7 +12,7 @@ pytest.importorskip("vllm")
 @pytest.mark.parametrize("cpu_tables", [True, False])
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires an explicitly selected GPU")
 def test_fp32_lora_matches_dense_updates_with_tp_padding_and_inactive_rows(add_inputs, cpu_tables):
-    from alphahebe.integrations.diana.fp32_lora import add_expand, add_shrink
+    from alphahebe.integrations.diana.serving.fp32_lora import add_expand, add_shrink
 
     device = torch.device("cuda:0")
     table_device = "cpu" if cpu_tables else device
@@ -49,7 +49,7 @@ def test_fp32_lora_matches_dense_updates_with_tp_padding_and_inactive_rows(add_i
 
 
 def test_fp32_adapter_rejects_reduced_precision_weights():
-    from alphahebe.integrations.diana.fp32_lora import add_shrink
+    from alphahebe.integrations.diana.serving.fp32_lora import add_shrink
 
     with pytest.raises(ValueError, match="FP32 adapter weights"):
         add_shrink(
@@ -62,7 +62,7 @@ def test_fp32_adapter_rejects_reduced_precision_weights():
 
 
 def test_non_fp32_adapter_delegates_to_existing_kernel(monkeypatch):
-    from alphahebe.integrations.diana import fp32_lora
+    from alphahebe.integrations.diana.serving import fp32_lora
 
     calls = []
     monkeypatch.setattr(fp32_lora, "_SHRINK", lambda *args, **kwargs: calls.append(args))
@@ -72,7 +72,7 @@ def test_non_fp32_adapter_delegates_to_existing_kernel(monkeypatch):
 
 
 def test_hybrid_cache_preserves_values_and_exposes_flattenable_kv_planes():
-    from alphahebe.integrations.diana.fp32_gdn import readable_cache
+    from alphahebe.integrations.diana.serving.fp32_gdn import readable_cache
 
     original = torch.arange(2 * 3 * 2 * 4, dtype=torch.float32).reshape(2, 3, 2, 1, 4)
     cache = original.permute(0, 2, 1, 3, 4)
@@ -91,7 +91,7 @@ def test_fp32_chunk_preserves_packed_sequences_state_layout_and_output_buffer():
         torch_chunk_gated_delta_rule,
     )
 
-    from alphahebe.integrations.diana.fp32_gdn import fp32_chunk
+    from alphahebe.integrations.diana.serving.fp32_gdn import fp32_chunk
 
     torch.random.default_generator.manual_seed(23)
     query = torch.randn(1, 7, 1, 8, device="cuda:0")

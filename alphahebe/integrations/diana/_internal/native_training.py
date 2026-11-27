@@ -20,8 +20,8 @@ from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.diana._internal.native_config import checkpoint_settings
 from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.capture import native_capture_type
-from alphahebe.integrations.diana.policy_server import PolicyServer
-from alphahebe.integrations.diana.vllm_server import CheckpointServer
+from alphahebe.integrations.diana.serving.policy_server import PolicyServer
+from alphahebe.integrations.diana.serving.vllm_server import CheckpointServer
 from alphahebe.search.model.sampling import SamplingPlan
 
 _EXECUTION_ID = re.compile(r"[0-9a-f]{32}")

@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.diana.policy_server import PolicyServer
+from alphahebe.integrations.diana.serving.policy_server import PolicyServer
 from alphahebe.search.model.sampling import SamplingPlan
 
 

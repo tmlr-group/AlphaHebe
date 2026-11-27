@@ -189,7 +189,7 @@ def vllm_cases(args, document):
         worker_cls=(
             "examples.model_opt_methods._logprob_trace_worker.TraceWorker"
             if args.trace_directory
-            else "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker"
+            else "alphahebe.integrations.diana.serving.fp32_gdn.FP32GDNWorker"
         ),
         block_size=512,
         limit_mm_per_prompt={"image": 0, "video": 0},

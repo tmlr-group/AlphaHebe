@@ -17,7 +17,7 @@ from alphadiana.benchmarks.evox.catalog import validate_native_task
 from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
+from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
 
 
 def main():

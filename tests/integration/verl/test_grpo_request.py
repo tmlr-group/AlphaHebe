@@ -334,13 +334,13 @@ def test_qwen_gdn_profile_selects_matching_actor_and_decode_worker(tmp_path, mon
     assert resolved.actor_rollout_ref.model.external_lib == "alphahebe.backends.verl.qwen_gdn"
     worker = resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls
     if dtype == "float32":
-        assert worker == "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker"
+        assert worker == "alphahebe.integrations.diana.serving.fp32_gdn.FP32GDNWorker"
         assert resolved.actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype == "fp32"
         assert resolved.actor_rollout_ref.rollout.engine_kwargs.vllm.offload_backend == "prefetch"
         assert resolved.actor_rollout_ref.rollout.max_num_batched_tokens == 64
         assert resolved.actor_rollout_ref.rollout.enable_chunked_prefill
     else:
-        assert worker == "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
+        assert worker == "alphahebe.integrations.diana.serving.gdn_precision.GDNPrecisionWorker"
     assert resolved.actor_rollout_ref.actor.fsdp_config.offload_policy is True
     assert resolved.alphahebe.get("max_rollout_logprob_error", 0.05) == 0.05
 

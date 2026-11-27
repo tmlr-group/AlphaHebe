@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.diana.token_capture import (
+from alphahebe.integrations.diana.serving.token_capture import (
     NativeCapture,
     TokenCaptureEndpoint,
     completion_sse,

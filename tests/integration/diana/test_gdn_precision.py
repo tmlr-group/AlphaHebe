@@ -11,7 +11,7 @@ def test_packed_decode_keeps_beta_in_fp32(monkeypatch):
     from vllm.model_executor.layers.mamba.gdn import qwen_gdn_linear_attn
     from vllm.v1.worker.gpu_worker import Worker
 
-    from alphahebe.integrations.diana.gdn_precision import (
+    from alphahebe.integrations.diana.serving.gdn_precision import (
         GDNPrecisionWorker,
         packed_decode_fp32_beta,
     )

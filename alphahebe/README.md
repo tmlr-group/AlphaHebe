@@ -92,7 +92,7 @@ current source, installed-resource and acceptance boundaries.
   remains a method under `text_opt_methods/aflow`.
 - `search/tool/`: documented owner for future shared tool-search runtime.
 
-Diana-specific files under `integrations/diana/`:
+Diana-specific files are indexed in the [Diana directory](integrations/diana/README.md).
 
 - `artifacts.py`: canonical native/serialized agent material and bounded mutation.
 - `source.py`: existing source materialization connected to controller and executor ports.
@@ -104,6 +104,9 @@ Diana-specific files under `integrations/diana/`:
 - `benchmarks/ale_bench.py`: ALE workspace submission and public feedback adapters.
   HLE-Verified, ALE-Bench, EvoX Problems, native EvoX and Circle Packing
   benchmarks/scoring are owned by Diana.
+- `benchmarks/evox.py`: EvoX catalog paths and benchmark feedback projection.
+- `serving/`: owned checkpoint and policy endpoints, native token capture,
+  and selected vLLM precision and route-capture adapters.
 - `source_submission.py` carries exact
   source and scoped execution ownership; evaluator truth never belongs to it.
 - `measurement_observation.py`: projects Diana measurement evidence into Hebe

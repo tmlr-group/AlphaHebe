@@ -77,7 +77,7 @@ class FP32GDNWorker(Worker):
         elif release == "0.24.0":
             from vllm.model_executor.layers.mamba.gdn import qwen_gdn_linear_attn as gdn
 
-            from alphahebe.integrations.diana.fp32_lora import install
+            from alphahebe.integrations.diana.serving.fp32_lora import install
 
             install()
         else:

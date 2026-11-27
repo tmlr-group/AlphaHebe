@@ -733,7 +733,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             },
         }
         if revision_search:
-            from alphahebe.integrations.diana.revision_evidence import revision_report
+            from alphahebe.integrations.diana.benchmarks.ale_bench import revision_report
 
             search = result.proposal.search_record if result.proposal else {}
             summary["public_seeds"] = list(range(public_seed_count))
