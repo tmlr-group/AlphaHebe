@@ -173,8 +173,8 @@ Use the approved AlphaCore package-combination tool and staged wheels described
 in the [installation guide](../../INSTALL.md). For an intentional source
 installation, supply a separate clean Diana checkout at the exact approved pin.
 A dirty development snapshot requires explicit `source_snapshot` mode and cannot
-satisfy protected promotion. Development skills come from the pinned Core bundle
-referenced by [AGENTS.md](../../AGENTS.md), not the Diana runtime package.
+satisfy protected promotion. Development skills live locally under `.agents/skills/`
+as referenced by [AGENTS.md](../../AGENTS.md), not in the Diana runtime package.
 
 For an intentional provider upgrade, review the published source revision, built
 wheel, packaged pin, [trusted file anchor](../development/package-provenance.md) and approved

@@ -43,9 +43,10 @@
 
 ## Development workflow
 
-Use [SKILLS.md](SKILLS.md) and the exact Core bundle pinned in `.agents/core-skills.json`.
-Apply Hebe's policy, templates and existing task authorization; shared guidance does not
-adopt Apollo policy, initialize runtime providers or authorize pin changes.
+Use [SKILLS.md](SKILLS.md) and the local skill bundle under `.agents/skills/`
+(also exposed to Claude Code via `.claude/skills`). Apply Hebe's policy,
+templates and existing task authorization; shared guidance does not adopt
+Apollo policy, initialize runtime providers or authorize pin changes.
 See [ownership](docs/architecture/ownership.md), [development](DEVELOPMENT.md) and
 [test profiles](tests/README.md) for module boundaries, commands and environments.
 

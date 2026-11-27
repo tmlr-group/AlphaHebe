@@ -1,6 +1,6 @@
 # Develop and validate Hebe
 
-Read [AGENTS.md](AGENTS.md) and its exact pinned [shared skills](SKILLS.md).
+Read [AGENTS.md](AGENTS.md) and the local [development skills](SKILLS.md).
 Use an isolated worktree and new environment for each candidate combination.
 Keep historical environments, original checkouts, baseline inputs and failed
 receipts unchanged. The original untracked Diana checkout is preserved data,
