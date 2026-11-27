@@ -8,7 +8,8 @@ sample.
 
 ## Install from the published wheel bundle
 
-Use the [approved wheel bundle](https://example.invalid/private-reference)
+For historical reproduction use the original Hebe revision and the
+[approved wheel bundle](https://example.invalid/private-reference)
 and verify its checksums. Set `ALPHA_MANIFEST` to the matching approved
 manifest and `ALPHA_WHEELHOUSE` to its extracted `wheels/` directory.
 Set `ALPHA_CORE_CHECKOUT` to the reviewed AlphaCore checkout, then select
@@ -29,12 +30,17 @@ uv cache ahead of time.
 
 ## Prepare the current CI bundle
 
-Obtain the `mac-arm64-coverage-closeout-20261126-c64c15f` offline bundle. For this profile it
+The new combination is qualified for its installed-wheel local-model workflow.
+The native Torch sampling exercise below is a separate optional acceptance
+profile; its earlier result is not relabeled as qualification of this combination.
+
+
+Obtain the `mac-arm64-core-layout-20261127` offline bundle. For this profile it
 needs `manifest.json`, `package_combination.py`, and the Core, CLI, and Diana
 wheels listed in [the CI manifest](../reference/package-profiles/ci-combination.json). The
 [registry descriptor](../reference/package-profiles/ci-registry.json) pins the manifest and
 validator bytes. The active Diana revision is
-`2133a5cc84ee6aa19bbce31b7d1b3be6ca1a61d9` (Diana 0.2.4) and needs Core 0.1.4. Do not use
+`5f50a69b83c8f024d7000931ee9b892fa3495cfe` (Diana 0.2.4) and needs Core 0.1.4. Do not use
 these instructions to relabel the
 [earlier validation record](../validation/2026-11-15-native-diana-evaluator.md).
 
