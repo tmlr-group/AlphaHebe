@@ -1,10 +1,8 @@
-# Compatibility and public distribution readiness
+# Compatibility
 
-**Status: public dependency qualification pending.** The current source manual is
-not proof of an installable public release. A complete, hash-verified public
-combination has not been published for these current interfaces. In particular,
-the public AlphaCore/AlphaHebe destinations do not yet supply the required
-artifacts. Do not resolve private Alpha package names from an arbitrary index.
+**Public dependency qualification is pending.** The current 0.2 source manual
+does not certify an installable public release. Use a supplied verified package
+set; package names or version ranges alone do not identify a compatible build.
 
 | Component | Required contract | What version numbers do not prove |
 | --- | --- | --- |
@@ -16,23 +14,19 @@ artifacts. Do not resolve private Alpha package names from an arbitrary index.
 | verl | External clean Git checkout at `1876b06d0a3e4e71e06230be10af14492ca8a75b` | A copied directory or wheel does not satisfy the selected provenance check |
 | Pi/OpenCode | Selected provider's pinned executable/SDK/image contract | Packaged API documentation does not install or qualify a harness |
 
-## Release acceptance
+## Release requirements
 
-A release owner must supply public source revisions that actually resolve,
-wheel/source manifests with cryptographic hashes, complete ordinary dependency
-locks and tested platform/interpreter profiles. Qualify the CLI/GUI against the
-new Hebe API entrypoint and the exact Diana runtime against its anchor. Verify
-installed resources and child-process provider identity outside source trees.
+Publish resolvable source revisions, hashed wheels/source manifests, complete
+dependency locks and tested platform profiles. Verify CLI/GUI loading through
+`alphahebe.api`, Diana's pin/anchor and installed worker/resource identities
+outside source trees.
 
-Preserve historical development combinations privately. Do not relabel their
-hashes, swap only their repository URLs or claim old experiment receipts apply
-to newly built wheels. Dependency qualification, registry publication and full
-history/privacy export are separate from this documentation change.
+Keep historical combinations and raw evidence privately. Changing repository URLs
+does not make old commits publicly available; new builds require their own
+validation. Registry publication and full history/privacy review are separate gates.
 
-## Platform boundaries
+## Platforms
 
-Source/interface tests can run without a GPU. Native process/container ownership,
-networking, CUDA/verl, MPS, model serving and distributed training require their
-own selected environments. A Mac result does not qualify Linux/NVIDIA; a Windows
-documentation check does not qualify either native path. See
-[validation scope](validation.md).
+Native processes/containers, networking, CUDA/verl, MPS, serving and distributed
+training each require their own environment checks. Source tests do not qualify
+these routes or another platform. See [validation scope](validation.md).
