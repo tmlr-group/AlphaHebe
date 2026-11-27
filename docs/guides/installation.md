@@ -3,6 +3,8 @@
 A verified public package combination is not yet published. These instructions
 require a supplied **verified wheelhouse and complete hash-locked requirements
 file**. See [compatibility](../reference/compatibility.md) for release requirements.
+Hebe requires Python 3.10 or newer; use the version qualified for your package
+set. The shell examples use Bash.
 
 ## Select components
 
@@ -25,7 +27,8 @@ python3 -m venv .venv
 . .venv/bin/activate
 : "${ALPHA_WHEELHOUSE:?Set the verified wheelhouse}"
 : "${ALPHA_REQUIREMENTS:?Set the complete hash-locked requirements file}"
-python -m pip install --no-index --find-links "$ALPHA_WHEELHOUSE"   --require-hashes -r "$ALPHA_REQUIREMENTS"
+python -m pip install --no-index --find-links "$ALPHA_WHEELHOUSE" \
+  --require-hashes -r "$ALPHA_REQUIREMENTS"
 python -m pip check
 python -I -c 'import alphahebe; from alphahebe import api; assert api.IMPROVEMENT_SERVICE_API_VERSION == 1; print(alphahebe.__file__)'
 ```

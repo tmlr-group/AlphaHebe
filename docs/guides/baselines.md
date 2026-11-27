@@ -41,7 +41,14 @@ old budgets into unified campaign counters.
 
 ## Results
 
-Use run records for actual coverage and completion. Separate candidate failures,
+Read a unified run's report without starting another experiment:
+
+```bash
+python -I scripts/run_baseline.py report --output runs/run-001
+```
+
+This reads `experiment.json`; [output files](quickstart.md#find-the-results) also
+record the resolved recipe and execution settings. Separate candidate failures,
 infrastructure errors, valid scores and independent promotion. Retaining the
 baseline does not show improvement; missing provider usage does not mean zero.
 See [validation](../reference/validation.md) and [recovery](history-and-recovery.md).
