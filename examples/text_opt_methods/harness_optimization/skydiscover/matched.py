@@ -8,7 +8,7 @@ from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.integrations.diana.pi_workflow import _extension_source
+from alphahebe.integrations.diana.harnesses.pi_workflow import _extension_source
 from alphahebe.integrations.openai import OpenAIMessageLLM
 from alphahebe.integrations.source_search import validate_prompt_text
 from alphahebe.integrations.structured_chat import parse_proposal

@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -235,7 +235,7 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restri
         if kind == "source":
             assert original.envelope["source_executor"] == "native_harness"
             assert "candidate_root" not in str(original.envelope)
-            from alphahebe.integrations.diana.replay import replay_execution
+            from alphahebe.integrations.diana.runtime.replay import replay_execution
 
             options = dict(original.envelope["source_policy"])
             options["allowed_selectors"] = frozenset(
@@ -266,7 +266,7 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restri
         command = [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.replay",
+            "alphahebe.integrations.diana.runtime.replay",
             str(repo.root),
             summary["selected_execution"],
             str(output / "private/promotion.json"),
@@ -310,7 +310,7 @@ def test_native_configuration_cannot_allowlist_runtime_changes(field, value):
     import copy
 
     from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-    from alphahebe.integrations.diana.artifacts import validate_configuration_candidate
+    from alphahebe.integrations.diana.runtime.artifacts import validate_configuration_candidate
 
     parent = agent()
     changed = copy.deepcopy(parent)
@@ -326,7 +326,7 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monke
 
     from alphacore.execution.container_runtime.podman_cli import PodmanCLI
 
-    from alphahebe.integrations.diana import execution as execution_module
+    from alphahebe.integrations.diana.runtime import execution as execution_module
     from alphahebe.integrations.source import SourceTree
 
     revision = "c" * 40
@@ -373,7 +373,7 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monke
     def expire_after_container_exists(args, **kwargs):
         timeout = kwargs["timeout"]
         assert timeout is not None and 0 < timeout <= 240
-        assert "alphahebe.integrations.diana.worker" in args
+        assert "alphahebe.integrations.diana.runtime.worker" in args
         original_record = kwargs["on_spawn"]
 
         def expire(pid):
@@ -402,8 +402,8 @@ def test_outer_worker_timeout_removes_an_observed_live_container(tmp_path, monke
 @pytest.mark.skipif(not IMAGE, reason="Set ALPHADIANA_NATIVE_IMAGE for real task deadline")
 @pytest.mark.parametrize("name", ["pi", "deepseek_harness"])
 def test_task_deadline_remains_complete_zero_in_hebe(tmp_path, name):
-    from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-    from alphahebe.integrations.diana.execution import DianaExecutor
+    from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+    from alphahebe.integrations.diana.runtime.execution import DianaExecutor
 
     material = {
         "name": name,

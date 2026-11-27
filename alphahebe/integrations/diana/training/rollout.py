@@ -22,7 +22,7 @@ from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe.integrations.diana._internal.native_config import vllm_api_modules
 from alphahebe.integrations.diana._internal.native_tokens import prompt_token_ids
-from alphahebe.integrations.diana.opencode_training import run_episode, validate_task
+from alphahebe.integrations.diana.models.opencode import run_episode, validate_task
 from alphahebe.search.model.sampling import TokenTurn
 
 
@@ -192,7 +192,7 @@ class LiveChatBackend:
 
 def register_live_opencode(client, tokenizer, plan, prompt_length, publication, harness, directory):
     """Register only inside the one-shot Diana worker; it cannot outlive the round."""
-    from alphahebe.integrations.diana.opencode_training import checkpoint_settings
+    from alphahebe.integrations.diana.models.opencode import checkpoint_settings
 
     settings = checkpoint_settings(harness.config)
     if settings["max_model_len"] < prompt_length + plan.max_new_tokens:

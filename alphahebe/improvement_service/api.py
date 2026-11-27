@@ -39,10 +39,19 @@ _OPERATIONS = {
     "materialize_version": ("alphahebe.runs.restoration", "materialize_version"),
     "restore_version": ("alphahebe.runs.restoration", "restore_version"),
     "fork_version": ("alphahebe.runs.restoration", "fork_version"),
-    "optimize_diana_file": ("alphahebe.integrations.diana.optimize", "run_file"),
-    "replay_diana_execution": ("alphahebe.integrations.diana.replay", "replay_saved_execution"),
-    "DianaEvaluationEnvelope": ("alphahebe.integrations.diana.execution", "EvaluationEnvelope"),
-    "DianaModelEvaluator": ("alphahebe.integrations.diana.model_evaluation", "DianaModelEvaluator"),
+    "optimize_diana_file": ("alphahebe.integrations.diana.optimization.optimize", "run_file"),
+    "replay_diana_execution": (
+        "alphahebe.integrations.diana.runtime.replay",
+        "replay_saved_execution",
+    ),
+    "DianaEvaluationEnvelope": (
+        "alphahebe.integrations.diana.runtime.execution",
+        "EvaluationEnvelope",
+    ),
+    "DianaModelEvaluator": (
+        "alphahebe.integrations.diana.models.evaluation",
+        "DianaModelEvaluator",
+    ),
 }
 _CONFIG_RESOURCES = {
     "off_policy": "pkg://alphahebe.backends.verl.configs",

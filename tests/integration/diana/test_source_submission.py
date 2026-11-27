@@ -11,13 +11,16 @@ from alphadiana.benchmarks.base import BenchmarkTask
 
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
-from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.replay import main as replay_main
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
-from alphahebe.integrations.diana.source_submission import (
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.harnesses.source_submission import (
     SourceSubmissionAgent,
     SourceSubmissionDianaExecutor,
 )
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    EvaluationEnvelope,
+)
+from alphahebe.integrations.diana.runtime.replay import main as replay_main
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -203,7 +206,7 @@ def test_source_submission_excludes_credentials(tmp_path):
 
 @pytest.mark.parametrize("concurrency", [0, 2, None, True])
 def test_container_parallelism_rejected_before_worker_or_output(tmp_path, monkeypatch, concurrency):
-    from alphahebe.integrations.diana import source_submission
+    from alphahebe.integrations.diana.harnesses import source_submission
 
     monkeypatch.setattr(
         source_submission.DianaExecutor,
@@ -231,7 +234,7 @@ def test_container_parallelism_rejected_before_worker_or_output(tmp_path, monkey
 
 
 def test_outer_worker_interruption_still_cleans_owned_containers(tmp_path, monkeypatch):
-    from alphahebe.integrations.diana import source_submission
+    from alphahebe.integrations.diana.harnesses import source_submission
 
     cleaned = []
     monkeypatch.setattr(

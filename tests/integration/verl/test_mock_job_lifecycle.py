@@ -36,8 +36,8 @@ from safetensors.torch import load_file
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl import jobs
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch

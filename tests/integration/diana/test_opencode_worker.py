@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from alphahebe.integrations.diana import opencode_worker
+from alphahebe.integrations.diana.models import opencode_worker
 
 
 def test_missing_lease_does_not_touch_docker(tmp_path, monkeypatch):

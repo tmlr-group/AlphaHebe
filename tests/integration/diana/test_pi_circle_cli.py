@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana import pi_target
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.harnesses import pi_target
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
 from alphahebe.runs import IdempotencyConflict, RunRepository
 

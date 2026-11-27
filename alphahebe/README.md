@@ -32,7 +32,7 @@ current source, installed-resource and acceptance boundaries.
 - `integrations/pi/`: pinned Pi SDK bridge; no ambient tools or project discovery.
 - `integrations/pi/target.py`: declarative target stages and trusted answer submission,
   separated from optimizer Skills and context.
-- `integrations/diana/pi_target.py`: fixed-runtime target execution, durable stage
+- `integrations/diana/harnesses/pi_target.py`: fixed-runtime target execution, durable stage
   evidence and CAS-bound training feedback through Diana.
 - `integrations/configuration_search.py`: JSON proposal view over existing bounded
   configuration artifacts, without inventing a source-tree revision.
@@ -92,35 +92,21 @@ current source, installed-resource and acceptance boundaries.
   remains a method under `text_opt_methods/aflow`.
 - `search/tool/`: documented owner for future shared tool-search runtime.
 
-Diana-specific files are indexed in the [Diana directory](integrations/diana/README.md).
+Diana adapters are indexed in the [Diana directory](integrations/diana/README.md).
 
-- `artifacts.py`: canonical native/serialized agent material and bounded mutation.
-- `source.py`: existing source materialization connected to controller and executor ports.
-- `execution.py`: immutable evaluator envelope, bounded worker lifetime and evidence projection.
-- `container_program.py`: Hebe ownership policy for Core Docker execution and resource
-  checks, bounded untrusted JSON, and ownership-scoped cleanup.
-- `container_program.Dockerfile`: public Python/NumPy/SciPy candidate image recipe.
-- `worker.py`: actual Diana Runner invocation and public task projection.
-- `benchmarks/ale_bench.py`: ALE workspace submission and public feedback adapters.
-  HLE-Verified, ALE-Bench, EvoX Problems, native EvoX and Circle Packing
-  benchmarks/scoring are owned by Diana.
-- `benchmarks/evox.py`: EvoX catalog paths and benchmark feedback projection.
-- `serving/`: owned checkpoint and policy endpoints, native token capture,
-  and selected vLLM precision and route-capture adapters.
-- `source_submission.py` carries exact
-  source and scoped execution ownership; evaluator truth never belongs to it.
-- `measurement_observation.py`: projects Diana measurement evidence into Hebe
-  development Observations. Judgment contracts, execution and scoring belong to
-  `alphadiana.measurement`; see the [measurement-agent guide](../docs/guides/measurement-agent.md).
-- `process_harness.py`: trusted JSON-stdio source harness plugin registered with Diana.
-- `native.py`: Hebe's lazy adapter to Diana's public native execution port.
-- `capture.py`: lazy API-1 native capture reader; Diana owns the wire records,
-  while `sampling.py` projects validated native tokens into Hebe training batches.
-- `provenance.py`, `pin.json` and `provenance-anchor.json`: imported runtime
-  verification against a reviewed source revision and trusted file maps. Installed
-  wheels are verified without a nested source checkout; the worker must match the
-  invoker's provider and Core identities.
-- `replay.py`: strict, new-process linked replay without rewriting old records.
+- `runtime/` owns evaluator envelopes, isolated workers, provenance, replay and
+  bounded container execution.
+- `harnesses/` binds source programs, prompt bundles and Pi harness artifacts.
+- `optimization/` composes existing text optimizers, public feedback and diagnosis.
+- `models/` binds committed checkpoints to evaluation and native harnesses.
+- `training/` reads native capture and projects sampling records for the trainer.
+- `serving/` owns checkpoint endpoints, token capture and vLLM runtime adapters.
+- `benchmarks/` adapts ALE and EvoX submission and feedback protocols.
+- `_internal/` holds shared preparation and native configuration helpers.
+
+Diana owns benchmark definitions, scoring and capture wire records.
+Hebe's root Diana pin and anchor bind the evaluator installation; workers
+verify the invoker's provider and Core identities before execution.
 
 `integrations/openai.py` supplies bounded optimizer-model reflection/proposal calls;
 it is not a second agent runtime or evaluator.

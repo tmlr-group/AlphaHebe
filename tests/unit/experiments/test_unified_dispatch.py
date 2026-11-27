@@ -20,7 +20,7 @@ from alphahebe.experiments.unified import (
 @pytest.fixture(autouse=True)
 def target_preflight(monkeypatch):
     """Composition tests inspect the public call; integration tests use Diana."""
-    from alphahebe.integrations.diana import native
+    from alphahebe.integrations.diana.runtime import native
 
     calls = []
 
@@ -163,7 +163,7 @@ def test_native_direct_envelopes_supply_sampling_without_unified_override():
 
 
 def test_dispatch_constructs_native_bridge_without_callbacks(tmp_path, monkeypatch):
-    import alphahebe.integrations.diana.optimize as native
+    import alphahebe.integrations.diana.optimization.optimize as native
 
     observed = []
     monkeypatch.setattr(
@@ -359,7 +359,7 @@ def test_direct_envelopes_use_canonical_frozen_target_guards(config_override):
 def test_budgeted_prompt_adapters_use_the_explicit_task_inventory(
     benchmark, search_tasks, promotion_tasks, method
 ):
-    from alphahebe.integrations.diana.optimize import validate_run_budget
+    from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
 
     raw = native_config(method)
     for authority, tasks in (("search", search_tasks), ("promotion", promotion_tasks)):
@@ -408,7 +408,7 @@ def test_invalid_transport_option_fails_before_output(value, tmp_path):
 
 
 def test_measurement_concurrency_and_timeout_reach_real_envelope_owner():
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     raw = native_config()
     raw["measurement"].update(concurrency=3, timeout_seconds=17)

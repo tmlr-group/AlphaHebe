@@ -12,7 +12,7 @@ from alphadiana.harness.base import Agent, AgentResponse
 from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe.integrations.diana._internal.native_tokens import prompt_token_ids
-from alphahebe.integrations.diana.worker import run_request
+from alphahebe.integrations.diana.runtime.worker import run_request
 from alphahebe.search.model.sampling import TokenTurn
 
 
@@ -74,7 +74,7 @@ def sample_with_diana(
             AgentRegistry.register(bound.name, bound)
             return run_request(request, **worker_options)
 
-        from alphahebe.integrations.diana.opencode_worker import record_worker
+        from alphahebe.integrations.diana.models.opencode_worker import record_worker
         from alphahebe.integrations.diana.training.rollout import register_live_opencode
 
         record_worker(Path(request["output_dir"]).parent)

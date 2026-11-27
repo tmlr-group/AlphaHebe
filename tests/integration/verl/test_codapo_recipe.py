@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.search.model.training import ModelTrainingRequest
 from examples.model_opt_methods.run_codapo import load_recipe
 

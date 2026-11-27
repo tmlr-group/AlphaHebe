@@ -12,7 +12,7 @@ from alphahebe.control.candidate_history import CandidateHistory
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,

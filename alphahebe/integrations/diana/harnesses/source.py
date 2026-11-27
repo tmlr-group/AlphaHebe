@@ -12,8 +12,8 @@ from pathlib import Path
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe.artifacts import ArtifactVersion, PromptPatch, RolePromptTarget
-from alphahebe.integrations.diana.artifacts import canonical_bytes
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.source import (
     SourceMutation,
     SourceMutationPolicy,
@@ -191,7 +191,7 @@ class SourceDianaExecutor(DianaExecutor):
         if envelope.timeout_seconds is None:
             raise ValueError("Source execution requires a positive finite evaluation timeout")
         self.materializer, self.argv = materializer, argv
-        imports = (*envelope.imports, "alphahebe.integrations.diana.process_harness")
+        imports = (*envelope.imports, "alphahebe.integrations.diana.harnesses.process_harness")
         super().__init__(output_root, replace(envelope, imports=imports))
         self.identity = {**self.identity, "source_argv": list(argv), "trusted_source": True}
         policy = materializer.policy

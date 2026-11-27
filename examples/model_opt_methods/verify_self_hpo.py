@@ -13,8 +13,8 @@ from pathlib import Path
 import torch
 from verify_sampling import create_tiny_checkpoint
 
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.self_hpo import DianaHarnessSampler, SelfHPOOptimizer
 from alphahebe.search.model.sampling import SamplingPlan

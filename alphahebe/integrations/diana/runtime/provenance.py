@@ -65,7 +65,7 @@ def verify_runtime(*, mode: str = "verified") -> dict:
     """
     if mode not in {"verified", "source_snapshot"}:
         raise ValueError("Diana provenance mode must be verified or source_snapshot")
-    pin = json.loads(files(__package__).joinpath("pin.json").read_text())
+    pin = json.loads(files("alphahebe.integrations.diana").joinpath("pin.json").read_text())
     spec = importlib.util.find_spec("alphadiana")
     if spec is None or spec.origin is None:
         raise RuntimeError(
@@ -75,7 +75,9 @@ def verify_runtime(*, mode: str = "verified") -> dict:
         measured = measure_package(importlib.import_module("alphadiana"), "alphadiana")
     except (OSError, ValueError, RuntimeError, PackageNotFoundError) as error:
         raise RuntimeError(f"AlphaDiana package provenance failed: {error}") from error
-    anchor = json.loads(files(__package__).joinpath("provenance-anchor.json").read_text())
+    anchor = json.loads(
+        files("alphahebe.integrations.diana").joinpath("provenance-anchor.json").read_text()
+    )
     if (
         anchor.get("schema") != "alphahebe.diana-provenance.v1"
         or anchor.get("package") != "alphadiana"

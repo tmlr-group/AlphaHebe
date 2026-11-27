@@ -90,7 +90,7 @@ cd "$run_root/work"
 import json
 from importlib.metadata import distribution
 
-from alphahebe.integrations.diana.provenance import verify_runtime
+from alphahebe.integrations.diana.runtime.provenance import verify_runtime
 
 runtime = verify_runtime()
 assert runtime["mode"] == "verified" and runtime["installation"] == "wheel", runtime

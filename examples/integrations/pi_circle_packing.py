@@ -26,17 +26,23 @@ from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter, canonical_bytes
 from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
-from alphahebe.integrations.diana.container_program import (
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
+from alphahebe.integrations.diana.harnesses.source_submission import (
+    SourceSubmissionDianaExecutor,
+)
+from alphahebe.integrations.diana.runtime.artifacts import (
+    ConfigurationArtifactAdapter,
+    canonical_bytes,
+)
+from alphahebe.integrations.diana.runtime.container_program import (
     ContainerProgramConfig,
     DockerPythonRunner,
     resolve_image,
 )
-from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.source import SourceArtifactAdapter
-from alphahebe.integrations.diana.source_submission import (
-    SourceSubmissionDianaExecutor,
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    EvaluationEnvelope,
 )
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.source import (
@@ -273,7 +279,7 @@ def _run_locked(args, session, envelope, task, seed, source_file, output, *, tar
     repository = RunRepository(output / "history", protected_access_token=access_token)
     run_id = f"pi-{args.target}-{args.method}"
     if target is not None:
-        from alphahebe.integrations.diana.pi_target import (
+        from alphahebe.integrations.diana.harnesses.pi_target import (
             PiTargetDianaExecutor,
             PiTargetTrainingFeedback,
             validate_target_artifact,

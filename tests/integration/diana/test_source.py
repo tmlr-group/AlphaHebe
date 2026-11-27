@@ -8,8 +8,11 @@ from alphahebe.artifacts import PromptCandidateProposal, PromptPatch, RolePrompt
 from alphahebe.artifacts.prompt.proposal import text_digest
 from alphahebe.control import PromptOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
-from alphahebe.integrations.diana.source import SourceArtifactAdapter, SourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter, SourceDianaExecutor
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    EvaluationEnvelope,
+)
 from alphahebe.integrations.source import (
     SourceMutationPolicy,
     SourceSelector,

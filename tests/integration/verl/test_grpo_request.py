@@ -216,8 +216,8 @@ def test_live_collector_keeps_declared_harness_imports(tmp_path):
     pytest.importorskip("ray")
     pytest.importorskip("verl")
     from alphahebe.backends.verl.diana_collector import DianaCollector
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
-    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+    from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "exact_match"})
     harness = ModelHarnessConfig("hebe_opencode", imports=("declared_plugin",))
@@ -393,8 +393,8 @@ def test_live_collector_dispatches_json_benchmark_configuration(tmp_path, monkey
     from unittest.mock import Mock
 
     from alphahebe.backends.verl import diana_collector as module
-    from alphahebe.integrations.diana.artifacts import canonical_bytes
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     configuration = {
         "benchmark_name": "evox_problems",

@@ -19,8 +19,8 @@ OpenAI-compatible endpoint. Replace the model and URL with that endpoint's
 deployment identity.
 
 ```python
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 
 envelope = EvaluationEnvelope(
     {

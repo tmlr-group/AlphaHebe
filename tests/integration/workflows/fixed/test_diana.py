@@ -496,7 +496,7 @@ def test_real_native_diana_source_yaml_runs_isolated_versions_without_agreement(
             "task_retries": 0,
         }
         spec["executor"] = executor_binding(
-            "alphahebe.integrations.diana.source:SourceDianaExecutor"
+            "alphahebe.integrations.diana.harnesses.source:SourceDianaExecutor"
         )
         spec["executor"]["kwargs"] = {"argv": ["{python}", "agent.py"], "trusted_source": True}
         spec["executor"]["inject"]["materializer"] = "materializer"
@@ -555,7 +555,7 @@ def test_diana_completed_run_cannot_reseed_a_missing_baseline_marker(tmp_path):
 
 def test_evox_projection_bridge_preserves_safe_metrics_and_search_authority(tmp_path):
     pytest.importorskip("alphadiana.harness.base")
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
     from alphahebe.workflows.fixed.diana import evox_training_projection, training_projection
 
     reference = "f" * 32

@@ -7,7 +7,7 @@ import json
 import math
 from pathlib import Path
 
-from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
 
 _TASK_PATHS = {
     "source_repository",

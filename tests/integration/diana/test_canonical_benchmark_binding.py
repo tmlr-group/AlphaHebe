@@ -4,7 +4,7 @@ from importlib import import_module
 
 import pytest
 
-from alphahebe.integrations.diana.worker import (
+from alphahebe.integrations.diana.runtime.worker import (
     _canonical_benchmark_bindings,
     _require_canonical_bindings,
 )

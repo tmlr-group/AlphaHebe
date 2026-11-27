@@ -8,8 +8,8 @@ import pytest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana import model_evaluation
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.models import evaluation as model_evaluation
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.history import RunHistory
 
@@ -122,7 +122,7 @@ def test_foreign_loaded_policy_is_rejected(evaluator_fixture):
 
 
 def test_configured_harness_is_used_for_model_evaluation(evaluator_fixture):
-    from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+    from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 
     repository, version, original = evaluator_fixture
     evaluator = model_evaluation.DianaModelEvaluator(
@@ -234,9 +234,9 @@ def test_model_evaluator_binds_the_configured_runtime(tmp_path):
     """The evaluator's executor and public identity record the bound runtime."""
     import json
 
-    from alphahebe.integrations.diana.execution import DianaExecutor
-    from alphahebe.integrations.diana.model_evaluation import DianaModelEvaluator
-    from alphahebe.integrations.diana.provenance import (
+    from alphahebe.integrations.diana.models.evaluation import DianaModelEvaluator
+    from alphahebe.integrations.diana.runtime.execution import DianaExecutor
+    from alphahebe.integrations.diana.runtime.provenance import (
         implementation_identity,
         verify_runtime,
     )

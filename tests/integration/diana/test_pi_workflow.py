@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.integrations.diana.pi_workflow import (
+from alphahebe.integrations.diana.harnesses.pi_workflow import (
     INITIAL_PI_WORKFLOW,
     PI_WORKFLOW_KEY,
     PiWorkflowArtifactAdapter,

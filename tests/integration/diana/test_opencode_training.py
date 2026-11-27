@@ -10,18 +10,18 @@ pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana._internal.native_config import validate_settings
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
-from alphahebe.integrations.diana.opencode_training import OpenCodeHarness
-from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.opencode import OpenCodeHarness
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
 from alphahebe.search.model.sampling import SamplingPlan
 
 
 def test_auto_import_does_not_change_existing_harnesses():
     envelope = EvaluationEnvelope({"benchmark_name": "fixture", "scorer_name": "fixture"})
     result = ModelHarnessConfig("hebe_opencode").envelope(envelope)
-    assert result.imports == ("alphahebe.integrations.diana.opencode_training",)
+    assert result.imports == ("alphahebe.integrations.diana.models.opencode",)
     assert ModelHarnessConfig("opencode").envelope(envelope).imports == ()
 
 
@@ -92,7 +92,7 @@ def test_sample_outside_plan_rejected_without_loading_model():
 
 
 def test_episode_does_not_rehash_published_weights(monkeypatch):
-    from alphahebe.integrations.diana import opencode_training
+    from alphahebe.integrations.diana.models import opencode as opencode_training
 
     harness = OpenCodeHarness()
     harness.plan = SamplingPlan(

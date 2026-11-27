@@ -19,7 +19,7 @@ from alphahebe.control.controller import _MeteredSearchTrials
 from alphahebe.control.promotion import gate_decision
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.integrations.diana.execution import (
+from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
@@ -65,7 +65,7 @@ def source_candidate(
     *, repository, run_id, output, resume, workspace, revision, mutable_files, base_dir=None
 ):
     """Bind the existing source adapter to a clean pinned tree and exact allowlist."""
-    from alphahebe.integrations.diana.source import SourceArtifactAdapter
+    from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
     from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
     from alphahebe.integrations.source_search import SourceFileAdapter
 
@@ -96,7 +96,7 @@ def configuration_candidate(*, repository, run_id, output, resume, agent, mutabl
     """Use the existing bounded configuration adapter as an agent.json view."""
     from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
     from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-    from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
+    from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
 
     if not isinstance(mutable_paths, list) or not mutable_paths:
         raise ValueError("mutable_paths must be a nonempty list of configuration paths")
@@ -118,7 +118,7 @@ def configuration_candidate(*, repository, run_id, output, resume, agent, mutabl
 def training_projection(*, collector, executor):
     """Adapt the existing authorized Diana training records to a leaf projection."""
     from alphahebe.evidence import SearchTrialFeedback
-    from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+    from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
 
     project = TrainingFeedback(collector, executor)
 

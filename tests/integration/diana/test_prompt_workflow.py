@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.prompt_workflow import DianaPromptOptimizer
+from alphahebe.integrations.diana.optimization.prompt_workflow import DianaPromptOptimizer
 from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded
 from alphahebe.search.trials import TrialBudget
 from tests.integration.diana.test_execution import model_endpoint as model_endpoint
@@ -147,7 +147,7 @@ def test_skillopt_bounded_reward_is_scoped_to_evox(monkeypatch, method, benchmar
 
 def test_real_textgrad_graph_uses_diana_completion_and_private_gate(tmp_path, model_endpoint):
     pytest.importorskip("textgrad")
-    from alphahebe.integrations.diana.optimize import run
+    from alphahebe.integrations.diana.optimization.optimize import run
     from tests.integration.diana.test_optimization import configuration
 
     class Reflection:

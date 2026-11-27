@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from alphahebe.integrations.diana.optimize import run
+from alphahebe.integrations.diana.optimization.optimize import run
 from alphahebe.runs import RunRepository
 from alphahebe.search.sampling import MessageLLMResult
 from tests.integration.diana.test_execution import material
@@ -97,7 +97,7 @@ def test_gepa_real_backend_diana_gate_resume_and_replay(tmp_path, model_endpoint
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.replay",
+            "alphahebe.integrations.diana.runtime.replay",
             str(repository.root),
             result["selected_execution"],
             str(output / "private/promotion.json"),
@@ -393,7 +393,7 @@ def evox_configuration(search_mode, promotion_mode):
 
 
 def test_ale_bench_split_accepts_public_search_and_private_promotion():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     search, promotion = _envelopes(ale_configuration("public", "private"))
     assert search.configuration["scorer_config"]["evaluation_mode"] == "public"
@@ -402,7 +402,7 @@ def test_ale_bench_split_accepts_public_search_and_private_promotion():
 
 @pytest.mark.parametrize("artifact_kind", ["configuration", "source"])
 def test_pi_ale_optimization_envelopes_bind_workspace_without_changing_split(artifact_kind):
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     recipe = ale_configuration("public", "private")
     recipe["artifact"] = {
@@ -427,7 +427,7 @@ def test_pi_ale_optimization_envelopes_bind_workspace_without_changing_split(art
 
 
 def test_ale_bench_split_rejects_matching_modes_and_problem_drift():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     with pytest.raises(ValueError, match="public-seed search"):
         _envelopes(ale_configuration("public", "public"))
@@ -440,7 +440,7 @@ def test_ale_bench_split_rejects_matching_modes_and_problem_drift():
 
 
 def test_evox_split_requires_train_test_modes_on_one_pinned_checkout():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     search, promotion = _envelopes(evox_configuration("train", "test"))
     assert search.configuration["benchmark_config"]["problems"][0]["mode"] == "train"
@@ -453,7 +453,7 @@ def test_evox_split_requires_train_test_modes_on_one_pinned_checkout():
 
 
 def test_hle_verified_cannot_drive_optimization():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     config = ale_configuration("public", "private")
     for authority in ("search", "promotion"):
@@ -464,7 +464,7 @@ def test_hle_verified_cannot_drive_optimization():
 
 
 def test_search_and_promotion_must_share_one_benchmark_family():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     config = ale_configuration("public", "private")
     config["promotion"]["configuration"]["benchmark_name"] = "evox_problems"
@@ -474,13 +474,13 @@ def test_search_and_promotion_must_share_one_benchmark_family():
 
 def test_optimizer_option_fields_match_experiments_specification_validation():
     from alphahebe.experiments.config import _OPTIMIZER_KEYS
-    from alphahebe.integrations.diana.optimize import OPTIMIZER_OPTION_FIELDS
+    from alphahebe.integrations.diana.optimization.optimize import OPTIMIZER_OPTION_FIELDS
 
     assert _OPTIMIZER_KEYS == {key: set(OPTIMIZER_OPTION_FIELDS[key]) for key in _OPTIMIZER_KEYS}
 
 
 def test_split_validators_reject_missing_configuration_sections_with_value_errors():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     config = ale_configuration("public", "private")
     for authority in ("search", "promotion"):
@@ -500,7 +500,7 @@ def test_split_validators_reject_missing_configuration_sections_with_value_error
 
 
 def test_evox_split_rejects_config_drift_and_duplicate_ids():
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     config = evox_configuration("train", "test")
     config["search"]["configuration"]["benchmark_config"]["max_source_chars"] = 100
@@ -521,7 +521,7 @@ def test_evox_split_rejects_config_drift_and_duplicate_ids():
 
 @pytest.mark.parametrize("scorer_config", [None, "public", ["public"], 5])
 def test_ale_split_rejects_non_mapping_scorer_config_with_value_error(scorer_config):
-    from alphahebe.integrations.diana.optimize import _envelopes
+    from alphahebe.integrations.diana.optimization.optimize import _envelopes
 
     config = ale_configuration("public", "private")
     config["search"]["configuration"]["scorer_config"] = scorer_config

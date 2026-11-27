@@ -23,8 +23,8 @@ from alphahebe.backends.verl.diana_collector import DianaCollector
 from alphahebe.backends.verl.export_precision import preserve_export_precision
 from alphahebe.backends.verl.lora_export import publish_lora_checkpoint
 from alphahebe.backends.verl.trainer import StepwisePPOTrainer
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.huggingface import capture_checkpoint, resolve_checkpoint
 from alphahebe.model_opt_methods.grpo.advantages import episode_advantages
 from alphahebe.model_opt_methods.grpo.evidence import record_training_boundary

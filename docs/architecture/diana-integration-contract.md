@@ -16,7 +16,7 @@ The unified entrypoint (`scripts/run_baseline.py`, see `docs/guides/baselines.md
 executes through the pinned Diana submodule at commit `3bdbb662` via the
 in-process worker boundary:
 
-- `EvaluationEnvelope` → `alphahebe.integrations.diana.worker` → Diana
+- `EvaluationEnvelope` → `alphahebe.integrations.diana.runtime.worker` → Diana
   `Runner` with the `pi` / `deepseek_harness` Podman harnesses and the three
   Diana-owned benchmark providers (`hle_verified`, `ale_bench`, `evox_problems`).
 - Result contract consumed per execution: per-task records with

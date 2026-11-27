@@ -1,6 +1,6 @@
 """Bounded GEPA, AFlow and Meta-Harness composition over pinned Diana artifacts.
 
-Usage: python -m alphahebe.integrations.diana.optimize CONFIG --output NEW_DIRECTORY
+Usage: python -m alphahebe.integrations.diana.optimization.optimize CONFIG --output NEW_DIRECTORY
 """
 
 from __future__ import annotations
@@ -21,23 +21,23 @@ from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPol
 from alphahebe.control import WorkflowOptimizationController
 from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.integrations.diana.artifacts import ConfigurationArtifactAdapter
 from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
-from alphahebe.integrations.diana.execution import (
-    DianaEvidenceCollector,
-    DianaExecutor,
-    EvaluationEnvelope,
-)
-from alphahebe.integrations.diana.pi_workflow import (
+from alphahebe.integrations.diana.harnesses.pi_workflow import (
     PI_WORKFLOW_KEY,
     PiWorkflowArtifactAdapter,
     PiWorkflowDianaExecutor,
     split_pi_workflow_agent,
 )
-from alphahebe.integrations.diana.runtime_presets import load_optimizer_config
-from alphahebe.integrations.diana.search_feedback import (
+from alphahebe.integrations.diana.optimization.runtime_presets import load_optimizer_config
+from alphahebe.integrations.diana.optimization.search_feedback import (
     FEEDBACK_PROJECTION_VERSION,
     TrainingFeedback,
+)
+from alphahebe.integrations.diana.runtime.artifacts import ConfigurationArtifactAdapter
+from alphahebe.integrations.diana.runtime.execution import (
+    DianaEvidenceCollector,
+    DianaExecutor,
+    EvaluationEnvelope,
 )
 from alphahebe.integrations.source import SourceMutationPolicy, SourceSelector
 from alphahebe.runs import RunRepository
@@ -345,11 +345,11 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         _aflow_policy(config["optimizer"].get("mutable_paths"), pi_workflow=pi_workflow)
     diagnosis = None
     if "diagnosis" in config["optimizer"]:
-        from alphahebe.integrations.diana.diagnosis import diagnosis_configuration
+        from alphahebe.integrations.diana.optimization.diagnosis import diagnosis_configuration
 
         diagnosis = diagnosis_configuration(config["optimizer"]["diagnosis"])
     if config["method"] in {"textgrad", "skillopt"}:
-        from alphahebe.integrations.diana.prompt_workflow import validate_options
+        from alphahebe.integrations.diana.optimization.prompt_workflow import validate_options
 
         validate_options(config["method"], config["optimizer"])
         if reflection is None and not config["optimizer"].get("reflection"):
@@ -537,8 +537,8 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             or artifact["kind"] != "source"
         ):
             raise ValueError("Public Meta-Harness requires a single source artifact")
-        from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
-        from alphahebe.integrations.diana.source import SourceArtifactAdapter
+        from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+        from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
 
         policy = SourceMutationPolicy(
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
@@ -821,8 +821,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 raise ValueError("AFlow source or replay identity changed")
     else:
         from alphahebe.integrations.diana._internal.harness_hooks import harness_proposal_objective
-        from alphahebe.integrations.diana.harness_source import HarnessSourceDianaExecutor
-        from alphahebe.integrations.diana.source import SourceArtifactAdapter
+        from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+        from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
 
         if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
@@ -1013,7 +1013,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         feedback = PublicALEPromptFeedback(collectors[0], executors[0])
     score_only = options.get("feedback") == "score_only"
     if diagnosis is not None:
-        from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback
+        from alphahebe.integrations.diana.optimization.diagnosis import DiagnosisFeedback
 
         diagnosis_journal = SearchJournal(private / "diagnosis-calls.json", identity, resume=resume)
         journals.append(diagnosis_journal)
@@ -1050,7 +1050,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             feedback=feedback,
         )
     elif config["method"] in {"textgrad", "skillopt"}:
-        from alphahebe.integrations.diana.prompt_workflow import DianaPromptOptimizer
+        from alphahebe.integrations.diana.optimization.prompt_workflow import DianaPromptOptimizer
 
         def replace_native_prompt(parent, prompt):
             child = copy.deepcopy(parent)

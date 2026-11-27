@@ -6,11 +6,11 @@ import pytest
 import yaml
 
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.integrations.diana.artifacts import (
+from alphahebe.integrations.diana.runtime.artifacts import (
     ConfigurationArtifactAdapter,
     DianaAgentConfigCodec,
 )
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.runs import RunRepository
 
 

@@ -37,7 +37,7 @@ Blank model endpoints must be explicitly bound. A programmatic entry may use:
 
 ```python
 from pathlib import Path
-from alphahebe.integrations.diana.optimize import run_file
+from alphahebe.integrations.diana.optimization.optimize import run_file
 
 run_file(
     Path("experiment.json"), Path("new-output"),

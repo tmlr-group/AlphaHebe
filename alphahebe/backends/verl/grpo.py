@@ -14,8 +14,8 @@ from pathlib import Path
 from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.backends.verl.provenance import preflight_training, verify_runtime
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.huggingface import resolve_checkpoint, validate_checkpoint
 from alphahebe.model_opt_methods.codapo import CoDaPOConfig
 from alphahebe.model_opt_methods.opd.config import OPDConfig

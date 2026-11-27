@@ -9,7 +9,7 @@ from alphahebe.integrations.diana.benchmarks import ale_bench
 
 
 def test_ale_training_feedback_exposes_public_verdict_only(tmp_path):
-    from alphahebe.integrations.diana.execution import EvaluationEnvelope
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
     reference = "diana://" + "a" * 32
     result_dir = tmp_path / ("a" * 32)

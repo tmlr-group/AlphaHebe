@@ -20,6 +20,11 @@ entry points.
 | `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
 | `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Old framework integration trees and commands removed |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
+| `integrations.diana.runtime` | Evaluator envelopes, worker isolation, provenance and replay | Root pin and anchor are the trusted provider resources |
+| `integrations.diana.harnesses` | Source, prompt and Pi artifact execution | Registered agent names and evidence formats retain their contracts |
+| `integrations.diana.optimization` | Existing method composition, feedback and diagnosis | Text optimization algorithms remain under `text_opt_methods/` |
+| `integrations.diana.models` | Checkpoint-bound evaluation and native harness selection | Runtime adapters implement the checkpoint contract |
+| `integrations.diana.training` | Native capture and trainer-owned sampling adapters | Training backends consume validated token batches |
 | `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
 | `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
 | [Matched harness optimization examples](../../examples/text_opt_methods/harness_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |

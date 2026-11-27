@@ -2,7 +2,7 @@
 
 import json
 
-from alphahebe.integrations.diana import optimize
+from alphahebe.integrations.diana.optimization import optimize
 
 
 def test_run_file_resolves_relative_resources_before_dispatch(tmp_path, monkeypatch):

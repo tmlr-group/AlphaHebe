@@ -18,7 +18,7 @@ from alphadiana.measurement.contracts import (
     parse_judgment_output,
 )
 
-from alphahebe.integrations.diana.measurement_observation import project_observation
+from alphahebe.integrations.diana.runtime.measurement_observation import project_observation
 
 
 def _request(

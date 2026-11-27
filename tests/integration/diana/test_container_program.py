@@ -2,7 +2,7 @@
 
 from alphacore.containers import DockerPythonRunner as CoreRunner
 
-from alphahebe.integrations.diana.container_program import (
+from alphahebe.integrations.diana.runtime.container_program import (
     OWNERSHIP,
     ContainerProgramConfig,
     DockerPythonRunner,

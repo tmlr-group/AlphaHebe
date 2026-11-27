@@ -450,7 +450,7 @@ docker image inspect python:3.12-slim --format '{{json .RepoDigests}}'
 # Set BASE_IMAGE to the python@sha256:... reference printed above.
 docker build --build-arg BASE_IMAGE="$BASE_IMAGE" \
   -t alphahebe-public-python:local \
-  - < alphahebe/integrations/diana/container_program.Dockerfile
+  - < alphahebe/integrations/diana/runtime/container_program.Dockerfile
 ```
 
 Use `docker --host unix:///absolute/path/to/docker.sock` for a dedicated daemon;
@@ -523,7 +523,7 @@ For a linked replay of a recorded search execution, retain the private evaluatio
 envelope and target runtime binding produced by the CLI:
 
 ```bash
-python -m alphahebe.integrations.diana.replay \
+python -m alphahebe.integrations.diana.runtime.replay \
   /absolute/path/to/run/history SEARCH_EXECUTION_ID \
   /absolute/path/to/run/private/evaluation.json \
   --target-config /absolute/path/to/run/private/target-config.json \

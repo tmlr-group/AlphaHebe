@@ -26,16 +26,16 @@ from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task, resolve_native_path
-from alphahebe.integrations.diana.execution import EvaluationEnvelope
-from alphahebe.integrations.diana.pi_source_target import (
+from alphahebe.integrations.diana.harnesses.pi_source_target import (
     PiSourceTargetDianaExecutor,
     PiSourceTargetTrainingFeedback,
 )
-from alphahebe.integrations.diana.pi_target import (
+from alphahebe.integrations.diana.harnesses.pi_target import (
     PiTargetDianaExecutor,
     PiTargetTrainingFeedback,
     validate_target_artifact,
 )
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerSession
 from alphahebe.integrations.pi.source_target import PiSourceTargetConfig, PiSourceTargetRunner
 from alphahebe.integrations.pi.target_identity import (

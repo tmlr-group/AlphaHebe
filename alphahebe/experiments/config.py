@@ -869,7 +869,7 @@ def _validate_capabilities(spec: BaselineSpec) -> BaselineSpec:
 
 
 # For the methods supported by experiments, keep these option keys aligned
-# with alphahebe.integrations.diana.optimize.OPTIMIZER_OPTION_FIELDS.
+# with alphahebe.integrations.diana.optimization.optimize.OPTIMIZER_OPTION_FIELDS.
 _OPTIMIZER_KEYS = {
     "gepa": {"steps", "budget", "engine", "reflection", "diagnosis", "feedback"},
     "meta_harness": {"iterations", "objective", "proposer", "diagnosis"},

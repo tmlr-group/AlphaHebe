@@ -10,9 +10,9 @@ from pathlib import Path
 from alphahebe.artifacts import ArtifactVersion
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.evidence import ExecutionEvidence
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.model_config import ModelHarnessConfig
+from alphahebe.integrations.diana.models.config import ModelHarnessConfig
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.runs import RepositoryError, RunRepository
 from alphahebe.runs.records import ReproductionReport, ReproductionStatus
 from alphahebe.search.model.sampling import SamplingPlan

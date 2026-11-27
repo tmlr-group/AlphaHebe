@@ -254,7 +254,7 @@ def _experiment_config(recipe, task, solver, output, *, resume_prefix=None):
 
 
 def _measure(recipe, task, solver, prompt, extension, root, *, resume_prefix=None):
-    from alphahebe.integrations.diana.native import native_harness
+    from alphahebe.integrations.diana.runtime.native import native_harness
 
     with TemporaryDirectory(prefix="hebe-ale-extension-") as directory:
         agent = solver | {"system_prompt": prompt}
@@ -378,8 +378,8 @@ def main():
     ):
         parser.error("Recovery output must be outside the original archive")
 
-    from alphahebe.integrations.diana.native import native_harness
-    from alphahebe.integrations.diana.provenance import verify_runtime
+    from alphahebe.integrations.diana.runtime.native import native_harness
+    from alphahebe.integrations.diana.runtime.provenance import verify_runtime
 
     recipe = _validated_recipe(args.config)
     if args.output.exists():

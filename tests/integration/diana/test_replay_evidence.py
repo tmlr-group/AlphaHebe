@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe import ArtifactPayload, ExecutionCost, ExecutionEvidence, RunRepository
-from alphahebe.integrations.diana.replay import replay_execution
+from alphahebe.integrations.diana.runtime.replay import replay_execution
 from alphahebe.runs import IntegrityError
 from alphahebe.runs._storage.blobs import ContentAddressedBlobStore
 from alphahebe.runs.history import RunHistory

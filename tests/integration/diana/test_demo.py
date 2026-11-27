@@ -29,7 +29,7 @@ def test_offline_example_search_promotion_and_service_free_replay(tmp_path):
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.replay",
+            "alphahebe.integrations.diana.runtime.replay",
             str(output / "history"),
             summary["selected_execution"],
             str(output / "private/promotion.json"),

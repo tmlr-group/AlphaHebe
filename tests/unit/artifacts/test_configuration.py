@@ -32,7 +32,7 @@ def test_canonical_structured_pickle_and_explicit_historical_refusal():
 
 
 def test_neutral_payload_and_historical_diana_payload_keep_distinct_identities():
-    from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
+    from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 
     value = {"name": "numeric-demo", "version": "1", "config": {"x": 0}}
     neutral, diana = ConfigurationCodec(), DianaAgentConfigCodec()
@@ -80,7 +80,7 @@ def test_allowlisted_configuration_changes_retain_canonical_lineage(tmp_path):
 
 
 def test_diana_native_guard_remains_provider_owned(tmp_path):
-    from alphahebe.integrations.diana.artifacts import (
+    from alphahebe.integrations.diana.runtime.artifacts import (
         ConfigurationArtifactAdapter as DianaConfigurationAdapter,
     )
 

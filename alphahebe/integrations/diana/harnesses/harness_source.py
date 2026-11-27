@@ -12,8 +12,8 @@ from pathlib import Path
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.source import SourceWorkspaceMaterializer
 from alphahebe.integrations.source_search import PromptSourceMutation
 
@@ -34,7 +34,10 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         agent: dict,
         entrypoint: str,
     ):
-        from alphahebe.integrations.diana.native import native_harness, validate_target_config
+        from alphahebe.integrations.diana.runtime.native import (
+            native_harness,
+            validate_target_config,
+        )
 
         native = native_harness()
 
@@ -59,7 +62,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         if owned.intersection(fixed["config"]):
             raise ValueError("Source binding owns candidate paths and execution identifiers")
         if self.prompt_mutation:
-            from alphahebe.integrations.diana import prompt_harness
+            from alphahebe.integrations.diana.harnesses import prompt_harness
 
             if self.prompt_mutation.slot.path != self.entrypoint:
                 raise ValueError("Prompt entry must match the allowlisted text slot")
@@ -105,7 +108,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
 
     @contextmanager
     def _staged_candidate(self, tree):
-        from alphahebe.integrations.diana.native import native_harness
+        from alphahebe.integrations.diana.runtime.native import native_harness
 
         native = native_harness()
 
@@ -113,7 +116,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         if self.entrypoint not in tree.files:
             raise ValueError("Candidate entrypoint is missing from the source artifact")
         if self.prompt_mutation:
-            from alphahebe.integrations.diana.prompt_harness import package_prompt
+            from alphahebe.integrations.diana.harnesses.prompt_harness import package_prompt
 
             yield package_prompt(material, self.prompt_mutation.read_prompt(tree))
             return
@@ -168,7 +171,9 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 port, requests = probe
                 config = material["config"]
                 if self.prompt_mutation:
-                    from alphahebe.integrations.diana.prompt_harness import PackagedPromptAgent
+                    from alphahebe.integrations.diana.harnesses.prompt_harness import (
+                        PackagedPromptAgent,
+                    )
 
                     target = config["target"]
                     settings = config["settings"]

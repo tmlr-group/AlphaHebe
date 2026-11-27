@@ -10,9 +10,12 @@ from alphahebe.integrations.diana.benchmarks.ale_bench import (
     PiALEMetaHarnessFeedback,
     PublicALEPromptFeedback,
 )
-from alphahebe.integrations.diana.diagnosis import DiagnosisFeedback, diagnosis_configuration
-from alphahebe.integrations.diana.optimize import run
-from alphahebe.integrations.diana.search_feedback import TrainingFeedback
+from alphahebe.integrations.diana.optimization.diagnosis import (
+    DiagnosisFeedback,
+    diagnosis_configuration,
+)
+from alphahebe.integrations.diana.optimization.optimize import run
+from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
 from alphahebe.runs.search_journal import SearchJournal
 
 

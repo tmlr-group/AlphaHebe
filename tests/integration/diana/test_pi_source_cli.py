@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana.container_program import ContainerProgramResult
+from alphahebe.integrations.diana.runtime.container_program import ContainerProgramResult
 from alphahebe.integrations.source import SourceTree
 
 

@@ -21,13 +21,13 @@ from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
 from alphahebe.evidence import ExecutionCost, ExecutionEvidence
-from alphahebe.integrations.diana.artifacts import (
+from alphahebe.integrations.diana.benchmarks.ale_bench import require_bound_pi_ale_workspace
+from alphahebe.integrations.diana.runtime.artifacts import (
     DianaAgentConfigCodec,
     canonical_bytes,
     reject_inline_secrets,
 )
-from alphahebe.integrations.diana.benchmarks.ale_bench import require_bound_pi_ale_workspace
-from alphahebe.integrations.diana.provenance import (
+from alphahebe.integrations.diana.runtime.provenance import (
     implementation_identity,
     plugin_identity,
     verify_runtime,
@@ -160,7 +160,7 @@ _IDENTITY_PROBE_TIMEOUT_S = 300.0
 # they must be collected in the environment that will actually execute.
 _IDENTITY_PROBE = (
     "import json, sys\n"
-    "from alphahebe.integrations.diana.provenance import (\n"
+    "from alphahebe.integrations.diana.runtime.provenance import (\n"
     "    implementation_identity,\n"
     "    plugin_identity,\n"
     "    verify_runtime,\n"
@@ -484,7 +484,7 @@ class DianaExecutor:
                         [
                             interpreter,
                             "-m",
-                            "alphahebe.integrations.diana.worker",
+                            "alphahebe.integrations.diana.runtime.worker",
                             str(request_path),
                             str(result_path),
                         ],
@@ -518,7 +518,7 @@ class DianaExecutor:
 
                             cleanup_source_processes(destination / "source-processes")
                     if native_settings is not None:
-                        from alphahebe.integrations.diana.native import native_harness
+                        from alphahebe.integrations.diana.runtime.native import native_harness
 
                         if native_settings.get("runtime") == "process":
                             native_harness().cleanup_process_execution(
@@ -527,7 +527,9 @@ class DianaExecutor:
                         else:
                             native_harness().cleanup_podman_execution(execution_id)
                     if material["name"] == "hebe_opencode":
-                        from alphahebe.integrations.diana.opencode_worker import cleanup_worker
+                        from alphahebe.integrations.diana.models.opencode_worker import (
+                            cleanup_worker,
+                        )
 
                         cleanup_worker(destination)
                     if material["name"] in {"hebe_pi", "hebe_deepseek"}:

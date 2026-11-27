@@ -11,8 +11,8 @@ import pytest
 
 import alphahebe
 from alphahebe.artifacts.model import PolicyIdentity
-from alphahebe.integrations.diana.capture import native_capture_type
-from alphahebe.integrations.diana.sampling import project_training_batch
+from alphahebe.integrations.diana.training.batch_sampling import project_training_batch
+from alphahebe.integrations.diana.training.capture import native_capture_type
 from alphahebe.search.model.sampling import SamplingPlan, TokenTurn
 
 
@@ -29,7 +29,7 @@ class Forbidden(importlib.abc.MetaPathFinder):
             attempts.append(fullname)
             raise ModuleNotFoundError(fullname)
 sys.meta_path.insert(0, Forbidden())
-from alphahebe.integrations.diana.capture import native_capture_type
+from alphahebe.integrations.diana.training.capture import native_capture_type
 assert attempts == []
 try:
     native_capture_type()
@@ -141,7 +141,7 @@ def test_invalid_native_record_is_not_projected(field, value, match):
 
 
 def test_hebe_owned_schema_less_capture_does_not_require_native_reader(monkeypatch):
-    from alphahebe.integrations.diana import sampling
+    from alphahebe.integrations.diana.training import batch_sampling as sampling
 
     def forbidden():
         raise AssertionError("Hebe's own producer must not use the Diana-native parser")

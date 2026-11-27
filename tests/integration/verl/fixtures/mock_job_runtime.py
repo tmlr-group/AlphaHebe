@@ -28,7 +28,10 @@ def main():
 
     from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
     from alphahebe.backends.verl import grpo, job_worker, off_policy, sft
-    from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
+    from alphahebe.integrations.diana.runtime.artifacts import (
+        DianaAgentConfigCodec,
+        canonical_bytes,
+    )
     from alphahebe.integrations.huggingface import capture_checkpoint
     from alphahebe.model_opt_methods.sft.selection import SFTDataset
     from alphahebe.search.model.sampling import (

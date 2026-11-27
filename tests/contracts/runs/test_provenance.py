@@ -49,7 +49,7 @@ print(json.dumps(result))
 
 
 def test_evaluation_identity_keeps_its_existing_shape_and_dependency_requirements(monkeypatch):
-    from alphahebe.integrations.diana import provenance as diana
+    from alphahebe.integrations.diana.runtime import provenance as diana
 
     baseline = provenance.implementation_identity()
     queried = []

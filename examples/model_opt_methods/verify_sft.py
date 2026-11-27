@@ -18,9 +18,9 @@ from verify_sampling import create_tiny_checkpoint
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.provenance import verify_runtime
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.sampling import DianaTrainingSampler
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
 from alphahebe.integrations.huggingface import load_checkpoint
 from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
 from alphahebe.search.model.sampling import SamplingPlan
@@ -46,7 +46,7 @@ def main():
                 ]
             },
         },
-        imports=("alphahebe.integrations.diana.model_harness",),
+        imports=("alphahebe.integrations.diana.models.harness",),
         timeout_seconds=180,
     )
 
@@ -132,7 +132,7 @@ def main():
                 ]
             },
         },
-        imports=("alphahebe.integrations.diana.model_harness",),
+        imports=("alphahebe.integrations.diana.models.harness",),
         public_metadata_keys=("sample_index",),
         timeout_seconds=180,
     )

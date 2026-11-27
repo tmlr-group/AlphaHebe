@@ -16,10 +16,12 @@ pytest.importorskip("alphadiana")
 from alphadiana.benchmarks.base import BenchmarkTask
 from alphadiana.harness.registry import AgentRegistry
 
-from alphahebe.integrations.diana import deepseek_training, execution, pi_training, worker
 from alphahebe.integrations.diana._internal import native_training
-from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
+from alphahebe.integrations.diana.models import deepseek as deepseek_training
+from alphahebe.integrations.diana.models import pi as pi_training
+from alphahebe.integrations.diana.runtime import execution, worker
+from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 
 
 @pytest.fixture(

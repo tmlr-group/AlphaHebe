@@ -11,9 +11,9 @@ import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from alphahebe.integrations.diana.artifacts import canonical_bytes
 from alphahebe.integrations.diana.benchmarks.ale_bench import require_bound_pi_ale_workspace
-from alphahebe.integrations.diana.provenance import (
+from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+from alphahebe.integrations.diana.runtime.provenance import (
     implementation_identity,
     plugin_identity,
     verify_runtime,
@@ -112,7 +112,7 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
     if require_bound_pi_ale_workspace(native, material):
         from alphadiana.benchmarks.ale_bench import ALEBenchScorer
 
-        from alphahebe.integrations.diana.native import validate_target_config
+        from alphahebe.integrations.diana.runtime.native import validate_target_config
 
         # Older Diana releases silently ignored submission_source. Verify both
         # sides of the opt-in in the interpreter that will execute it.
@@ -125,34 +125,34 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
     if material["name"] in {"pi", "deepseek_harness", "hebe_pi", "hebe_deepseek"}:
         material["config"]["_execution_id"] = request["execution_id"]
     if material["name"] == "hebe_prompt_harness":
-        from alphahebe.integrations.diana.prompt_harness import PackagedPromptAgent
+        from alphahebe.integrations.diana.harnesses.prompt_harness import PackagedPromptAgent
 
         if AgentRegistry.get(material["name"]) is not PackagedPromptAgent:
             raise ValueError("hebe_prompt_harness must resolve the installed Hebe plugin")
         if material["config"]["target"] == "pi":
             material["config"]["_execution_id"] = request["execution_id"]
     if material["name"] == "hebe_opencode":
-        from alphahebe.integrations.diana.opencode_worker import record_worker
+        from alphahebe.integrations.diana.models.opencode_worker import record_worker
 
         record_worker(Path(request["output_dir"]).parent)
     if "hebe_checkpoint_contract" in material["config"]:
-        from alphahebe.integrations.diana.model_config import validate_checkpoint_harness
+        from alphahebe.integrations.diana.models.config import validate_checkpoint_harness
 
         validate_checkpoint_harness(AgentRegistry.get(material["name"]), material)
     if material["name"] == "hebe_local_model":
-        from alphahebe.integrations.diana.model_harness import LocalModelHarness
+        from alphahebe.integrations.diana.models.harness import LocalModelHarness
 
         if AgentRegistry.get("hebe_local_model") is not LocalModelHarness:
             raise ValueError("hebe_local_model is reserved for the verified checkpoint loader")
     if material["name"] == "hebe_opencode":
-        from alphahebe.integrations.diana.opencode_training import OpenCodeHarness
+        from alphahebe.integrations.diana.models.opencode import OpenCodeHarness
 
         if AgentRegistry.get("hebe_opencode") is not OpenCodeHarness:
             raise ValueError("hebe_opencode is reserved for the checkpoint-bound adapter")
     if material["name"] in {"hebe_pi", "hebe_deepseek"}:
-        from alphahebe.integrations.diana.deepseek_training import DeepSeekCheckpointHarness
-        from alphahebe.integrations.diana.model_config import validate_checkpoint_harness
-        from alphahebe.integrations.diana.pi_training import PiCheckpointHarness
+        from alphahebe.integrations.diana.models.config import validate_checkpoint_harness
+        from alphahebe.integrations.diana.models.deepseek import DeepSeekCheckpointHarness
+        from alphahebe.integrations.diana.models.pi import PiCheckpointHarness
 
         expected = {"hebe_pi": PiCheckpointHarness, "hebe_deepseek": DeepSeekCheckpointHarness}[
             material["name"]
