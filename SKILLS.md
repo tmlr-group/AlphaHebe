@@ -47,7 +47,7 @@ The author owns verification and integration. Ordinary changes do not default to
 
 After publishing to main, complete the quick checks below before reporting delivery as complete. A PR-only request stops at the PR. If implementation is delivered but a research experiment remains unfinished, mark only the completed subtask rather than closing the entire research issue.
 
-Example: `$2-implement-and-deliver Fix #123, run the applicable checks, and update the existing PR without merging it.`
+Example: `$2-implement-and-deliver Fix the reported defect, run the applicable checks, and update the existing PR without merging it.`
 
 ### 3-review-pr: review a specific change
 
@@ -57,7 +57,7 @@ Verify the actual base and head, diff, call paths, and validation evidence. Sepa
 
 A review-only request ends with findings: do not edit code, publish comments, approve, or merge. When review and integration are both explicitly authorized, satisfy required human approval, final-candidate checks, and server rules, then integrate and verify the actual integrated SHA. Complete already authorized actions without repeated permission requests.
 
-Example: `$3-review-pr Review #456 for recovery and resource-cleanup defects. Report only evidence-backed findings.`
+Example: `$3-review-pr Review the selected change for recovery and resource-cleanup defects. Report only evidence-backed findings.`
 
 ### 4-check-code-quality: inspect source and structure
 

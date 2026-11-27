@@ -69,19 +69,16 @@ torchrun --standalone --nproc_per_node="${NPROC:?set the process count}" \
 Megatron supplies the remaining engine defaults and accepts its usual architecture,
 parallelism, precision, optimizer and backend flags. Match all architecture
 settings to the model you intend to train and export. `--dataset mock` with
-`--mock-data` is available for a separately authorized engine smoke. This migration
-does not execute training or establish numerical parity for those native kernels.
-The inherited `--load-hf` hook is rejected because the bridge/mcore 0.18 load
+`--mock-data` supports engine smoke tests; verify numerical parity separately.
+The `--load-hf` hook is rejected because the bridge/mcore 0.18 load
 interface is unsupported. It cannot silently become a from-scratch run or fail
 only after model allocation. Megatron retains its native `--load` checkpoint
 continuation; HF-to-Megatron warm starts require a separately validated adapter.
 
 ## Checkpoint conversion
 
-The canonical API is `converters.get_converter(name).export(...)`. There is no
-historical `checkpoint_bridge` forwarding module or `ARCH_REGISTRY` alias in this
-new integration. For arbitrary architectures, provide explicit mapping rules and
-the matching HF configuration:
+Use `converters.get_converter(name).export(...)`. For arbitrary architectures,
+provide explicit mapping rules and the matching HF configuration:
 
 ```bash
 python -m alphahebe.backends.megatron.converters.mapping_cli \
@@ -93,7 +90,7 @@ The packaged `qwen2_mapping.json` and `qwen2_config.json` templates are accessib
 through `importlib.resources.files("alphahebe.backends.megatron.converters")`
 under `examples/`. Copy and adapt them to the actual trained architecture; they
 do not infer the training configuration. Converters retain QKV grouping,
-normalization, tokenizer and EOS contracts from the migrated implementation.
+normalization, tokenizer and EOS contracts.
 Tokenizer files must be supplied separately by the caller.
 
 The mapping API accepts dictionaries and string/`PathLike` JSON paths. Explicit
@@ -112,10 +109,8 @@ verified SFT/GRPO loader. CausalMLP exports include custom modeling code and
 and rollout adapter; ordinary supported decoder exports retain the existing
 full-safetensors checkpoint boundary.
 
-Native training does not accept the source's ignored `--converter` flag. It never
-performed an export. Choose a converter explicitly through the API or conversion
-CLI after training; selecting a converter is not a claim that a checkpoint was
-exported.
+Export after training through the converter API or CLI. The training launcher
+does not accept `--converter` or automatically export a checkpoint.
 
 The parity CLI requires explicit decoder checkpoint and dimensions, or
 `--skip-decoder`; it has no implicit machine-local checkpoint. Its default

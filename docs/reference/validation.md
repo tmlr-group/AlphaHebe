@@ -13,17 +13,12 @@ package combination.
 | Training/reload | Actual updates, finite metrics and reload of selected/rejected checkpoints | Held-out gains without an independent evaluation |
 | Scientific comparison | Defined tasks/seeds/budgets, valid scores and the stated comparator | Generality beyond the evaluated population |
 
-## Recorded engineering scope
+## Qualify an environment
 
-The 0.2 layout/launcher work was checked on macOS ARM64, Python 3.13.18, with a
-locally qualified development provider set: configuration/launcher contracts,
-installed resources and selected regressions. It launched no GPU trainer,
-evaluator container or scientific experiment. Public dependency qualification
-remains pending.
-
-Documentation checks cover the selected public tree and sdist/wheel resources.
-Record their exact commit, interpreter, builder and unavailable runtime profiles;
-they do not change earlier benchmark outcomes.
+Validate the exact package combination on each selected platform. Record the
+source/artifact identities, interpreter, builder, executed checks and unavailable
+profiles. Documentation and packaging checks do not qualify model access, native
+containers, GPU training or scientific results. See [compatibility](compatibility.md).
 
 ## Reporting results
 
