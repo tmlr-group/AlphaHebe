@@ -2,7 +2,8 @@ include INSTALL.md
 include docs/assets/alphahebe-logo.png
 include docs/architecture/public-interfaces.md
 include docs/guides/quickstart.md
-include configs/baseline/agent_driven.yaml
+recursive-include examples/method_templates *.yaml *.md
+recursive-include examples/comparison_recipes *.yaml *.ts *.md
 include examples/__init__.py
 recursive-include examples/text_opt_methods/harness_optimization *.py *.json *.yaml *.md *.ts
 include examples/workflows/fixed/numeric.yaml
@@ -14,3 +15,5 @@ prune tests
 recursive-include examples/model_opt_methods/diagnostics *.py
 recursive-include examples/model_opt_methods/megatron *.py *.md
 recursive-include examples/validation/evox_native *.py
+recursive-include docs/reference/package-profiles *.json *.md
+recursive-include docs/validation/package-profiles *.json *.md

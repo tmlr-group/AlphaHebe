@@ -31,8 +31,8 @@ uv cache ahead of time.
 
 Obtain the `mac-arm64-coverage-closeout-20261126-c64c15f` offline bundle. For this profile it
 needs `manifest.json`, `package_combination.py`, and the Core, CLI, and Diana
-wheels listed in [the CI manifest](../../artifacts/ci-combination.json). The
-[registry descriptor](../../artifacts/ci-registry.json) pins the manifest and
+wheels listed in [the CI manifest](../reference/package-profiles/ci-combination.json). The
+[registry descriptor](../reference/package-profiles/ci-registry.json) pins the manifest and
 validator bytes. The active Diana revision is
 `2133a5cc84ee6aa19bbce31b7d1b3be6ca1a61d9` (Diana 0.2.4) and needs Core 0.1.4. Do not use
 these instructions to relabel the
@@ -56,7 +56,7 @@ run_root="$(mktemp -d "${TMPDIR:-/tmp}/hebe-native-diana.XXXXXXXX")"
 export UV_OFFLINE=1 HF_HUB_OFFLINE=1
 
 python3 scripts/fetch_artifacts.py \
-  --manifest artifacts/ci-combination.json --registry artifacts/ci-registry.json \
+  --manifest docs/reference/package-profiles/ci-combination.json --registry docs/reference/package-profiles/ci-registry.json \
   --bundle "$ALPHAHEBE_ARTIFACT_BUNDLE" --output "$run_root/providers" \
   --packages alphacore,alphacore-cli,alphadiana --candidate alphahebe
 

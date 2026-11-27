@@ -7,6 +7,8 @@ never use a sibling product checkout as an import provider.
 
 | Directory | Entry points and scope |
 | --- | --- |
+| `method_templates/` | Unified method/mode templates for the baseline CLI |
+| `comparison_recipes/` | Earlier arm presets and their pinned experiment fixtures |
 | `basic/` | `offline_source.py` and `measurement_contract_walkthrough.py`: deterministic source/measurement contracts |
 | `text_opt_methods/` | `methods_demo.py`, prompt-search configuration and `harness_optimization/` recipes; optional algorithm dependencies are explicit |
 | `model_opt_methods/` | Existing SFT/GRPO sampling, selection and lifecycle clients; `diagnostics/` owns logprob tools and `megatron/` owns example architecture/converter plugins |
@@ -28,8 +30,9 @@ with the source examples.
 Actual numeric composition uses `improvement_service.api.NumericJobs` or
 `run_numeric_campaign`, canonical `workflows.numeric.objective` factories, and one durable
 `RunRepository`. The [service guide](../docs/guides/improvement-service.md) describes
-these operations. Baseline experiment presets remain in [configs/baselines](../configs/baselines);
-examples do not duplicate that configuration authority.
+these operations. [Method templates](method_templates/) and
+[comparison recipes](comparison_recipes/) own the source configuration examples;
+[test profiles](../tests/profiles/README.md) own acceptance prerequisites and opt-ins.
 
 The [migration map](../docs/migrations/repository-layout.json) lists every moved
 entry. Current commands and imports use the new locations. Historical receipts

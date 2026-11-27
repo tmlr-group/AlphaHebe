@@ -21,7 +21,7 @@
 #
 # python scripts/run_baseline.py --harness pi --model Qwen/Qwen3.6-35B-A3B \
 #   --algorithm sft --benchmark ale_bench \
-#   --config configs/baselines/pi_qwen_sft_ale.yaml --output runs/pi_qwen_sft_ale
+#   --config examples/comparison_recipes/pi_qwen_sft_ale.yaml --output runs/pi_qwen_sft_ale
 
 schema: alphahebe.baseline-experiment.v1
 run_id: pi-qwen-sft-ale

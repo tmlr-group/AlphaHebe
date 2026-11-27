@@ -340,18 +340,16 @@ do not change a user's global library configuration.
 
 ## Optional dependency policy
 
-Hebe directly owns `third_party/verl` at official v0.9.1 commit
-`1876b06d0a3e4e71e06230be10af14492ca8a75b`. Initialize it only for training:
-
-```bash
-git submodule update --init --depth 1 third_party/verl
-```
+Hebe pins official verl v0.9.1 commit
+`1876b06d0a3e4e71e06230be10af14492ca8a75b`. Only training needs that
+[external engine checkout](verl-installation.md); it is installed outside the
+Hebe source tree, with no source submodule in Hebe.
 
 Install the pinned engine's declared native dependencies in an isolated trainer
 environment, then install this Hebe build and pinned Diana. The actual imported
-verl checkout must match the packaged pin and be clean; the operator may install
-that checkout anywhere. No Apollo checkout, package, namespace or configuration
-resource is needed. Ordinary Hebe installation and Diana evaluation remain free
+verl checkout must match the packaged pin and be clean. No Apollo checkout,
+package, namespace or configuration resource is needed. Ordinary Hebe installation
+and Diana evaluation remain free
 of Torch, Ray, verl and Megatron requirements.
 
 The existing native CUDA profile is documented in [baselines](baselines.md).
