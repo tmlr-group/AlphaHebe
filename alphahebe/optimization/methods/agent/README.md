@@ -28,9 +28,8 @@ existing tool decisions and measurement receipts and rejoins saved conversations
 explicit interruption limits; workflow recovery below does not apply to model search.
 
 See [interfaces and responsibilities](../../../../docs/architecture/ownership.md)
-for the shared stage collaborators. Public SDK/application operations, YAML keys,
-tool schemas and durable record formats keep their meaning. Internal Python
-imports use the canonical new locations; removed paths have no forwarding aliases.
+for module ownership. Use canonical Python imports and the documented SDK,
+configuration, tool and record contracts.
 
 ## Select state within a bounded context
 
@@ -141,19 +140,18 @@ credentials follow the same controller protocol; credential acquisition remains
 runtime-owned. Other session implementations can implement `run_durable` without
 depending on Pi, Codex, a benchmark or a consumer project.
 
-## Storage and migration
+## Storage and compatibility
 
 The caller must hold the exclusive run lock. Checkpoints, journals and model
-history are private controller data, never target inputs or public PR material.
+history are private controller data, never target inputs or public documentation.
 Writes use the repository's atomic replacement and fsync primitive. Corrupted
 identity, ordering or result hashes fail before dispatch.
 
 Use the existing resume entry point with the same code/configuration identity.
-Old interrupted whole-session journals have no tool checkpoint and cannot be
-silently migrated. Existing cached outputs may still be audited separately;
-changing a recorded runtime or feedback identity is not a valid resume.
-Optimizer checkpoint schema version 2 includes these segment decisions; version
-1 checkpoints are refused explicitly rather than guessing their missing action.
+Resume requires tool checkpoints with segment decisions (checkpoint schema v2).
+Journals without them and v1 checkpoints cannot continue through this interface.
+Cached outputs can be inspected separately; changing runtime or feedback identity
+invalidates resume.
 
 The regression suite includes constructed process exits and real pinned Pi SDK
 calls against a local fake model endpoint. It tests recovery mechanics, not
