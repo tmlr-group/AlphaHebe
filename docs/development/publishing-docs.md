@@ -28,6 +28,9 @@ than hidden behind rewritten URLs.
 Runtime skills and Pi/OpenCode proposal API documents are consumed by code and
 bound by content identity. They are not ordinary prose to summarize or delete.
 Retain their exact bytes, together with licenses, NOTICE and attribution.
+Build from canonical Git bytes: use `git -c core.autocrlf=false archive <revision>`
+when preparing a clean source input. Checkout/archive newline conversion must not
+change the runtime resource hashes in a wheel or source distribution.
 Developer instructions under `.agents`, `AGENTS.md` and `SKILLS.md` remain, with
 private case-study references expressed as general examples.
 
