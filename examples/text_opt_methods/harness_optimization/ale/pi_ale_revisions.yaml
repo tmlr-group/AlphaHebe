@@ -7,10 +7,11 @@
 #   git -C .runtime/baseline commit -m "Unchanged Hebe Pi baseline extension"
 # Set PI_HARNESS_IMAGE to the immutable image ID, DOCKER_HOST to the judge socket,
 # ALE_BENCH_DATA to the pinned full snapshot and tmlr_api_key to the gateway credential.
-# For example, run on the A800 server from this checkout:
-#   python scripts/run_baseline.py run --config configs/baseline/pi_ale_revisions.yaml \
-#     --set 'benchmark.config.problem_ids=[ahc026]' --set run_id=issue142-jiang-ahc026 \
-#     --output "$HOME/experiments/issue142/issue142-jiang-ahc026"
+# For example, run from the repository root:
+#   python scripts/run_baseline.py run \
+#     --config examples/text_opt_methods/harness_optimization/ale/pi_ale_revisions.yaml \
+#     --set 'benchmark.config.problem_ids=[ahc026]' --set run_id=issue142-ahc026 \
+#     --output "$RESULTS/issue142-ahc026"
 # Override the SDK and lock paths under algorithm.optimizer.proposer.runtime on other hosts.
 schema: alphahebe.baseline-experiment.v1
 harness:
@@ -18,7 +19,7 @@ harness:
   version: "1.5.0"
   image_env: PI_HARNESS_IMAGE
   source:
-    workspace: ../../.runtime/baseline
+    workspace: ../../../../.runtime/baseline
     entrypoint: candidate.ts
   config:
     runtime: podman

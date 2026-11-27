@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.integrations.diana.benchmarks import ale_matched
 from alphahebe.search.sampling import MessageLLMResult
 from alphahebe.text_opt_methods.meta_harness.contracts import CodeProposal
+from examples.text_opt_methods.harness_optimization.ale import matched as ale_matched
 
 RECIPE = (
     Path(__file__).resolve().parents[3]
-    / "examples/text_opt_methods/harness_optimization/ale_matched.json"
+    / "examples/text_opt_methods/harness_optimization/ale/ale_matched.json"
 )
 
 
