@@ -24,12 +24,12 @@ from alphadiana.harness.registry import AgentRegistry
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.artifacts import DianaAgentConfigCodec, canonical_bytes
+from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
 from alphahebe.integrations.diana.container_program import (
     ContainerProgramConfig,
     DockerPythonRunner,
 )
 from alphahebe.integrations.diana.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.source_submission import EvoXTrainingFeedback
 from alphahebe.integrations.pi import PiOptimizerConfig, PiOptimizerSession
 from alphahebe.integrations.pi.target import (
     MAX_ANSWER_BYTES,

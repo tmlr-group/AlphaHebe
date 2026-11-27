@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.revision_evidence import _finite, _verdict, public_rounds
+from alphahebe.integrations.diana.benchmarks.ale_bench import _finite, _verdict, public_rounds
 
 
 def _private_audit(record, public, *, task_id):

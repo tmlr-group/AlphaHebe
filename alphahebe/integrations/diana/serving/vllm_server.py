@@ -111,7 +111,7 @@ class CheckpointServer:
                     "--gdn-prefill-backend",
                     "triton",
                     "--worker-cls",
-                    "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker",
+                    "alphahebe.integrations.diana.serving.fp32_gdn.FP32GDNWorker",
                     "--block-size",
                     "512",
                     "--limit-mm-per-prompt",

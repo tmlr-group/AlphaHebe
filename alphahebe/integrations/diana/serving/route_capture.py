@@ -16,7 +16,7 @@ from vllm.model_executor.layers.fused_moe.routed_experts_capturer import (
 from vllm.v1.core.sched.scheduler import Scheduler
 from vllm.v1.kv_cache_interface import AttentionSpec
 
-from alphahebe.integrations.diana.fp32_gdn import FP32GDNWorker
+from alphahebe.integrations.diana.serving.fp32_gdn import FP32GDNWorker
 
 
 def route_capacity(config, parallel):

@@ -43,7 +43,7 @@ class PolicyServer:
         if not isinstance(backend.model_name, str) or not backend.model_name:
             raise ValueError("policy backend must identify its loaded model")
         if complete is None:
-            from alphahebe.integrations.diana.vllm_server import CheckpointServer
+            from alphahebe.integrations.diana.serving.vllm_server import CheckpointServer
 
             if not isinstance(backend, CheckpointServer) or backend.process is None:
                 raise TypeError("HTTP forwarding requires an owned, started checkpoint server")

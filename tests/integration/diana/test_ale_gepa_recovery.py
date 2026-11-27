@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.revision_evidence import public_rounds
+from alphahebe.integrations.diana.benchmarks.ale_bench import public_rounds
 from examples.text_opt_methods.harness_optimization.ale.gepa_recovery import load_gepa_recovery
 from examples.text_opt_methods.harness_optimization.ale.rounds import _private_audit
 

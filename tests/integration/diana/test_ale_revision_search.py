@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from alphahebe.integrations.diana.revision_evidence import revision_record
+from alphahebe.integrations.diana.benchmarks.ale_bench import revision_record
 
 
 def trial(direction, scores):

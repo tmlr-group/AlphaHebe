@@ -131,7 +131,7 @@ def training_projection(*, collector, executor):
 def evox_training_projection(*, collector, executor, metric_keys=None):
     """Reuse the bounded EvoX/Circle projection, including authorized error verdicts."""
     from alphahebe.evidence import SearchTrialFeedback
-    from alphahebe.integrations.diana.source_submission import EvoXTrainingFeedback
+    from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
 
     options = {} if metric_keys is None else {"metric_keys": tuple(metric_keys)}
     project = EvoXTrainingFeedback(collector, executor, **options)

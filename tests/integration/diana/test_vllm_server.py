@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.integrations.diana import vllm_server
+from alphahebe.integrations.diana.serving import vllm_server
 
 
 @pytest.fixture

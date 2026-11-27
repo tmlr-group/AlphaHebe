@@ -433,7 +433,7 @@ and gradient-checkpoint recomputation. Router probabilities and expert weights
 remain differentiable. Each subsequent rollout records fresh choices from the
 updated policy; expert selection is not fixed across training rounds.
 
-`integrations/diana/route_capture.py` contains the scoped vLLM 0.19.1 hybrid KV
+`integrations/diana/serving/route_capture.py` contains the scoped vLLM 0.19.1 hybrid KV
 route-buffer correction. `backends/verl/replay_engine.py` uses verl's
 explicit engine extension point. Neither changes the pinned upstream checkouts.
 Token/call evidence and the differentiable replay operation live in

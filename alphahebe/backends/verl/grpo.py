@@ -336,7 +336,7 @@ def run_request(request):
             overrides["actor_rollout_ref.rollout.load_format"] = "safetensors"
             overrides["actor_rollout_ref.rollout.layered_summon"] = True
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls"] = (
-                "alphahebe.integrations.diana.fp32_gdn.FP32GDNWorker"
+                "alphahebe.integrations.diana.serving.fp32_gdn.FP32GDNWorker"
             )
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.block_size"] = 512
             overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.limit_mm_per_prompt"] = {
@@ -372,10 +372,10 @@ def run_request(request):
                 "actor_rollout_ref.rollout.enable_rollout_routing_replay": True,
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.enable_return_routed_experts": True,
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls": (
-                    "alphahebe.integrations.diana.route_capture.RouteCaptureWorker"
+                    "alphahebe.integrations.diana.serving.route_capture.RouteCaptureWorker"
                 ),
                 "actor_rollout_ref.rollout.engine_kwargs.vllm.scheduler_cls": (
-                    "alphahebe.integrations.diana.route_capture.RouteCaptureScheduler"
+                    "alphahebe.integrations.diana.serving.route_capture.RouteCaptureScheduler"
                 ),
             }
         )
@@ -396,7 +396,7 @@ def run_request(request):
         raise ValueError("The FP32 Qwen profile requires the explicit Torch GDN backend")
     if qwen_gdn_precision:
         overrides["actor_rollout_ref.rollout.engine_kwargs.vllm.worker_cls"] = (
-            "alphahebe.integrations.diana.gdn_precision.GDNPrecisionWorker"
+            "alphahebe.integrations.diana.serving.gdn_precision.GDNPrecisionWorker"
         )
     if opd is not None:
         from alphahebe.backends.verl.opd import opd_overrides, validate_opd_tokenizers

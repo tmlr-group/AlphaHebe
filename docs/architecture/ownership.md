@@ -20,6 +20,8 @@ entry points.
 | `model_opt_methods/` | DPO objective/pair semantics, SFT selection and GRPO advantage/evidence rules | SFT selection and GRPO rules have one canonical owner |
 | `backends.verl`, `backends.megatron` | Optional native allocation, trainer/data execution, export and conversion | Old framework integration trees and commands removed |
 | `integrations.diana` | Selected evaluation/native capture adapters and Hebe batch projection | Trusted pin, file anchor and worker equality remain mandatory |
+| `integrations.diana.serving` | Owned model endpoints, token capture and vLLM runtime adapters | Imported explicitly by the selected checkpoint or training profile |
+| `integrations.diana.benchmarks` | ALE and EvoX submission and public-feedback adapters | Experiment rules and task lists live with the examples |
 | [Matched harness optimization examples](../../examples/text_opt_methods/harness_optimization/) | ALE-Bench and SkyDiscover experiment rules, settings and entry points | The optional SkyDiscover Apollo tool profile runs the approved provider in an isolated interpreter |
 | `integrations.pi` | SDK transport and target identity | No workflow or evaluator ownership in the target-identity helper |
 | `improvement_service.api` | Lazy versioned application operations | Core CLI resolves API v1; facade owns no duplicate state |
@@ -41,8 +43,8 @@ For the qualified dense Qwen GDN profile, `backends.verl.qwen_gdn` owns the
 actor's differentiable normalization, effective FP32 dtype checks and engine registration.
 `backends.verl.lora_checkpoint` owns the FP32 FSDP2 adapter-only HF export; it
 filters frozen parameters before the collective gather.
-`integrations.diana.gdn_precision` owns the selected vLLM packed-decode worker.
-`integrations.diana.fp32_gdn` and `fp32_lora` own the explicit FP32 serving adapters.
+`integrations.diana.serving.gdn_precision` owns the selected vLLM packed-decode worker.
+`integrations.diana.serving.fp32_gdn` and `serving.fp32_lora` own the explicit FP32 serving adapters.
 `integrations.diana._internal.native_config` owns the admitted prefetch/prefill
 resource settings shared by the training launcher and owned checkpoint server.
 

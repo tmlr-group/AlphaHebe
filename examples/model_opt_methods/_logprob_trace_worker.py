@@ -1,6 +1,6 @@
 """Diagnostic-only worker RPCs; does not change model computation."""
 
-from alphahebe.integrations.diana.fp32_gdn import FP32GDNWorker
+from alphahebe.integrations.diana.serving.fp32_gdn import FP32GDNWorker
 from examples.model_opt_methods._logprob_trace import start_vllm_trace, stop_vllm_trace
 
 

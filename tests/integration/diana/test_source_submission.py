@@ -10,11 +10,11 @@ import pytest
 from alphadiana.benchmarks.base import BenchmarkTask
 
 from alphahebe.control.recording import RepositoryEvidenceCollector
+from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
 from alphahebe.integrations.diana.execution import DianaEvidenceCollector, EvaluationEnvelope
 from alphahebe.integrations.diana.replay import main as replay_main
 from alphahebe.integrations.diana.source import SourceArtifactAdapter
 from alphahebe.integrations.diana.source_submission import (
-    EvoXTrainingFeedback,
     SourceSubmissionAgent,
     SourceSubmissionDianaExecutor,
 )

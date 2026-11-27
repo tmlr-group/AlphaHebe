@@ -26,7 +26,7 @@ from alphadiana.benchmarks.evox.scorer import _evaluate_original
 from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task
+from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
 
 
 def main():

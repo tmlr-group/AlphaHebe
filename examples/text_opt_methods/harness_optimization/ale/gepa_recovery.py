@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.revision_evidence import (
+from alphahebe.integrations.diana.benchmarks.ale_bench import (
     _FINISH_REASONS,
     _finite,
     _judged_round,

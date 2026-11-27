@@ -55,7 +55,7 @@ class HebeVLLMHttpServer(vllm_async_server.vLLMHttpServer):
         engine = self.config.get("engine_kwargs", {}).get("vllm", {})
         capture = (
             engine.get("worker_cls")
-            == "alphahebe.integrations.diana.route_capture.RouteCaptureWorker"
+            == "alphahebe.integrations.diana.serving.route_capture.RouteCaptureWorker"
         )
         if not capture:
             return await super().launch_server(*args, **kwargs)

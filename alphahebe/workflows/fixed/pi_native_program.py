@@ -25,7 +25,7 @@ from alphadiana.harness.native_program import NativeProgramConfig, NativePythonR
 from alphahebe._internal.json_file import digest
 from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.configuration_search import ConfigurationFileAdapter
-from alphahebe.integrations.diana.evox_catalog import resolve_catalog_task, resolve_native_path
+from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task, resolve_native_path
 from alphahebe.integrations.diana.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.pi_source_target import (
     PiSourceTargetDianaExecutor,
