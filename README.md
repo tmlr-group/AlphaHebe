@@ -208,7 +208,8 @@ and checks the journals from five scripted decision scenarios. [Offline Quicksta
 ├── artifacts/            Application and CI wheel manifests and registry settings
 ├── third_party/          Pinned verl and attribution for adapted source
 ├── docs/                 Guides, architecture, migrations and evidence
-├── .agents/              Shared development workflow bindings
+├── .agents/              Local development workflow skills and shared references
+├── .claude/              Claude Code skill symlink -> ../.agents/skills
 ├── .github/              Artifact publication workflow
 └── pyproject.toml        Distribution, optional profiles and packaged resources
 ```
