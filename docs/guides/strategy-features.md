@@ -48,25 +48,17 @@ promotion is outside optimizer tools.
   fail before optimizer/backend construction. Model checkpoint search retains
   its fixed recipe/check/promotion contract and rejects workflow-only features.
 
-## Migration and provenance
+## Configuration and identity
 
-Existing YAML `search.method` and Python constructor `method`/`gepa_config`
-inputs are expanded once at the entry boundary to the same feature contracts.
-They cannot be combined with an explicit feature declaration. No runtime branch
-dispatches on GEPA, Meta-Harness or auto. New examples use the feature schema.
-Legacy auto preserves the shared epoch sampler and reduced frontier in both
-choices; direct legacy agent-parent search preserves its seeded-shuffle sampler.
+Use explicit feature declarations. Compatibility inputs `search.method` and
+Python `method`/`gepa_config` expand once at the entry boundary and cannot be
+combined with explicit features. Auto compatibility uses an epoch sampler and
+reduced frontier; direct agent-parent compatibility uses a seeded-shuffle sampler.
 
-Fixed upstream coverage/sampler/merge helpers remain an optional implementation
-backend with their existing pin and code provenance. Naming a capability does not
-change its algorithm or silently vendor upstream code. Core agent-parent seeded
-search remains usable without that backend.
-
-Feature/tool and run identities use new schema versions. Old active runs remain
-on their frozen source; the new runtime does not reinterpret old method-based
-journals. New feature runs recover from their own exact tool/measurement receipts.
-This preserves algorithmic rules and deterministic dispatch, not stochastic
-equivalence of renamed model-facing instructions.
+Coverage/sampler/merge helpers require their optional pinned backend.
+Agent-parent seeded search works without it. Recovery requires exact feature,
+tool, implementation and measurement identities; different model instructions
+do not guarantee equivalent stochastic results.
 
 ## Example and concrete Python contract
 
@@ -100,13 +92,9 @@ search record so resume replay reaches the same page boundaries.
 The registered optimization skill tells the model to read the effective choice,
 including caller mutation instructions, rather than a named algorithm mode.
 
-Source/schema/tool migration changes `begin_meta_iteration` to
-`begin_parent_iteration` and `select_method(method, reason)` to
-`select_strategy(strategy_id, reason)`. State/history now records effective
-features and strategy IDs; paired comparison reports `policy_would_accept`.
-Workflow run identity is v9 and pipeline configuration identity is v2. Source
-adapters still own exact mutation permissions and runtime digests. No old
-receipt/context is silently relabeled to satisfy a new identity.
-The v9 search policy uses stable task/component ordering for merge replay,
-valid ancestor-sampling weights for signed objectives, and honors disabled
-frontier reduction. Pre-v9 active journals require their original frozen code.
+State/history records effective features and strategy IDs; paired comparisons
+report `policy_would_accept`. Workflow run identity is v9 and pipeline
+configuration identity is v2. Resume requires those identities and the recorded
+source/runtime bindings. Search preserves task/component order for merge replay,
+valid ancestor-sampling weights for signed objectives and the configured
+frontier-reduction setting.

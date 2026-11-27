@@ -12,5 +12,5 @@
 | [_internal/](_internal/) | Private package-wide mechanics. |
 
 Use [installation](../docs/guides/installation.md) and the [ownership guide](../docs/architecture/ownership.md).
-Canonical module paths changed; existing JSON records retain their meaning.
-Historical Python pickles and implementation-bound continuation use their original frozen environment.
+JSON records use versioned schemas. Python pickles and optimization continuation
+require the implementation and environment recorded with the run.
