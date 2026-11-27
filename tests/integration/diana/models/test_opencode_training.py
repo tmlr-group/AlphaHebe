@@ -15,7 +15,7 @@ from alphahebe.integrations.diana.models.opencode import OpenCodeHarness
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.training.batch_sampling import DianaTrainingSampler
-from alphahebe.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.sampling import SamplingPlan
 
 
 def test_auto_import_does_not_change_existing_harnesses():

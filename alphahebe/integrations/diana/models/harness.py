@@ -16,7 +16,7 @@ from alphadiana.harness.registry import register_agent
 
 from alphahebe.artifacts.model import ModelCheckpoint, PolicyIdentity
 from alphahebe.integrations.bindings.huggingface import load_checkpoint
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TokenTurn
 
 
 @register_agent("hebe_local_model")

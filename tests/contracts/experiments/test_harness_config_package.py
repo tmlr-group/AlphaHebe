@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.experiments.config import load_spec, read_yaml
+from alphahebe.workflows.baselines.config import load_spec, read_yaml
 
 PACKAGE = Path(__file__).resolve().parents[3] / "examples/text_opt_methods/harness_optimization"
 REVISION_CONFIG = PACKAGE / "ale" / "pi_ale_revisions.yaml"

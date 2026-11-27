@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.diana.optimization.prompt_workflow import DianaPromptOptimizer
-from alphahebe.search.compute import ComputeBudget, ComputeBudgetExceeded
-from alphahebe.search.trials import TrialBudget
+from alphahebe.optimization.search.compute import ComputeBudget, ComputeBudgetExceeded
+from alphahebe.optimization.search.trials import TrialBudget
 from tests.integration.diana.runtime.test_execution import model_endpoint as model_endpoint
 
 
@@ -46,7 +46,7 @@ def optimizer(method="textgrad", **kwargs):
 
 def test_native_answer_and_score_are_bound_to_graph(monkeypatch):
     pytest.importorskip("textgrad")
-    import alphahebe.text_opt_methods.textgrad.optimizer as textgrad
+    import alphahebe.optimization.methods.text.textgrad.optimizer as textgrad
 
     observed = {}
 
@@ -105,7 +105,7 @@ def test_exhausted_budget_cannot_dispatch_baseline():
 )
 def test_skillopt_bounded_reward_is_scoped_to_evox(monkeypatch, method, benchmark, scorer, bounded):
     pytest.importorskip(method)
-    backend = import_module(f"alphahebe.text_opt_methods.{method}.optimizer")
+    backend = import_module(f"alphahebe.optimization.methods.text.{method}.optimizer")
     measured = [(-1e9, False), (-0.25, True), (0.0, True), (0.93, True), (1.18, True), (2.65, True)]
     measurements = iter([measured[2], *measured])
     rewards = []

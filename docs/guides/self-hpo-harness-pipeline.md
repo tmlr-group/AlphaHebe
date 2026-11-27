@@ -42,12 +42,12 @@ SelfHPORunner.run
 
 | 方法职责 | 新增代码位置 |
 | --- | --- |
-| 输入绑定与 H/P 执行 | `alphahebe/model_opt_methods/self_hpo/optimizer.py::SelfHPOOptimizer` |
+| 输入绑定与 H/P 执行 | `alphahebe/optimization/methods/model/self_hpo/optimizer.py::SelfHPOOptimizer` |
 | Harness 选择 | 同文件 `HarnessSearchResult.selected` |
-| 轮次与持久化 | `alphahebe/model_opt_methods/self_hpo/rounds.py::SelfHPORunner.run/_commit` |
+| 轮次与持久化 | `alphahebe/optimization/methods/model/self_hpo/rounds.py::SelfHPORunner.run/_commit` |
 | 训练 hard set | 同文件 `HardTaskHistory.observe` |
 | 原版采样适配 | `alphahebe/integrations/diana/training/self_hpo.py::DianaHarnessSampler.sample` |
-| 原版训练证据适配 | `alphahebe/model_opt_methods/self_hpo/runtime.py::read_training_batches` |
+| 原版训练证据适配 | `alphahebe/optimization/methods/model/self_hpo/runtime.py::read_training_batches` |
 | 原版接口 CPU 采样验证 | `examples/model_opt_methods/verify_self_hpo.py` |
 
 runner 不再要求训练器增加 `training_batches` 方法，仅调用原版公开接口。

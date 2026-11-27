@@ -60,13 +60,13 @@ single-turn GRPO default and explicit local-model SFT harness have different
 backend contracts; do not declare incompatible recipes as if they shared one.
 
 ```python
-from alphahebe.control.model import ModelOptimizationController
+from alphahebe.optimization.control.model import ModelOptimizationController
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.integrations.diana.models.evaluation import (
     DianaModelEvaluator, DianaModelSearchEvaluator,
 )
-from alphahebe.optimizer import AgentModelOptimizer
-from alphahebe.search.model.training import ModelSearchBudget
+from alphahebe.optimization.optimizer import AgentModelOptimizer
+from alphahebe.optimization.search.model.training import ModelSearchBudget
 
 # Caller-owned inputs: repository, baseline, sft_request, grpo_request,
 # training_envelope, search_envelope, heldout_envelope, harness, optimizer_session.

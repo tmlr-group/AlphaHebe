@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("textgrad")
 
-from alphahebe.text_opt_methods.textgrad.steps import PromptAdmission, TextGradSteps
+from alphahebe.optimization.methods.text.textgrad.steps import PromptAdmission, TextGradSteps
 
 
 class Harness:
@@ -59,7 +59,7 @@ def test_unknown_execution_failure_cannot_be_silently_retried():
 
 
 def test_invalid_execution_does_not_create_a_backward_loss():
-    from alphahebe.search.prompt.sampling import UnscorableTaskSample
+    from alphahebe.optimization.search.prompt.sampling import UnscorableTaskSample
 
     def invalid(question):
         raise UnscorableTaskSample("timeout", "trace.json")

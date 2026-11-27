@@ -28,11 +28,11 @@ for group in (
     "runtime", "harnesses", "optimization", "models", "training", "serving", "benchmarks"
 ):
     importlib.import_module("alphahebe.integrations.diana." + group)
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
 from alphahebe.integrations.diana.harnesses.container_source import DockerSourceRunner
 from alphahebe.integrations.bindings.prompt_workflow import PromptWorkflowAdapter
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
 from alphahebe.backends.verl.on_policy.hf_training import run_hf_training
@@ -75,13 +75,13 @@ def test_hebe_has_no_in_process_apollo_imports() -> None:
 
 
 def test_search_does_not_import_concrete_methods() -> None:
-    search_root = _ALPHAHEBE_ROOT / "search"
+    search_root = _ALPHAHEBE_ROOT / "optimization" / "search"
     violations = [
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in search_root.rglob("*.py")
         if any(
-            module in {"alphahebe.text_opt_methods"}
-            or module.startswith(("alphahebe.text_opt_methods.", "alphahebe.workflows."))
+            module in {"alphahebe.optimization.methods.text"}
+            or module.startswith(("alphahebe.optimization.methods.text.", "alphahebe.workflows."))
             for module in _imported_modules(path)
         )
     ]
@@ -94,7 +94,7 @@ def test_artifacts_do_not_import_search_or_integrations() -> None:
         str(path.relative_to(_ALPHAHEBE_ROOT))
         for path in (_ALPHAHEBE_ROOT / "artifacts").rglob("*.py")
         if any(
-            module.startswith(("alphahebe.search", "alphahebe.integrations"))
+            module.startswith(("alphahebe.optimization.search", "alphahebe.integrations"))
             for module in _imported_modules(path)
         )
     ]
@@ -102,14 +102,13 @@ def test_artifacts_do_not_import_search_or_integrations() -> None:
 
 
 def test_composition_does_not_import_private_run_storage() -> None:
-    composition_roots = tuple(
-        _ALPHAHEBE_ROOT / name
-        for name in ("workflows", "improvement_service", "pipeline", "experiments")
-    )
+    composition_roots = tuple(_ALPHAHEBE_ROOT / name for name in ("workflows",))
     violations = [
         str(path.relative_to(_REPOSITORY_ROOT))
-        for root in composition_roots
-        for path in root.rglob("*.py")
+        for path in [
+            *(p for root in composition_roots for p in root.rglob("*.py")),
+            _ALPHAHEBE_ROOT / "api.py",
+        ]
         if any(
             module == "alphahebe.runs._storage" or module.startswith("alphahebe.runs._storage.")
             for module in _imported_modules(path)
@@ -165,7 +164,7 @@ def test_alphahebe_does_not_name_target_native_types_or_combined_modules() -> No
 
 def test_experiments_keeps_training_imports_lazy() -> None:
     """Ordinary evaluation must not require the optional training backend."""
-    experiments_root = _ALPHAHEBE_ROOT / "experiments"
+    experiments_root = _ALPHAHEBE_ROOT / "workflows" / "baselines"
     violations = []
     for path in experiments_root.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -194,8 +193,8 @@ class NoDiana(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("Diana is unavailable", name=fullname)
 
 sys.meta_path.insert(0, NoDiana())
-from alphahebe.control.improvement.contracts import Observation
-from alphahebe.control import PromptOptimizationController
+from alphahebe.optimization.control.improvement.contracts import Observation
+from alphahebe.optimization.control import PromptOptimizationController
 try:
     import alphahebe.integrations.diana.runtime.measurement_observation
 except ModuleNotFoundError as error:

@@ -34,11 +34,11 @@ features, durable history, and separate protected final promotion.
 
 Current skill loading is narrower than those lifecycle responsibilities:
 
-- [`skills/__init__.py`](../../alphahebe/skills/__init__.py) loads only `optimize`,
+- [`skills/__init__.py`](../../alphahebe/optimization/skills/__init__.py) loads only `optimize`,
   `diagnose`, and `model-training`. A bundle is instruction text plus its digest.
-- [`AgentWorkflowOptimizer`](../../alphahebe/optimizer/workflow.py) loads
+- [`AgentWorkflowOptimizer`](../../alphahebe/optimization/optimizer/workflow.py) loads
   `optimize` and `diagnose` together for every session segment.
-- [`AgentModelOptimizer`](../../alphahebe/optimizer/model.py) loads
+- [`AgentModelOptimizer`](../../alphahebe/optimization/optimizer/model.py) loads
   `model-training` and `diagnose` together. Interrupted model search has no
   automatic session/training resume.
 - The [Pi bridge](../../alphahebe/integrations/pi/bridge.mjs) and
@@ -103,7 +103,7 @@ strategies incrementally; do not add empty runtime packages or advertise unavail
 entries. Each deployable leaf is one self-contained `SKILL.md`.
 
 ```text
-alphahebe/skills/
+alphahebe/optimization/skills/
 ├── __init__.py
 ├── catalog.py                          # proposed typed declarations and resolver
 ├── lifecycle/

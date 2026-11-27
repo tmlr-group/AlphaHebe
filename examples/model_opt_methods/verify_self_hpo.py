@@ -17,9 +17,9 @@ from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from alphahebe.integrations.diana.training.self_hpo import DianaHarnessSampler
-from alphahebe.model_opt_methods.self_hpo import SelfHPOOptimizer
-from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.methods.model.self_hpo import SelfHPOOptimizer
+from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 
 
 def main():

@@ -10,7 +10,7 @@ import pytest
 
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
 from alphahebe.integrations.providers.codex import CodexProposer
-from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
+from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalRequest
 
 
 @pytest.fixture

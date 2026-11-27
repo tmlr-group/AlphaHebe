@@ -20,7 +20,6 @@ from alphacore.execution.owned_process import run_process_group
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
-from alphahebe.evidence import ExecutionCost, ExecutionEvidence
 from alphahebe.integrations.diana.benchmarks.ale_bench import require_bound_pi_ale_workspace
 from alphahebe.integrations.diana.runtime.artifacts import (
     DianaAgentConfigCodec,
@@ -32,6 +31,7 @@ from alphahebe.integrations.diana.runtime.provenance import (
     plugin_identity,
     verify_runtime,
 )
+from alphahebe.optimization.evidence import ExecutionCost, ExecutionEvidence
 from alphahebe.runs import RunRepository
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -574,7 +574,7 @@ class DianaExecutor:
             ):
                 raise RuntimeError("AlphaDiana task/sample identity or cardinality mismatch")
             if self.envelope.configuration.get("ale_feedback") and rows[0]["score"] is None:
-                from alphahebe.evidence.search import SearchNoSubmission
+                from alphahebe.optimization.evidence.search import SearchNoSubmission
 
                 raise SearchNoSubmission("No eligible public round")
             rewards = tuple(float(row["score"]) for row in rows)

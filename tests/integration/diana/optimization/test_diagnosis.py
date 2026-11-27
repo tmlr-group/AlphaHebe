@@ -220,12 +220,12 @@ def test_real_diagnosis_search_promotion_and_resume(tmp_path, monkeypatch, diagn
 def test_unavailable_diagnosis_is_explicit_and_pending_dispatch_is_not_repeated(
     tmp_path, monkeypatch
 ):
-    from alphahebe.evidence import SearchTrialFeedback
     from alphahebe.integrations.adamast import backend
     from alphahebe.integrations.diana.optimization.diagnosis import (
         DiagnosisFeedback,
         diagnosis_configuration,
     )
+    from alphahebe.optimization.evidence import SearchTrialFeedback
     from alphahebe.runs.search_journal import SearchJournal
 
     config, limits, identity = diagnosis_configuration({"provider": "openai", "model": "fixture"})
@@ -292,9 +292,9 @@ def test_meta_harness_consumes_journaled_diagnosis_in_proposal(tmp_path, monkeyp
         DiagnosisFeedback,
         diagnosis_configuration,
     )
+    from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
+    from alphahebe.optimization.search import TrialBudget
     from alphahebe.runs.search_journal import SearchJournal
-    from alphahebe.search import TrialBudget
-    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
     from tests.integration.adamast.test_adamast_backend import _Api
     from tests.unit.text_opt_methods.test_meta_harness import Proposer, Trials, adapter
 

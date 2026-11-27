@@ -29,17 +29,17 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
-from alphahebe.evidence.diagnostics import (
-    DiagnosisRun,
-    DiagnosticTrace,
-    TaxonomySnapshot,
-    TraceDiagnosis,
-)
 from alphahebe.integrations.adamast.redaction import redact_diagnostic_text
 from alphahebe.integrations.adamast.validation import (
     load_accepted_taxonomy,
     taxonomy_codes,
     validate_judgment,
+)
+from alphahebe.optimization.evidence.diagnostics import (
+    DiagnosisRun,
+    DiagnosticTrace,
+    TaxonomySnapshot,
+    TraceDiagnosis,
 )
 
 ADAMAST_VERSION = "0.2.2.2"

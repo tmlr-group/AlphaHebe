@@ -23,7 +23,6 @@ from alphadiana.benchmarks.evox.catalog import (
 from alphadiana.harness.native_program import NativeProgramConfig, NativePythonRunner
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback
 from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
 from alphahebe.integrations.bindings.source_search import SourceFileAdapter
 from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task, resolve_native_path
@@ -57,6 +56,7 @@ from alphahebe.integrations.pi.target_identity import (
 from alphahebe.integrations.pi.target_identity import (
     pi_source_model_identity as pi_source_model_identity,
 )
+from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.workflows.fixed.config import _path as _recipe_path
 from alphahebe.workflows.fixed.config import _RecipeLoader, parse_pipeline_config
 from alphahebe.workflows.fixed.task import require_keys

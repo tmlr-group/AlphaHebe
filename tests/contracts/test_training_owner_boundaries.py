@@ -33,12 +33,12 @@ class Forbid(importlib.abc.MetaPathFinder):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Forbid())
 for module in [
-    'alphahebe.model_opt_methods.sft.selection',
-    'alphahebe.model_opt_methods.grpo.advantages',
-    'alphahebe.model_opt_methods.grpo.evidence',
-    'alphahebe.model_opt_methods.sft.selection',
-    'alphahebe.model_opt_methods.grpo.advantages',
-    'alphahebe.model_opt_methods.grpo.evidence',
+    'alphahebe.optimization.methods.model.sft.selection',
+    'alphahebe.optimization.methods.model.grpo.advantages',
+    'alphahebe.optimization.methods.model.grpo.evidence',
+    'alphahebe.optimization.methods.model.sft.selection',
+    'alphahebe.optimization.methods.model.grpo.advantages',
+    'alphahebe.optimization.methods.model.grpo.evidence',
     'alphahebe.backends.verl.on_policy.hf_training',
     'alphahebe.backends.verl.rollouts.rollout_tensors',
     'alphahebe.backends.verl.offline.sft',
@@ -74,10 +74,11 @@ def test_retired_training_modules_fail_without_dispatch(retired):
 
 
 def test_canonical_sft_pickle_preserves_the_exact_current_class():
-    from alphahebe.model_opt_methods.sft.selection import SFTSelection
+    from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 
     assert (
-        pickle.loads(b"calphahebe.model_opt_methods.sft.selection\nSFTSelection\n.") is SFTSelection
+        pickle.loads(b"calphahebe.optimization.methods.model.sft.selection\nSFTSelection\n.")
+        is SFTSelection
     )
     selection = SFTSelection("all_valid")
     assert pickle.loads(pickle.dumps(selection)) == selection
@@ -85,11 +86,11 @@ def test_canonical_sft_pickle_preserves_the_exact_current_class():
 
 
 def test_canonical_grpo_function_pickle_preserves_the_canonical_callable():
-    from alphahebe.model_opt_methods.grpo.advantages import episode_advantages
+    from alphahebe.optimization.methods.model.grpo.advantages import episode_advantages
 
-    assert pickle.loads(b"calphahebe.model_opt_methods.grpo.advantages\nepisode_advantages\n.") is (
-        episode_advantages
-    )
+    assert pickle.loads(
+        b"calphahebe.optimization.methods.model.grpo.advantages\nepisode_advantages\n."
+    ) is (episode_advantages)
 
 
 @pytest.mark.parametrize("leaf", ["sft", "prepare_dpo_reference", "grpo", "job_worker"])

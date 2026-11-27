@@ -107,7 +107,7 @@ def create_model(directory, seed):
 def compose_config(profile):
     from hydra import compose, initialize_config_module
 
-    from alphahebe.improvement_service.api import training_config_resource
+    from alphahebe.api import training_config_resource
 
     resource = training_config_resource("off_policy")
     if resource != "pkg://alphahebe.backends.verl.configs":
@@ -374,7 +374,7 @@ def child(output):
     admit_gpu(os.environ.get("CUDA_VISIBLE_DEVICES", ""))
     from omegaconf import OmegaConf
 
-    from alphahebe.improvement_service.api import run_off_policy
+    from alphahebe.api import run_off_policy
 
     (output / "trainer-provider.json").write_text(
         json.dumps({"providers": providers, **group}, indent=2) + "\n"

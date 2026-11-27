@@ -23,7 +23,7 @@ from alphadiana.harness.registry import AgentRegistry
 from alphahebe.integrations.diana._internal.native_config import vllm_api_modules
 from alphahebe.integrations.diana._internal.native_tokens import prompt_token_ids
 from alphahebe.integrations.diana.models.opencode import run_episode, validate_task
-from alphahebe.search.model.sampling import TokenTurn
+from alphahebe.optimization.search.model.sampling import TokenTurn
 
 
 def capture_runtime_types(vllm_version, tool_call_parser):

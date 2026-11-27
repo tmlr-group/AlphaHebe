@@ -14,11 +14,11 @@ from urllib.parse import urlsplit
 from alphahebe._internal.candidate_measurements import CandidateMeasurements
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.errors import CandidateValidationError
-from alphahebe.evidence.search import SearchNoSubmission, SearchTrialFeedback
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
-from alphahebe.search.compute import ComputeBudget
-from alphahebe.search.prompt.sampling import TaskSample
-from alphahebe.search.trials import TrialBudget
+from alphahebe.optimization.evidence.search import SearchNoSubmission, SearchTrialFeedback
+from alphahebe.optimization.search.compute import ComputeBudget
+from alphahebe.optimization.search.prompt.sampling import TaskSample
+from alphahebe.optimization.search.trials import TrialBudget
 from examples.text_opt_methods.harness_optimization._identity import experiment_source_digest
 from examples.text_opt_methods.harness_optimization.ale.rounds import measure_harness
 
@@ -99,7 +99,7 @@ class _ExtensionAdapter:
 
 
 def _meta_search(prompt, measurements, proposer, objective):
-    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+    from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
     adapter = _ExtensionAdapter()
 
@@ -128,7 +128,7 @@ def _meta_search(prompt, measurements, proposer, objective):
 
 
 def _gepa_search(prompt, measurements, reflection, settings, *, replay_first_proposal=None):
-    from alphahebe.text_opt_methods.gepa.engine import optimize_text
+    from alphahebe.optimization.methods.text.gepa.engine import optimize_text
 
     class Sampler:
         def sample(self, candidate, problem):
@@ -426,8 +426,8 @@ def main():
     settings = recipe[args.method]
     if args.method == "gepa":
         from alphahebe.integrations.providers.openai import OpenAIMessageLLM
-        from alphahebe.text_opt_methods.gepa.engine import validate_options
-        from alphahebe.text_opt_methods.gepa.provenance import backend_identity
+        from alphahebe.optimization.methods.text.gepa.engine import validate_options
+        from alphahebe.optimization.methods.text.gepa.provenance import backend_identity
 
         ComputeBudget.from_config(settings["budget"])
         validate_options(settings["engine"], batch_size=1)

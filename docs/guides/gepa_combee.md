@@ -8,11 +8,11 @@ of the GEPA engine, not a second evaluator or a separate optimization pipeline.
 
 | Module | Responsibility |
 | --- | --- |
-| `alphahebe/text_opt_methods/gepa/engine.py` | GEPA text search, budget/configuration checks and resumable engine state |
-| `alphahebe/text_opt_methods/gepa/reflection/combee.py` | ComBEE feedback duplication, sharding and Map/Reduce reflection |
-| `alphahebe/text_opt_methods/gepa/reflection/controller.py` | Fixed/adaptive reflection batch-size control |
-| `alphahebe/text_opt_methods/gepa/reflection/sampling.py` | Feedback sampling used by the reflection controller |
-| `alphahebe/text_opt_methods/gepa/workflow.py` | Bind the engine to bounded artifact trials and durable search history |
+| `alphahebe/optimization/methods/text/gepa/engine.py` | GEPA text search, budget/configuration checks and resumable engine state |
+| `alphahebe/optimization/methods/text/gepa/reflection/combee.py` | ComBEE feedback duplication, sharding and Map/Reduce reflection |
+| `alphahebe/optimization/methods/text/gepa/reflection/controller.py` | Fixed/adaptive reflection batch-size control |
+| `alphahebe/optimization/methods/text/gepa/reflection/sampling.py` | Feedback sampling used by the reflection controller |
+| `alphahebe/optimization/methods/text/gepa/workflow.py` | Bind the engine to bounded artifact trials and durable search history |
 
 The engine accepts injected task sampling, scoring and reflection transports.
 The artifact adapter and trial runner determine which harness executes a

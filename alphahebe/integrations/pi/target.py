@@ -13,7 +13,7 @@ import json
 import math
 from dataclasses import dataclass
 
-from alphahebe.optimizer.contracts import OptimizerTool
+from alphahebe.optimization.optimizer.contracts import OptimizerTool
 
 HARNESS_SCHEMA = "alphahebe.pi-target-harness.v1"
 MAX_HARNESS_BYTES = 64 * 1024

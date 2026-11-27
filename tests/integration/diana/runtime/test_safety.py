@@ -12,11 +12,11 @@ import pytest
 from alphacore.execution.owned_process import ProcessGroupCleanupError
 
 from alphahebe.artifacts import ArtifactPayload
-from alphahebe.evidence import ExecutionEvidence
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.diana.runtime.provenance import plugin_identity, verify_runtime
 from alphahebe.integrations.diana.runtime.replay import replay_execution
+from alphahebe.optimization.evidence import ExecutionEvidence
 from alphahebe.runs import RunRepository
 
 

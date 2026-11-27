@@ -8,13 +8,17 @@ from importlib.resources import files
 import pytest
 import yaml
 
-from alphahebe.skills import SKILL_NAMES, load_skill
+from alphahebe.optimization.skills import SKILL_NAMES, load_skill
 
 
 @pytest.mark.parametrize("name", SKILL_NAMES)
 def test_skill_bundle_contains_exact_packaged_instructions(name: str) -> None:
     bundle = load_skill(name)
-    source = files("alphahebe.skills").joinpath(name, "SKILL.md").read_text(encoding="utf-8")
+    source = (
+        files("alphahebe.optimization.skills")
+        .joinpath(name, "SKILL.md")
+        .read_text(encoding="utf-8")
+    )
 
     assert bundle.name == name
     assert bundle.instructions == source
@@ -42,4 +46,4 @@ def test_all_packaged_skill_entrypoints_are_registered() -> None:
                 yield name
             yield from entries(resource, name + "/")
 
-    assert set(entries(files("alphahebe.skills"))) == set(SKILL_NAMES)
+    assert set(entries(files("alphahebe.optimization.skills"))) == set(SKILL_NAMES)

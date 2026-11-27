@@ -23,7 +23,7 @@ from alphahebe.backends.verl.checkpoints.export_precision import preserve_export
 from alphahebe.backends.verl.checkpoints.lora_export import export_lora_checkpoint
 from alphahebe.backends.verl.runtime.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.bindings.huggingface import capture_checkpoint, resolve_checkpoint
-from alphahebe.model_opt_methods.sft.selection import SFTDataset
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset
 
 
 def _prepare_output(output, request, rank, launch_id):

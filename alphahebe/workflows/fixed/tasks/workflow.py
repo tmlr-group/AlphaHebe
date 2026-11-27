@@ -9,7 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import SearchTrialFeedback
+from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.runs.search_journal import SearchJournal
 from alphahebe.workflows.fixed.task import (
     WorkflowTask,

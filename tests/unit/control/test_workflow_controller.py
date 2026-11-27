@@ -7,16 +7,16 @@ from pathlib import Path
 import pytest
 
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.control import (
+from alphahebe.integrations.diana.runtime.artifacts import (
+    DianaAgentConfigCodec,
+    validate_configuration_candidate,
+)
+from alphahebe.optimization.control import (
     ArtifactVersion,
     ExecutionEvidence,
     TrialBudget,
     WorkflowCandidateProposal,
     WorkflowOptimizationController,
-)
-from alphahebe.integrations.diana.runtime.artifacts import (
-    DianaAgentConfigCodec,
-    validate_configuration_candidate,
 )
 
 

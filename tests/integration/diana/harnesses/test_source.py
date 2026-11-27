@@ -6,8 +6,6 @@ import pytest
 
 from alphahebe.artifacts import PromptCandidateProposal, PromptPatch, RolePromptTarget
 from alphahebe.artifacts.prompt.proposal import text_digest
-from alphahebe.control import PromptOptimizationController
-from alphahebe.control.recording import RepositoryEvidenceCollector
 from alphahebe.integrations.bindings.source import (
     SourceMutationPolicy,
     SourceSelector,
@@ -18,6 +16,8 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
+from alphahebe.optimization.control import PromptOptimizationController
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 
 

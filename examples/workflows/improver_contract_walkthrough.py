@@ -16,7 +16,7 @@ import json
 from dataclasses import asdict, replace
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
-from alphahebe.control.improvement.contracts import (
+from alphahebe.optimization.control.improvement.contracts import (
     DataReference,
     ExecutionReference,
     ImprovementBudget,
@@ -29,10 +29,10 @@ from alphahebe.control.improvement.contracts import (
     TrajectoryReference,
     ValidationPlan,
 )
-from alphahebe.control.improvement.serialization import dumps
-from alphahebe.model_opt_methods.sft.selection import SFTSelection
-from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.training import ModelTrainingRequest, TrainingCost
+from alphahebe.optimization.control.improvement.serialization import dumps
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
+from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.training import ModelTrainingRequest, TrainingCost
 
 SFT_REQUIRED_KEYS = (
     "algorithm",

@@ -8,13 +8,15 @@ import pytest
 from alphahebe._internal.json_file import digest
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
+from alphahebe.optimization.methods.text.gepa.workflow import GEPAWorkflowOptimizer
+from alphahebe.optimization.methods.text.gepa.workflow import (
+    _workflow_reflection as _WorkflowReflection,
+)
+from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.search.compute import ComputeBudget, ComputeMeter
+from alphahebe.optimization.search.prompt.metering import MeteredLLM
+from alphahebe.optimization.search.sampling import MessageLLMResult
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
-from alphahebe.search.compute import ComputeBudget, ComputeMeter
-from alphahebe.search.prompt.metering import MeteredLLM
-from alphahebe.search.sampling import MessageLLMResult
-from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
-from alphahebe.text_opt_methods.gepa.workflow import _workflow_reflection as _WorkflowReflection
 
 
 class ObservedReflection:

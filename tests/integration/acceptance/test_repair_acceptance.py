@@ -2,7 +2,11 @@
 
 import pytest
 
-from alphahebe.evidence.repair import assess_checks, bind_checks, compare_training_outputs
+from alphahebe.optimization.evidence.repair import (
+    assess_checks,
+    bind_checks,
+    compare_training_outputs,
+)
 
 
 @pytest.mark.parametrize(
@@ -15,8 +19,8 @@ from alphahebe.evidence.repair import assess_checks, bind_checks, compare_traini
 def test_shared_hebe_gate_handles_extra_audit_without_repair_promises(audit):
     from types import SimpleNamespace
 
-    from alphahebe.optimizer.search import WorkflowSearch
-    from alphahebe.search import RevisionSearchConfig
+    from alphahebe.optimization.optimizer.search import WorkflowSearch
+    from alphahebe.optimization.search import RevisionSearchConfig
 
     state = object.__new__(WorkflowSearch)
     state.owner = SimpleNamespace(search_config=RevisionSearchConfig("repair-until-pass", 1))

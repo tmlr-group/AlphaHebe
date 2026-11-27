@@ -16,7 +16,7 @@ from alphahebe._internal.json_file import digest, write_json
 from alphahebe._internal.source_check import NATIVE_SYNTAX_CHECK
 from alphahebe.integrations._internal._chat_request import request_json
 from alphahebe.integrations.bindings.source_search import validate_prompt_text
-from alphahebe.text_opt_methods.meta_harness.contracts import (
+from alphahebe.optimization.methods.text.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
     ProposalRequest,

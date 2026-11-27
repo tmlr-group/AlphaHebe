@@ -4,8 +4,13 @@ from hashlib import sha256
 
 import pytest
 
-from alphahebe.evidence import DiagnosisRun, DiagnosticTrace, TaxonomySnapshot, TraceDiagnosis
-from alphahebe.evidence.summary import SummaryLimits, summarize_diagnosis
+from alphahebe.optimization.evidence import (
+    DiagnosisRun,
+    DiagnosticTrace,
+    TaxonomySnapshot,
+    TraceDiagnosis,
+)
+from alphahebe.optimization.evidence.summary import SummaryLimits, summarize_diagnosis
 
 
 def inputs(tasks):
@@ -62,8 +67,8 @@ def test_summary_refuses_a_changed_codebook_even_when_code_ids_match():
 
 
 def test_optimization_context_rejects_protected_execution_evidence():
-    from alphahebe.evidence import ExecutionEvidence
-    from alphahebe.evidence.summary import OptimizationContext
+    from alphahebe.optimization.evidence import ExecutionEvidence
+    from alphahebe.optimization.evidence.summary import OptimizationContext
 
     summary = summarize_diagnosis(*inputs(["one", "two"]))
     with pytest.raises(TypeError, match="SearchTrialFeedback"):

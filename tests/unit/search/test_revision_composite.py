@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphahebe.search import RevisionSearchConfig
+from alphahebe.optimization.search import RevisionSearchConfig
 
 
 def acceptance(fixed):
@@ -84,7 +84,7 @@ def test_invalid_weights_rejected_before_any_evaluation(weights):
 
 
 def measured_audit(before, after):
-    from alphahebe.evidence.repair import compare_training_outputs
+    from alphahebe.optimization.evidence.repair import compare_training_outputs
 
     def feedback(values):
         return {

@@ -39,9 +39,9 @@ from alphahebe.backends.verl.runtime import jobs
 from alphahebe.integrations.bindings.huggingface import load_checkpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
-from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
-from alphahebe.search.model.sampling import SamplingPlan, TrainingBatch
-from alphahebe.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
+from alphahebe.optimization.search.model.sampling import SamplingPlan, TrainingBatch
+from alphahebe.optimization.search.model.training import ModelTrainingRequest
 from examples.model_opt_methods.verify_sampling import create_tiny_checkpoint
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="real POSIX child isolation")

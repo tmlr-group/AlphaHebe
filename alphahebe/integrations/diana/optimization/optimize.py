@@ -18,9 +18,6 @@ from urllib.parse import urlsplit
 
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
 from alphahebe.integrations.bindings.source import SourceMutationPolicy, SourceSelector
 from alphahebe.integrations.diana.benchmarks.ale_bench import bind_pi_ale_workspace
 from alphahebe.integrations.diana.harnesses.pi_workflow import (
@@ -40,12 +37,15 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.search.compute import ComputeBudget
 from alphahebe.runs import RunRepository
 from alphahebe.runs.budget import RunBudget, RunBudgetLedger
 from alphahebe.runs.operations import export_artifact
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
-from alphahebe.search.compute import ComputeBudget
 
 
 def _plain_mapping(value):
@@ -329,7 +329,7 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     if config["method"] == "aflow":
         if not isinstance(config["optimizer"].get("root"), str) or not config["optimizer"]["root"]:
             raise ValueError("AFlow requires an explicit trusted upstream root")
-        from alphahebe.text_opt_methods.aflow.optimizer import (
+        from alphahebe.optimization.methods.text.aflow.optimizer import (
             validate_options as validate_aflow_options,
         )
 
@@ -623,7 +623,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             PiALEMetaHarnessFeedback,
             RevisionSearchFeedback,
         )
-        from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+        from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
         feedback_type = RevisionSearchFeedback if revision_search else PiALEMetaHarnessFeedback
         feedback = feedback_type(collector, executor)
@@ -805,16 +805,16 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             reflection = OpenAIMessageLLM(**options["reflection"])
         proposer_identity = reflection.run_identity
         if config["method"] == "gepa":
-            from alphahebe.text_opt_methods.gepa.provenance import backend_identity
+            from alphahebe.optimization.methods.text.gepa.provenance import backend_identity
 
             proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
         elif config["method"] == "aflow":
-            from alphahebe.text_opt_methods.aflow.upstream import aflow_source_digest
+            from alphahebe.optimization.methods.text.aflow.upstream import aflow_source_digest
 
             source_digest = aflow_source_digest(options["root"])
             aflow_identity = {"source_digest": source_digest, "replay_schema": 1}
             if options.get("execution_mode") == "steps":
-                from alphahebe.text_opt_methods.aflow.steps import component_identity
+                from alphahebe.optimization.methods.text.aflow.steps import component_identity
 
                 aflow_identity["component_identity"] = component_identity()
             if resume and saved_run.manifest.get("aflow") != aflow_identity:
@@ -921,7 +921,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     if "run_budget" in config:
         limits, measurement_counts = validate_run_budget(config, envelopes)
         run_budget = RunBudgetLedger(private / "run-budget.json", limits, identity, resume=resume)
-        from alphahebe.search.run_budget import BudgetedProposer, BudgetedReflection
+        from alphahebe.optimization.search.run_budget import BudgetedProposer, BudgetedReflection
 
         if reflection is not None:
             reflection = BudgetedReflection(reflection, run_budget)
@@ -1029,7 +1029,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     elif score_only:
         feedback = None
     if config["method"] == "gepa":
-        from alphahebe.text_opt_methods.gepa.workflow import GEPAWorkflowOptimizer
+        from alphahebe.optimization.methods.text.gepa.workflow import GEPAWorkflowOptimizer
 
         def replace_prompt(parent, prompt):
             child = copy.deepcopy(parent)
@@ -1075,7 +1075,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     elif config["method"] == "aflow":
         from tempfile import mkdtemp
 
-        from alphahebe.text_opt_methods.aflow.optimizer import AFlowWorkflowOptimizer
+        from alphahebe.optimization.methods.text.aflow.optimizer import AFlowWorkflowOptimizer
 
         workspace = private / "aflow"
         if resume:
@@ -1098,7 +1098,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         )
     else:
         from alphahebe.integrations.bindings.source_search import SourceFileAdapter
-        from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+        from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
             artifact_adapter=prompt_mutation or SourceFileAdapter(adapter.materializer),

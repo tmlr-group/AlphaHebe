@@ -14,8 +14,13 @@ from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
 from alphahebe.backends.huggingface.sft import run_request
 from alphahebe.integrations.bindings.huggingface import capture_checkpoint, load_checkpoint
-from alphahebe.model_opt_methods.sft.selection import SFTDataset, SFTSelection
-from alphahebe.search.model.sampling import SamplingPlan, TokenTurn, TrainingBatch, TrainingSample
+from alphahebe.optimization.methods.model.sft.selection import SFTDataset, SFTSelection
+from alphahebe.optimization.search.model.sampling import (
+    SamplingPlan,
+    TokenTurn,
+    TrainingBatch,
+    TrainingSample,
+)
 
 
 def verify_handoff(source, output):

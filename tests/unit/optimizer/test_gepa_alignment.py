@@ -16,11 +16,11 @@ from tests.fixtures.strategy import (
 pytest.importorskip("gepa")
 
 from alphahebe._internal.json_file import digest
-from alphahebe.evidence import training_rationale
-from alphahebe.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.evidence import training_rationale
+from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
+from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search import TrialBudget
 
 
 @pytest.mark.parametrize("method", ["gepa", "meta-harness"])
@@ -32,7 +32,7 @@ from alphahebe.search import TrialBudget
 def test_sequential_search_runs_all_revisions_then_admits_earlier_best(
     method, early_pass, quality_regression, revisions, tmp_path, extra_score_mode
 ):
-    from alphahebe.search import RevisionSearchConfig
+    from alphahebe.optimization.search import RevisionSearchConfig
 
     class Observed(BatchTrials):
         def run(self, candidate, **kwargs):
@@ -293,7 +293,7 @@ def test_ten_revisions_keep_comparison_tasks_and_allow_method_switches(succeeds,
             )
         assert tools["begin_iteration"]({})["reason"] == "max_iterations"
 
-    from alphahebe.search.revisions import RevisionSearchConfig
+    from alphahebe.optimization.search.revisions import RevisionSearchConfig
 
     options = (
         {"search_config": RevisionSearchConfig("repair-until-pass", 10)}
@@ -886,9 +886,9 @@ def test_resume_rejects_changed_ordered_scores_even_when_mean_matches(tmp_path):
 
 def test_real_controller_executes_batches_then_separate_promotion():
     from alphahebe.artifacts import ArtifactVersion
-    from alphahebe.control import WorkflowOptimizationController
-    from alphahebe.control.batching import TaskBatchCollector
-    from alphahebe.evidence import ExecutionEvidence
+    from alphahebe.optimization.control import WorkflowOptimizationController
+    from alphahebe.optimization.control.batching import TaskBatchCollector
+    from alphahebe.optimization.evidence import ExecutionEvidence
 
     class Adapter(Components):
         def __init__(self):
@@ -966,7 +966,7 @@ def test_reflection_sibling_merge_and_separate_selection():
     [("maximize", 0.0), ("maximize", -0.5), ("maximize", -1.0), ("minimize", 1.0)],
 )
 def test_merge_accepts_zero_signed_and_minimization_objectives(direction, offset):
-    from alphahebe.search.scoring import ScoringConfig
+    from alphahebe.optimization.search.scoring import ScoringConfig
 
     def measured(candidate, task):
         value = score(candidate, task)

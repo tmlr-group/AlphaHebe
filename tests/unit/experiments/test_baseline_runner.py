@@ -12,16 +12,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphahebe.evidence import ExecutionCost, ExecutionEvidence
-from alphahebe.experiments import load_spec
-from alphahebe.experiments.config import SpecificationError, task_ids
-from alphahebe.experiments.runner import (
+from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+from alphahebe.optimization.evidence import ExecutionCost, ExecutionEvidence
+from alphahebe.workflows.baselines import load_spec
+from alphahebe.workflows.baselines.config import SpecificationError, task_ids
+from alphahebe.workflows.baselines.runner import (
     _agent_material,
     _envelope_kwargs,
     _optimize_config,
     run_baseline,
 )
-from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 from tests.unit.experiments.test_baseline_config import ALE_NONE, ale_model_arm
 
 IMAGE = "sha256:" + "0" * 64
@@ -351,9 +351,9 @@ def test_meta_harness_rejects_non_repositories_and_enclosing_repositories(tmp_pa
 def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch) -> None:
     """GRPO uses the native single-turn sampler; SFT keeps the checkpoint harness."""
     import alphahebe.backends.verl.runtime.jobs as jobs
-    import alphahebe.control.model as control_model
-    import alphahebe.experiments.runner as runner_module
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
+    import alphahebe.optimization.control.model as control_model
+    import alphahebe.workflows.baselines.runner as runner_module
     from alphahebe.artifacts.model import ModelCheckpoint
     from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 
@@ -468,7 +468,7 @@ def test_model_arm_wires_the_trainer_harness_per_algorithm(tmp_path, monkeypatch
 
 
 def test_evaluation_arm_records_history_and_report(tmp_path, monkeypatch) -> None:
-    import alphahebe.experiments.runner as runner_module
+    import alphahebe.workflows.baselines.runner as runner_module
 
     executed = {}
 
@@ -530,9 +530,9 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
 ) -> None:
     """Retained/rejected gates must not leave a rejected model as the deliverable."""
     import alphahebe.backends.verl.runtime.jobs as jobs
-    import alphahebe.control.model as control_model
-    import alphahebe.experiments.runner as runner_module
     import alphahebe.integrations.diana.models.evaluation as model_evaluation
+    import alphahebe.optimization.control.model as control_model
+    import alphahebe.workflows.baselines.runner as runner_module
     from alphahebe.artifacts.model import ModelCheckpoint
 
     checkpoint_directory = tmp_path / "checkpoint"
@@ -613,7 +613,7 @@ def test_model_arm_exports_the_selected_version_not_the_final_candidate(
 
 def test_evaluation_arm_counts_tasks_separately_from_samples(tmp_path, monkeypatch) -> None:
     """Two tasks sampled three times each is task_count 2, never 6."""
-    import alphahebe.experiments.runner as runner_module
+    import alphahebe.workflows.baselines.runner as runner_module
 
     class MultiSampleExecutor:
         def __init__(self, root, envelope):
@@ -689,7 +689,7 @@ def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, mo
 
     # A cap that covers every frozen authority inventory stays valid.
     config["benchmark"]["config"]["max_tasks"] = 2
-    from alphahebe.experiments.runner import _benchmark_config
+    from alphahebe.workflows.baselines.runner import _benchmark_config
 
     for authority in ("training", "promotion"):
         built = _benchmark_config(load_spec(config), authority)
@@ -697,7 +697,7 @@ def test_task_caps_that_truncate_frozen_splits_fail_before_training(tmp_path, mo
 
 
 def test_execution_cost_preserves_missing_records_as_null() -> None:
-    from alphahebe.experiments.runner import _execution_cost
+    from alphahebe.workflows.baselines.runner import _execution_cost
 
     class FakeRepository:
         def __init__(self, records):
@@ -724,7 +724,7 @@ def test_execution_cost_preserves_missing_records_as_null() -> None:
 def test_evaluation_arm_handles_the_protected_hle_audit(tmp_path, monkeypatch) -> None:
     """HLE-Verified has no task-id mapping by design; the report still lands
     after the paid audit instead of crashing at coverage derivation."""
-    import alphahebe.experiments.runner as runner_module
+    import alphahebe.workflows.baselines.runner as runner_module
 
     class HleStubExecutor:
         def __init__(self, root, envelope):
@@ -758,7 +758,7 @@ def test_evaluation_arm_handles_the_protected_hle_audit(tmp_path, monkeypatch) -
 def test_task_cap_guard_covers_plugin_coerced_values(tmp_path) -> None:
     """Quoted/float caps truncate on the worker; the guard coerces like the
     plugins instead of letting the cap bypass the inventory check."""
-    from alphahebe.experiments.runner import _benchmark_config
+    from alphahebe.workflows.baselines.runner import _benchmark_config
 
     config = ale_model_arm("sft", checkpoint=tmp_path)
     config["benchmark"]["config"]["problem_ids"] = ["ahc027", "ahc026", "ahc025"]

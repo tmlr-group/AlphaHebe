@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from alphahebe._internal.json_file import write_json
-from alphahebe.evidence.search import SearchNoSubmission
 from alphahebe.integrations.diana.optimization.search_feedback import TrainingFeedback
+from alphahebe.optimization.evidence.search import SearchNoSubmission
 
 _SOURCE_FILE = "solution.cpp"
 

@@ -6,11 +6,11 @@ import pytest
 
 from alphahebe import ExecutionEvidence, RunRepository
 from alphahebe._internal.json_file import digest, write_json
-from alphahebe.control.recording import RepositoryEvidenceCollector
-from alphahebe.control.resuming import JournalEvidenceCollector
-from alphahebe.evidence import ExecutionCost
+from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.control.resuming import JournalEvidenceCollector
+from alphahebe.optimization.evidence import ExecutionCost
+from alphahebe.optimization.search.batches import SearchBatch
 from alphahebe.runs.search_journal import SearchJournal
-from alphahebe.search.batches import SearchBatch
 from tests.unit.control.test_recording import _seed
 
 

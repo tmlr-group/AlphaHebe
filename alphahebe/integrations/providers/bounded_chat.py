@@ -22,7 +22,10 @@ from urllib.parse import urlsplit
 from alphacore.storage import FileLease
 
 from alphahebe._internal.json_file import canonical, digest, write_json
-from alphahebe.optimizer.contracts import OptimizerSessionInterrupted, OptimizerSessionResult
+from alphahebe.optimization.optimizer.contracts import (
+    OptimizerSessionInterrupted,
+    OptimizerSessionResult,
+)
 
 
 class ChatSessionError(RuntimeError):

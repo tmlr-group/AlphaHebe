@@ -37,7 +37,7 @@ data_selection:
 ```python
 import yaml
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
-from alphahebe.model_opt_methods.sft.selection import SFTSelection
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 
 with open("sft.yaml") as stream:
     settings = yaml.safe_load(stream)

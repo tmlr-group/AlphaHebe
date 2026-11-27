@@ -5,9 +5,11 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from alphahebe.model_opt_methods.rewardflow.advantage import compute_rewardflow_outcome_advantage
-from alphahebe.model_opt_methods.rewardflow.state_normalization import STATE_CONTEXT_KEY
-from alphahebe.model_opt_methods.rewardflow.trajectory import apply_rewardflow_propagation
+from alphahebe.optimization.methods.model.rewardflow.advantage import (
+    compute_rewardflow_outcome_advantage,
+)
+from alphahebe.optimization.methods.model.rewardflow.state_normalization import STATE_CONTEXT_KEY
+from alphahebe.optimization.methods.model.rewardflow.trajectory import apply_rewardflow_propagation
 
 
 def prepare_rewardflow(samples, captures, groups, settings):

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
-from alphahebe.text_opt_methods.meta_harness.contracts import ProposalRequest
+from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalRequest
 
 
 @pytest.fixture(autouse=True)
@@ -107,8 +107,8 @@ def test_invalid_text_is_unscored_and_next_round_can_repair_it(tmp_path, text):
         SourceWorkspaceMaterializer,
     )
     from alphahebe.integrations.bindings.source_search import PromptSourceMutation
-    from alphahebe.search import TrialBudget
-    from alphahebe.text_opt_methods.meta_harness import MetaHarnessOptimizer
+    from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
+    from alphahebe.optimization.search import TrialBudget
     from tests.unit.text_opt_methods.test_meta_harness import Trials
 
     payload = {"parent": "baseline", "files": {"solver.txt": text}, "rationale": "Test change"}

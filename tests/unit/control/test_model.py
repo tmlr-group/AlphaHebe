@@ -9,20 +9,20 @@ from pathlib import Path
 import pytest
 
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
-from alphahebe.control.model import ModelOptimizationController
-from alphahebe.evidence import ExecutionEvidence
-from alphahebe.model_opt_methods.sft.selection import SFTSelection
-from alphahebe.runs import RepositoryError, RunRepository
-from alphahebe.runs.history import RunHistory
-from alphahebe.runs.models import export_model, load_exported_model, resolve_exported_model
-from alphahebe.runs.operations import inspect_run
-from alphahebe.search.model.sampling import SamplingPlan
-from alphahebe.search.model.training import (
+from alphahebe.optimization.control.model import ModelOptimizationController
+from alphahebe.optimization.evidence import ExecutionEvidence
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
+from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.search.model.training import (
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,
     TrainingCost,
 )
+from alphahebe.runs import RepositoryError, RunRepository
+from alphahebe.runs.history import RunHistory
+from alphahebe.runs.models import export_model, load_exported_model, resolve_exported_model
+from alphahebe.runs.operations import inspect_run
 
 
 @pytest.fixture

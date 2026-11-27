@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from alphahebe.experiments.config import (
+from alphahebe.workflows.baselines.config import (
     BaselineSpec,
     SpecificationError,
     load_spec,
@@ -783,7 +783,7 @@ def test_yaml_merge_keys_and_aliases_load_and_duplicates_still_rejected(tmp_path
 
 
 def test_specification_error_is_exported_from_the_package() -> None:
-    from alphahebe.experiments import SpecificationError as exported
+    from alphahebe.workflows.baselines import SpecificationError as exported
 
     assert exported is SpecificationError
 
@@ -876,7 +876,7 @@ def test_uninspectable_paths_and_bad_yaml_tags_fail_cleanly(tmp_path) -> None:
         load_spec(config)
     tagged = tmp_path / "tagged.yaml"
     tagged.write_text("max_trials: !!int four\n")
-    from alphahebe.experiments.config import read_yaml
+    from alphahebe.workflows.baselines.config import read_yaml
 
     with pytest.raises(SpecificationError, match="invalid explicit tag or value"):
         read_yaml(tagged)
@@ -902,7 +902,7 @@ def test_optimizer_block_rejected_on_non_optimization_arms() -> None:
 
 
 def test_read_yaml_wraps_file_and_yaml_failures(tmp_path) -> None:
-    from alphahebe.experiments.config import read_yaml
+    from alphahebe.workflows.baselines.config import read_yaml
 
     with pytest.raises(SpecificationError, match="cannot be read"):
         read_yaml(tmp_path / "absent.yaml")
@@ -919,7 +919,7 @@ def test_read_yaml_wraps_file_and_yaml_failures(tmp_path) -> None:
 
 
 def test_read_yaml_wraps_decode_and_recursion_failures(tmp_path) -> None:
-    from alphahebe.experiments.config import read_yaml
+    from alphahebe.workflows.baselines.config import read_yaml
 
     binary = tmp_path / "binary.yaml"
     binary.write_bytes(b"run_id: ok\n\xff\xfe")
@@ -1058,7 +1058,7 @@ def test_optimization_arms_label_their_repository_runs() -> None:
         "proposer": {"model": "gpt-5.6", "api_base": "http://127.0.0.1:8000/v1"},
         "run_id": "my-gepa-label",
     }
-    from alphahebe.experiments.runner import _optimize_config
+    from alphahebe.workflows.baselines.runner import _optimize_config
 
     assert _optimize_config(load_spec(config))["run_id"] == "my-gepa-label"
 
@@ -1069,7 +1069,7 @@ def test_path_resolution_preserves_virtualenv_symlinks(tmp_path) -> None:
     Resolving ``venv/bin/python`` to the base interpreter would silently
     discard the virtualenv's installed packages.
     """
-    from alphahebe.experiments.config import _resolve_path
+    from alphahebe.workflows.baselines.config import _resolve_path
 
     target = tmp_path / "base-python"
     target.write_text("#!/bin/sh\n")
@@ -1207,7 +1207,7 @@ def test_deepseek_training_requires_matching_native_harness(checkpoint, algorith
 
 
 def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
-    from alphahebe.experiments import runner
+    from alphahebe.workflows.baselines import runner
 
     (tmp_path / "candidate.ts").write_text("export default function(pi) {}")
     config = mutate(
@@ -1242,7 +1242,7 @@ def test_structured_chat_settings_and_codex_default(tmp_path, monkeypatch):
 
 
 def test_pi_proposer_delivery_config_reaches_unified_entrypoint(tmp_path, monkeypatch):
-    from alphahebe.experiments import runner
+    from alphahebe.workflows.baselines import runner
 
     (tmp_path / "candidate.ts").write_text("export default function(pi) {}")
     settings = {
@@ -1290,7 +1290,7 @@ def test_pi_proposer_delivery_config_reaches_unified_entrypoint(tmp_path, monkey
 
 
 def test_process_material_does_not_require_a_container_image(monkeypatch, tmp_path):
-    from alphahebe.experiments import runner
+    from alphahebe.workflows.baselines import runner
 
     config = json.loads(json.dumps(ALE_NONE))
     config["harness"].pop("image_env")

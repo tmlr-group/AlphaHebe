@@ -11,10 +11,10 @@ from alphahebe.artifacts import (
     text_digest,
 )
 from alphahebe.artifacts.errors import CandidateValidationError
-from alphahebe.control import WorkflowOptimizationController
-from alphahebe.evidence import ExecutionEvidence, PostcheckDeadlineCollector
 from alphahebe.integrations.bindings.prompt_workflow import PromptFileAdapter, PromptWorkflowAdapter
-from alphahebe.search import TrialBudget
+from alphahebe.optimization.control import WorkflowOptimizationController
+from alphahebe.optimization.evidence import ExecutionEvidence, PostcheckDeadlineCollector
+from alphahebe.optimization.search import TrialBudget
 
 
 def _provider_digest(text):
@@ -92,7 +92,7 @@ def test_legacy_collector_deadline_adapter_preserves_evidence_and_fails_late(mon
             return (version, candidate_id)
 
     clock = iter((10.0, 10.5, 20.0, 22.0))
-    monkeypatch.setattr("alphahebe.evidence.collector.monotonic", lambda: next(clock))
+    monkeypatch.setattr("alphahebe.optimization.evidence.collector.monotonic", lambda: next(clock))
     adapter = PostcheckDeadlineCollector(LegacyCollector())
     assert adapter.collect("version", "first", timeout_s=1.0) == ("version", "first")
     with pytest.raises(TimeoutError, match="advisory deadline"):
