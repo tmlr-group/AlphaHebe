@@ -7,11 +7,11 @@ import pytest
 
 from alphahebe._internal.json_file import digest
 from alphahebe.optimization.evidence import SearchTrialFeedback
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import RevisionSearchConfig, TrialBudget
-from alphahebe.optimization.search.scoring import ScoringConfig
+from alphahebe.optimization.lifecycle.contracts import RevisionSearchConfig, TrialBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.selection.scoring import ScoringConfig
+from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 
 
@@ -185,7 +185,7 @@ def test_direct_meta_harness_does_not_import_native_gepa(monkeypatch):
         pytest.fail("Meta-Harness must not request optional native GEPA helpers")
 
     monkeypatch.setattr(
-        "alphahebe.optimization.optimizer._policy_backend.native_helpers", unavailable
+        "alphahebe.optimization.lifecycle.selection._policy_backend.native_helpers", unavailable
     )
 
     def script(tools):

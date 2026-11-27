@@ -11,7 +11,7 @@ from alphahebe.integrations.diana.runtime.artifacts import (
     DianaAgentConfigCodec,
     validate_configuration_candidate,
 )
-from alphahebe.optimization.control import (
+from alphahebe.optimization.lifecycle import (
     ArtifactVersion,
     ExecutionEvidence,
     TrialBudget,

@@ -8,14 +8,14 @@ import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
-from alphahebe.optimization.methods.model.self_hpo import SelfHPOOptimizer
-from alphahebe.optimization.search.model.sampling import (
+from alphahebe.optimization.lifecycle.contracts.sampling import (
     SamplingPlan,
     TokenTurn,
     TrainingBatch,
     TrainingSample,
 )
-from alphahebe.optimization.search.model.training import ModelTrainingRequest
+from alphahebe.optimization.lifecycle.contracts.training import ModelTrainingRequest
+from alphahebe.optimization.methods.model.self_hpo import SelfHPOOptimizer
 
 
 @pytest.fixture

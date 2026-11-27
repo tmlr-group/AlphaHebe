@@ -3,12 +3,12 @@
 import pytest
 
 from alphahebe.integrations.bindings.source import SourceTree
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
 from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 from alphahebe.optimization.methods.text.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
 )
-from alphahebe.optimization.search import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
 from tests.unit.text_opt_methods.test_meta_harness import Trials, adapter
 

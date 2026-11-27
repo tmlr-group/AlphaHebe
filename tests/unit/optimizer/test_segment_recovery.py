@@ -5,10 +5,10 @@ from dataclasses import asdict, replace
 import pytest
 
 from alphahebe._internal.json_file import digest
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.recovery import OptimizerRecovery
-from alphahebe.optimization.optimizer.workflow import AgentWorkflowOptimizer
-from alphahebe.optimization.search import TrialBudget
+from alphahebe.optimization.lifecycle.continuation import OptimizerRecovery
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from tests.unit.optimizer.test_recovery import RestorableTrials, propose
 from tests.unit.optimizer.test_workflow import Files, complete
@@ -59,7 +59,7 @@ def interrupt_segment(patch, boundary, *, action=None):
 
         patch.setattr(OptimizerRecovery, "complete_segment", interrupted)
     else:
-        from alphahebe.optimization.optimizer import workflow
+        from alphahebe.optimization.methods.agent import workflow
 
         original = workflow._apply_segment_transition
 
@@ -125,7 +125,7 @@ def test_sealed_agent_segment_keeps_original_finish_rule(tmp_path, monkeypatch, 
 
 def classic_fixture(path, runtime, *, rollover):
     pytest.importorskip("gepa")
-    from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
     from tests.unit.optimizer.test_gepa_alignment import BatchTrials, Components
 
     class RestorableBatches(BatchTrials):
@@ -246,7 +246,7 @@ def test_completed_segment_restores_same_selection_and_number_of_model_calls(
 
 def diagnostic_fixture(path, *, read_only=False):
     pytest.importorskip("gepa")
-    from alphahebe.optimization.optimizer.gepa import GEPASearchConfig
+    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
     from tests.unit.optimizer.test_gepa_alignment import BatchTrials, Components
 
     class MeasuredBatches(BatchTrials):
@@ -379,7 +379,7 @@ def test_continuation_view_carries_pending_candidate_without_population_or_effec
     import json
     from types import SimpleNamespace
 
-    from alphahebe.optimization.optimizer.workflow import _continuation_prompt
+    from alphahebe.optimization.methods.agent.workflow import _continuation_prompt
 
     snapshot = {
         "pending": {"iteration": 2, "candidate_id": "active"},
@@ -421,7 +421,7 @@ def test_continuation_supplies_only_pending_artifact_files_without_read_tool_eff
     import json
     from types import SimpleNamespace
 
-    from alphahebe.optimization.optimizer.workflow import _continuation_prompt
+    from alphahebe.optimization.methods.agent.workflow import _continuation_prompt
 
     rows = {
         "active": {"files": {"agent.json": '{"config":{"x":1}}'}},
@@ -447,7 +447,7 @@ def test_completed_iteration_continuation_exposes_parent_frontier_without_popula
     import json
     from types import SimpleNamespace
 
-    from alphahebe.optimization.optimizer.workflow import _continuation_prompt
+    from alphahebe.optimization.methods.agent.workflow import _continuation_prompt
 
     snapshot = {
         "pending": None,
@@ -475,7 +475,7 @@ def test_continuation_preserves_last_matching_mutation_rejection_without_effects
     import json
     from types import SimpleNamespace
 
-    from alphahebe.optimization.optimizer.workflow import _continuation_prompt
+    from alphahebe.optimization.methods.agent.workflow import _continuation_prompt
 
     name = "propose_candidate" if proposing else "revise_candidate"
     key = "parent_id" if proposing else "candidate_id"

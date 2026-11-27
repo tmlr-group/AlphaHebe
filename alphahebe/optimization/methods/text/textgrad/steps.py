@@ -17,8 +17,8 @@ from typing import Any
 import textgrad as tg
 from textgrad.autograd import StringBasedFunction
 
-from alphahebe.optimization.search.prompt.sampling import UnscorableTaskSample
-from alphahebe.optimization.search.prompt.scoring import PromptExample
+from alphahebe.optimization.lifecycle.contracts.prompt import UnscorableTaskSample
+from alphahebe.optimization.lifecycle.evaluation.prompt import PromptExample
 
 
 @dataclass(frozen=True)

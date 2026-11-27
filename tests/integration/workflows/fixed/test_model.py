@@ -8,8 +8,8 @@ import pytest
 import yaml
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.model import AgentModelOptimizer
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.methods.agent.model import AgentModelOptimizer
 from alphahebe.runs import RunRepository
 from alphahebe.workflows.fixed.config import PipelineConfigError, load_pipeline_config
 from alphahebe.workflows.fixed.tasks.model import create_model_task
@@ -21,7 +21,10 @@ import shutil
 from pathlib import Path
 from alphahebe.artifacts.model import ModelCheckpoint
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.search.model.training import ModelTrainingResult, TrainingCheckpoint
+from alphahebe.optimization.lifecycle.contracts.training import (
+    ModelTrainingResult,
+    TrainingCheckpoint,
+)
 
 class Trainer:
     public_identity = {"provider": "constructed-trainer"}

@@ -10,19 +10,19 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.artifacts.model import ModelCheckpoint
-from alphahebe.optimization.control.model import ModelOptimizationController
 from alphahebe.optimization.evidence import ExecutionEvidence
-from alphahebe.optimization.methods.model.sft.selection import SFTSelection
-from alphahebe.optimization.optimizer.contracts import OptimizerSessionResult
-from alphahebe.optimization.optimizer.model import AgentModelOptimizer
-from alphahebe.optimization.search.model.sampling import SamplingPlan
-from alphahebe.optimization.search.model.training import (
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
+from alphahebe.optimization.lifecycle.contracts.training import (
     ModelSearchBudget,
     ModelTrainingRequest,
     ModelTrainingResult,
     TrainingCheckpoint,
     TrainingCost,
 )
+from alphahebe.optimization.lifecycle.model import ModelOptimizationController
+from alphahebe.optimization.methods.agent.model import AgentModelOptimizer
+from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 from alphahebe.runs import RunRepository
 
 

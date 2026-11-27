@@ -12,8 +12,8 @@ from alphahebe.integrations.diana.harnesses.pi_workflow import _extension_source
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 from alphahebe.integrations.providers.structured_chat import parse_proposal
 from alphahebe.optimization.evidence.search import SearchNoSubmission, SearchTrialFeedback
-from alphahebe.optimization.search.sampling import MessageLLMResult
-from alphahebe.optimization.search.trials import TrialBudget
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMResult
+from alphahebe.optimization.lifecycle.contracts.trials import TrialBudget
 from alphahebe.runs.search_journal import SearchJournal
 
 from .rounds import (
@@ -150,8 +150,8 @@ def _gepa(
     retry_proposer_output=False,
     max_output_retries=DEFAULT_MAX_OUTPUT_RETRIES,
 ):
+    from alphahebe.optimization.lifecycle.budget import ComputeBudget
     from alphahebe.optimization.methods.text.gepa.workflow import GEPAWorkflowOptimizer
-    from alphahebe.optimization.search.compute import ComputeBudget
 
     class Trials:
         trials_used = 0

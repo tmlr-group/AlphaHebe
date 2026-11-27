@@ -14,12 +14,12 @@ from itertools import count
 from alphahebe.artifacts import WorkflowCandidateProposal
 from alphahebe.artifacts.errors import CandidateValidationError
 from alphahebe.optimization.evidence.search import SearchNoSubmission
+from alphahebe.optimization.lifecycle.contracts.errors import OutputRetryExhausted
 from alphahebe.optimization.methods.text.meta_harness.archive import SourceArchive
 from alphahebe.optimization.methods.text.meta_harness.contracts import (
     CodeProposal,
     ProposalRejected,
 )
-from alphahebe.optimization.search.errors import OutputRetryExhausted
 from alphahebe.runs.search_journal import SearchJournal
 
 

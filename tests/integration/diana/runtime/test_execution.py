@@ -29,8 +29,8 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.optimization.control import PromptOptimizationController
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle import PromptOptimizationController
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 
 
@@ -496,9 +496,9 @@ def test_search_deadline_reaches_live_worker_and_terminal_failure_resumes_withou
 
     import alphahebe._internal.deadline as deadlines
     from alphahebe.integrations.diana.runtime import execution as execution_module
-    from alphahebe.optimization.control.controller import _MeteredSearchTrials
-    from alphahebe.optimization.control.resuming import JournalEvidenceCollector
-    from alphahebe.optimization.search import TrialBudget
+    from alphahebe.optimization.lifecycle.contracts import TrialBudget
+    from alphahebe.optimization.lifecycle.controller import _MeteredSearchTrials
+    from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
     from alphahebe.runs.search_journal import SearchJournal
 
     arrived, release = threading.Event(), threading.Event()

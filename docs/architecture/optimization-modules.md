@@ -1,8 +1,9 @@
 # Diagnosis, mutation, acceptance and search
 
 Optimization has four responsibilities. Search schedules the other three; it is
-not a fourth sequential stage after acceptance. This refactor preserves public
-Python entry points, YAML keys, tool names, scoring rules and persisted records.
+not a fourth sequential stage after acceptance. The RSI layout preserves public
+SDK/application operations, YAML keys, tool names, scoring rules and persisted
+records; internal module imports use canonical owners.
 
 | Responsibility | Input and interface | Output and authority |
 | --- | --- | --- |
@@ -12,12 +13,13 @@ Python entry points, YAML keys, tool names, scoring rules and persisted records.
 | Search | Choose parent/method/batch/component, reserve budget, decide continuation/admission, rank candidates and select a frozen result. | Next search action or selected candidate. It consumes acceptance evidence and keeps method policy distinct from measurement. |
 
 The workflow implementations are explicit collaborators of the search state:
-`optimizer/diagnosis.py`, `mutation.py`, `acceptance.py`, and `search.py`.
-The ordered feature scheduler lives in `optimizer/batched.py`, using
-batch specializations of those collaborators. `optimizer/workflow.py` composes
+`lifecycle/proposal/diagnosis.py`, `lifecycle/proposal/mutation.py`,
+`lifecycle/evaluation/workflow.py` and `lifecycle/selection/workflow.py`.
+The ordered feature scheduler lives in `lifecycle/selection/batched.py`, using
+batch specializations of those collaborators. `methods/agent/workflow.py` composes
 the search with the optimizer session and durable recovery. The checkpoint
-branch has distinct contracts under `control/_model_search/`; its search owner
-is `control/model_search.py`, and training effects remain in `control/model.py`.
+branch has distinct contracts under the lifecycle proposal/evaluation model collaborators; its search owner
+is `lifecycle/selection/model.py`, and training effects remain in `lifecycle/model.py`.
 These branches share existing evidence primitives, not an artificial common
 training/file-mutation API.
 
@@ -57,8 +59,8 @@ guarantee. This refactor retains these distinct semantics and record names.
 
 Shared infrastructure keeps its existing owners: task adapters and YAML
 composition in `workflows/fixed/` and `integrations/`, immutable artifacts in
-`artifacts/`, execution and protected promotion in `control/`, durable receipts,
-journals and locks in `runs/`, session recovery in `optimizer/recovery.py`, and
+`artifacts/`, execution and protected promotion in `optimization/lifecycle/`, durable receipts,
+journals and locks in `runs/`, session recovery in `lifecycle/continuation.py`, and
 provider-specific sessions in `integrations/pi/`. These services do not acquire
 diagnosis, mutation or ranking policy.
 

@@ -37,11 +37,11 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaExecutor,
     EvaluationEnvelope,
 )
-from alphahebe.optimization.control import WorkflowOptimizationController
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
-from alphahebe.optimization.control.resuming import JournalEvidenceCollector
-from alphahebe.optimization.search import TrialBudget
-from alphahebe.optimization.search.compute import ComputeBudget
+from alphahebe.optimization.lifecycle import WorkflowOptimizationController
+from alphahebe.optimization.lifecycle.budget import ComputeBudget
+from alphahebe.optimization.lifecycle.contracts import TrialBudget
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
 from alphahebe.runs import RunRepository
 from alphahebe.runs.budget import RunBudget, RunBudgetLedger
 from alphahebe.runs.operations import export_artifact
@@ -805,7 +805,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             reflection = OpenAIMessageLLM(**options["reflection"])
         proposer_identity = reflection.run_identity
         if config["method"] == "gepa":
-            from alphahebe.optimization.methods.text.gepa.provenance import backend_identity
+            from alphahebe.integrations.providers.gepa_provenance import backend_identity
 
             proposer_identity = {"reflection": proposer_identity, "backend": backend_identity()}
         elif config["method"] == "aflow":
@@ -921,7 +921,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     if "run_budget" in config:
         limits, measurement_counts = validate_run_budget(config, envelopes)
         run_budget = RunBudgetLedger(private / "run-budget.json", limits, identity, resume=resume)
-        from alphahebe.optimization.search.run_budget import BudgetedProposer, BudgetedReflection
+        from alphahebe.optimization.lifecycle.metering import BudgetedProposer, BudgetedReflection
 
         if reflection is not None:
             reflection = BudgetedReflection(reflection, run_budget)

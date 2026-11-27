@@ -26,7 +26,7 @@ from alphahebe.integrations.diana.runtime.execution import (
     EvaluationEnvelope,
 )
 from alphahebe.integrations.diana.runtime.replay import main as replay_main
-from alphahebe.optimization.control.recording import RepositoryEvidenceCollector
+from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 
 SOURCE = "def run_packing():\n    return [], [], 0\n"

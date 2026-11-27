@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphahebe.integrations.providers.openai import OpenAIMessageLLM
-from alphahebe.optimization.search.sampling import MessageLLMError
+from alphahebe.optimization.lifecycle.contracts.generation import MessageLLMError
 
 
 def response(text="candidate", reason="stop"):

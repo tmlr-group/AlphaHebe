@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from alphahebe.artifacts import ArtifactMutation
-from alphahebe.optimization.control import SearchTrialFeedback, TrialBudget
+from alphahebe.optimization.lifecycle import SearchTrialFeedback, TrialBudget
 from alphahebe.optimization.methods.text.aflow import AFlowAdapterError, AFlowWorkflowOptimizer
 from alphahebe.optimization.methods.text.aflow.contracts import (
     AFlowSearchRecord,
@@ -23,9 +23,14 @@ def test_aflow_method_does_not_depend_on_prompt_search_implementation() -> None:
     method_root = Path("alphahebe/optimization/methods/text/aflow")
 
     for source in method_root.glob("*.py"):
-        assert "alphahebe.optimization.search.prompt" not in source.read_text(encoding="utf-8"), (
-            source
-        )
+        text = source.read_text(encoding="utf-8")
+        for prompt_owner in (
+            "alphahebe.optimization.lifecycle.contracts.prompt",
+            "alphahebe.optimization.lifecycle.evaluation.prompt",
+            "alphahebe.optimization.lifecycle._internal.prompt_metering",
+            "alphahebe.workflows.prompt",
+        ):
+            assert prompt_owner not in text, source
 
 
 @dataclass(frozen=True, slots=True)

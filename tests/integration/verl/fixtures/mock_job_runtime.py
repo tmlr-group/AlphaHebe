@@ -35,13 +35,13 @@ def main():
         DianaAgentConfigCodec,
         canonical_bytes,
     )
-    from alphahebe.optimization.methods.model.sft.selection import SFTDataset
-    from alphahebe.optimization.search.model.sampling import (
+    from alphahebe.optimization.lifecycle.contracts.sampling import (
         SamplingPlan,
         TokenTurn,
         TrainingBatch,
         TrainingSample,
     )
+    from alphahebe.optimization.methods.model.sft.selection import SFTDataset
 
     assert Path(job_worker.__file__).resolve().is_relative_to(source)
     signal.signal(signal.SIGTERM, job_worker._cancel)

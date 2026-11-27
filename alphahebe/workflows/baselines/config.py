@@ -993,7 +993,7 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
                 "remove keys you do not want to override"
             )
     if "budget" in spec.algorithm.optimizer:
-        from alphahebe.optimization.search.compute import ComputeBudget
+        from alphahebe.optimization.lifecycle.budget import ComputeBudget
 
         budget = spec.algorithm.optimizer["budget"]
         if not isinstance(budget, dict):

@@ -18,14 +18,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from alphahebe.optimization.control.improvement.contracts import PLAN_ACTIONS, Observation
-from alphahebe.optimization.control.improvement.tools import (
+from alphahebe.optimization.lifecycle.admission import (
     ImproverToolBackend,
     ToolError,
     campaign_journal_path,
     parse_journal,
 )
-from alphahebe.optimization.search.decision import ImproverRuntime, ToolClient, TurnResult
+from alphahebe.optimization.lifecycle.contracts.improvement import PLAN_ACTIONS, Observation
+from alphahebe.optimization.lifecycle.contracts.runtime import (
+    ImproverRuntime,
+    ToolClient,
+    TurnResult,
+)
 
 DECISION_INSTRUCTIONS = """You are the AlphaHebe improver agent.
 
@@ -228,7 +232,7 @@ class ImproverCampaign:
 
 
 def _observation_from_record(record: Mapping[str, object]) -> Observation:
-    from alphahebe.optimization.control.improvement.contracts import (
+    from alphahebe.optimization.lifecycle.contracts.improvement import (
         ExecutionReference,
         TrajectoryReference,
     )

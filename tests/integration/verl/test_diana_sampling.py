@@ -9,7 +9,7 @@ pytest.importorskip("alphadiana")
 
 from alphahebe.artifacts.model import PolicyIdentity
 from alphahebe.integrations.diana.training import sampling as diana_sampling
-from alphahebe.optimization.search.model.sampling import SamplingPlan
+from alphahebe.optimization.lifecycle.contracts.sampling import SamplingPlan
 
 
 @pytest.mark.parametrize("tokens", [[], [3], [3, 9], [3] * 8])
