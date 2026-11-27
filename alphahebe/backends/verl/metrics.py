@@ -13,14 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Stepwise trainer episode metrics (stateless, absent-safe).
-
-Emits episode/* metrics from DataProto non_tensor_batch fields.
-Keys are only emitted when their source field is present.
-"""
+"""Episode metrics shared by trainers that consume verl batches."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -29,43 +26,32 @@ if TYPE_CHECKING:
     from verl import DataProto
 
 
-def compute_episode_metrics(batch: DataProto) -> dict[str, Any]:
-    """Compute episode-level training metrics from a DataProto batch.
+def compute_episode_metrics(batch: DataProto | Mapping[str, Any]) -> dict[str, int | float]:
+    """Compute metrics from a verl batch or its non-tensor metadata.
 
-    Absent-safe: returns only keys present in non_tensor_batch.
-    Single-turn proof (no traj_uid/tool_callings/success_rate) yields empty dict cleanly.
-
-    Key-name compatibility: the live multi-turn rollout writes ``tool_callings`` and
-    ``success_rate`` into non_tensor_batch (see rollout_loop.py / env_manager.py), while
-    earlier synthetic fixtures used ``tool_call_count`` / ``success``. Both spellings are
-    accepted so this helper works on real training batches and on the legacy unit fixtures.
-
-    Args:
-        batch: DataProto whose non_tensor_batch may contain any subset of
-            {traj_uid, tool_callings|tool_call_count, success_rate|success}.
-            Missing fields are silently skipped — no KeyError or synthetic defaults.
-
-    Returns:
-        dict with a subset of:
-            episode/num_trajectories: int — distinct traj_uid values.
-            episode/tool_call_count: float — mean tool-call count per trajectory.
-            episode/success_rate: float — mean success rate (cast to float).
+    The rollout repeats each trajectory's total tool calls on its step rows.
+    Average one total per trajectory when IDs are present. Without IDs, each
+    row contributes as before. Fields absent from the metadata are omitted.
     """
-    metrics: dict[str, Any] = {}
-    ntb = batch.non_tensor_batch
-    if "traj_uid" in ntb:
-        metrics["episode/num_trajectories"] = len(set(ntb["traj_uid"].tolist()))
-    # tool calls: live rollout writes "tool_callings"; accept legacy "tool_call_count".
-    for tc_key in ("tool_callings", "tool_call_count"):
-        if tc_key in ntb:
-            metrics["episode/tool_call_count"] = float(
-                np.mean(np.asarray(ntb[tc_key], dtype=float))
-            )
+    metrics: dict[str, int | float] = {}
+    metadata = batch if isinstance(batch, Mapping) else batch.non_tensor_batch
+    first_rows = None
+    if "traj_uid" in metadata:
+        rows_by_trajectory = {}
+        for index, trajectory_id in enumerate(metadata["traj_uid"]):
+            rows_by_trajectory.setdefault(trajectory_id, index)
+        first_rows = list(rows_by_trajectory.values())
+        metrics["episode/num_trajectories"] = len(first_rows)
+    for key in ("tool_callings", "tool_call_count"):
+        if key in metadata:
+            counts = np.asarray(metadata[key], dtype=float)
+            if first_rows is not None:
+                counts = counts[first_rows]
+            metrics["episode/tool_call_count"] = float(np.mean(counts))
             break
-    # success: live rollout writes "success_rate" (a batch-mean win rate broadcast to
-    # every row); accept legacy boolean "success".
-    for sc_key in ("success_rate", "success"):
-        if sc_key in ntb:
-            metrics["episode/success_rate"] = float(np.mean(np.asarray(ntb[sc_key], dtype=float)))
+    # Modern success rates are broadcast across rows. Legacy flags remain row-level.
+    for key in ("success_rate", "success"):
+        if key in metadata:
+            metrics["episode/success_rate"] = float(np.mean(np.asarray(metadata[key], dtype=float)))
             break
     return metrics

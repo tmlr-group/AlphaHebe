@@ -303,16 +303,6 @@ def _resolve_relative_paths(
     legacy_model = value.get("model")
     if isinstance(legacy_model, dict):
         resolve(legacy_model, "checkpoint_path")
-    legacy_training = value.get("training")
-    if isinstance(legacy_training, dict):
-        for key in (
-            "preference_data",
-            "reference_cache",
-            "checkpoint_dir",
-            "python",
-            "library_path",
-        ):
-            resolve(legacy_training, key)
     legacy_benchmark = value.get("benchmark")
     if isinstance(legacy_benchmark, dict) and isinstance(legacy_benchmark.get("config"), dict):
         resolve(legacy_benchmark["config"], "repository_path")
@@ -424,7 +414,6 @@ def _normalize_legacy(raw: Mapping[str, Any]) -> dict[str, Any]:
         "resume": {"enabled": False},
         "output": {"run_id": raw.get("run_id")},
         "budgets": {},  # The legacy runner consumes its canonical ComputeBudget unchanged.
-        "_legacy": copy.deepcopy(dict(raw)),
     }
     return normalized
 
@@ -1375,13 +1364,7 @@ class BudgetLedger:
         self.state.setdefault("settled_calls", {})[call_id] = outcome
         name, amount = record["name"], record["amount"]
         self.state["reserved"][name] = self.state["reserved"].get(name, 0) - amount
-        bucket = "completed" if outcome == "complete" else "failed" if outcome == "failed" else None
-        if bucket is None:
-            # Unknown outcomes stay in the in-flight bucket and must be
-            # reconciled by an explicit result record.
-            self.state["in_flight"][call_id] = record
-            self.flush()
-            return
+        bucket = "completed" if outcome == "complete" else "failed"
         self.state[bucket][name] = self.state[bucket].get(name, 0) + amount
         self.flush()
 
