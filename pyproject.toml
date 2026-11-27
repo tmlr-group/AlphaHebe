@@ -28,7 +28,7 @@ skillopt = ["skillopt @ git+https://github.com/microsoft/SkillOpt.git@e4ea6a6771
 aflow = ["aiofiles==24.1.0", "numpy>=2,<3", "pandas>=2,<4", "pydantic>=2,<3", "openai>=1,<4", "tenacity>=9,<10"]
 
 [project.urls]
-Repository = "https://example.invalid/private-reference"
+Repository = "https://github.com/tmlr-group/AlphaHebe"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -1,71 +1,38 @@
-# AlphaHebe cross-repository interfaces
+# Public interfaces and execution boundaries
 
-Hebe owns artifact and checkpoint selection, training methods, promotion and
-lineage. It calls the provider only for the selected operation. The
-[ownership map](ownership.md) identifies the implementation owners.
-
-| Provider → consumer | Public entry | Compatibility and details |
+| Boundary | Current port | Contract |
 | --- | --- | --- |
-| AlphaCore → Hebe | `alphacore.identity.measure_package`, `alphacore.json_codec.canonical_json_bytes`, `alphacore.storage.FileLease`, `alphacore.execution.owned_process.run_process_group` | Hebe declares the Core 0.1 dependency range. Installed content identity also binds execution and replay. See [package provenance](../development/package-provenance.md). |
-| Hebe → AlphaCore CLI | `alphahebe.api` | `IMPROVEMENT_SERVICE_API_VERSION == 1`. The Core CLI owns commands and loads the exact Hebe operation on demand. See the [operation catalog](../guides/improvement-service.md). |
-| AlphaDiana → Hebe | `alphadiana.workflows.config.experiment_config.ExperimentConfig` and `alphadiana.workflows.runner.Runner` | Verified execution requires the exact package contents in Hebe's trusted anchor. The [provider guide](../guides/integration.md) documents workload, evidence, and replay. |
+| Frontend → Hebe | `alphahebe.api` | `IMPROVEMENT_SERVICE_API_VERSION == 1`; operations load their canonical owners lazily |
+| Core → Hebe | Core generation, identity, storage and owned-process APIs | A matching provider build; installed/source identities remain part of execution admission |
+| Hebe → Diana | `integrations.diana.runtime` and selected models/harness/training adapters | Exact packaged pin/anchor, immutable evaluation envelope and complete evidence identity |
+| Apollo → Hebe | `integrations.apollo.training.project_training_batch` | Completed native-runtime API v1 records, original tokens, caller scores and bound provenance |
+| Lifecycle → engines | `backends.verl`, `megatron`, `huggingface` | Explicit optional native dependencies, data/checkpoints and bounded job ownership |
 
-## Evaluate a configuration version
+The [API catalog](../reference/public-api.md) lists application operations. The
+[integration guide](../guides/integration.md) describes provider setup and data
+requirements. A version string is not a substitute for an admitted artifact.
 
-Install the [verified Diana profile](../guides/native-diana-evaluator.md) and
-use an authorized model endpoint. This example sends one task to a local
-OpenAI-compatible endpoint. Replace the model and URL with that endpoint's
-deployment identity.
+## Workspace and authority
 
-```python
-from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
-from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
+Editable source is a declared artifact in an independent workspace. Protected
+datasets, evaluators and credentials remain outside it. Source allowlists,
+workflow mutable paths and checkpoint identity are enforced by their owners;
+an optimizer may not change scoring or allocation policy as an artifact edit.
 
-envelope = EvaluationEnvelope(
-    {
-        "benchmark_name": "custom",
-        "scorer_name": "exact_match",
-        "benchmark_config": {
-            "problems": [{"id": "sum", "problem": "Compute 2 + 3.", "answer": "5"}]
-        },
-        "num_samples": 1,
-        "task_retries": 0,
-    }
-)
-candidate = DianaAgentConfigCodec().dump(
-    {
-        "name": "direct_llm",
-        "version": "local-model-v1",
-        "config": {"model": "local-model", "api_base": "http://127.0.0.1:8000/v1"},
-    }
-)
-evidence = DianaExecutor("./private-evaluations", envelope).execute(candidate, candidate_id="seed")
-```
+Native process ownership manages lifecycle and descendant cleanup. It does not
+establish filesystem isolation or data access permission. Containers have their
+own verified runtime/network/image requirements. The selected run must use the
+same admitted providers in its workers as in its parent.
 
-The envelope is evaluator-owned and immutable. The candidate declares agent
-name, version and agent configuration using `alphadiana.agent-config.v1`.
-Diana scores the frozen task list, and Hebe checks task/sample identity and
-cardinality before projecting `ExecutionEvidence`. Complete evidence includes
-score, per-sample rewards and successes, cost, evaluator digest and opaque
-references. Missing credentials and unsupported provenance fail at admission.
-Worker failure or timeout yields failed evidence with a private execution
-reference. Use separate search and protected promotion envelopes.
+## Completion and publication
 
-Diana writes the raw evaluator records below the caller's private execution
-root. Hebe's `RunRepository` retains candidate versions and lineage, frozen
-execution identity and public evidence references. Inspect or export retained
-records with the [improvement service](../guides/improvement-service.md).
-Replaying an execution requires the original evaluator envelope, a compatible
-verified provider and the retained candidate. A new provider pin creates a
-new execution binding. Existing JSON histories remain readable.
+A model reply must satisfy its selected transport/answer contract. Truncation,
+tool calls and reasoning text are not interchangeable with a completed final
+artifact. An accepted proposal still needs measurement. `finish` is not
+deployment, and a search score is not independent promotion.
 
-`export_artifact(repository, version_id, destination)` publishes the complete
-portable artifact directory with an exclusive same-filesystem rename. Existing
-files, directories, and final symlinks are preserved and cause `FileExistsError`,
-including when another writer creates the destination during staging.
-The destination filesystem must support the macOS `RENAME_EXCL` or Linux
-`RENAME_NOREPLACE` rename. Other configurations fail with `ENOTSUP` and remove
-the incomplete staging directory. If the final parent sync fails after
-publication, the complete export can already be visible. Inspect it before
-retrying. See [Core's storage boundary](https://example.invalid/private-reference)
-for the shared file-publication and durability conventions.
+Artifact export requires an unoccupied destination and exclusive directory
+publication. macOS `RENAME_EXCL` or Linux `RENAME_NOREPLACE` support is required
+by the current implementation; unsupported filesystems fail with `ENOTSUP`.
+If the directory becomes visible before a final sync error, inspect/reconcile
+before retrying. See [recovery](../guides/history-and-recovery.md).

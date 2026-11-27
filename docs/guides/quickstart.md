@@ -1,39 +1,107 @@
-# Text optimization shell launchers
+# Configure and validate an experiment
 
-`examples` contains only `run_<method>.sh` scripts. They call the existing `scripts/run_baseline.py` unified compiler and runner; they contain no search loop, scorer or recovery implementation. Install the selected [provider profile](installation.md) first.
+First satisfy [installation](installation.md). Until a public dependency
+combination is released, these steps require a supplied verified environment;
+they are not a public one-command installation claim.
 
-## Configuration
+The current examples are thin shell launchers. They select a task and method and
+delegate to `scripts/run_baseline.py`; they provide no model, optimizer loop,
+checkpoint, credential or hidden experiment preset.
 
-Supply a caller-owned `alphahebe.baseline-unified.v1` YAML file with `mode: optimization` and `measurement.benchmark`. The selected method's artifact and optimizer configuration must match its capability: GEPA/TextGrad/SkillOpt use a prompt, Meta-Harness uses caller-owned source, and AFlow uses its admitted workflow and upstream checkout.
+## Inspect the launcher
 
-The file owns deployment, model endpoints, credentials by environment-variable name, explicit budgets, scoring, source workspaces and provider prerequisites. The shell fixes only the method and task. Existing unified [baseline configuration](baselines.md) describes these fields. No task defaults or automatic model downloads are introduced.
-
-## ALE-Bench
-
-```bash
-ALE_TASK=ahc027 PYTHON=/absolute/env/bin/python \
-  bash examples/ale_bench/run_gepa.sh validate \
-  --config /absolute/unified.yaml --output /absolute/new-plan
-
-ALE_TASK=ahc027 PYTHON=/absolute/env/bin/python \
-  bash examples/ale_bench/run_gepa.sh run \
-  --config /absolute/unified.yaml --output /absolute/new-run
-```
-
-`run_meta_harness.sh` selects Meta-Harness. `ALE_TASK` must name one `ahcNNN` problem. Its benchmark name and problem ID override the corresponding benchmark fields in the supplied configuration.
-
-## SkyDiscover mathematics
+From the matching source tree or unpacked source distribution:
 
 ```bash
-SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover PYTHON=/absolute/env/bin/python \
-  bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh validate \
-  --config /absolute/unified.yaml --output /absolute/new-plan
+bash examples/ale_bench/run_gepa.sh --help
+bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh --help
 ```
 
-The three subdirectories are `circle_packing`, `third_autocorr_ineq` and `sums_diffs_finite_sets`. Each provides GEPA, Meta-Harness, TextGrad, SkillOpt and AFlow launchers. Choose `run` to execute after validation. The existing catalog verifies the caller-selected clean upstream checkout at `700711ec4c37d0be677456f66d38461310c0bcf8`; task assets and evaluators remain upstream. Do not combine this catalog selection with separately supplied search/promotion envelopes.
+Help needs no model endpoint or task assets. It does not validate an installation
+or demonstrate an optimization run.
 
-All scripts support `--help` before requiring deployment inputs. Additional unified CLI arguments, including `--resume` and `--set PATH=VALUE`, are forwarded. Task/method selection remains fixed by the launcher. Output, seeds, budgets and retention choices come from the supplied configuration.
+## Write your configuration
 
-## Retired matched protocols
+Save the following structural example as `experiment.yaml`. Replace the model
+name, endpoint and executable/workspace placeholders with your deployment. These
+small limits illustrate ownership; they are not a qualified scientific setting
+or a promise that a difficult task finishes within them.
 
-The bespoke #142/#151 matched loops, fixed-Pi CLI, per-round supervisors, model-output retries and example-specific checkpoint import/recovery are retired. These shell launchers run the generic baseline workflow and do not claim to reproduce those old protocols. Keep historical outputs and their [original source revision](https://example.invalid/private-reference) for historical continuation. Generic optimization journals, budgets and supported resume behavior remain owned by Hebe's normal lifecycle/runs components.
+```yaml
+schema: alphahebe.baseline-unified.v1
+mode: optimization
+method: gepa
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: your-model
+    api_base: http://127.0.0.1:8000/v1
+    api_key_env: MODEL_API_KEY
+  config:
+    pi_bin: /absolute/path/to/pi
+    process_root: /absolute/path/to/private-process-root
+    max_tokens: 2048
+    timeout: 120
+artifact:
+  kind: prompt
+  prompt: Solve the task and return the required final artifact.
+internal_models:
+  reflection:
+    model: your-model
+    base_url: http://127.0.0.1:8000/v1
+    max_tokens: 2048
+search:
+  iterations: 1
+  max_trials: 8
+measurement:
+  benchmark:
+    name: ale_bench
+    config:
+      problem_ids: [ahc027]
+    scorer_config:
+      public_num_seeds: 1
+      private_num_seeds: 1
+budgets:
+  solver_calls: 6
+  target_measurements: 6
+  reflection_calls: 4
+  wall_seconds: 600
+  output_tokens: 2048
+run_budget:
+  search_measurements: 16
+  promotion_measurements: 2
+  reflection_calls: 16
+  wall_seconds: 900
+```
+
+Supply the target credential through `MODEL_API_KEY`; configure reflection
+authentication through the reflection transport's `OPENAI_API_KEY` environment
+variable (or its explicitly configured credential binding). Never put key values in a committed recipe. The [configuration
+reference](../reference/configuration.md) explains independent limits and the
+[integration guide](integration.md) lists executable and provider prerequisites.
+
+## Validate before dispatch
+
+```bash
+ALE_TASK=ahc027 PYTHON="$VIRTUAL_ENV/bin/python"   bash examples/ale_bench/run_gepa.sh validate   --config experiment.yaml --output runs/plan-001
+```
+
+Read `execution-plan.json` and verify the task, artifact, endpoint identities and
+budgets. Validation can check local prerequisites and native ownership
+capabilities; it does not perform target/model optimization. A successful plan
+is not runtime acceptance. Supply ALE's upstream tasks and official judge before
+execution.
+
+Once validation succeeds and resources are authorized, use a fresh run directory:
+
+```bash
+ALE_TASK=ahc027 PYTHON="$VIRTUAL_ENV/bin/python"   bash examples/ale_bench/run_gepa.sh run   --config experiment.yaml --output runs/experiment-001
+```
+
+Keep the resolved configuration, original environment, history and private
+journals. Inspect actual results rather than assuming the requested iteration
+count completed. Follow [recovery](history-and-recovery.md) before using `--resume`.
+For SkyDiscover and other methods, use [benchmark launchers](benchmarks.md) and
+[text optimization](text-optimization.md); they have different artifact and
+upstream requirements.

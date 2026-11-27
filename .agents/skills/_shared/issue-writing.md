@@ -63,4 +63,4 @@ Before handing the issue to an RA, check:
 
 Return a concise title and Markdown body, followed by `Missing information` and `Readiness`. Draft by default; create or edit a GitHub issue only when the user explicitly asks for publication. A request to create or update the issue supplies publication authorization; preserve the author's intent and verify the resulting URL and fields. Do not add a second confirmation step.
 
-For the rationale distilled from the LIBERO proposal issues, read [issue-evolution.md](issue-evolution.md).
+For examples of making requirements and review findings actionable, read [issue-evolution.md](issue-evolution.md).
