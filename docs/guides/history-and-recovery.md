@@ -1,56 +1,43 @@
-# Inspect, export, restore and resume
+# History and recovery
 
-`RunRepository` is the authoritative record of versions, attempts, executions and
-promotion decisions. `RunHistory` supplies projections and comparisons. An export
-manifest or checkpoint file is not a second history authority.
+`RunRepository` owns versions, attempts, executions and promotion decisions.
+`RunHistory` provides views and comparisons.
 
-## Inspect existing records
+## Inspect
 
-Use `alphahebe.api.RunRepository`, `RunHistory` and `inspect_run`; select the
-original repository path and run ID. `RunHistory.inspect` excludes content by
-default. Access to private payloads/evidence requires the original authorization
-and token where applicable. Read-only inspection does not run a model or repair
-an unknown execution.
+Use `alphahebe.api.RunRepository`, `RunHistory` and `inspect_run` with the original
+repository path and run ID. `RunHistory.inspect` excludes content by default;
+private payloads require the original authorization/token. Inspection dispatches no model.
 
-## Export or materialize an artifact
+## Export or restore
 
-`export_artifact(repository, version_id, destination)` writes a portable payload
-and manifest to a new destination. Existing files, directories and symlinks are
-refused, including a competing writer claiming the destination during staging.
-The filesystem must support the implementation's exclusive directory rename;
-unsupported platforms fail rather than emulate an unsafe overwrite. A final sync
-error can occur after a complete export becomes visible: inspect before retrying.
+`export_artifact(repository, version_id, destination)` publishes a complete
+payload and manifest to a **new destination**. Existing paths and competing writers
+are rejected. The filesystem must support exclusive directory rename; unsupported
+platforms fail. A sync error may follow a visible complete export: inspect before retrying.
 
 `materialize_version`, `restore_version` and `fork_version` preserve payload
-identity and record their intended history relationships. A provider-specific
-materializer must preserve the full payload in its round trip. Restoration is not
-permission to overwrite arbitrary workspaces or silently change the selected
-checkpoint. See [artifact/history contracts](../architecture/version-history.md).
+identity and history relationships. Provider materializers must round-trip exact
+payloads; restoration does not authorize overwriting unrelated workspaces.
+See [artifact contracts](../architecture/version-history.md).
 
-## Continue an optimization
+## Resume
 
-Only routes that support continuation accept `--resume`. Reuse the original run
-directory, configuration, implementation/provider bindings, private token,
-journals and required workspaces. Use the same generic runner with `--resume`
-after reconciling pending work. TextGrad/SkillOpt's current native bridge rejects
-resume. Fixed-harness `run_naive.sh` requires a fresh output and rejects resume.
-Evaluation and training reruns are explicit linked operations, not a
-universal `--resume` feature.
+Supported optimizers accept `--resume` with the original output, configuration,
+implementation/providers, private token, journals and workspaces. Reconcile pending
+work first. TextGrad/SkillOpt's native bridge and `run_naive.sh` reject resume;
+evaluation and training reruns are explicit linked operations.
 
-Do not edit pending entries into completed entries, copy diagnostic output over
-a formal result, or rerun a request merely because its worker disappeared. An
-unknown external effect may already have happened. Durable receipts and the
-operation owner determine the next admissible action.
+Worker disappearance does not prove non-execution. Use durable receipts and the
+operation owner to resolve unknown effects; never replace pending entries with
+guessed success or diagnostic results.
 
 ## Replay and compatibility
 
-Replaying an evaluation binds the retained artifact and evaluator envelope to an
-explicit linked execution. It is different from reading existing history and
-different from continuing an optimizer. A changed provider, task set, model,
-runtime skill, budget or implementation identity can require a new run.
+Evaluation replay is a new linked execution using a retained artifact and frozen
+envelope, distinct from reading history or continuing an optimizer. Changed
+providers, tasks, model, skills, budgets or implementation may require a new run.
 
-Canonical JSON histories remain readable under their supported contracts. Old
-Python pickles need their original approved environment; the package does not
-install forwarding modules to reinterpret retired Python paths. Keep historical
-environments and immutable outputs. The current shell launchers do not migrate
-retired example-specific matched checkpoints.
+Supported JSON histories remain readable. Historical pickles and retired matched
+checkpoints require their original environments; current launchers do not migrate
+them or provide aliases for retired Python paths.

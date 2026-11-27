@@ -1,9 +1,8 @@
-# Run text optimization examples
+# Quickstart
 
-Every `examples/**/run_<method>.sh` is self-contained. Edit the parameters and embedded recipe in that script, or override its environment variables. No external `--config` is required. Scripts feed their recipe to the existing unified CLI over stdin; no YAML file is generated in the checkout.
-
-A verified public provider combination is still pending. Obtain a qualified environment
-as described in [installation](installation.md), then install the pinned Pi runtime and task dependencies first. Defaults use the existing local model endpoint `http://127.0.0.1:18952/v1` and serving name `qwen3.8-27b-fp8`; they do not start or download a model.
+Prepare the [installed providers](installation.md), pinned Pi runtime, task assets
+and model endpoint. Each `run_<method>.sh` embeds its recipe and accepts environment
+variables or `--set` overrides; it rejects external `--config` files.
 
 ## Direct commands
 
@@ -20,11 +19,22 @@ SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
   bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh
 ```
 
-ALE provides GEPA, Meta-Harness and naive. Each of `circle_packing`, `third_autocorr_ineq` and `sums_diffs_finite_sets` provides GEPA, Meta-Harness, TextGrad, SkillOpt, AFlow and naive: 21 scripts total. AFlow also requires `AFLOW_ROOT` to name its pinned upstream checkout. The SkyDiscover catalog requires its clean upstream revision `700711ec4c37d0be677456f66d38461310c0bcf8`.
+ALE supports GEPA, Meta-Harness and naive. Each SkyDiscover task supports those
+plus TextGrad, SkillOpt and AFlow: 21 scripts total.
+See [task assets and scoring](benchmarks.md#task-assets-and-scoring) for upstream pins.
 
 ## Parameters in the shell
 
-The script contains the target, artifact, benchmark/scorer and method settings, including explicit generation, optimization and measurement budgets. Defaults use two optimizer iterations, twelve maximum trials, 8,192 solver output tokens, 600 seconds per solver session and one measurement sample. These are new standalone recipes, not the retired matched experiments.
+Optimization recipes use these defaults; naive settings follow below.
+
+| Default | Value |
+| --- | --- |
+| Model / endpoint | `qwen3.8-27b-fp8` / `http://127.0.0.1:18952/v1` |
+| Optimization | 2 iterations, 12 maximum trials, 1 measurement sample |
+| Solver session | 8,192 output tokens, 600 seconds, 18 turns, 16 tool calls |
+| Reflection | 2,048 output tokens, configured separately |
+
+The scripts use an existing endpoint; they do not download or serve a model.
 
 | Variable | Purpose |
 | --- | --- |
@@ -36,11 +46,17 @@ The script contains the target, artifact, benchmark/scorer and method settings, 
 | `WORK_ROOT`, `OUTPUT` | Runtime workspace and output; defaults live under the system temporary directory with a unique run name |
 | `HARNESS_WORKSPACE` | Optional existing clean Meta-Harness seed repository; absent seeds are initialized from the inline no-op Pi extension outside the checkout |
 
-`--set PATH=VALUE` remains available for explicit unified-configuration overrides. `validate` checks configuration and may write its resolved plan or initialize the Meta-Harness seed; it never dispatches a model or evaluator. All scripts support `--help` without deployment inputs. Generic optimization methods retain their existing `--resume` identity checks; set `OUTPUT` and use the same parameters and source for continuation.
+`--set PATH=VALUE` overrides unified fields. `MAX_TOKENS` changes the solver limit;
+see [budget ownership](../reference/configuration.md) for other caps.
+`validate` may write a plan or initialize a Meta-Harness seed but dispatches no
+model/evaluator. `--help` needs no deployment inputs. For supported optimization
+resume, retain `OUTPUT`, settings and source; see [recovery](history-and-recovery.md).
 
 ## Fixed harness solution evolution
 
-All four tasks have `run_naive.sh`. The fixed Pi harness receives the task's starting program, then the best valid solution and its public score for subsequent rounds. Invalid initial solutions still receive public feedback on the next attempt. It changes solutions only; prompts, tools and harness source are not optimized.
+Each task has `run_naive.sh`: Pi edits solutions while the harness stays fixed.
+Later rounds receive the best valid solution and public feedback; an invalid
+initial solution still receives feedback for the next attempt.
 
 ```bash
 # Fixed Pi-only (default), 18 sequential solution attempts per task.
@@ -52,10 +68,13 @@ APOLLO_PACKAGE_SHA256=MEASURED_APPROVED_PACKAGE_DIGEST \
   bash examples/ale_bench/run_naive.sh
 ```
 
-The same two modes work for each mathematics subdirectory. `SOLUTION_ROUNDS` sets the attempt count. The existing task statement/upstream assets supply task rules; the task scorer supplies rewards. Search uses public/training evaluation; the selected solution receives one final audit, which never returns to search or reranks the candidates. The mathematics tasks may use the same objective in both modes: this audit is not a claim of held-out generalization.
-
-Install `alphahebe[apollo-tools]` in the Hebe environment and the `[mcp]` extra in the separate Apollo environment before selecting that mode. Apollo mode grants the selected public workspace tools, enforces the configured per-attempt call limit (sixteen by default) and checks the closed session receipt. Its package bytes and Core wheel are measured before use. It never falls back to Pi-only. Each run requires a fresh output directory. Naive does not accept `--resume`, repeated samples, concurrent tasks or the baseline worker's outer timeout; native solver/scorer deadlines and the explicit round count own its bounds. Round responses and public scores are retained privately, with a final report.
-
-Historical matched protocols and specialized checkpoint recovery remain retired.
-Retain their original environments and immutable outputs for historical continuation.
-See [recovery](history-and-recovery.md) and [validation scope](../reference/validation.md).
+- `SOLUTION_ROUNDS` defaults to 18 sequential attempts. Use a fresh output directory.
+- The selected solution receives one final audit, never fed back to search or
+  used to rerank candidates. Mathematics audits can share the search objective
+  and therefore do not establish held-out generalization.
+- `apollo_pi` requires Hebe's `apollo-tools` extra and a separate measured Apollo
+  wheel environment with its `mcp` extra. It checks tool limits and the closed
+  session receipt; it never falls back to Pi-only.
+- Naive has no resume, repeated samples, task concurrency or baseline-worker
+  outer timeout. Native solver/scorer deadlines and the round count bound the run.
+  Round responses, scores and the final report are retained privately.
