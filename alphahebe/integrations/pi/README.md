@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../../../docs/guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Pi runtime and role boundaries
 
 `session.py` owns an isolated subprocess lifecycle and bridges only explicitly

@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](../guides/quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Issue 69 execution and provenance contracts
 
 This S2 contract draft is grounded in the frozen

@@ -1,3 +1,5 @@
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
 # Self-HPO harness 更新与方法层 pipeline
 
 ## 边界与当前状态

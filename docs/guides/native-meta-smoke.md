@@ -1,4 +1,6 @@
-> Historical profile: its standalone marker example is retired. Use the [ALE](../../examples/ale_bench/README.md) or [SkyDiscover math](../../examples/skydiscover_math_optimization/README.md) entrypoints for current experiments. The commands below require the [original source revision](https://example.invalid/private-reference).
+> Historical example commands: the Python/YAML example runners in this guide are retired. Use the [current shell launcher guide](quickstart.md) for new runs; historical commands require the [original source](https://example.invalid/private-reference).
+
+> Historical profile: its standalone marker example is retired. Use the [ALE](../../examples/ale_bench) or [SkyDiscover math](../../examples/skydiscover_math_optimization) entrypoints for current experiments. The commands below require the [original source revision](https://example.invalid/private-reference).
 
 # Bounded native Meta-Harness smoke
 

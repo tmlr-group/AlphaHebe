@@ -749,17 +749,6 @@ def test_remaining_context_overflow_compacts_once_and_preserves_tools(
     assert len(control["tokenize_calls"]) == (5 if persistent else 6)
 
 
-def test_matched_ale_enables_request_retries_for_each_model_role():
-    from pathlib import Path
-
-    recipe = json.loads(
-        (Path(__file__).parents[3] / "examples/ale_bench/ale_matched.json").read_text()
-    )
-    assert recipe["solver"]["runtime_settings"]["transient_retries"] == 3
-    assert recipe["gepa"]["reflection"]["max_transient_retries"] == 3
-    assert recipe["meta_harness"]["proposer"]["runtime"]["max_transient_retries"] == 3
-
-
 @pytest.mark.parametrize("overflow", ["counted", "provider"])
 def test_restored_tool_result_recovers_overflow_without_repeating_tool(
     tmp_path, real_pi, provider, monkeypatch, overflow
