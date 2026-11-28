@@ -101,6 +101,10 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
             "approval-20261128.json",
             "61308504d4ec1b6d7b27e13756a2e0a0d496ac760decb708153976311e99d527",
         ),
+        (
+            "approval-20261129-11b8b4d2.json",
+            "5f43040cee2735261f1b0b862e31d5761c9069fadd33c6be323a029552d5a673",
+        ),
     ],
 )
 def test_historical_trust_records_are_preserved(name, expected):
@@ -111,7 +115,12 @@ def test_historical_trust_records_are_preserved(name, expected):
 @pytest.mark.parametrize("content", [None, "{", '{"schema": 1, "schema": 2}', "[]", "{}"])
 def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypatch, content):
     resources = files("alphahebe.integrations.diana")
-    for name in ("pin.json", "provenance-anchor.json", "approval-20261128.json"):
+    for name in (
+        "pin.json",
+        "provenance-anchor.json",
+        "approval-20261128.json",
+        "approval-20261129-11b8b4d2.json",
+    ):
         (tmp_path / name).write_bytes(resources.joinpath(name).read_bytes())
     if content is not None:
         (tmp_path / provenance.ACTIVE_APPROVAL).write_text(content)
@@ -157,11 +166,12 @@ def test_historical_provider_is_not_an_automatic_fallback(measured):
 
 
 @pytest.mark.parametrize("kind", ["source", "wheel"])
-def test_preceding_approved_provider_is_not_an_automatic_fallback(measured, kind):
+@pytest.mark.parametrize("record", ["approval-20261128.json", "approval-20261129-11b8b4d2.json"])
+def test_preceding_provider_is_not_an_automatic_fallback(measured, kind, record):
     measured_package, _ = measured
-    previous = json.loads(
-        files("alphahebe.integrations.diana").joinpath("approval-20261128.json").read_text()
-    )["anchor"]
+    previous = json.loads(files("alphahebe.integrations.diana").joinpath(record).read_text())[
+        "anchor"
+    ]
     measured_package.update(
         install_kind=kind,
         revision=previous["commit"] if kind == "source" else None,
