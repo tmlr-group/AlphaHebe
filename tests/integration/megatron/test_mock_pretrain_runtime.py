@@ -17,6 +17,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from alphacore_cli.pretraining import extra_args
+
 from alphahebe.backends.megatron import main_pretrain
 from alphahebe.backends.megatron.base import (
     BaseDatasetProvider,
@@ -245,7 +247,7 @@ def test_mock_native_entry_runs_builtin_providers_and_masked_loss(monkeypatch, m
         argv.append("--mock-data")
     observed = _native_runtime(monkeypatch, argv)
 
-    main_pretrain.main_entry(extra_args_provider=main_pretrain._extra_args)
+    main_pretrain.main_entry(extra_args_provider=extra_args)
 
     assert observed.dispatched == (observed.config, observed.model_type, observed.store)
     chosen, counts, config = observed.dataset_calls[0]
@@ -278,7 +280,7 @@ def test_mock_native_failure_propagates_through_the_real_forward_adapter(monkeyp
         fail_compute=True,
     )
     with pytest.raises(RuntimeError, match="native forward failed"):
-        main_pretrain.main_entry(extra_args_provider=main_pretrain._extra_args)
+        main_pretrain.main_entry(extra_args_provider=extra_args)
     assert len(observed.model_calls) == 1
     assert observed.losses == []
 
@@ -297,7 +299,7 @@ def test_mock_entry_refuses_invalid_components_before_native_training(
         argv = [*argv, "--tokenizer-type", "NullTokenizer", "--null-tokenizer-eod-id", "0"]
     observed = _native_runtime(monkeypatch, argv)
     with pytest.raises(error, match=message):
-        main_pretrain.main_entry(extra_args_provider=main_pretrain._extra_args)
+        main_pretrain.main_entry(extra_args_provider=extra_args)
     assert not hasattr(observed, "dispatched")
     assert not observed.model_calls
 
@@ -363,7 +365,7 @@ def test_mock_entry_resolves_caller_supplied_components_without_registering_alia
             "7",
         ],
     )
-    main_pretrain.main_entry(extra_args_provider=main_pretrain._extra_args)
+    main_pretrain.main_entry(extra_args_provider=extra_args)
     assert calls[0] == ("dataset", [4, 2, 1], 2)
     assert calls[1][1:5] == (7, False, True, 2)
     assert calls[1][5] is observed.config.transformer

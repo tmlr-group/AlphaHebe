@@ -233,3 +233,63 @@ def test_malformed_trajectory_cannot_bypass_public_projection(projected_feedback
     path.write_text(json.dumps({"runtime": base.executor.runtime, "records": rows}))
     with pytest.raises(ValueError, match="Diana"):
         base(evidence)
+
+
+@pytest.mark.parametrize("scorer", ["numeric", "ale_bench", "evox_native"])
+def test_scored_feedback_is_benchmark_independent_and_drops_private_fields(
+    projected_feedback, scorer
+):
+    from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
+
+    base, evidence, rows = projected_feedback
+    base.executor.envelope = SimpleNamespace(configuration={"scorer_name": scorer})
+    for row in rows:
+        row["correct"] = False
+        row["score_metadata"] = {
+            "metrics": {"quality": 0.25, "private_metric": 42},
+            "candidate_error": "Candidate failed a public check",
+            "candidate_error_truncated": True,
+            "packing_geometry": {"private_or_task_specific": "PRIVATE_GEOMETRY"},
+            "private": "PRIVATE_METADATA",
+        }
+    result = base.executor.root / ("a" * 32) / "result.json"
+    result.write_text(json.dumps({"runtime": base.executor.runtime, "records": rows}))
+    projector = ScoredTrainingFeedback(base.collector, base.executor, metric_keys=("quality",))
+    projected = projector(evidence)
+    assert projected["per_task"] == {"task-0": 0, "task-1": 0}
+    assert len(projected["examples"]) == len(projected["evidence_ids"]) == 2
+    for example in projected["examples"]:
+        assert example["metrics"] == {"quality": 0.25}
+        assert example["candidate_error"] == "Candidate failed a public check"
+        assert example["candidate_error_truncated"] is True
+        assert example["evidence_id"] in projected["evidence_ids"]
+        assert "packing_geometry" not in example
+    assert "PRIVATE" not in json.dumps(projected)
+    assert "packing_geometry" not in projector.identity
+    assert projector.identity["schema"] == "alphahebe.scored-training-feedback.v1"
+
+
+@pytest.mark.parametrize("value", [True, float("inf"), float("nan"), "0.5"])
+def test_scored_feedback_rejects_invalid_selected_metrics(projected_feedback, value):
+    from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
+
+    base, evidence, rows = projected_feedback
+    for row in rows:
+        row["correct"] = False
+        row["score_metadata"] = {"metrics": {"quality": value}}
+    result = base.executor.root / ("a" * 32) / "result.json"
+    result.write_text(json.dumps({"runtime": base.executor.runtime, "records": rows}))
+    projector = ScoredTrainingFeedback(base.collector, base.executor, metric_keys=("quality",))
+    with pytest.raises(ValueError, match="finite numbers"):
+        projector(evidence)
+
+
+def test_scored_feedback_checks_authority_and_record_identity(projected_feedback):
+    from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
+
+    base, evidence, _ = projected_feedback
+    with pytest.raises(ValueError, match="Only search"):
+        ScoredTrainingFeedback(SimpleNamespace(authority="promotion"), base.executor)
+    projector = ScoredTrainingFeedback(base.collector, base.executor)
+    with pytest.raises(ValueError, match="recorded training execution"):
+        projector(SimpleNamespace(candidate_id="candidate", artifact_digest="wrong", score=0))

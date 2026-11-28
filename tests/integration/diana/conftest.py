@@ -23,7 +23,9 @@ def verify_fresh_history(tmp_path):
             assert result.returncode == 0, result.stderr
             return result.stdout
 
-        history = json.loads(cli("alphahebe.runs", repository.root, "inspect", run_id))
+        history = json.loads(
+            cli("alphacore_cli.improvement.runs", repository.root, "inspect", run_id)
+        )
         versions = history["versions"]
         assert len(versions) == 2
         assert versions[1]["parent_version_id"] == versions[0]["version_id"]
@@ -31,7 +33,13 @@ def verify_fresh_history(tmp_path):
         private.write_text(json.dumps(asdict(evaluation)))
         for index, version in enumerate(versions):
             destination = tmp_path / f"export-{index}"
-            cli("alphahebe.runs", repository.root, "export", version["version_id"], destination)
+            cli(
+                "alphacore_cli.improvement.runs",
+                repository.root,
+                "export",
+                version["version_id"],
+                destination,
+            )
             assert (
                 hashlib.sha256((destination / "payload.bin").read_bytes()).hexdigest()
                 == version["artifact_digest"]
@@ -44,7 +52,7 @@ def verify_fresh_history(tmp_path):
             options = ("--trust-source",) if source else ()
             replay = json.loads(
                 cli(
-                    "alphahebe.integrations.diana.runtime.replay",
+                    "alphacore_cli.improvement.replay",
                     repository.root,
                     original["execution_id"],
                     private,

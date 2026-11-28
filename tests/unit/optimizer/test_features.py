@@ -195,12 +195,6 @@ def test_runtime_modules_have_no_named_method_dispatch():
                 ), (name, node.lineno)
 
 
-def test_legacy_facade_reexports_canonical_batch_owner():
-    from alphahebe.optimization.methods.agent.gepa import GEPAToolState
-
-    assert GEPAToolState is BatchToolState
-
-
 def test_unreduced_coverage_can_select_every_equal_task_winner():
     pytest.importorskip("gepa")
     selected = set()

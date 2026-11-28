@@ -15,7 +15,7 @@
 """Native SFT and offline paired-preference training over the pinned verl engine.
 
 Inspect a packaged recipe without allocating a model:
-    python -m alphahebe.backends.verl.offline.off_policy --config-name dpo --cfg job
+    python -m alphacore_cli.off_policy --config-name dpo --cfg job
 
 Training uses the native distributed entry point, for example:
     torchrun --standalone --nproc-per-node=2 \\
@@ -117,14 +117,3 @@ def main_entry(config):
         from alphahebe.backends.verl.offline.dpo import run_dpo
 
         run_dpo(config)
-
-
-def main():
-    """Expose the backend command through the Core application."""
-    from alphacore_cli.off_policy import main as cli_main
-
-    return cli_main()
-
-
-if __name__ == "__main__":
-    main()

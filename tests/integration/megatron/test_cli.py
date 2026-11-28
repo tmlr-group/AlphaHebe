@@ -5,26 +5,13 @@ from __future__ import annotations
 import subprocess
 import sys
 
-import pytest
 
-pytest.importorskip("torch")
-
-
-@pytest.mark.parametrize(
-    "invocation",
-    [
-        ["-m", "alphahebe.backends.megatron.converters.mapping_cli"],
-        [
-            "-c",
-            "from alphahebe.backends.megatron.converters.mapping import _main; _main()",
-        ],
-    ],
-)
-def test_mapping_cli_resolves_one_registered_implementation(invocation):
+def test_mapping_cli_resolves_one_registered_implementation():
     result = subprocess.run(
         [
             sys.executable,
-            *invocation,
+            "-m",
+            "alphacore_cli.checkpoint_mapping",
             "--help",
         ],
         capture_output=True,
@@ -42,7 +29,7 @@ def test_parity_cli_requires_the_actual_decoder_checkpoint_and_dimensions():
         [
             sys.executable,
             "-m",
-            "alphahebe.backends.megatron.converters.parity_check",
+            "alphacore_cli.checkpoint_parity",
             "--skip-causal-mlp",
         ],
         capture_output=True,

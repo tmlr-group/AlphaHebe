@@ -211,7 +211,7 @@ def test_native_population_search_resume_and_source_free_replay(
             [
                 sys.executable,
                 "-m",
-                "alphahebe.integrations.diana.runtime.replay",
+                "alphacore_cli.improvement.replay",
                 str(repository.root),
                 result["selected_execution"],
                 str(output / "private/promotion.json"),

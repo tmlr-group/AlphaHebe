@@ -15,9 +15,7 @@ def test_lifecycle_owners_exist_and_unused_search_reservations_are_retired() -> 
     for name in ("contracts", "proposal", "evaluation", "selection"):
         assert any(path.name != "__init__.py" for path in (lifecycle / name).glob("*.py"))
     assert not (root / "optimization" / "search").exists()
-    readme = root / "artifacts" / "tool" / "README.md"
-    assert "Add Python" in readme.read_text()
-    assert list(readme.parent.glob("*.py")) == []
+    assert not (root / "artifacts" / "tool").exists()
 
 
 def test_prompt_sampling_reexports_the_shared_message_contract() -> None:
