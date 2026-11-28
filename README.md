@@ -51,7 +51,7 @@ Reported scores include the verified initial solution at round 0; mean ± sample
 | SkillOpt | 2.605594 ± 0.034181 | **1.469186 ± 0.009868** | **1.116794 ± 0.006292** |
 | TextGrad | 2.583528 ± 0.060700 | 1.654457 ± 0.299626 | 1.112915 ± 0.003982 |
 
-![Pi-only optimization: full-search means and sample standard deviations above, mean-only detail for rounds 12 to 18 below, with exact final means. Fixed Pi is highlighted; the C6 detail axis is 1.10 to 1.12.](docs/assets/pi-only-optimization-curves.png)
+![Pi-only optimization: full-search means and sample standard deviations above, means and sample standard deviations for rounds 12 to 18 below, with exact final means. Fixed Pi is highlighted; the C6 detail axis is 1.10 to 1.12.](docs/assets/pi-only-optimization-curves.png)
 
 [Full-range curves, including the initial solution and AFlow on C₆](docs/assets/pi-only-optimization-curves-full-range.png)
 
