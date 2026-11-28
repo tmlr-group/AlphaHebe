@@ -90,13 +90,33 @@ class DistributedTraining:
             )
         object.__setattr__(self, "communication_env", dict(self.communication_env))
         if self.ray_address is not None:
-            host = f"[{nodes[0]}]" if ":" in nodes[0] else nodes[0]
-            if not isinstance(self.ray_address, str) or not re.fullmatch(
-                re.escape(host) + r":[0-9]+", self.ray_address
-            ):
-                raise ValueError("ray_address must explicitly select the first node and a port")
-            port = int(self.ray_address.rsplit(":", 1)[1])
-            if not 1024 <= port <= 65535:
+            endpoint = (
+                re.fullmatch(r"(?:\[([^\]]+)\]|([^:\s/@?#]+)):([0-9]+)", self.ray_address)
+                if isinstance(self.ray_address, str)
+                else None
+            )
+            if endpoint is None:
+                raise ValueError("ray_address must explicitly select a Ray head host and port")
+            host = endpoint[1] or endpoint[2]
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                labels = host.rstrip(".").split(".")
+                if (
+                    endpoint[1]
+                    or len(host) > 253
+                    or any(
+                        not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                        for label in labels
+                    )
+                ):
+                    raise ValueError("invalid Ray head host") from None
+            else:
+                if endpoint[1] and address.version != 6:
+                    raise ValueError("bracketed Ray head must be an IPv6 address")
+                if address.is_unspecified or address.is_multicast:
+                    raise ValueError("Ray head requires a unicast address")
+            if not 1024 <= int(endpoint[3]) <= 65535:
                 raise ValueError("invalid Ray cluster port")
 
     @property
@@ -153,8 +173,17 @@ def validate_worker_proof(topology, proof, *, expected_implementation=None):
         raise ValueError("malformed distributed worker identity")
     if {row["address"] for row in workers} != set(topology.nodes):
         raise ValueError("distributed worker proof contains unexpected nodes")
-    if len({row["hostname"] for row in workers}) != len(topology.nodes):
-        raise ValueError("distributed workers must run on distinct hosts")
+    # Earlier v3 records have addresses but no backend node IDs. Preserve their
+    # reader contract; new producers supply Ray IDs or torchrun group ranks.
+    has_node_ids = ["node_id" in row for row in workers]
+    if any(has_node_ids) and not all(has_node_ids):
+        raise ValueError("distributed worker proof omits node identities")
+    identity_key = "node_id" if all(has_node_ids) else "address"
+    node_ids = [row[identity_key] for row in workers]
+    if any(not isinstance(node_id, str) or not node_id for node_id in node_ids):
+        raise ValueError("malformed distributed node identity")
+    if len(set(node_ids)) != len(topology.nodes):
+        raise ValueError("distributed workers must use distinct node identities")
     driver = proof.get("driver_runtime")
     if not isinstance(driver, dict):
         raise ValueError("distributed worker proof omits the driver runtime")
@@ -172,13 +201,19 @@ def validate_worker_proof(topology, proof, *, expected_implementation=None):
 
 
 def _ray_worker_proof(checkpoint, marker, expected):
+    import ray
+
     from alphahebe.artifacts.model import ModelCheckpoint
     from alphahebe.backends.verl.runtime.provenance import verify_runtime
 
     ModelCheckpoint.from_dict(checkpoint).resolve_directory()
     if hashlib.sha256(Path(marker).read_bytes()).hexdigest() != expected:
         raise ValueError("distributed workspace is missing or does not match the driver")
-    return {"hostname": socket.gethostname(), "runtime": verify_runtime()}
+    return {
+        "node_id": ray.get_runtime_context().get_node_id(),
+        "hostname": socket.gethostname(),
+        "runtime": verify_runtime(),
+    }
 
 
 def attest_ray_workers(ray, topology, checkpoint, output, driver_runtime):
@@ -204,6 +239,11 @@ def attest_ray_workers(ray, topology, checkpoint, output, driver_runtime):
         for node in topology.nodes
     ]
     rows = ray.get(pending, timeout=topology.timeout_seconds)
+    if any(
+        row.get("node_id") != live[node]["NodeID"]
+        for node, row in zip(topology.nodes, rows, strict=True)
+    ):
+        raise ValueError("Ray worker did not run on its allocated node")
     proof = {
         "topology": topology.to_dict(),
         "driver_runtime": driver_runtime,
@@ -232,6 +272,7 @@ def attest_sft_ranks(topology, output, request, runtime, launch_id):
         "local_rank": local_rank,
         "node_rank": node_rank,
         "address": topology.nodes[node_rank],
+        "node_id": f"torchrun:{node_rank}",
         "hostname": socket.gethostname(),
         "gpus": topology.gpus_per_node,
         "launch_id": launch_id,
@@ -252,6 +293,7 @@ def attest_sft_ranks(topology, output, request, runtime, launch_id):
             item["rank"] != i
             or item["node_rank"] != i // topology.gpus_per_node
             or item["local_rank"] != i % topology.gpus_per_node
+            or item.get("node_id") != f"torchrun:{item['node_rank']}"
             or item["launch_id"] != launch_id
             or item["batch_sha256"] != request["batch_sha256"]
             or _runtime_identity(item["runtime"]) != _runtime_identity(rows[0]["runtime"])
