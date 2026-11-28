@@ -45,7 +45,7 @@ def _prepare_output(output, request, rank, launch_id):
             raise ValueError("SFT output belongs to a different launch or request")
 
 
-def run_request(request: dict) -> dict:
+def run_request(request: dict, *, distributed=None) -> dict:
     required = {
         "checkpoint",
         "batch_path",
@@ -89,6 +89,15 @@ def run_request(request: dict) -> dict:
         raise ValueError("SFT batch size must divide into complete per-GPU microbatches")
     runtime = verify_runtime()
     preflight_training("sft", lora=lora is not None)
+    if distributed is not None:
+        from alphahebe.backends.verl.runtime.distributed import DistributedTraining
+
+        if not isinstance(distributed, DistributedTraining):
+            raise TypeError("distributed must be a DistributedTraining topology")
+        distributed.validate_algorithm("sft")
+        distributed.validate_path(request["checkpoint"]["directory"])
+        distributed.validate_path(request["batch_path"])
+        distributed.validate_path(request["output_dir"])
     checkpoint = ModelCheckpoint.from_dict(request["checkpoint"])
     model_path = resolve_checkpoint(checkpoint)
     data_path = Path(request["batch_path"])
@@ -116,6 +125,12 @@ def run_request(request: dict) -> dict:
     if output.resolve().is_relative_to(model_path.resolve()):
         raise ValueError("training output must not modify the baseline checkpoint bundle")
     _prepare_output(output, request, rank, launch_id)
+    if distributed is not None:
+        from alphahebe.backends.verl.runtime.distributed import attest_sft_ranks
+
+        runtime["distributed"] = attest_sft_ranks(
+            distributed, output, request, runtime.copy(), launch_id
+        )
 
     from hydra import compose, initialize_config_module
     from omegaconf import OmegaConf
@@ -237,7 +252,13 @@ def run_request(request: dict) -> dict:
 
 def main():
     request = json.loads(Path(sys.argv[1]).read_text())
-    run_request(request)
+    if len(sys.argv) == 2:
+        run_request(request)
+    else:
+        from alphahebe.backends.verl.runtime.distributed import DistributedTraining
+
+        topology = DistributedTraining.from_dict(json.loads(Path(sys.argv[2]).read_text()))
+        run_request(request, distributed=topology)
 
 
 if __name__ == "__main__":

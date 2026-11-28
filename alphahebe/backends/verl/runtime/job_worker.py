@@ -14,6 +14,11 @@ from pathlib import Path
 
 from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import CheckpointFile
+from alphahebe.backends.verl.runtime.distributed import (
+    DistributedTraining,
+    portable_implementation,
+    validate_worker_proof,
+)
 from alphahebe.backends.verl.runtime.provenance import preflight_training, verify_runtime
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
@@ -26,12 +31,21 @@ from alphahebe.optimization.methods.model.sft.selection import SFTDataset
 
 def run_job(body: dict) -> None:
     started = time.monotonic()
-    if (
-        set(body) != {"schema", "job_id", "request", "training_envelope", "output_dir", "harness"}
-        or body["schema"] != "alphahebe.training-job.v2"
-    ):
+    keys = {"schema", "job_id", "request", "training_envelope", "output_dir", "harness"}
+    distributed = None
+    if body.get("schema") == "alphahebe.training-job.v3":
+        keys.update({"distributed", "implementation"})
+        distributed = DistributedTraining.from_dict(body["distributed"])
+    elif body.get("schema") != "alphahebe.training-job.v2":
         raise ValueError("unsupported training job envelope")
-    verify_runtime()
+    if set(body) != keys:
+        raise ValueError("unsupported training job envelope")
+    runtime = verify_runtime()
+    if (
+        distributed is not None
+        and portable_implementation(runtime["implementation"]) != body["implementation"]
+    ):
+        raise ValueError("distributed worker differs from the submitting implementation")
     request = ModelTrainingRequest.from_dict(body["request"])
     envelope = EvaluationEnvelope(**body["training_envelope"])
     if envelope.credential_env:
@@ -40,6 +54,10 @@ def run_job(body: dict) -> None:
     if not output.is_absolute() or output.resolve() != Path.cwd().resolve():
         raise ValueError("training worker must run in its explicitly owned output directory")
     native_output = output / "native"
+    if distributed is not None:
+        distributed.validate_algorithm(request.algorithm)
+        distributed.validate_path(output)
+        distributed.validate_path(request.checkpoint.directory)
     common = {
         "checkpoint": asdict(request.checkpoint),
         "output_dir": str(native_output),
@@ -105,8 +123,8 @@ def run_job(body: dict) -> None:
         processes = str(len(cuda_devices(visible)))
         # Inherit the outer process group. Cancellation belongs to jobs.py;
         # this child is not a second detached training service.
-        subprocess.run(
-            [
+        if distributed is None:
+            command = [
                 sys.executable,
                 "-m",
                 "torch.distributed.run",
@@ -115,9 +133,19 @@ def run_job(body: dict) -> None:
                 "-m",
                 "alphahebe.backends.verl.offline.sft",
                 str(path),
-            ],
-            check=True,
-        )
+            ]
+        else:
+            topology_path = output / "distributed.json"
+            topology_path.write_bytes(canonical_bytes(distributed.to_dict()))
+            command = [
+                *distributed.sft_launcher,
+                sys.executable,
+                "-m",
+                "alphahebe.backends.verl.runtime.sft_node",
+                str(path),
+                str(topology_path),
+            ]
+        subprocess.run(command, check=True)
         native = json.loads((native_output / "result.json").read_text())
         checkpoints = [{"step": request.total_steps, "checkpoint": native["checkpoint"]}]
     else:
@@ -127,18 +155,21 @@ def run_job(body: dict) -> None:
         settings = (
             {} if method == "grpo" else {"algorithm": method, method: request.to_dict()[method]}
         )
-        native = run_request(
-            {
-                **common,
-                **settings,
-                "sampling_plan": asdict(plan),
-                "training_envelope": asdict(envelope),
-                "max_prompt_tokens": request.max_prompt_tokens,
-                "max_rollout_logprob_error": request.max_rollout_logprob_error,
-                "replay_rollout_routes": request.replay_rollout_routes,
-                "harness": asdict(harness) if harness is not None else None,
-                "lora": list(request.lora) if request.lora is not None else None,
-            }
+        native_request = {
+            **common,
+            **settings,
+            "sampling_plan": asdict(plan),
+            "training_envelope": asdict(envelope),
+            "max_prompt_tokens": request.max_prompt_tokens,
+            "max_rollout_logprob_error": request.max_rollout_logprob_error,
+            "replay_rollout_routes": request.replay_rollout_routes,
+            "harness": asdict(harness) if harness is not None else None,
+            "lora": list(request.lora) if request.lora is not None else None,
+        }
+        native = (
+            run_request(native_request)
+            if distributed is None
+            else run_request(native_request, distributed=distributed)
         )
         checkpoints = [
             {
@@ -189,6 +220,9 @@ def run_job(body: dict) -> None:
     )
     if request.algorithm != "sft":
         retained_paths.extend(sampling_paths)
+    if distributed is not None:
+        validate_worker_proof(distributed, native["runtime"].get("distributed"))
+        retained_paths.append(native_output / "distributed-workers.json")
         retained_paths.append(native_output / "ray-runtime.json")
     if request.algorithm == "rewardflow":
         retained_paths.extend(path.parent / "rewardflow.json" for path in sampling_paths)
@@ -220,6 +254,11 @@ def run_job(body: dict) -> None:
             (native_output / "result.json").read_bytes()
         ).hexdigest(),
     }
+    if distributed is not None:
+        receipt.update(
+            schema="alphahebe.training-receipt.v3",
+            distributed=native["runtime"]["distributed"],
+        )
     with (output / "receipt.json").open("xb") as target:
         target.write(canonical_bytes(receipt))
 
