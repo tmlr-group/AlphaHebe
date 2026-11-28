@@ -4,8 +4,8 @@ Publish an explicit current-version documentation set rather than copying the
 development repository's entire documentation directory. The public manual owns
 installation, use, interfaces, current architecture and generic contribution
 guidance. Internal plans, experiment handoffs, raw validation logs and old design
-narratives remain in the private development repository; a public archive is not
-a privacy boundary.
+narratives have been removed from the current tree and remain retrievable through
+private Git history; a public archive is not a privacy boundary.
 
 Write public documentation in English. Describe current behavior, prerequisites
 and limits directly; remove issue/PR numbers, tracker links, internal handoffs
