@@ -94,7 +94,7 @@ backend = VerlTrainingBackend(
     harness=model_harness,
     distributed=cluster,
 )
-result = backend.train(request)  # existing ModelTrainingRequest for SFT or GRPO
+result = backend.train(request, job_id="update-001")  # existing SFT or GRPO request
 ```
 
 Use the actual interface name and scheduler configuration for the allocation.
