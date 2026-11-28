@@ -11,7 +11,7 @@ their distinct contracts; training execution stays in the selected backend.
 - `model.py`: grants diagnosed SFT/GRPO tools to a bounded optimizer session.
 - `stages.py`: supplies phase-specific skills, context and bounded tools using
   the same lifecycle state. It owns no parallel candidate/history database.
-- `legacy.py` / `gepa.py`: one-time old-input expansion and legacy Python import surface.
+- `legacy.py`: one-time old-input expansion; batch state lives in `lifecycle/selection/batched.py`.
 
 The lifecycle's `contracts/session.py` declares provider-neutral tools, sessions
 and optional checkpointed session capability. `OptimizerSessionInterrupted` means

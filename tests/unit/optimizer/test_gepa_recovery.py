@@ -18,7 +18,8 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.providers.gepa_provenance import PIN, backend_identity
 from alphahebe.optimization.lifecycle.continuation import JournaledTrials, OptimizerRecovery
 from alphahebe.optimization.lifecycle.contracts import TrialBudget
-from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig, GEPAToolState
+from alphahebe.optimization.lifecycle.selection.batched import BatchToolState
+from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
 from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 from tests.unit.optimizer.test_gepa_alignment import BatchTrials, Components
@@ -89,7 +90,7 @@ def controller(path):
         {"fixture": "actual-pinned-gepa", "backend": backend_identity()},
     )
     runner = RestorableBatches()
-    state = GEPAToolState(
+    state = BatchToolState(
         owner,
         {"a": "seed", "b": "seed"},
         TrialBudget(30),
@@ -372,7 +373,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[2]).resolve().parents[1]))
 import alphahebe
 from alphahebe._internal.json_file import digest
-from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig, GEPAToolState
+from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
+from alphahebe.optimization.lifecycle.selection.batched import BatchToolState
 from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.optimization.lifecycle.contracts import TrialBudget
 assert Path(alphahebe.__file__).resolve() == Path(sys.argv[2]).resolve()
@@ -388,7 +390,7 @@ for seed in range(8):
         gepa_config=GEPASearchConfig(("train",), tuple(map(str, range(6))), 1),
     )
     baseline = {key: "seed" for key in ("a", "b", "c", "d")}
-    state = GEPAToolState(owner, baseline, TrialBudget(20), fixture["BatchTrials"]())
+    state = BatchToolState(owner, baseline, TrialBudget(20), fixture["BatchTrials"]())
     files = [baseline, {"a": "changed", "b": "seed", "c": "first", "d": "first"},
              {"a": "seed", "b": "changed", "c": "second", "d": "second"}]
     for index, candidate in enumerate(files):

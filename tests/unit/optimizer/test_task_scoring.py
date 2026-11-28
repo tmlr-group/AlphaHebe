@@ -10,7 +10,7 @@ from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.optimization.lifecycle.contracts import RevisionSearchConfig, TrialBudget
 from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
 from alphahebe.optimization.lifecycle.selection.scoring import ScoringConfig
-from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
 from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 

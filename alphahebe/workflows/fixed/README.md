@@ -1,6 +1,6 @@
 # Configurable pipelines
 
-Run a complete recipe with `python -m alphahebe.workflows.fixed recipe.yaml`.
+Run a complete recipe with `python -m alphacore_cli.improvement.pipeline recipe.yaml`.
 `--validate` compiles the recipe without importing task bindings, loading data,
 reading credentials, or running a model. Adapter capability checks happen when
 the task is composed, before the optimizer starts. Validation alone is not an

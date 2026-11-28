@@ -18,7 +18,7 @@ still trains (just from a worse init). These gates add the numerical acceptance 
   distributed init) — this is the logit gate the reviewer asked for, feasible here.
 
 Run in a caller-selected runtime with both mcore and transformers:
-    python -m alphahebe.backends.megatron.converters.parity_check \
+    python -m alphacore_cli.checkpoint_parity \
         --decoder-ckpt /path/to/checkpoint \
         --num-layers 24 --hidden 896 --num-heads 14 --num-query-groups 2 --ffn-hidden 4864
 """
@@ -220,14 +220,3 @@ def causal_mlp_logit_parity(
     if unexpected:
         print("   unexpected keys (first 5):", unexpected[:5])
     return bool(close)
-
-
-def _main():
-    """Forward the legacy parity command to the Core application."""
-    from alphacore_cli.checkpoint_parity import main
-
-    return main()
-
-
-if __name__ == "__main__":
-    _main()

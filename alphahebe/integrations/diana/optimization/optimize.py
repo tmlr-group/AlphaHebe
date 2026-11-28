@@ -1,6 +1,6 @@
 """Bounded GEPA, AFlow and Meta-Harness composition over pinned Diana artifacts.
 
-Usage: python -m alphahebe.integrations.diana.optimization.optimize CONFIG --output NEW_DIRECTORY
+Usage: python -m alphacore_cli.improvement.optimize CONFIG --output NEW_DIRECTORY
 """
 
 from __future__ import annotations
@@ -1323,14 +1323,3 @@ def run_file(
             (config_path.resolve().parent / config["optimizer"]["root"]).resolve()
         )
     return run(config, output, resume=resume)
-
-
-def main():
-    """Forward the legacy command to the Core application."""
-    from alphacore_cli.improvement.optimize import main
-
-    return main()
-
-
-if __name__ == "__main__":
-    main()

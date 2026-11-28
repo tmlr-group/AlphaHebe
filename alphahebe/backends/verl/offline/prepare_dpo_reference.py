@@ -204,14 +204,3 @@ def prepare_reference_cache(
         json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-
-
-def main():
-    """Forward the legacy command to the Core application."""
-    from alphacore_cli.improvement.dpo_reference import main
-
-    return main()
-
-
-if __name__ == "__main__":
-    main()

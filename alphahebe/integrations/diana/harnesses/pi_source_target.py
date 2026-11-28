@@ -26,12 +26,12 @@ from alphadiana.harness.registry import AgentRegistry
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest
 from alphahebe.integrations.bindings.source import SourceWorkspaceMaterializer
-from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
 from alphahebe.integrations.diana.harnesses.pi_target import (
     _config_record,
     _load_config,
     _public_problem,
 )
+from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 from alphahebe.integrations.pi import PiOptimizerConfig
@@ -581,14 +581,14 @@ class PiSourceTargetDianaExecutor(DianaExecutor):
         )
 
 
-class PiSourceTargetTrainingFeedback(EvoXTrainingFeedback):
+class PiSourceTargetTrainingFeedback(ScoredTrainingFeedback):
     """Expose measured source-model I/O only from authorized search executions."""
 
     @property
     def identity(self):
         return {
             **super().identity,
-            "schema": "alphahebe.pi-source-training-feedback.v1",
+            "schema": "alphahebe.pi-source-training-feedback.v2",
             "target_source_trace": _TRACE_SCHEMA,
             "authority": "search",
         }

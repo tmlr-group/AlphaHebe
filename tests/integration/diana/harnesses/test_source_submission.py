@@ -6,6 +6,7 @@ from dataclasses import asdict
 from types import SimpleNamespace
 
 import pytest
+from alphacore_cli.improvement.replay import main as replay_main
 from alphadiana.benchmarks.base import BenchmarkTask
 
 from alphahebe.integrations.bindings.source import (
@@ -24,7 +25,6 @@ from alphahebe.integrations.diana.runtime.execution import (
     DianaEvidenceCollector,
     EvaluationEnvelope,
 )
-from alphahebe.integrations.diana.runtime.replay import main as replay_main
 from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvidenceCollector
 from alphahebe.runs import RunRepository
 

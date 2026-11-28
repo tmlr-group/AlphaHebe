@@ -165,15 +165,4 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def _cli(argv=None):
-    """Forward the legacy command to the Core application."""
-    from alphacore_cli.improvement.runs import main
-
-    return main(argv)
-
-
-if __name__ == "__main__":
-    raise SystemExit(_cli())
-
-
 __all__ = ["export_artifact", "inspect_run", "prepare_replay"]
