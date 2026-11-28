@@ -1327,3 +1327,22 @@ def test_codapo_arm_binds_explicit_options_and_paired_budget(checkpoint):
     config["training"]["total_steps"] = 2
     with pytest.raises(SpecificationError, match="requires training.codapo"):
         load_spec(config)
+
+
+def test_distributed_training_config_roundtrips_without_changing_local_identity(checkpoint):
+    config = ale_model_arm("grpo", checkpoint, micro_batch_size=1)
+    local = load_spec(config)
+    assert "distributed" not in local.resolved()["training"]
+    config["training"]["distributed"] = {
+        "nodes": ["10.0.0.1", "10.0.0.2"],
+        "gpus_per_node": 1,
+        "shared_root": str(checkpoint.parent),
+        "ray_address": "10.0.0.1:6379",
+        "communication_env": {"NCCL_IB_DISABLE": "1"},
+    }
+    spec = load_spec(config)
+    assert spec.resolved()["training"]["distributed"] == spec.training.distributed
+    assert spec.training.distributed["nodes"] == ["10.0.0.1", "10.0.0.2"]
+    config["training"]["distributed"]["gpus_per_node"] = 0
+    with pytest.raises(SpecificationError, match="training.distributed"):
+        load_spec(config)

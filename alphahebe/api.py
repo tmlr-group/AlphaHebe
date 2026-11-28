@@ -10,6 +10,11 @@ from importlib import import_module
 IMPROVEMENT_SERVICE_API_VERSION = 1
 
 _OPERATIONS = {
+    "VerlTrainingBackend": ("alphahebe.backends.verl.runtime.jobs", "VerlTrainingBackend"),
+    "DistributedTraining": (
+        "alphahebe.backends.verl.runtime.distributed",
+        "DistributedTraining",
+    ),
     "run_off_policy": ("alphahebe.backends.verl.offline.off_policy", "main_entry"),
     "run_hf_training": ("alphahebe.backends.verl.on_policy.hf_training", "run_hf_training"),
     "run_apple_metal_sft": ("alphahebe.backends.huggingface.sft", "run_request"),
