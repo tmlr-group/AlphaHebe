@@ -30,7 +30,7 @@ def prepare_qwen_worker():
     import_module("alphahebe.backends.verl.engines.qwen_gdn")
 
 
-def run_request(request):
+def run_request(request, *, distributed=None):
     optional = {
         "harness",
         "lora",
@@ -134,6 +134,14 @@ def run_request(request):
         raise ValueError("GRPO output must be a new absolute directory outside the baseline")
     if teacher_path is not None and output.resolve().is_relative_to(teacher_path.resolve()):
         raise ValueError("OPD output must be outside the teacher checkpoint")
+    if distributed is not None:
+        from alphahebe.backends.verl.runtime.distributed import DistributedTraining
+
+        if not isinstance(distributed, DistributedTraining):
+            raise TypeError("distributed must be a DistributedTraining topology")
+        distributed.validate_algorithm(algorithm)
+        distributed.validate_path(model_path)
+        distributed.validate_path(output)
     runtime = verify_runtime()
     preflight_training(algorithm, lora=lora is not None)
 
@@ -152,7 +160,10 @@ def run_request(request):
     gpu_count = torch.cuda.device_count()
     if gpu_count != len(cuda_devices(visible)):
         raise RuntimeError("GRPO requires an explicit, unique, available CUDA device selection")
-    global_micro_batch = request["micro_batch_size"] * gpu_count
+    if distributed is not None and gpu_count != distributed.gpus_per_node:
+        raise ValueError("driver GPU binding does not match the distributed topology")
+    global_gpu_count = distributed.world_size if distributed is not None else gpu_count
+    global_micro_batch = request["micro_batch_size"] * global_gpu_count
     if harness is None and trajectories % global_micro_batch:
         raise ValueError("complete GRPO groups must divide global actor microbatches")
     native_settings = None
@@ -252,7 +263,7 @@ def run_request(request):
         "reward.reward_model.enable": False,
         "reward.num_workers": 1,
         "trainer.n_gpus_per_node": gpu_count,
-        "trainer.nnodes": 1,
+        "trainer.nnodes": len(distributed.nodes) if distributed is not None else 1,
         "trainer.total_training_steps": request["total_steps"],
         "trainer.total_epochs": request["total_steps"],
         "trainer.default_local_dir": str(output / "checkpoints"),
@@ -447,6 +458,8 @@ def run_request(request):
     (output / "request.json").write_text(json.dumps(request, indent=2))
     (output / "resolved-config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
     env = get_ppo_ray_runtime_env()
+    if distributed is not None:
+        env.setdefault("env_vars", {}).update(distributed.communication_env)
     env.setdefault("env_vars", {})["VERL_FILE_LOGGER_PATH"] = str(output / "native-metrics.jsonl")
     if replay_routes:
         env["env_vars"]["VERL_ENGINE_VENDOR"] = "hebe_r3"
@@ -473,22 +486,43 @@ def run_request(request):
         env["env_vars"]["TRITON_F32_DEFAULT"] = "ieee"
     # Ray's Unix socket names exceed AF_UNIX limits under long experiment paths.
     # Honor TMPDIR so the caller can select a short path with adequate space.
-    ray_directory = tempfile.mkdtemp(prefix="hebe-ray-")
+    ray_directory = tempfile.mkdtemp(prefix="hebe-ray-") if distributed is None else None
     (output / "ray-runtime.json").write_text(
-        json.dumps({"directory": ray_directory, "runtime_env": env}, indent=2)
+        json.dumps(
+            {
+                "directory": ray_directory,
+                "runtime_env": env,
+                **({"address": distributed.ray_address} if distributed is not None else {}),
+            },
+            indent=2,
+        )
     )
     try:
         # address='local' must never attach this job to an existing user cluster.
-        ray.init(
-            address="local",
-            # Three CPUs per pinned verl GPU bundle, plus driver and Diana sampler.
-            num_cpus=max(8, 3 * gpu_count + 2),
-            num_gpus=gpu_count,
-            include_dashboard=False,
-            object_store_memory=256 * 1024 * 1024,
-            _temp_dir=ray_directory,
-            runtime_env=env,
-        )
+        if distributed is None:
+            ray.init(
+                address="local",
+                # Three CPUs per pinned verl GPU bundle, plus driver and Diana sampler.
+                num_cpus=max(8, 3 * gpu_count + 2),
+                num_gpus=gpu_count,
+                include_dashboard=False,
+                object_store_memory=256 * 1024 * 1024,
+                _temp_dir=ray_directory,
+                runtime_env=env,
+            )
+        else:
+            from uuid import uuid4
+
+            from alphahebe.backends.verl.runtime.distributed import attest_ray_workers
+
+            ray.init(
+                address=distributed.ray_address,
+                namespace="hebe-" + uuid4().hex,
+                runtime_env=env,
+            )
+            runtime["distributed"] = attest_ray_workers(
+                ray, distributed, checkpoint, output, runtime.copy()
+            )
         run_ppo(config, task_runner_class=ray.remote(num_cpus=1)(DianaTaskRunner))
     finally:
         ray.shutdown()

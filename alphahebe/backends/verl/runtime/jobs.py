@@ -16,6 +16,11 @@ from alphacore.execution.owned_process import run_process_group
 
 from alphahebe._internal.cuda_devices import cuda_devices
 from alphahebe.artifacts.model import CheckpointFile, ModelCheckpoint
+from alphahebe.backends.verl.runtime.distributed import (
+    DistributedTraining,
+    portable_implementation,
+    validate_worker_proof,
+)
 from alphahebe.integrations.diana.models.config import ModelHarnessConfig
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
@@ -67,6 +72,7 @@ class VerlTrainingBackend:
         timeout_seconds: float = 1800,
         library_path: str | None = None,
         allocator_strategy: str = "default",
+        distributed: DistributedTraining | None = None,
     ):
         self.python = Path(python).absolute()
         if not self.python.is_file() or not os.access(self.python, os.X_OK):
@@ -91,13 +97,20 @@ class VerlTrainingBackend:
         self.timeout = timeout_seconds
         self.library_path = library_path
         self.allocator_strategy = allocator_strategy
+        if distributed is not None and not isinstance(distributed, DistributedTraining):
+            raise TypeError("distributed must be a DistributedTraining topology")
+        if distributed is not None:
+            if len(cuda_devices(gpu)) != distributed.gpus_per_node:
+                raise ValueError("driver GPU binding must match distributed gpus_per_node")
+            distributed.validate_path(self.root)
+        self.distributed = distributed
         if harness is not None and not isinstance(harness, ModelHarnessConfig):
             raise TypeError("harness must be a ModelHarnessConfig")
         self.harness = harness
 
     @property
     def public_identity(self) -> dict:
-        return {
+        identity = {
             "provider": "verl",
             "interface": "alphahebe.training-job.v2",
             "python": str(self.python),
@@ -108,10 +121,22 @@ class VerlTrainingBackend:
             "training": self.envelope.public_identity(),
             "harness_digest": self.harness.digest if self.harness is not None else None,
         }
+        if self.distributed is not None:
+            from alphahebe.runs.provenance import implementation_identity
+
+            identity.update(
+                interface="alphahebe.training-job.v3",
+                distributed=self.distributed.to_dict(),
+                implementation=portable_implementation(implementation_identity()),
+            )
+        return identity
 
     def validate_request(self, request: ModelTrainingRequest) -> None:
         """Check recipe/harness compatibility without starting a training process."""
         request.checkpoint.resolve_directory()
+        if self.distributed is not None:
+            self.distributed.validate_algorithm(request.algorithm)
+            self.distributed.validate_path(request.checkpoint.directory)
         if request.opd is not None:
             request.opd.teacher.resolve_directory()
         if request.algorithm == "sft" and self.harness is None:
@@ -155,6 +180,14 @@ class VerlTrainingBackend:
             "output_dir": str(output),
             "harness": asdict(self.harness) if self.harness is not None else None,
         }
+        if self.distributed is not None:
+            from alphahebe.runs.provenance import implementation_identity
+
+            body.update(
+                schema="alphahebe.training-job.v3",
+                distributed=self.distributed.to_dict(),
+                implementation=portable_implementation(implementation_identity()),
+            )
         path = output / "job.json"
         path.write_bytes(canonical_bytes(body))
         env = {
@@ -165,6 +198,8 @@ class VerlTrainingBackend:
         env.update(
             {"CUDA_VISIBLE_DEVICES": self.gpu, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
         )
+        if self.distributed is not None:
+            env.update(self.distributed.communication_env)
         env["PATH"] = os.pathsep.join((str(self.python.parent), env.get("PATH", os.defpath)))
         if self.library_path is not None:
             env["LD_LIBRARY_PATH"] = self.library_path
@@ -212,8 +247,19 @@ class VerlTrainingBackend:
         receipt_path = output / "receipt.json"
         content = receipt_path.read_bytes()
         receipt = json.loads(content)
-        if receipt.get("schema") != "alphahebe.training-receipt.v2":
+        expected_schema = (
+            "alphahebe.training-receipt.v3"
+            if self.distributed is not None
+            else "alphahebe.training-receipt.v2"
+        )
+        if receipt.get("schema") != expected_schema:
             raise ValueError("unsupported training receipt schema")
+        if self.distributed is not None:
+            validate_worker_proof(
+                self.distributed,
+                receipt.get("distributed"),
+                expected_implementation=body["implementation"],
+            )
         if (
             receipt["job_id"] != job_id
             or receipt["request_digest"] != request.digest

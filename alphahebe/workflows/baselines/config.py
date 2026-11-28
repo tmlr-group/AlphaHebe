@@ -81,6 +81,7 @@ _TRAINING_KEYS = {
     "timeout_seconds",
     "library_path",
     "allocator_strategy",
+    "distributed",
     "total_steps",
     "learning_rate",
     "micro_batch_size",
@@ -168,6 +169,7 @@ class TrainingSpec:
     timeout_seconds: float = 86400.0
     library_path: str | None = None
     allocator_strategy: str = "default"
+    distributed: dict[str, Any] | None = None
     total_steps: int = 2
     learning_rate: float = 1e-6
     micro_batch_size: int = 8
@@ -227,6 +229,8 @@ class BaselineSpec:
             del value["benchmark"]["max_concurrent"]
         if self.training is not None and self.training.codapo is None:
             del value["training"]["codapo"]
+        if self.training is not None and self.training.distributed is None:
+            del value["training"]["distributed"]
         return value
 
 
@@ -574,7 +578,16 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
                 codapo = CoDaPOConfig(**_mapping(codapo, "training.codapo"))
             except (TypeError, ValueError) as exc:
                 raise SpecificationError(f"training.codapo is invalid: {exc}") from exc
+        distributed = training_raw.get("distributed")
+        if distributed is not None:
+            from alphahebe.backends.verl.runtime.distributed import DistributedTraining
+
+            try:
+                distributed = DistributedTraining.from_dict(distributed).to_dict()
+            except (TypeError, ValueError) as exc:
+                raise SpecificationError(f"training.distributed is invalid: {exc}") from exc
         training = TrainingSpec(
+            distributed=distributed,
             python=_optional_str(training_raw.get("python"), "training.python"),
             gpu=_identifier(training_raw.get("gpu", "0"), "training.gpu"),
             harness=_identifier(
@@ -1049,6 +1062,19 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     training = spec.training
     if training is None:
         raise SpecificationError(f"{spec.algorithm.name} requires a training section")
+    total_gpus = len(training.gpu.split(","))
+    if training.distributed is not None:
+        from alphahebe.backends.verl.runtime.distributed import DistributedTraining
+
+        try:
+            cluster = DistributedTraining.from_dict(training.distributed)
+            cluster.validate_algorithm(spec.algorithm.name)
+            cluster.validate_path(model.checkpoint_path)
+            if total_gpus != cluster.gpus_per_node:
+                raise ValueError("training.gpu must match distributed gpus_per_node")
+            total_gpus = cluster.world_size
+        except (TypeError, ValueError) as exc:
+            raise SpecificationError(f"training.distributed is invalid: {exc}") from exc
     if spec.harness.name == "deepseek_harness" and training.harness != "hebe_deepseek":
         raise SpecificationError(
             "DeepSeek model arms require training.harness=hebe_deepseek; "
@@ -1122,9 +1148,7 @@ def _validate_model_arm(spec: BaselineSpec) -> None:
     if (
         spec.algorithm.name != "sft"
         and training.harness == "hebe_local_model"
-        and len(train_ids)
-        * training.group_size
-        % (training.micro_batch_size * len(training.gpu.split(",")))
+        and len(train_ids) * training.group_size % (training.micro_batch_size * total_gpus)
     ):
         raise SpecificationError(
             "single-turn grpo samples must divide into global micro_batch_size batches "

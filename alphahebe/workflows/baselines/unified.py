@@ -700,6 +700,7 @@ def compile_config(
             "timeout_seconds",
             "library_path",
             "allocator_strategy",
+            "distributed",
             "total_steps",
             "learning_rate",
             "micro_batch_size",
