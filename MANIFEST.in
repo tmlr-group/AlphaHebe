@@ -6,6 +6,8 @@ include docs/architecture/version-history.md
 include docs/assets/alphahebe-logo.png
 include docs/assets/improvement-lifecycle.svg
 include docs/assets/agent-ecosystem.svg
+include docs/assets/pi-only-optimization-curves.png
+include docs/assets/pi-only-optimization-curves-full-range.png
 include docs/development/README.md
 include docs/development/publishing-docs.md
 include docs/guides/agent-driven-optimization.md
