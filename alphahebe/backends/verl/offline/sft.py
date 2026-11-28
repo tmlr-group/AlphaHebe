@@ -178,6 +178,9 @@ def run_request(request: dict, *, distributed=None) -> dict:
         "trainer.seed": request["seed"],
         "checkpoint.save_contents": ["model", "optimizer", "extra", "hf_model"],
     }
+    if distributed is not None:
+        overrides["trainer.nnodes"] = len(distributed.nodes)
+        overrides["trainer.n_gpus_per_node"] = distributed.gpus_per_node
     if lora is not None:
         # Keep the native FP32 model initialization: lowering it also rounds
         # Qwen's nonpersistent RoPE buffers before mixed precision can protect
