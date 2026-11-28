@@ -36,6 +36,9 @@ def test_removed_owners_are_not_present_or_aliased():
         "optimization.control",
         "optimization.search",
         "optimization.optimizer",
+        "optimization.methods.agent.gepa",
+        "artifacts.tool",
+        "backends.megatron.converters.mapping_cli",
     )
     for owner in retired:
         path = ROOT / "alphahebe" / owner.replace(".", "/")

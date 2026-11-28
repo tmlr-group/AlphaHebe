@@ -182,8 +182,8 @@ socket.socket.connect = no_effect
 socket.socket.connect_ex = no_effect
 socket.create_connection = no_effect
 recipe = sys.argv[1]
-sys.argv = ['alphahebe.workflows.fixed', recipe, '--validate']
-from alphahebe.workflows.fixed.__main__ import main
+sys.argv = ['alphacore_cli.improvement.pipeline', recipe, '--validate']
+from alphacore_cli.improvement.pipeline import main
 main()
 assert not any(name.split('.')[0] in blocked for name in sys.modules)
 """

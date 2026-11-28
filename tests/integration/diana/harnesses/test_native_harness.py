@@ -250,7 +250,7 @@ def test_real_optimization_and_fresh_process_replay(tmp_path, name, kind, restri
         command = [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.runtime.replay",
+            "alphacore_cli.improvement.replay",
             str(repo.root),
             summary["selected_execution"],
             str(output / "private/promotion.json"),

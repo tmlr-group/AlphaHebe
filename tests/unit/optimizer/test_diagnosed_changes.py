@@ -11,7 +11,7 @@ from alphahebe.optimization.evidence import SearchTrialFeedback
 from alphahebe.optimization.evidence.changes import compare_execution_steps, component_mapping
 from alphahebe.optimization.lifecycle.contracts import TrialBudget
 from alphahebe.optimization.lifecycle.contracts.session import OptimizerSessionResult
-from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
 from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from tests.fixtures.strategy import choice_id
 

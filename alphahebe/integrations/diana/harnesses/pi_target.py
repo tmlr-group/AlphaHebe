@@ -23,7 +23,7 @@ from alphadiana.harness.registry import AgentRegistry
 
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest
-from alphahebe.integrations.diana.benchmarks.evox import EvoXTrainingFeedback
+from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec, canonical_bytes
 from alphahebe.integrations.diana.runtime.container_program import (
     ContainerProgramConfig,
@@ -496,14 +496,14 @@ class PiTargetDianaExecutor(DianaExecutor):
                 runner.cleanup_owner(owner)
 
 
-class PiTargetTrainingFeedback(EvoXTrainingFeedback):
+class PiTargetTrainingFeedback(ScoredTrainingFeedback):
     """Search-only target input/behavior evidence, never arbitrary metadata."""
 
     @property
     def identity(self):
         return {
             **super().identity,
-            "schema": "alphahebe.pi-target-training-feedback.v1",
+            "schema": "alphahebe.pi-target-training-feedback.v2",
             "target_trace": _TRACE_SCHEMA,
             "output": "verified-target-generated-source-not-scorer-placeholder",
         }

@@ -125,7 +125,7 @@ def test_sealed_agent_segment_keeps_original_finish_rule(tmp_path, monkeypatch, 
 
 def classic_fixture(path, runtime, *, rollover):
     pytest.importorskip("gepa")
-    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+    from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
     from tests.unit.optimizer.test_gepa_alignment import BatchTrials, Components
 
     class RestorableBatches(BatchTrials):
@@ -246,7 +246,7 @@ def test_completed_segment_restores_same_selection_and_number_of_model_calls(
 
 def diagnostic_fixture(path, *, read_only=False):
     pytest.importorskip("gepa")
-    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+    from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
     from tests.unit.optimizer.test_gepa_alignment import BatchTrials, Components
 
     class MeasuredBatches(BatchTrials):

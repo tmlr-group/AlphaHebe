@@ -270,9 +270,3 @@ class DianaModelSearchEvaluator(DianaModelEvaluator):
         if saved != evidence:
             raise ValueError("Model search projection differs from its measured evidence")
         return copy.deepcopy(projected)
-
-
-if __name__ == "__main__":
-    from alphacore_cli.improvement.model_evaluation import main
-
-    main()
