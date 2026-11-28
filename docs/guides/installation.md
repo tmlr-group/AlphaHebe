@@ -12,7 +12,7 @@ set. The shell examples use Bash.
 | --- | --- | --- |
 | Artifact/history API | Core, Hebe | PyYAML and the release's ordinary dependency lock |
 | CLI improvement operations | Above plus Core CLI | CLI must resolve `alphahebe.api`, API version 1 |
-| Native evaluation / harness optimization | Above plus Diana | Hebe's exact Diana pin and trusted file anchor; harness, task assets and an authorized model endpoint |
+| Native evaluation / harness optimization | Above plus Diana | Hebe's selected Diana approval and exact file anchor; harness, task assets and an authorized model endpoint |
 | Apollo trajectory projection | Core, Hebe, Apollo | Native-runtime API version 1, completed token-native results and caller-authorized scores |
 | Fixed Pi + Apollo tools | Hebe `apollo-tools` extra; separate measured Apollo wheel environment with its `mcp` extra | Explicit interpreter/package digest and an admitted tool sandbox; never an automatic fallback |
 | Model training | Selected packages above | Backend-specific engine, checkpoint/data, device and native dependency profile |
@@ -42,8 +42,11 @@ verify an actual improvement command resolves the same Hebe installation. For Di
 python -I -c 'from alphahebe.integrations.diana.runtime.provenance import verify_runtime; print(verify_runtime())'
 ```
 
-The Diana wheel must match the packaged pin and trusted anchor; do not alter them
-to admit another build. Version ranges alone do not establish compatibility.
+The Diana wheel must match the pin and trusted file maps in the packaged
+[selected approval](../../alphahebe/integrations/diana/approval-20261128.json).
+Version ranges, a provider's own claimed commit, or a consistent RECORD alone do
+not establish trust. Missing or invalid approval data never falls back to an
+older record. Preserve the original environment for historical replay.
 
 ## Source assets and backends
 

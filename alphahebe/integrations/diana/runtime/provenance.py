@@ -1,4 +1,4 @@
-"""Bind execution to measured package bytes and Hebe's trusted Diana pin."""
+"""Bind execution to measured package bytes and Hebe's selected Diana approval."""
 
 from __future__ import annotations
 
@@ -6,14 +6,75 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import re
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from alphacore.identity import measure_package
 
 from alphahebe.runs.provenance import core_identity as _core_identity
 from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
+
+ACTIVE_APPROVAL = "approval-20261128.json"
+_DIANA_REPOSITORY = "https://example.invalid/private-reference"
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate approval field: {key}")
+        result[key] = value
+    return result
+
+
+def _file_map(value: object) -> bool:
+    if not isinstance(value, dict) or "__init__.py" not in value:
+        return False
+    for name, digest in value.items():
+        if not isinstance(name, str) or not name or "\\" in name or "\0" in name:
+            return False
+        path = PurePosixPath(name)
+        if path.is_absolute() or ".." in path.parts or path.as_posix() != name:
+            return False
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            return False
+    return True
+
+
+def _approved_runtime() -> tuple[dict, dict]:
+    """Load one reviewed record; a missing record never selects historical trust."""
+    try:
+        approval = json.loads(
+            files("alphahebe.integrations.diana").joinpath(ACTIVE_APPROVAL).read_text(),
+            object_pairs_hook=_unique_object,
+        )
+    except (OSError, ValueError) as error:
+        raise RuntimeError("AlphaDiana approved runtime record cannot be loaded") from error
+    if (
+        not isinstance(approval, dict)
+        or set(approval) != {"schema", "pin", "anchor"}
+        or approval["schema"] != "alphahebe.diana-approval.v1"
+    ):
+        raise RuntimeError("Invalid AlphaDiana approved runtime record")
+    pin, anchor = approval["pin"], approval["anchor"]
+    if (
+        not isinstance(pin, dict)
+        or set(pin) != {"repository", "commit"}
+        or pin["repository"] != _DIANA_REPOSITORY
+        or not isinstance(pin["commit"], str)
+        or re.fullmatch(r"[0-9a-f]{40}", pin["commit"]) is None
+        or not isinstance(anchor, dict)
+        or set(anchor) != {"schema", "package", "commit", "source_files", "wheel_files"}
+        or anchor["schema"] != "alphahebe.diana-provenance.v1"
+        or anchor["package"] != "alphadiana"
+        or anchor["commit"] != pin["commit"]
+        or not _file_map(anchor["source_files"])
+        or not _file_map(anchor["wheel_files"])
+    ):
+        raise RuntimeError("AlphaDiana trust anchor does not match the approved Diana package pin")
+    return pin, anchor
 
 
 def _digest(value: dict) -> str:
@@ -65,7 +126,7 @@ def verify_runtime(*, mode: str = "verified") -> dict:
     """
     if mode not in {"verified", "source_snapshot"}:
         raise ValueError("Diana provenance mode must be verified or source_snapshot")
-    pin = json.loads(files("alphahebe.integrations.diana").joinpath("pin.json").read_text())
+    pin, anchor = _approved_runtime()
     spec = importlib.util.find_spec("alphadiana")
     if spec is None or spec.origin is None:
         raise RuntimeError(
@@ -75,15 +136,6 @@ def verify_runtime(*, mode: str = "verified") -> dict:
         measured = measure_package(importlib.import_module("alphadiana"), "alphadiana")
     except (OSError, ValueError, RuntimeError, PackageNotFoundError) as error:
         raise RuntimeError(f"AlphaDiana package provenance failed: {error}") from error
-    anchor = json.loads(
-        files("alphahebe.integrations.diana").joinpath("provenance-anchor.json").read_text()
-    )
-    if (
-        anchor.get("schema") != "alphahebe.diana-provenance.v1"
-        or anchor.get("package") != "alphadiana"
-        or anchor.get("commit") != pin["commit"]
-    ):
-        raise RuntimeError("AlphaDiana trust anchor does not match the approved Diana package pin")
     kind = measured["install_kind"]
     if mode == "source_snapshot":
         if kind != "source":
