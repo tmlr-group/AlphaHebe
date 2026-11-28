@@ -18,7 +18,7 @@ pytest.importorskip("gepa")
 from alphahebe._internal.json_file import digest
 from alphahebe.optimization.evidence import training_rationale
 from alphahebe.optimization.lifecycle.contracts import TrialBudget
-from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
 from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 from alphahebe.runs.search_journal import SearchJournal
 

@@ -38,13 +38,6 @@ _PROGRAM_START_TIME = time.time()
 PRETRAINING_API_VERSION = 1
 
 
-def _extra_args(parser):
-    """Forward legacy selector imports to their Core application owner."""
-    from alphacore_cli.pretraining import extra_args
-
-    return extra_args(parser)
-
-
 def main_entry(*, extra_args_provider, program_start_time=None) -> None:
     # Heavy / Megatron imports are deferred so `import ...main_pretrain` works without a GPU.
     from megatron.core.enums import ModelType
@@ -105,9 +98,3 @@ def main_entry(*, extra_args_provider, program_start_time=None) -> None:
         forward_step,
         store=store,
     )
-
-
-if __name__ == "__main__":
-    from alphacore_cli.pretraining import main
-
-    main()

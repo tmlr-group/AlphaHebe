@@ -193,7 +193,7 @@ def test_default_measurement_does_not_add_receipt_serialization_requirements():
 
 def test_real_optimizer_restores_classification_owner_after_interruption(tmp_path):
     from alphahebe.optimization.lifecycle.contracts import TrialBudget
-    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig
+    from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
     from alphahebe.optimization.methods.agent.workflow import AgentWorkflowOptimizer
 
     calls = []

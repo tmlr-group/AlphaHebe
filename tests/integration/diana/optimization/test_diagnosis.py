@@ -186,7 +186,7 @@ def test_real_diagnosis_search_promotion_and_resume(tmp_path, monkeypatch, diagn
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.runtime.replay",
+            "alphacore_cli.improvement.replay",
             str(output / "history"),
             result["selected_execution"],
             str(output / "private/promotion.json"),

@@ -148,9 +148,8 @@ def test_documented_templates_are_canonical_packaged_resources():
     compile(source, str(modeling), "exec")
 
 
-@pytest.mark.parametrize("module", [NEW + ".converters.mapping_cli"])
-def test_mapping_commands_remain_thin_core_cli_clients(module):
-    pytest.importorskip("torch")
+@pytest.mark.parametrize("module", ["alphacore_cli.checkpoint_mapping"])
+def test_mapping_command_uses_its_core_cli_owner(module):
     result = isolated(
         "import runpy; sys.argv = [sys.argv[2], '--help']; "
         "runpy.run_module(sys.argv[0], run_name='__main__')",

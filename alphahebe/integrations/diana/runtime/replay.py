@@ -233,14 +233,3 @@ def replay_saved_execution(
         executor = _PipelineSourceReplay(executor, pipeline_leaf, envelope)
     result = replay_execution(repository, execution_id, executor, idempotency_key=idempotency_key)
     return result
-
-
-def main(argv=None):
-    """Forward the legacy command to the Core application."""
-    from alphacore_cli.improvement.replay import main
-
-    return main(argv)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

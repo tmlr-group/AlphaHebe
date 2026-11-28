@@ -1,6 +1,7 @@
 """Explicit training-only projection of Diana's private result records."""
 
 import json
+import math
 import re
 from collections import defaultdict
 
@@ -140,4 +141,91 @@ class TrainingFeedback:
                     for row in records[:_MAX_REFLECTION_TRACES]
                 ),
             },
+        }
+
+
+class ScoredTrainingFeedback(TrainingFeedback):
+    """Project authorized scores and diagnostics independently of the benchmark.
+
+    Scorer metadata is private by default. Only the selected numeric metrics and
+    the scorer's authorized candidate verdict enter optimizer feedback.
+    """
+
+    def __init__(self, collector, executor, *, metric_keys=("combined_score", "validity")):
+        super().__init__(collector, executor)
+        if (
+            not isinstance(metric_keys, tuple)
+            or any(not isinstance(key, str) or not key for key in metric_keys)
+            or len(set(metric_keys)) != len(metric_keys)
+        ):
+            raise ValueError("metric_keys must be a tuple of unique non-empty strings")
+        self.metric_keys = metric_keys
+
+    @property
+    def identity(self):
+        return {
+            "schema": "alphahebe.scored-training-feedback.v1",
+            "authority": "search",
+            "record_fields": [
+                "task_id",
+                "sample_index",
+                "problem",
+                "predicted",
+                "score",
+                "correct",
+            ],
+            "scorer_metric_keys": list(self.metric_keys),
+            "candidate_error": "authorized_training_verdict",
+            "candidate_error_truncated": "explicit_verdict_excerpt_indicator",
+            "ground_truth": "excluded",
+            "private_scorer_rationale": "excluded",
+        }
+
+    def _example_metadata(self, metadata):
+        metrics = {
+            key: value
+            for key, value in metadata.get("metrics", {}).items()
+            if key in self.metric_keys
+        }
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (float, int))
+            or not math.isfinite(value)
+            for value in metrics.values()
+        ):
+            raise ValueError("Projected training metrics must be finite numbers")
+        candidate_error = metadata.get("candidate_error")
+        if candidate_error is not None and not isinstance(candidate_error, str):
+            raise ValueError("Candidate verdict must be text or absent")
+        return {
+            "metrics": metrics,
+            "candidate_error": candidate_error,
+            "candidate_error_truncated": metadata.get("candidate_error_truncated", False),
+        }
+
+    def __call__(self, feedback):
+        result = self._result(feedback)
+        projected = self._project(result)
+        evidence = self.collector.evidence[feedback.candidate_id]
+        reference = next(ref for ref in evidence.trajectory_refs if ref.startswith("diana://"))
+        examples = []
+        evidence_ids = []
+        for row in result["records"]:
+            evidence_id = f"{reference}/{row['task_id']}/{row.get('sample_index', 0)}"
+            evidence_ids.append(evidence_id)
+            examples.append(
+                {
+                    "evidence_id": evidence_id,
+                    "task_id": row["task_id"],
+                    "input": row["problem"],
+                    "output": row["predicted"],
+                    "score": row["score"],
+                    "correct": row["correct"],
+                    **self._example_metadata(row.get("score_metadata", {})),
+                }
+            )
+        return {
+            "per_task": projected["per_task"],
+            "examples": examples,
+            "evidence_ids": evidence_ids,
         }

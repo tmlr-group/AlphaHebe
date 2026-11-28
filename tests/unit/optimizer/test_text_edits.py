@@ -218,7 +218,8 @@ def test_ordered_configuration_audit_matches_normalized_artifact(method, change)
     from alphahebe.artifacts.configuration import ConfigurationArtifactAdapter
     from alphahebe.artifacts.structured import ConfigSelector, StructuredMutationPolicy
     from alphahebe.integrations.bindings.configuration_search import ConfigurationFileAdapter
-    from alphahebe.optimization.methods.agent.gepa import GEPASearchConfig, GEPAToolState
+    from alphahebe.optimization.lifecycle.selection.batched import BatchToolState
+    from alphahebe.optimization.methods.agent.legacy import GEPASearchConfig
 
     if method == "gepa":
         pytest.importorskip("gepa")
@@ -249,7 +250,7 @@ def test_ordered_configuration_audit_matches_normalized_artifact(method, change)
             "rewrite_fraction": 0.3 if change == "addition" else 0.01,
         },
     )
-    state = GEPAToolState(owner, before, TrialBudget(10), Runner())
+    state = BatchToolState(owner, before, TrialBudget(10), Runner())
     state.iteration = 0
     state.pending = {
         "parent": "baseline",

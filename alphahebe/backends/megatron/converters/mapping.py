@@ -43,7 +43,7 @@ Rule fields:
 - ``fill_zeros``: shape list; if ``from`` is absent, emit a zero tensor of this shape instead.
 
 Select via the registry (``get_converter('mapping')``) or run as a tool:
-``python -m alphahebe.backends.megatron.converters.mapping_cli --mcore <dir> --out <dir>
+``python -m alphacore_cli.checkpoint_mapping --mcore <dir> --out <dir>
    --mapping map.json --config cfg.json [--num-layers N]``
 """
 
@@ -239,10 +239,3 @@ class MappingConverter(BaseCheckpointConverter):
             f.write(config_json)
         print(f"[mapping] exported {len(hf)} tensors -> {hf_out_dir} (num_layers={nl})")
         return hf_out_dir
-
-
-def _main():
-    """Keep the historical module entry while Core owns argument parsing."""
-    from alphacore_cli.checkpoint_mapping import main
-
-    return main()

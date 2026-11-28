@@ -30,6 +30,7 @@ implementations are grouped by their responsibility.
 | Serve a checkpoint or capture its token stream | [serving/vllm_server.py](serving/vllm_server.py), [serving/policy_server.py](serving/policy_server.py), [serving/token_capture.py](serving/token_capture.py) |
 | Select a supported vLLM precision or route-capture profile | [serving/fp32_gdn.py](serving/fp32_gdn.py), [serving/fp32_lora.py](serving/fp32_lora.py), [serving/gdn_precision.py](serving/gdn_precision.py), [serving/route_capture.py](serving/route_capture.py) |
 | Collect training input from Diana | [training/capture.py](training/capture.py), [training/batch_sampling.py](training/batch_sampling.py), [training/](training/) |
+| Project scored examples without benchmark rules | [optimization/search_feedback.py](optimization/search_feedback.py) (`ScoredTrainingFeedback`) |
 | Diagnose public search feedback | [optimization/diagnosis.py](optimization/diagnosis.py), [optimization/search_feedback.py](optimization/search_feedback.py) |
 
 The selected approval contains the reviewed pin and source/wheel file maps.
@@ -53,3 +54,15 @@ validates serving settings shared with the training backend.
 
 Python module paths participate in execution identity. Continue saved runs
 with the Hebe revision and environment recorded by those runs.
+
+
+`ScoredTrainingFeedback` projects explicitly selected numeric metrics and authorized
+candidate verdicts for any bound scorer. Pi target feedback uses this shared
+projection, without EvoX scorer restrictions or circle-packing fields.
+`EvoXTrainingFeedback` is an opt-in benchmark adapter that additionally validates
+public geometry through Diana. Its existing output contract is retained.
+The Pi target projection identities are version 2; earlier feedback stays with
+its recorded implementation and environment.
+
+Command parsing belongs to Core CLI. Call its improvement and replay commands;
+Hebe exposes the backend operations through `alphahebe.api`.

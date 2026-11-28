@@ -6,6 +6,7 @@ from dataclasses import asdict
 from types import SimpleNamespace
 
 import pytest
+from alphacore_cli.improvement.replay import main as replay_main
 
 from alphahebe.integrations.diana.harnesses import pi_source_target
 from alphahebe.integrations.diana.runtime import replay
@@ -115,7 +116,7 @@ def test_source_cli_reconstructs_nested_leaf_without_trusted_source_fallback(
     model = tmp_path / "target.json"
     model.write_text(json.dumps(asdict(target())))
     assert (
-        replay.main(
+        replay_main(
             [
                 str(tmp_path / "history"),
                 "original",
@@ -142,7 +143,7 @@ def test_aggregate_batch_replay_names_leaf_requirement(tmp_path, monkeypatch):
         replay, "RunRepository", lambda _: SimpleNamespace(get_execution=lambda _: original)
     )
     with pytest.raises(ValueError, match="select a leaf"):
-        replay.main(
+        replay_main(
             [
                 str(tmp_path),
                 "batch",

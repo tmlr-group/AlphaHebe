@@ -24,7 +24,7 @@ distributed checkpoint or converter has run successfully.
 
 | Module | Responsibility |
 | --- | --- |
-| `main_pretrain.py` | Megatron argument parsing, component selection and native pretrain dispatch |
+| `main_pretrain.py` | Native Megatron configuration, component selection and pretrain dispatch |
 | `adapters.py` | Bind component instances to Megatron's native provider signatures |
 | `base/` | Model, dataset, tokenizer, forward and converter interfaces; fail-loud component registry |
 | `archs/` | Args-driven dense GPT, BERT, causal MLP and custom architecture builders |
@@ -36,7 +36,6 @@ distributed checkpoint or converter has run successfully.
 | `converters/hf_models/` | The CausalMLP modeling file copied into exported HF checkpoints |
 | `converters/examples/` | Packaged mapping/config templates, not default model configurations |
 | `converters/parity_check.py` | Independent weight-layout and CausalMLP logit checks |
-| `converters/mapping_cli.py` | Executable mapping conversion without re-registering the implementation |
 
 `--arch`, `--dataset` and `--forward` accept registered component
 names or `custom:<module>:<Class>`. A custom factory implements the corresponding
@@ -81,7 +80,7 @@ Use `converters.get_converter(name).export(...)`. For arbitrary architectures,
 provide explicit mapping rules and the matching HF configuration:
 
 ```bash
-python -m alphahebe.backends.megatron.converters.mapping_cli \
+python -m alphacore_cli.checkpoint_mapping \
   --mcore "${CHECKPOINT_DIRECTORY:?}" --out "${HF_OUTPUT_DIRECTORY:?}" \
   --mapping "${MAPPING_JSON:?}" --config "${HF_CONFIG_JSON:?}"
 ```

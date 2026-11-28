@@ -97,7 +97,7 @@ def test_gepa_real_backend_diana_gate_resume_and_replay(tmp_path, model_endpoint
         [
             sys.executable,
             "-m",
-            "alphahebe.integrations.diana.runtime.replay",
+            "alphacore_cli.improvement.replay",
             str(repository.root),
             result["selected_execution"],
             str(output / "private/promotion.json"),

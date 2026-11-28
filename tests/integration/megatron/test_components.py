@@ -14,6 +14,7 @@ from importlib.resources import files
 from types import ModuleType, SimpleNamespace
 
 import pytest
+from alphacore_cli.pretraining import extra_args
 
 from alphahebe.backends.megatron.adapters import (
     make_dataset_provider,
@@ -26,7 +27,6 @@ from alphahebe.backends.megatron.base import (
     BaseModelBuilder,
     Registry,
 )
-from alphahebe.backends.megatron.main_pretrain import _extra_args
 from alphahebe.backends.megatron.tokenizers import get_tokenizer
 
 
@@ -134,7 +134,7 @@ def test_forward_template_binds_the_same_batch_mask_to_native_loss():
 
 @pytest.mark.parametrize("unsupported", [["--converter", "qwen2"], ["--load-hf", "checkpoint"]])
 def test_native_selectors_reject_unsupported_flags(unsupported):
-    parser = _extra_args(argparse.ArgumentParser())
+    parser = extra_args(argparse.ArgumentParser())
     args = parser.parse_args(["--arch", "custom:plugin:Architecture", "--dataset", "mock"])
     assert args.arch == "custom:plugin:Architecture"
     assert args.dataset == "mock"

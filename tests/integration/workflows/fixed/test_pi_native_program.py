@@ -652,7 +652,7 @@ def test_shipped_native_recipe_cli_validate_uses_medium_for_both_model_roles(tmp
         / "tests/fixtures/legacy_examples/workflows/fixed/pi-native-program.yaml"
     )
     completed = subprocess.run(
-        [sys.executable, "-m", "alphahebe.workflows.fixed", str(path), "--validate"],
+        [sys.executable, "-m", "alphacore_cli.improvement.pipeline", str(path), "--validate"],
         capture_output=True,
         text=True,
         check=True,
