@@ -105,6 +105,10 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
             "approval-20261129-11b8b4d2.json",
             "5f43040cee2735261f1b0b862e31d5761c9069fadd33c6be323a029552d5a673",
         ),
+        (
+            "approval-20261129-5aee6956.json",
+            "50c4f3035ae984583521d3960b5e80ffaf5a422321a075a7e91de28a277017ed",
+        ),
     ],
 )
 def test_historical_trust_records_are_preserved(name, expected):
@@ -120,6 +124,7 @@ def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypat
         "provenance-anchor.json",
         "approval-20261128.json",
         "approval-20261129-11b8b4d2.json",
+        "approval-20261129-5aee6956.json",
     ):
         (tmp_path / name).write_bytes(resources.joinpath(name).read_bytes())
     if content is not None:
@@ -166,7 +171,14 @@ def test_historical_provider_is_not_an_automatic_fallback(measured):
 
 
 @pytest.mark.parametrize("kind", ["source", "wheel"])
-@pytest.mark.parametrize("record", ["approval-20261128.json", "approval-20261129-11b8b4d2.json"])
+@pytest.mark.parametrize(
+    "record",
+    [
+        "approval-20261128.json",
+        "approval-20261129-11b8b4d2.json",
+        "approval-20261129-5aee6956.json",
+    ],
+)
 def test_preceding_provider_is_not_an_automatic_fallback(measured, kind, record):
     measured_package, _ = measured
     previous = json.loads(files("alphahebe.integrations.diana").joinpath(record).read_text())[

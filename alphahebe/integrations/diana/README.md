@@ -20,7 +20,7 @@ implementations are grouped by their responsibility.
 | Task | Entry points |
 | --- | --- |
 | Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261129-5aee6956.json) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261129-d0c6a5e2.json) |
 | Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
@@ -67,10 +67,15 @@ its recorded implementation and environment.
 Command parsing belongs to Core CLI. Call its improvement and replay commands;
 Hebe exposes the backend operations through `alphahebe.api`.
 
-The current approval selects Diana at `5aee6956ef877b8abeaf2935fae93ae91f1a90ae`.
+The current approval selects Diana at `d0c6a5e27e75d45fb393136c843d61a4433b0bae`.
 Benchmark plugins use its canonical ALE, HLE, SkyDiscover and Harbor modules;
 benchmark/scorer names and registry identity checks are unchanged. The preceding
 [20261128 approval](approval-20261128.json) and the superseded
-[11b8 candidate](approval-20261129-11b8b4d2.json) remain immutable historical
+[11b8 candidate](approval-20261129-11b8b4d2.json) and
+[5aee candidate](approval-20261129-5aee6956.json) remain immutable historical
 records, not alternative providers for this runtime. The 11b8 candidate passed
 its source tests but was superseded before formal combination qualification.
+The 5aee provider and its selecting Hebe implementation passed their source
+tests and scoped local model checks; that combination was superseded without
+formal approval after a separate CLI cancellation failure. Historical records
+remain readable, but no preceding provider is a runtime fallback.
