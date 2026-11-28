@@ -20,7 +20,7 @@ implementations are grouped by their responsibility.
 | Task | Entry points |
 | --- | --- |
 | Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261128.json) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261129-11b8b4d2.json) |
 | Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
@@ -66,3 +66,9 @@ its recorded implementation and environment.
 
 Command parsing belongs to Core CLI. Call its improvement and replay commands;
 Hebe exposes the backend operations through `alphahebe.api`.
+
+The current approval selects Diana at `11b8b4d24447b3a768690b26918a0db4136e6c03`.
+Benchmark plugins use its canonical ALE, HLE, SkyDiscover and Harbor modules;
+benchmark/scorer names and registry identity checks are unchanged. The preceding
+[20261128 approval](approval-20261128.json) remains an immutable historical record,
+not an alternative provider for this runtime.

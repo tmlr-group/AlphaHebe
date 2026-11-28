@@ -15,12 +15,12 @@ from alphahebe.integrations.diana.runtime.worker import (
     [
         ("hle_verified", "hle.verified", "HLEVerifiedBenchmark", "HLEVerifiedScorer"),
         ("ale_bench", "ale.ale_bench", "ALEBenchBenchmark", "ALEBenchScorer"),
-        ("evox_problems", "evox.problems", "EvoXProblemsBenchmark", "EvoXProblemsScorer"),
-        ("frontier_cs", "frontier_cs", "FrontierCSBenchmark", "FrontierCSScorer"),
-        ("sky_harbor", "sky_harbor", "SkyHarborBenchmark", "SkyHarborScorer"),
+        ("evox_problems", "skydiscover.problems", "EvoXProblemsBenchmark", "EvoXProblemsScorer"),
+        ("frontier_cs", "skydiscover.frontier_cs", "FrontierCSBenchmark", "FrontierCSScorer"),
+        ("sky_harbor", "harbor_single_file", "SkyHarborBenchmark", "SkyHarborScorer"),
         (
             "circle_packing_container",
-            "circle_packing_container",
+            "skydiscover.circle_packing_container",
             None,
             "CirclePackingContainerScorer",
         ),
@@ -30,7 +30,6 @@ def test_canonical_provider_is_required_after_plugin_import(
     name, provider_module, benchmark_class, scorer_class, monkeypatch
 ):
     provider = import_module(f"alphadiana.benchmarks.{provider_module}")
-    public_module = import_module(f"alphadiana.benchmarks.{name}")
     native = {"scorer_name": name}
     exports = [scorer_class]
     if benchmark_class is not None:
@@ -41,7 +40,7 @@ def test_canonical_provider_is_required_after_plugin_import(
     _require_canonical_bindings(bindings)
     for (registry, key, expected), class_name in zip(bindings, exports, strict=True):
         assert expected is getattr(provider, class_name)
-        assert expected is getattr(public_module, class_name)
+        assert expected.__module__ == f"alphadiana.benchmarks.{provider_module}"
         with monkeypatch.context() as plugin:
             plugin.setitem(registry._registry, key, type("ForeignProvider", (), {}))
             with pytest.raises(ValueError, match="verified Diana provider"):

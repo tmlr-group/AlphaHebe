@@ -15,8 +15,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 import yaml
-from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
-from alphadiana.benchmarks.evox.catalog import (
+from alphadiana.benchmarks.skydiscover.benchmark import EvoXNativeBenchmark
+from alphadiana.benchmarks.skydiscover.catalog import (
     CANDIDATE_INPUT_CONTRACT,
     validate_native_task,
 )
@@ -422,7 +422,10 @@ def create_pi_native_program_task(config, context):
                 "task_retries": retries,
                 "num_samples": execution["repeats"],
             },
-            imports=("alphadiana.benchmarks.evox.benchmark", "alphadiana.benchmarks.evox.scorer"),
+            imports=(
+                "alphadiana.benchmarks.skydiscover.benchmark",
+                "alphadiana.benchmarks.skydiscover.scorer",
+            ),
             credential_env={"api_key": target.api_key_env} if target.api_key_env else {},
             timeout_seconds=execution["timeout_seconds"],
         )

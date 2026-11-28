@@ -25,7 +25,7 @@ import yaml
 pytest.importorskip("psutil")
 pytest.importorskip("alphadiana.benchmarks.base")
 
-from alphadiana.benchmarks.evox.catalog import _tree_digest
+from alphadiana.benchmarks.skydiscover.catalog import _tree_digest
 from alphadiana.harness.native_program import NativeProgramConfig
 
 from alphahebe._internal.json_file import digest

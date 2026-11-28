@@ -269,7 +269,7 @@ def _evox_envelope(root, revision):
             "task_retries": 0,
             "num_samples": 1,
         },
-        imports=("alphadiana.benchmarks.evox_problems",),
+        imports=("alphadiana.benchmarks.skydiscover.problems",),
     )
 
 
@@ -626,7 +626,7 @@ def test_scorer_credentials_reach_only_the_private_worker(tmp_path, model_endpoi
             },
             "task_retries": 0,
         },
-        imports=("alphadiana.benchmarks.hle_verified",),
+        imports=("alphadiana.benchmarks.hle.verified",),
         scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
     )
     executor = DianaExecutor(tmp_path / "private", evaluation)
@@ -672,7 +672,7 @@ def test_exhausted_hle_judge_failure_invalidates_private_evidence(
             },
             "task_retries": 0,
         },
-        imports=("alphadiana.benchmarks.hle_verified",),
+        imports=("alphadiana.benchmarks.hle.verified",),
         scorer_credential_env={"api_key": "HLE_JUDGE_KEY"},
     )
     executor = DianaExecutor(tmp_path / "private", evaluation)
@@ -862,7 +862,7 @@ def test_pi_ale_workspace_dispatch_carries_both_frozen_fields(tmp_path, monkeypa
 def test_pi_ale_worker_checks_runtime_before_constructing_runner(
     tmp_path, monkeypatch, supports_workspace
 ):
-    from alphadiana.benchmarks.ale_bench import ALEBenchScorer
+    from alphadiana.benchmarks.ale.ale_bench import ALEBenchScorer
     from alphadiana.workflows import runner
 
     from alphahebe.integrations.diana.runtime import native, worker

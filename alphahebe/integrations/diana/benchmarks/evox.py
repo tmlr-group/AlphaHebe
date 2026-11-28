@@ -80,7 +80,7 @@ class EvoXTrainingFeedback(ScoredTrainingFeedback):
         projected = super()._example_metadata(metadata)
         packing_geometry = metadata.get("packing_geometry")
         if packing_geometry is not None:
-            from alphadiana.benchmarks.circle_packing_container import validated_arrays
+            from alphadiana.benchmarks.skydiscover.circle_packing_container import validated_arrays
 
             if (
                 self.executor.envelope.configuration["scorer_name"] != "circle_packing_container"

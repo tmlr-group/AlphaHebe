@@ -30,7 +30,13 @@ BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems", "frontier_cs", "sky_
 MODEL_ALGORITHMS = ("sft", "grpo", "codapo")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
-BENCHMARK_PLUGINS = {benchmark: f"alphadiana.benchmarks.{benchmark}" for benchmark in BENCHMARKS}
+BENCHMARK_PLUGINS = {
+    "hle_verified": "alphadiana.benchmarks.hle.verified",
+    "ale_bench": "alphadiana.benchmarks.ale.ale_bench",
+    "evox_problems": "alphadiana.benchmarks.skydiscover.problems",
+    "frontier_cs": "alphadiana.benchmarks.skydiscover.frontier_cs",
+    "sky_harbor": "alphadiana.benchmarks.harbor_single_file",
+}
 
 IMAGE_ENV = {
     "pi": "PI_HARNESS_IMAGE",

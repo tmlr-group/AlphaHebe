@@ -97,6 +97,10 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
             "provenance-anchor.json",
             "aef75b24268a69939580d092282766fde572dfe09b3f5dfddfdc0d3dd0223679",
         ),
+        (
+            "approval-20261128.json",
+            "61308504d4ec1b6d7b27e13756a2e0a0d496ac760decb708153976311e99d527",
+        ),
     ],
 )
 def test_historical_trust_records_are_preserved(name, expected):
@@ -107,7 +111,7 @@ def test_historical_trust_records_are_preserved(name, expected):
 @pytest.mark.parametrize("content", [None, "{", '{"schema": 1, "schema": 2}', "[]", "{}"])
 def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypatch, content):
     resources = files("alphahebe.integrations.diana")
-    for name in ("pin.json", "provenance-anchor.json"):
+    for name in ("pin.json", "provenance-anchor.json", "approval-20261128.json"):
         (tmp_path / name).write_bytes(resources.joinpath(name).read_bytes())
     if content is not None:
         (tmp_path / provenance.ACTIVE_APPROVAL).write_text(content)
@@ -149,6 +153,24 @@ def test_historical_provider_is_not_an_automatic_fallback(measured):
         package_sha256=provenance._digest(legacy["source_files"]),
     )
     with pytest.raises(RuntimeError, match="does not match the approved Diana package pin"):
+        provenance.verify_runtime()
+
+
+@pytest.mark.parametrize("kind", ["source", "wheel"])
+def test_preceding_approved_provider_is_not_an_automatic_fallback(measured, kind):
+    measured_package, _ = measured
+    previous = json.loads(
+        files("alphahebe.integrations.diana").joinpath("approval-20261128.json").read_text()
+    )["anchor"]
+    measured_package.update(
+        install_kind=kind,
+        revision=previous["commit"] if kind == "source" else None,
+        dirty=False if kind == "source" else None,
+        record_verified=kind == "wheel",
+        files=previous[f"{kind}_files"],
+        package_sha256=provenance._digest(previous[f"{kind}_files"]),
+    )
+    with pytest.raises(RuntimeError, match="(approved Diana package pin|bytes differ)"):
         provenance.verify_runtime()
 
 

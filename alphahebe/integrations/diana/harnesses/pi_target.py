@@ -49,7 +49,7 @@ def _public_problem(row, envelope):
     if envelope.configuration["benchmark_name"] != "evox_native":
         return row["problem"]
     from alphadiana.benchmarks.base import BenchmarkTask
-    from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
+    from alphadiana.benchmarks.skydiscover.benchmark import EvoXNativeBenchmark
 
     task = BenchmarkTask(
         task_id=row["task_id"],
@@ -387,7 +387,7 @@ class PiTargetDianaExecutor(DianaExecutor):
             )
             candidate_timeout = self.container.timeout_seconds
         else:
-            from alphadiana.benchmarks.evox.catalog import validate_native_task
+            from alphadiana.benchmarks.skydiscover.catalog import validate_native_task
             from alphadiana.harness.native_program import (
                 NativeProgramConfig,
                 NativePythonRunner,
