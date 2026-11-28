@@ -108,11 +108,15 @@ For GRPO, start a dedicated Ray head at `nodes[0]`, join the remaining nodes and
 expose exactly `gpus_per_node` GPUs per node. Retain ownership of cluster startup,
 shutdown and scheduler cleanup, including timeout/cancellation. Hebe disconnects
 its driver after the request; it does not stop an externally owned cluster. Do
-not attach to a shared production Ray cluster.
+not attach to a shared production Ray cluster. Inference replicas also need a
+reachable node address. On restricted networks, set `VLLM_HOST_IP` separately on
+each node before starting Ray; check node name resolution and use a Ray temporary
+directory with sufficient disk space and a short Unix socket path.
 
 Baseline YAML accepts the same fields under `training.distributed`. A local
 configuration omits that key. Local job/receipt v2 stays unchanged; multi-node
 jobs use v3 and retain topology and worker identities. Admission rejects missing
 nodes, mismatched code/dependencies, unexpected GPU allocation and inaccessible
 shared inputs before publishing a trained checkpoint. Only SFT and GRPO support
-this topology in the current release.
+this topology in the current release. Composed workflows requiring local v2
+evidence, including Self-HPO, keep their existing local route.
