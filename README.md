@@ -42,15 +42,7 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 
 Reported scores include the verified initial solution at round 0; mean ± sample standard deviation is over all three runs.
 
-| Method | Circle Packing ↑ | C₃ ↓ | C₆ ↑ |
-| --- | ---: | ---: | ---: |
-| Initial solution (round 0) | 0.959764 | 2.516832 | 1.004559 |
-| Fixed Pi | 2.586599 ± 0.020237 | 1.486614 ± 0.032071 | 1.114154 ± 0.007985 |
-| GEPA | 2.587547 ± 0.040195 | 1.474862 ± 0.011285 | 1.109678 ± 0.000234 |
-| Meta-Harness | 2.600948 ± 0.034122 | 1.480848 ± 0.012800 | 1.110197 ± 0.000807 |
-| AFlow | **2.608853 ± 0.026153** | 1.652726 ± 0.300748 | 1.078684 ± 0.064469 |
-| SkillOpt | 2.605594 ± 0.034181 | **1.469186 ± 0.009868** | **1.116794 ± 0.006292** |
-| TextGrad | 2.583528 ± 0.060700 | 1.654457 ± 0.299626 | 1.112915 ± 0.003982 |
+![Pi-only final best-so-far results: mean and sample standard deviation over seeds 0, 1 and 2, including the verified initial solution. Fixed Pi is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/pi-only-final-best-bars.png)
 
 ![Pi-only optimization: full-search means and sample standard deviations above, means and sample standard deviations for rounds 12 to 18 below, with exact final means. Fixed Pi is highlighted; the C6 detail axis is 1.10 to 1.12.](docs/assets/pi-only-optimization-curves.png)
 
@@ -60,14 +52,7 @@ Reported scores include the verified initial solution at round 0; mean ± sample
 
 ![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
 
-| Method | Circle Packing ↑ | C₃ ↓ | C₆ ↑ |
-| --- | ---: | ---: | ---: |
-| Fixed Apollo + Pi | 2.577889 ± 0.033125 | 1.497744 ± 0.057713 | 1.109678 ± 0.000234 |
-| GEPA | 2.590870 ± 0.046141 | 1.472900 ± 0.009326 | 1.114829 ± 0.008933 |
-| Meta-Harness | 2.607427 ± 0.017473 | 1.473075 ± 0.008375 | 1.109629 ± 0.000149 |
-| AFlow | 2.600394 ± 0.029446 | 1.479199 ± 0.020698 | 1.109764 ± 0.000205 |
-| SkillOpt | 2.578306 ± 0.038376 | 1.464818 ± 0.003469 | 1.112581 ± 0.003223 |
-| TextGrad | 2.576881 ± 0.037332 | 1.517116 ± 0.074341 | 1.109543 ± 0.000000 |
+![Apollo + Pi recorded best results: mean and sample standard deviation over three seeds from the 28 November 2026, 00:40 HKT snapshot, including unfinished runs. The fixed baseline is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/apollo-pi-best-bars.png)
 
 ## Installation
 
