@@ -497,6 +497,7 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
 
 
 def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
+    from alphahebe.backends.verl.runtime.distributed import DistributedTraining
     from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
     from alphahebe.integrations.bindings.huggingface import capture_checkpoint
     from alphahebe.integrations.diana.models.config import ModelHarnessConfig
@@ -566,6 +567,11 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         timeout_seconds=training.timeout_seconds,
         library_path=training.library_path,
         allocator_strategy=training.allocator_strategy,
+        **(
+            {"distributed": DistributedTraining.from_dict(training.distributed)}
+            if training.distributed is not None
+            else {}
+        ),
     )
     result = ModelOptimizationController(repository, trainer, evaluator).run(run_id, request)
     # The selected version is the deliverable; the final trained candidate is

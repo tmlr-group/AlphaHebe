@@ -59,3 +59,64 @@ the pin with a floating branch, patch the engine or bypass provenance to make an
 environment pass. The trainer's native import/ABI preflight remains a separate
 admission check before sampling. These setup commands do not launch training or
 establish GPU execution or numerical parity.
+
+## Multi-node SFT and GRPO
+
+`VerlTrainingBackend` accepts an optional `DistributedTraining` topology. Both
+methods still execute the pinned verl trainers. SFT uses one scheduler task per
+node and torchrun for local GPU ranks; GRPO attaches to a caller-owned Ray
+cluster. Existing single-node calls do not change.
+
+Before launch, allocate the GPUs and install identical Hebe/Core wheels, Python,
+CUDA dependencies and clean pinned verl checkouts on every node. Use the same
+absolute trainer Python path. Models, sampled inputs and outputs need a real
+shared filesystem mounted at the same absolute path. Replicated directories
+alone are insufficient. Nodes must reach each other's training ports; SSH access
+alone does not establish this. Use the scheduler's GPU isolation on each node.
+
+```python
+from alphahebe.api import DistributedTraining, VerlTrainingBackend
+
+cluster = DistributedTraining(
+    nodes=("10.0.0.1", "10.0.0.2"),  # Ray-advertised node IPs; head first
+    gpus_per_node=2,
+    shared_root="/shared/hebe",
+    ray_address="10.0.0.1:6379",  # start Ray on the allocation before GRPO
+    sft_launcher=("srun", "--nodes=2", "--ntasks-per-node=1"),
+    node_rank_env="SLURM_PROCID",
+    communication_env={"NCCL_SOCKET_IFNAME": "eth0", "GLOO_SOCKET_IFNAME": "eth0"},
+)
+backend = VerlTrainingBackend(
+    "/opt/conda/envs/hebe/bin/python",
+    "/shared/hebe/jobs",
+    training_envelope,  # the existing bounded sampling/scoring envelope
+    gpu="0,1",         # local allocation, not global GPU ordinals
+    harness=model_harness,
+    distributed=cluster,
+)
+result = backend.train(request, job_id="update-001")  # existing SFT or GRPO request
+```
+
+Use the actual interface name and scheduler configuration for the allocation.
+The launcher is an argument vector: Hebe appends its node command. It must start
+exactly one command on every node, set a distinct node rank, forward termination,
+wait for all nodes and return nonzero if any node fails. Set its rank environment
+name explicitly. The example assumes Slurm has already allocated two nodes with
+two visible GPUs each; Hebe does not allocate them or change cluster networking.
+
+For GRPO, start a dedicated Ray head at `nodes[0]`, join the remaining nodes and
+expose exactly `gpus_per_node` GPUs per node. Retain ownership of cluster startup,
+shutdown and scheduler cleanup, including timeout/cancellation. Hebe disconnects
+its driver after the request; it does not stop an externally owned cluster. Do
+not attach to a shared production Ray cluster. Inference replicas also need a
+reachable node address. On restricted networks, set `VLLM_HOST_IP` separately on
+each node before starting Ray; check node name resolution and use a Ray temporary
+directory with sufficient disk space and a short Unix socket path.
+
+Baseline YAML accepts the same fields under `training.distributed`. A local
+configuration omits that key. Local job/receipt v2 stays unchanged; multi-node
+jobs use v3 and retain topology and worker identities. Admission rejects missing
+nodes, mismatched code/dependencies, unexpected GPU allocation and inaccessible
+shared inputs before publishing a trained checkpoint. Only SFT and GRPO support
+this topology in the current release. Composed workflows requiring local v2
+evidence, including Self-HPO, keep their existing local route.
