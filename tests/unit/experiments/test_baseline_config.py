@@ -1337,12 +1337,13 @@ def test_distributed_training_config_roundtrips_without_changing_local_identity(
         "nodes": ["10.0.0.1", "10.0.0.2"],
         "gpus_per_node": 1,
         "shared_root": str(checkpoint.parent),
-        "ray_address": "10.0.0.1:6379",
+        "ray_address": "10.0.0.10:6379",
         "communication_env": {"NCCL_IB_DISABLE": "1"},
     }
     spec = load_spec(config)
     assert spec.resolved()["training"]["distributed"] == spec.training.distributed
     assert spec.training.distributed["nodes"] == ["10.0.0.1", "10.0.0.2"]
+    assert spec.training.distributed["ray_address"] == "10.0.0.10:6379"
     config["training"]["distributed"]["gpus_per_node"] = 0
     with pytest.raises(SpecificationError, match="training.distributed"):
         load_spec(config)
