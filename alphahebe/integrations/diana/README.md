@@ -20,7 +20,7 @@ implementations are grouped by their responsibility.
 | Task | Entry points |
 | --- | --- |
 | Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [pin.json](pin.json), [provenance-anchor.json](provenance-anchor.json) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261128.json) |
 | Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
@@ -31,6 +31,12 @@ implementations are grouped by their responsibility.
 | Select a supported vLLM precision or route-capture profile | [serving/fp32_gdn.py](serving/fp32_gdn.py), [serving/fp32_lora.py](serving/fp32_lora.py), [serving/gdn_precision.py](serving/gdn_precision.py), [serving/route_capture.py](serving/route_capture.py) |
 | Collect training input from Diana | [training/capture.py](training/capture.py), [training/batch_sampling.py](training/batch_sampling.py), [training/](training/) |
 | Diagnose public search feedback | [optimization/diagnosis.py](optimization/diagnosis.py), [optimization/search_feedback.py](optimization/search_feedback.py) |
+
+The selected approval contains the reviewed pin and source/wheel file maps.
+Historical [pin](pin.json) and [anchor](provenance-anchor.json) records remain
+unchanged and are not fallback providers for the current runtime. A new approval
+is a new execution identity; use the recorded original environment to continue
+old executions.
 
 The [text optimization examples](../../../examples/) contain method shell launchers.
 Shell recipes embed budgets and scoring; environment variables select deployment.

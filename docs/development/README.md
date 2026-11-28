@@ -57,3 +57,31 @@ authorize provider upgrades, experiments or public publication of retained data.
 
 See [documentation publication](publishing-docs.md) for the documentation-specific
 allowlist and resource-preservation requirements.
+
+## Qualify a new Diana runtime
+
+Keep earlier approval files, `pin.json` and `provenance-anchor.json` unchanged.
+After selecting an explicitly authorized, published Diana commit, build its
+wheel with the combination's exact builder. From a full Hebe source checkout,
+freeze a new candidate record:
+
+```bash
+python scripts/freeze_diana_approval.py \
+  --source /path/to/clean/AlphaDiana \
+  --wheel /path/to/canonical/alphadiana-0.2.4-py3-none-any.whl \
+  --commit 93c79545d5b0e9e1be51d2c6d8f4bff468f43b19 \
+  --output /new/path/approval.json
+```
+
+The tool checks the independent Git blobs and wheel RECORD and refuses to
+overwrite its output. Generating a record is not qualification. Review the
+new packaged approval and the explicit `ACTIVE_APPROVAL` change together;
+verify source and isolated wheel admission, parent/worker agreement, drift and
+tamper rejection, separate search/promotion authority, historical reading and
+replay refusal after identity changes. Run the full applicable local profile.
+Only then register the exact built Hebe wheel in a separately named combination
+manifest and registry descriptor. The manifest describes already fixed source
+commits and artifacts; it is not embedded in the wheel it identifies.
+
+An approved offline combination does not imply public artifact publication or
+qualification of Linux/CUDA, container isolation, model quality or training.

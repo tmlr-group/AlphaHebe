@@ -1,6 +1,7 @@
 """Trusted provider bytes, development evidence and pre-execution drift checks."""
 
 import copy
+import hashlib
 import json
 from importlib.resources import files
 
@@ -16,8 +17,8 @@ from alphahebe.optimization.lifecycle.evaluation.recording import RepositoryEvid
 @pytest.fixture
 def measured(monkeypatch):
     anchor = json.loads(
-        files("alphahebe.integrations.diana").joinpath("provenance-anchor.json").read_text()
-    )
+        files("alphahebe.integrations.diana").joinpath(provenance.ACTIVE_APPROVAL).read_text()
+    )["anchor"]
     result = {
         "install_kind": "source",
         "revision": anchor["commit"],
@@ -86,6 +87,85 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
     result["dirty"] = True
     with pytest.raises(RuntimeError, match="must be clean"):
         provenance.verify_runtime()
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("pin.json", "c1b7100f7c4bbdbc174c583b64b1f9a2f6a466e2bf007694fb8940194594c4a8"),
+        (
+            "provenance-anchor.json",
+            "aef75b24268a69939580d092282766fde572dfe09b3f5dfddfdc0d3dd0223679",
+        ),
+    ],
+)
+def test_historical_trust_records_are_preserved(name, expected):
+    data = files("alphahebe.integrations.diana").joinpath(name).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == expected
+
+
+@pytest.mark.parametrize("content", [None, "{", '{"schema": 1, "schema": 2}', "[]", "{}"])
+def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypatch, content):
+    resources = files("alphahebe.integrations.diana")
+    for name in ("pin.json", "provenance-anchor.json"):
+        (tmp_path / name).write_bytes(resources.joinpath(name).read_bytes())
+    if content is not None:
+        (tmp_path / provenance.ACTIVE_APPROVAL).write_text(content)
+    monkeypatch.setattr(provenance, "files", lambda _: tmp_path)
+    with pytest.raises(RuntimeError, match="[Aa]pproved runtime record"):
+        provenance.verify_runtime()
+
+
+@pytest.mark.parametrize("mutation", ["commit", "schema", "empty_map", "path", "digest"])
+def test_invalid_active_anchor_fails_closed(tmp_path, monkeypatch, mutation):
+    record = json.loads(
+        files("alphahebe.integrations.diana").joinpath(provenance.ACTIVE_APPROVAL).read_text()
+    )
+    anchor = record["anchor"]
+    if mutation == "commit":
+        anchor["commit"] = "0" * 40
+    elif mutation == "schema":
+        anchor["schema"] = "unreviewed"
+    elif mutation == "empty_map":
+        anchor["wheel_files"] = {}
+    elif mutation == "path":
+        anchor["source_files"]["../outside.py"] = "0" * 64
+    else:
+        anchor["wheel_files"]["__init__.py"] = "unreviewed"
+    (tmp_path / provenance.ACTIVE_APPROVAL).write_text(json.dumps(record))
+    monkeypatch.setattr(provenance, "files", lambda _: tmp_path)
+    with pytest.raises(RuntimeError, match="trust anchor does not match"):
+        provenance.verify_runtime()
+
+
+def test_historical_provider_is_not_an_automatic_fallback(measured):
+    measured_package, _ = measured
+    legacy = json.loads(
+        files("alphahebe.integrations.diana").joinpath("provenance-anchor.json").read_text()
+    )
+    measured_package.update(
+        revision=legacy["commit"],
+        files=legacy["source_files"],
+        package_sha256=provenance._digest(legacy["source_files"]),
+    )
+    with pytest.raises(RuntimeError, match="does not match the approved Diana package pin"):
+        provenance.verify_runtime()
+
+
+def test_active_approval_is_bound_to_hebe_implementation_identity(tmp_path, monkeypatch):
+    import alphahebe.runs.provenance as implementation
+
+    package = tmp_path / "alphahebe"
+    module = package / "runs/provenance.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("# fixture\n")
+    approval = package / "integrations/diana" / provenance.ACTIVE_APPROVAL
+    approval.parent.mkdir(parents=True)
+    approval.write_text('{"fixture": 1}')
+    monkeypatch.setattr(implementation, "__file__", str(module))
+    before = implementation.implementation_identity()["code_digest"]
+    approval.write_text('{"fixture": 2}')
+    assert implementation.implementation_identity()["code_digest"] != before
 
 
 def test_runtime_drift_is_rejected_before_loading_native_runner(monkeypatch):

@@ -10,8 +10,11 @@ Install providers for the selected route using the
 `DianaExecutor` for execution. Hebe checks task/sample counts and evidence identity.
 Search and promotion have separate visibility and budgets.
 
-Verify the installed Diana wheel against Hebe's pin and trusted anchor outside
-source trees. `DianaTrainingSampler` captures native tokens; model sampling also
+Verify the installed Diana wheel against Hebe's
+[selected approval](../../alphahebe/integrations/diana/approval-20261128.json)
+outside source trees. The parent and isolated worker must resolve the same
+approval, measured provider and Hebe implementation. `DianaTrainingSampler`
+captures native tokens; model sampling also
 requires a content-bound checkpoint, sampling plan and native runtime profile.
 
 ## Pi and OpenCode: two roles
