@@ -387,7 +387,13 @@ def test_worker_receipt_transports_measured_cost(
             "topology": backend.distributed.to_dict(),
             "driver_runtime": runtime,
             "workers": [
-                {"address": node, "hostname": f"fixture-{i}", "gpus": 1, "runtime": runtime}
+                {
+                    "address": node,
+                    "node_id": f"fixture-node-{i}",
+                    "hostname": "same-container-name",
+                    "gpus": 1,
+                    "runtime": runtime,
+                }
                 for i, node in enumerate(backend.distributed.nodes)
             ],
         }
@@ -512,8 +518,10 @@ def test_worker_receipt_transports_measured_cost(
         if algorithm == "sft":
             assert receipt["selection"]["selected_count"] == 1
 
+    receipt = json.loads(Path(result.receipt_path).read_text())
+    retained = {item["path"] for item in receipt["retained_files"]}
+    assert ("native/ray-runtime.json" in retained) == (algorithm != "sft")
     if distributed:
-        receipt = json.loads(Path(result.receipt_path).read_text())
         assert receipt["schema"] == "alphahebe.training-receipt.v3"
         retained = {item["path"] for item in receipt["retained_files"]}
         assert "native/distributed-workers.json" in retained
