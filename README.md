@@ -39,14 +39,21 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 
 ## Results
 
+Reported scores include the verified initial solution at round 0; mean ± sample standard deviation is over all three runs.
+
 | Method | Circle Packing ↑ | C₃ ↓ | C₆ ↑ |
 | --- | ---: | ---: | ---: |
+| Initial solution (round 0) | 0.959764 | 2.516832 | 1.004559 |
 | Fixed Pi | 2.586599 ± 0.020237 | 1.486614 ± 0.032071 | 1.114154 ± 0.007985 |
 | GEPA | 2.587547 ± 0.040195 | 1.474862 ± 0.011285 | 1.109678 ± 0.000234 |
 | Meta-Harness | 2.600948 ± 0.034122 | 1.480848 ± 0.012800 | 1.110197 ± 0.000807 |
-| AFlow | **2.608853 ± 0.026153** | 1.652726 ± 0.300748 | 1.115747 ± 0.008409 |
+| AFlow | **2.608853 ± 0.026153** | 1.652726 ± 0.300748 | 1.078684 ± 0.064469 |
 | SkillOpt | 2.605594 ± 0.034181 | **1.469186 ± 0.009868** | **1.116794 ± 0.006292** |
 | TextGrad | 2.583528 ± 0.060700 | 1.654457 ± 0.299626 | 1.112915 ± 0.003982 |
+
+![Pi-only optimization curves retaining the verified initial solution in each of three runs. All lines are solid; the C6 zoom is 1.10 to 1.12.](docs/assets/pi-only-optimization-curves.png)
+
+[Full-range curves, including the initial solution and AFlow on C₆](docs/assets/pi-only-optimization-curves-full-range.png)
 
 ### AlphaApollo + Pi RSI
 
