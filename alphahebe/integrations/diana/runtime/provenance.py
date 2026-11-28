@@ -16,7 +16,7 @@ from alphacore.identity import measure_package
 from alphahebe.runs.provenance import core_identity as _core_identity
 from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
 
-ACTIVE_APPROVAL = "approval-20261128.json"
+ACTIVE_APPROVAL = "approval-20261129-11b8b4d2.json"
 _DIANA_REPOSITORY = "https://example.invalid/private-reference"
 
 

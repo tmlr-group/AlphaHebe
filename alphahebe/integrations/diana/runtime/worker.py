@@ -21,8 +21,8 @@ from alphahebe.integrations.diana.runtime.provenance import (
 
 
 def _bind_evox_evaluator(native, output_dir):
-    from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
-    from alphadiana.benchmarks.evox.scorer import EvoXNativeScorer
+    from alphadiana.benchmarks.skydiscover.benchmark import EvoXNativeBenchmark
+    from alphadiana.benchmarks.skydiscover.scorer import EvoXNativeScorer
     from alphadiana.workflows.setup.components import BenchmarkRegistry, ScorerRegistry
 
     if native.get("benchmark_name") != "evox_native" or native.get("scorer_name") != "evox_native":
@@ -43,24 +43,28 @@ def _canonical_benchmark_bindings(native):
     from alphadiana.workflows.setup.components import BenchmarkRegistry, ScorerRegistry
 
     providers = {
-        "hle_verified": ("HLEVerifiedBenchmark", "HLEVerifiedScorer"),
-        "ale_bench": ("ALEBenchBenchmark", "ALEBenchScorer"),
-        "evox_problems": ("EvoXProblemsBenchmark", "EvoXProblemsScorer"),
-        "frontier_cs": ("FrontierCSBenchmark", "FrontierCSScorer"),
-        "sky_harbor": ("SkyHarborBenchmark", "SkyHarborScorer"),
-        "circle_packing_container": (None, "CirclePackingContainerScorer"),
+        "hle_verified": ("hle.verified", "HLEVerifiedBenchmark", "HLEVerifiedScorer"),
+        "ale_bench": ("ale.ale_bench", "ALEBenchBenchmark", "ALEBenchScorer"),
+        "evox_problems": ("skydiscover.problems", "EvoXProblemsBenchmark", "EvoXProblemsScorer"),
+        "frontier_cs": ("skydiscover.frontier_cs", "FrontierCSBenchmark", "FrontierCSScorer"),
+        "sky_harbor": ("harbor_single_file", "SkyHarborBenchmark", "SkyHarborScorer"),
+        "circle_packing_container": (
+            "skydiscover.circle_packing_container",
+            None,
+            "CirclePackingContainerScorer",
+        ),
     }
     bindings = []
     for field, registry, index in (
-        ("benchmark_name", BenchmarkRegistry, 0),
-        ("scorer_name", ScorerRegistry, 1),
+        ("benchmark_name", BenchmarkRegistry, 1),
+        ("scorer_name", ScorerRegistry, 2),
     ):
         name = native.get(field)
         if name in providers:
             class_name = providers[name][index]
             if class_name is None:
                 raise ValueError(f"Canonical Diana provider {name} does not implement {field}")
-            module = importlib.import_module(f"alphadiana.benchmarks.{name}")
+            module = importlib.import_module(f"alphadiana.benchmarks.{providers[name][0]}")
             bindings.append((registry, name, getattr(module, class_name)))
     return bindings
 
@@ -90,8 +94,8 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
     )
     if is_evox:
         # Establish canonical registration before evaluating optional plugin imports.
-        importlib.import_module("alphadiana.benchmarks.evox.benchmark")
-        importlib.import_module("alphadiana.benchmarks.evox.scorer")
+        importlib.import_module("alphadiana.benchmarks.skydiscover.benchmark")
+        importlib.import_module("alphadiana.benchmarks.skydiscover.scorer")
     canonical_bindings = _canonical_benchmark_bindings(request["evaluation"])
     for module in request.get("imports", []):
         importlib.import_module(module)
@@ -110,7 +114,7 @@ def run_request(request: dict, *, training_task_ids: tuple[str, ...] | None = No
         _bind_evox_evaluator(native, request["output_dir"])
     material = request["agent"]
     if require_bound_pi_ale_workspace(native, material):
-        from alphadiana.benchmarks.ale_bench import ALEBenchScorer
+        from alphadiana.benchmarks.ale.ale_bench import ALEBenchScorer
 
         from alphahebe.integrations.diana.runtime.native import validate_target_config
 

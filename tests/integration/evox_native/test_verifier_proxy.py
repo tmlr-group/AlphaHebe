@@ -8,8 +8,8 @@ from alphahebe.integrations.diana.runtime.worker import _bind_evox_evaluator
 
 
 def test_native_benchmark_accepts_deeply_immutable_evaluation_configuration(tmp_path, monkeypatch):
-    from alphadiana.benchmarks.evox import catalog as evox_native
-    from alphadiana.benchmarks.evox.benchmark import EvoXNativeBenchmark
+    from alphadiana.benchmarks.skydiscover import catalog as evox_native
+    from alphadiana.benchmarks.skydiscover.benchmark import EvoXNativeBenchmark
 
     from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
 
@@ -55,8 +55,8 @@ def test_worker_rejects_same_key_registered_by_another_provider(tmp_path, monkey
 
     from alphadiana.workflows.setup.components import BenchmarkRegistry, ScorerRegistry
 
-    importlib.import_module("alphadiana.benchmarks.evox.benchmark")
-    importlib.import_module("alphadiana.benchmarks.evox.scorer")
+    importlib.import_module("alphadiana.benchmarks.skydiscover.benchmark")
+    importlib.import_module("alphadiana.benchmarks.skydiscover.scorer")
     registry = BenchmarkRegistry if family == "benchmark" else ScorerRegistry
     monkeypatch.setitem(registry._registry, "evox_native", type("ForeignProvider", (), {}))
     with pytest.raises(ValueError, match="verified Diana provider"):
