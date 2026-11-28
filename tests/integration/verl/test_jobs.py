@@ -345,9 +345,14 @@ def test_insufficient_selection_is_saved_without_starting_trainer(tmp_path, monk
     assert not (output / "receipt.json").exists()
 
 
-@pytest.mark.parametrize("algorithm", ["sft", "grpo", "codapo"])
-@pytest.mark.parametrize("legacy_receipt", [False, True])
-def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorithm, legacy_receipt):
+@pytest.mark.parametrize(
+    ("algorithm", "legacy_receipt", "distributed"),
+    [(name, legacy, False) for name in ("sft", "grpo", "codapo") for legacy in (False, True)]
+    + [("sft", False, True), ("grpo", False, True)],
+)
+def test_worker_receipt_transports_measured_cost(
+    tmp_path, monkeypatch, algorithm, legacy_receipt, distributed
+):
     """Constructed trainers exercise worker → receipt → backend, not GPU numerics."""
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     from alphahebe.backends.verl.runtime import job_worker
@@ -361,6 +366,31 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         data_selection=SFTSelection("success_only") if algorithm == "sft" else None,
         codapo=CoDaPOConfig() if algorithm == "codapo" else None,
     )
+    runtime = {}
+    worker_proof = None
+    if distributed:
+        from alphahebe.backends.verl.runtime.distributed import DistributedTraining
+        from alphahebe.runs.provenance import implementation_identity
+
+        backend.distributed = DistributedTraining(
+            nodes=("10.0.0.1", "10.0.0.2"),
+            gpus_per_node=1,
+            shared_root=str(tmp_path),
+            ray_address="10.0.0.1:6379",
+            sft_launcher=("fixture-launcher",),
+        )
+        runtime = {"implementation": implementation_identity(), "commits": {}, "dependencies": {}}
+        monkeypatch.setattr(
+            "alphahebe.runs.provenance.implementation_identity", lambda: runtime["implementation"]
+        )
+        worker_proof = {
+            "topology": backend.distributed.to_dict(),
+            "driver_runtime": runtime,
+            "workers": [
+                {"address": node, "hostname": f"fixture-{i}", "gpus": 1, "runtime": runtime}
+                for i, node in enumerate(backend.distributed.nodes)
+            ],
+        }
     if algorithm != "sft":
         backend.harness = None
     batch = TrainingBatch(
@@ -380,7 +410,7 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     )
     clock = iter((10.0, 12.5))
     monkeypatch.setattr(job_worker, "time", SimpleNamespace(monotonic=lambda: next(clock)))
-    monkeypatch.setattr(job_worker, "verify_runtime", lambda: {})
+    monkeypatch.setattr(job_worker, "verify_runtime", lambda: runtime)
     monkeypatch.setattr(job_worker, "preflight_training", lambda _, **kwargs: None)
     monkeypatch.setattr(job_worker.DianaTrainingSampler, "sample", lambda *a, **k: batch)
 
@@ -395,8 +425,12 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
             "completed_steps": 2,
             "parent_policy": asdict(request.checkpoint.policy),
             "checkpoint": asdict(request.checkpoint),
-            "runtime": {"fixture": True},
+            "runtime": {"fixture": True}
+            if not distributed
+            else {**runtime, "distributed": worker_proof},
         }
+        if distributed:
+            (output / "distributed-workers.json").write_text(json.dumps(worker_proof))
         if algorithm != "sft":
             import hashlib
 
@@ -439,7 +473,8 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
     # would not substitute the backend's explicitly owned import.
     from alphahebe.backends.verl.on_policy import grpo
 
-    def run_on_policy(body):
+    def run_on_policy(body, *, distributed=None):
+        assert distributed == backend.distributed
         if algorithm == "codapo":
             assert body["algorithm"] == "codapo" and body["codapo"] == asdict(request.codapo)
         return native_result()
@@ -477,6 +512,12 @@ def test_worker_receipt_transports_measured_cost(tmp_path, monkeypatch, algorith
         if algorithm == "sft":
             assert receipt["selection"]["selected_count"] == 1
 
+    if distributed:
+        receipt = json.loads(Path(result.receipt_path).read_text())
+        assert receipt["schema"] == "alphahebe.training-receipt.v3"
+        retained = {item["path"] for item in receipt["retained_files"]}
+        assert "native/distributed-workers.json" in retained
+        assert ("native/ray-runtime.json" in retained) == (algorithm == "grpo")
     if algorithm == "codapo":
         receipt = json.loads(Path(result.receipt_path).read_text())
         assert len(receipt["training_data_digests"]) == 3

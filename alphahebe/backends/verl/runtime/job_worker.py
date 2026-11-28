@@ -223,7 +223,8 @@ def run_job(body: dict) -> None:
     if distributed is not None:
         validate_worker_proof(distributed, native["runtime"].get("distributed"))
         retained_paths.append(native_output / "distributed-workers.json")
-        retained_paths.append(native_output / "ray-runtime.json")
+        if request.algorithm != "sft":
+            retained_paths.append(native_output / "ray-runtime.json")
     if request.algorithm == "rewardflow":
         retained_paths.extend(path.parent / "rewardflow.json" for path in sampling_paths)
     retained = [
