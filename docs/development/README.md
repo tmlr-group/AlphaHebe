@@ -67,7 +67,7 @@ freeze a new candidate record:
 
 ```bash
 python scripts/freeze_diana_approval.py \
-  --source /path/to/clean/alphadiana \
+  --source /path/to/clean/AlphaDiana \
   --wheel /path/to/canonical/alphadiana-0.2.4-py3-none-any.whl \
   --commit 93c79545d5b0e9e1be51d2c6d8f4bff468f43b19 \
   --output /new/path/approval.json

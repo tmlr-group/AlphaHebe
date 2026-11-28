@@ -36,13 +36,14 @@ def test_real_mount_namespace_hides_host_and_freezes_inputs(proposer, tmp_path):
     command = proposer.command(inputs, outputs)
     assert 'model_providers.hebe.wire_api="responses"' in command
     index = command.index("exec") - 1
+    host_home = os.path.expanduser("~")
+    hidden_home = host_home if host_home != "/home/proposer" else "/nonexistent"
     script = (
-        'test -r /input/request.json && test ! -e "$1" && '
-        "test ! -e /home/weikaihuang && test ! -e /data2 && "
+        'test -r /input/request.json && test ! -e "$1" && test ! -e "$2" && '
         "! touch /input/forbidden && touch /workspace/allowed"
     )
     result = subprocess.run(
-        [*command[:index], "/bin/sh", "-c", script, "sh", str(secret)],
+        [*command[:index], "/bin/sh", "-c", script, "sh", str(secret), hidden_home],
         env={"LANG": "C.UTF-8"},
         capture_output=True,
         timeout=15,
