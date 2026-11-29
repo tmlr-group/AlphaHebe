@@ -12,8 +12,8 @@ from alphahebe.integrations.apollo import tools
 @pytest.fixture
 def measured(monkeypatch):
     packages = {
-        "alphaapollo": {"verified": True, "version": "4.0.0.dev0", "sha256": "a" * 64},
-        "alphacore": {"verified": True, "version": "0.1.4", "sha256": "b" * 64},
+        "alphaapollo": {"verified": True, "version": "0.3.0", "sha256": "a" * 64},
+        "alphacore": {"verified": True, "version": "0.1.5", "sha256": "b" * 64},
     }
     calls = []
 
@@ -48,7 +48,8 @@ def test_measured_provider_yields_bounded_workspace_session(measured, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "field,value", [("verified", False), ("version", "other"), ("sha256", "c" * 64)]
+    "field,value",
+    [("verified", False), ("version", "other"), ("version", "4.0.0.dev0"), ("sha256", "c" * 64)],
 )
 def test_unexpected_or_unverified_apollo_is_rejected(measured, field, value):
     packages, _ = measured
