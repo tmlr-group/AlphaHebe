@@ -54,7 +54,8 @@ resume another runtime's jobs. Ordinary text optimization is independent of Apol
 ## Optional tools for fixed Pi solution evolution
 
 [tools.ApolloPiTools](tools.py) binds an explicitly selected Apollo MCP service in
-a separate measured wheel interpreter. The fixed-solution runner grants its public
+a separate measured wheel interpreter. The selected provider must be Apollo
+`0.3.0`, matching the release dependency, with its exact measured package digest. The fixed-solution runner grants its public
 workspace tools to Pi, uses the shell's declared per-session call and timeout limits and checks its closure
 receipt. Task rules and experiment parameters remain in the shell recipes. This
 route is selected only by `run_naive.sh` with `HARNESS_BACKEND=apollo_pi`; ordinary
