@@ -1,4 +1,4 @@
-# Version 0.2
+# Version 0.1.0
 
 See [compatibility](reference/compatibility.md) for package availability and
 provider requirements.
