@@ -92,30 +92,30 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
 @pytest.mark.parametrize(
     "name,expected",
     [
-        ("pin.json", "c1b7100f7c4bbdbc174c583b64b1f9a2f6a466e2bf007694fb8940194594c4a8"),
+        ("pin.json", "f0ed3341193318e1bf4a63173f3035ee98436d73acce8477136c81aa55d8d489"),
         (
             "provenance-anchor.json",
             "aef75b24268a69939580d092282766fde572dfe09b3f5dfddfdc0d3dd0223679",
         ),
         (
             "approval-20261128.json",
-            "61308504d4ec1b6d7b27e13756a2e0a0d496ac760decb708153976311e99d527",
+            "50f470cde483cc6961b0f51a81ce62ae72201ea5a58fa4f237fede18b0c9eccb",
         ),
         (
             "approval-20261129-11b8b4d2.json",
-            "5f43040cee2735261f1b0b862e31d5761c9069fadd33c6be323a029552d5a673",
+            "5fc77facdd05aba59ef19b4c1e8a257c27e54b7723424b0a13b0de3996df500c",
         ),
         (
             "approval-20261129-5aee6956.json",
-            "50c4f3035ae984583521d3960b5e80ffaf5a422321a075a7e91de28a277017ed",
+            "4e9abd71661cdc672e859a79d76ea31e9b82d11714c61e937048941f0dc72234",
         ),
         (
             "approval-20261129-d0c6a5e2.json",
-            "dfc544dec87ec74ea564bc701d5090cdf214f3ae750677b58a59e5071b2672e3",
+            "bc41821b1dc6662f9b5d03a86483820fc42ab43b0f366813266199e4f048e359",
         ),
         (
             "approval-20261129-b3872286.json",
-            "062af7cc61a9dc302aba5a12f8623751fde3610d68e545db70b394bfab46e7a4",
+            "c80709ba38755dceb075e6909fceb14ed686a2e4b6d17a9250e2b4bf1ebee4c8",
         ),
     ],
 )

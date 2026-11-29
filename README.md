@@ -105,17 +105,4 @@ Recipes are embedded in each script. `--help` lists options; `validate` compiles
 
 [API](docs/reference/public-api.md) · [Development](docs/development/README.md) · [Validation scope](docs/reference/validation.md) · [Release notes](docs/release-notes.md)
 
-## Citation
-
-If you use AlphaHebe in your research, please cite [AlphaApollo](https://arxiv.org/abs/2510.06261):
-
-```bibtex
-@article{zhou2025alphaapollo,
-  title   = {{AlphaApollo}: A System for Deep Agentic Reasoning},
-  author  = {Zhou, Zhanke and Cao, Chentao and Feng, Xiao and Li, Xuan and Li, Zongze and Lu, Xiangyu and Yao, Jiangchao and Huang, Weikai and Cheng, Tian and Zhang, Jianghangfan and Jiang, Tangyu and Xu, Linrui and Zheng, Yiming and Miranda, Brando and Liu, Tongliang and Koyejo, Sanmi and Sugiyama, Masashi and Han, Bo},
-  journal = {arXiv preprint arXiv:2510.06261},
-  year    = {2025}
-}
-```
-
 [Apache 2.0](LICENSE) · [Third-party notices](third_party/NOTICE.txt)
