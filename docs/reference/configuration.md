@@ -1,0 +1,35 @@
+# Configuration and budgets
+
+Use `alphahebe.baseline-unified.v1` with `scripts/run_baseline.py`.
+[Shell recipes](../guides/quickstart.md) accept `--set`; file-based recipes use the
+generic CLI's `--config`. The compiler and selected provider validators own validation.
+
+| Section | Principal fields | Contract |
+| --- | --- | --- |
+| Identity | `schema`, `mode`, `method`, `output` | A resolved plan has a content-derived identity; changing settings can invalidate continuation |
+| Target | `harness`, `runtime`, `image`, `model`, `config` | Explicit executable/container and solver binding; only fields admitted by that harness |
+| Artifact | `kind`, `prompt`, `source`, `workflow` | Complete material of the selected kind; source workspace/entrypoint must be explicitly bound |
+| Internal models | `reflection`, `proposer` | Method-selected model transport; authentication belongs to environment/configuration bindings, not raw evidence |
+| Optimizer | `objective`, `engine`, method-specific options | Validated by the concrete method; no arbitrary replacement of scoring or mutable scope |
+| Search | `iterations`, `max_trials` | Requested search work, subject to actual admission and termination |
+| Measurement | `benchmark` or search/promotion envelopes | Frozen workload and evaluator identity; conflicting sample counts are rejected |
+| Method budget | `solver_calls`, `target_measurements`, `reflection_calls`, `wall_seconds`, `output_tokens` | Supported prompt routes map these to the existing compute budget |
+| Outer budget | `run_budget.search_measurements`, `promotion_measurements`, `reflection_calls`, `proposer_calls`, `wall_seconds` | Reservations/accounting for outer effects; method support determines applicable keys |
+| Agent composition | `pipeline` or `campaign` | Exactly one owner; campaign limits belong to `campaign.budget` |
+| Training | backend-specific data/checkpoint/trainer settings | Separate engine admission and native sampling requirements |
+
+## Token and execution limits
+
+- Output caps include reasoning when the provider counts it; no final-answer
+  region is reserved. Solver tokens, reflection tokens, context, tool/episode
+  timeouts and outer deadlines are separate controls.
+- On supported native prompt routes, explicit `budgets.output_tokens` is a shared
+  ceiling for solver/reflection completions. The reflection transport also has
+  its own cap. `optimizer.reflection` and `internal_models.reflection` are
+  alternative authorities, not merged layers.
+- Method call counts do not count every physical interaction inside an episode.
+  Search trials exclude independent promotion. Preserve retry/unknown-effect
+  receipts; releasing a reservation does not prove non-execution.
+
+`--set` values use YAML types. Duplicate keys, unsupported fields and conflicting
+owners are errors. Inspect the resolved plan before allocation.

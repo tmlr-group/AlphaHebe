@@ -1,0 +1,49 @@
+# Template: native macOS/Linux process runtime; ALE acceptance requires real assets.
+schema: alphahebe.baseline-unified.v1
+method: textgrad
+mode: optimization
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: qwen3.8-27b-fp8
+    api_base: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+  config:
+    pi_bin: /absolute/path/to/pi
+    process_root: /absolute/private/process-root
+    max_tokens: 256
+    timeout: 60
+artifact:
+  kind: prompt
+  prompt: Solve the task.
+internal_models:
+  reflection:
+    model: qwen3.8-27b-fp8
+    base_url: http://127.0.0.1:18952/v1
+    max_tokens: 512
+search:
+  iterations: 1
+  max_trials: 8
+measurement:
+  benchmark:
+    name: ale_bench
+    config:
+      problem_ids:
+      - ahc027
+    scorer_config:
+      public_num_seeds: 1
+      private_num_seeds: 1
+budgets:
+  solver_calls: 6
+  target_measurements: 6
+  reflection_calls: 4
+  wall_seconds: 240
+  output_tokens: 512
+
+# Outer target-attempt capacity includes independent promotion and provider retries.
+run_budget:
+  search_measurements: 16
+  promotion_measurements: 2
+  reflection_calls: 16
+  wall_seconds: 300

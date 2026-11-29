@@ -1,0 +1,44 @@
+# Unchanged-baseline arm on the DeepSeek harness: original Qwen3.6-35B-A3B
+# weights scored by the official ALE-Bench evaluator on private seeds.
+#
+# Environment: DEEPSEEK_HARNESS_IMAGE (sha256 image ID), OPENAI_BASE_URL,
+# OPENAI_API_KEY. Note: the DeepSeek harness sends reasoning_effort: high;
+# endpoints that reject that field (for example some Qwen chat templates)
+# fail every request.
+#
+# python scripts/run_baseline.py --harness deepseek_harness \
+#   --model Qwen/Qwen3.6-35B-A3B --algorithm none --benchmark ale_bench \
+#   --config tests/fixtures/legacy_examples/comparison_recipes/deepseek_qwen_none_ale.yaml \
+#   --output runs/deepseek_qwen_none_ale
+
+schema: alphahebe.baseline-experiment.v1
+run_id: deepseek-qwen-none-ale
+
+harness:
+  name: deepseek_harness
+  image_env: DEEPSEEK_HARNESS_IMAGE
+  config:
+    timeout: 3600
+    max_turns: 20
+    max_tokens: 32768
+    system_prompt: >-
+      Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  api_base_env: OPENAI_BASE_URL
+  api_key_env: OPENAI_API_KEY
+
+benchmark:
+  name: ale_bench
+  config:
+    lite_version: true
+    problem_ids: [ahc027]
+    code_language: cpp20
+    judge_version: "202301"
+  timeout_seconds: 7200
+  num_samples: 1
+
+algorithm:
+  name: none

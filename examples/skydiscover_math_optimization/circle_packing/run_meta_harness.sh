@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Edit experiment parameters here, or override their environment variables.
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  cat <<'HELP'
+Usage: bash examples/skydiscover_math_optimization/circle_packing/run_meta_harness.sh [validate|run] [--set PATH=VALUE] [--resume]
+All experiment parameters are embedded below. No --config file is needed.
+Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENAI_API_KEY, PI_BIN, WORK_ROOT.
+SkyDiscover: set SKYDISCOVER_ROOT to the clean pinned upstream checkout.
+HELP
+  exit 0
+fi
+command=run
+if [[ "${1:-}" == "validate" || "${1:-}" == "run" ]]; then command="$1"; shift; fi
+for arg in "$@"; do
+  if [[ "$arg" == --config || "$arg" == --config=* ]]; then
+    echo "Edit this script's parameters or use --set; no external --config is needed" >&2
+    exit 2
+  fi
+done
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
+method=meta_harness
+task="circle_packing"
+work_root="${WORK_ROOT:-${TMPDIR:-/tmp}/alphahebe-examples}"
+output="${OUTPUT:-$work_root/$task-$method-$(date +%Y%m%d-%H%M%S)-$$}"
+mkdir -p -m 700 "$work_root" "$work_root/processes"
+model="${MODEL:-qwen3.8-27b-fp8}"
+api_base="${OPENAI_BASE_URL:-http://127.0.0.1:18952/v1}"
+pi_bin="${PI_BIN:-$(command -v pi || printf '%s' pi)}"
+iterations="${ITERATIONS:-2}"
+max_trials="${MAX_TRIALS:-12}"
+max_tokens="${MAX_TOKENS:-8192}"
+solver_timeout="${SOLVER_TIMEOUT:-600}"
+max_turns="${MAX_TURNS:-18}"
+max_tool_calls="${MAX_TOOL_CALLS:-16}"
+args=("$command" --output "$output"
+  --set "target.model.name=$model" --set "target.model.api_base=$api_base"
+  --set "target.config.pi_bin=$pi_bin" --set "target.config.process_root=$work_root/processes"
+  --set "target.config.max_tokens=$max_tokens" --set "target.config.timeout=$solver_timeout"
+  --set "target.config.max_turns=$max_turns" --set "target.config.max_tool_calls=$max_tool_calls")
+sky_root="${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned SkyDiscover checkout}"
+args+=(--skydiscover-root "$sky_root" --skydiscover-task "math/circle_packing")
+args+=(--set "search.iterations=$iterations" --set "search.max_trials=$max_trials")
+args+=(--set "internal_models.proposer.model=$model" --set "internal_models.proposer.base_url=$api_base")
+workspace="${HARNESS_WORKSPACE:-$output-seed}"
+if [[ ! -e "$workspace" ]]; then
+  mkdir -p "$workspace"
+  git -C "$workspace" init -q
+  cat > "$workspace/candidate.ts" <<'SEED'
+// Initial fixed Pi extension; Meta-Harness may evolve this file.
+export default function (pi) {
+  pi.on("session_start", async () => {});
+}
+SEED
+  git -C "$workspace" add candidate.ts
+  git -C "$workspace" -c user.name=Hebe -c user.email=hebe@example.invalid commit -qm 'Initial Pi harness'
+fi
+workspace="$(cd -- "$workspace" && pwd)"
+args+=(--set "artifact.source.workspace=$workspace")
+# The quoted here-document is the complete recipe; overrides carry deployment values.
+exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "${args[@]}" "$@" \
+  --config - --set "method=meta_harness" <<'CONFIG'
+schema: alphahebe.baseline-unified.v1
+method: meta_harness
+mode: optimization
+target:
+  harness: pi
+  runtime: process
+  model:
+    name: qwen3.8-27b-fp8
+    api_base: http://127.0.0.1:18952/v1
+    api_key_env: OPENAI_API_KEY
+  config:
+    pi_bin: /absolute/path/to/pi
+    process_root: /absolute/private/process-root
+    max_tokens: 8192
+    timeout: 600
+    max_turns: 18
+    max_tool_calls: 16
+artifact:
+  kind: source
+  source:
+    workspace: /absolute/clean/source
+    entrypoint: candidate.ts
+internal_models:
+  proposer:
+    kind: structured_chat
+    base_url: http://127.0.0.1:18952/v1
+    model: qwen3.8-27b-fp8
+search:
+  iterations: 2
+  max_trials: 12
+measurement:
+  benchmark:
+    name: evox_problems
+    config: {}
+optimizer:
+  objective: Improve the single public problem without changing protected evaluation.
+run_budget:
+  search_measurements: 32
+  promotion_measurements: 2
+  proposer_calls: 2
+  wall_seconds: 7200
+CONFIG

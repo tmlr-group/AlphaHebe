@@ -1,0 +1,56 @@
+schema: alphahebe.baseline-experiment.v1
+run_id: pi-qwen-codapo-ale
+harness:
+  name: pi
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  checkpoint_path: /models/Qwen3.6-35B-A3B
+benchmark:
+  name: ale_bench
+  config:
+    lite_version: true
+    problem_ids:
+    - ahc027
+    - ahc026
+    code_language: cpp20
+    judge_version: '202301'
+  timeout_seconds: 7200
+  train_problem_ids:
+  - ahc027
+  heldout_problem_ids:
+  - ahc026
+algorithm:
+  name: codapo
+training:
+  python: /opt/apollo-venv/bin/python
+  gpu: 0,1
+  harness: hebe_pi
+  harness_config:
+    image: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    inference_python: /opt/apollo-venv/bin/python
+    vllm_version: 0.19.1
+    tool_call_parser: qwen3_coder
+    gdn_prefill_backend: triton
+    tensor_parallel_size: 2
+    max_model_len: 49152
+    max_model_calls: 16
+    gpu_memory_utilization: 0.65
+    system_prompt: Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
+  timeout_seconds: 604800
+  total_steps: 4
+  learning_rate: 1.0e-06
+  micro_batch_size: 8
+  max_prompt_tokens: 32768
+  max_rollout_logprob_error: 1.0
+  max_new_tokens: 16384
+  temperature: 1.0
+  seed: 23
+  group_size: 8
+  device: cuda
+  lora:
+    rank: 8
+    alpha: 16
+  codapo:
+    percentile: 0.5
+    repeat_count: 2
