@@ -23,8 +23,8 @@ AlphaHebe diagnoses feedback, proposes harness edits or model updates, evaluates
 | Category | Capabilities |
 | --- | --- |
 | Optimization targets | Prompts, skills, workflows, source code and model checkpoints |
-| Harness methods | GEPA/ComBEE, TextGrad, SkillOpt, Meta-Harness and AFlow |
-| Model methods | SFT, DPO, GRPO, CoDaPO, RewardFlow and OPD ([training profiles](docs/guides/model_learning.md)) |
+| Harness optimization methods | GEPA/ComBEE, TextGrad, SkillOpt, Meta-Harness and AFlow |
+| Model optimization methods | SFT, DPO, GRPO, CoDaPO, RewardFlow and OPD ([training profiles](docs/guides/model_learning.md)) |
 | Distributed training | Multi-node SFT and GRPO through verl ([setup](docs/guides/verl-installation.md#multi-node-sft-and-grpo)) |
 | Search control | Budgeted proposals, candidate evaluation and selection |
 | History | Versioned artifacts, scores and lineage; recovery on supported routes |
