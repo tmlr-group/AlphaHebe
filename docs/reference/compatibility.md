@@ -7,7 +7,7 @@ obtainable. See [installation](../guides/installation.md).
 
 | Component | Required contract | What version numbers do not prove |
 | --- | --- | --- |
-| Hebe | Python >=3.10, package 0.2.0, API v1 | Native backend/platform qualification |
+| Hebe | Python >=3.10, package 0.1.0, API v1 | Native backend/platform qualification |
 | Core foundation | Release commit `e2a8c692c03439e61313badb3f27dc8aa4b8fcad` (0.1.5) | Exact compatible identity/storage/generation semantics |
 | Core CLI | The same Core commit, `alphacore/interfaces/cli` (0.2.3); loader targets `alphahebe.api` | Loader/API compatibility and exact wheel identity |
 | Diana | Release commit `9ff99826ad9c9c8b304d4df6582007a1e9e0e54d` and the [selected approval](../../alphahebe/integrations/diana/approval-20261129-9ff99826.json) | A matching 0.2.x version or same filename is insufficient |
