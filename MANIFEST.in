@@ -1,4 +1,5 @@
 # Current manual only. See private docs/_publication/manifest.json for the Git-doc selection.
+include README_zh.md
 include docs/README.md
 include docs/architecture/ownership.md
 include docs/architecture/public-interfaces.md

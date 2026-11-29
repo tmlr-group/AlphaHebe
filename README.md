@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  English | <a href="README_zh.md">中文</a>
+</p>
+
+<p align="center">
   <a href="#quick-feature-summary">Features</a> ·
   <a href="#results">Results</a> ·
   <a href="#installation">Installation</a> ·
