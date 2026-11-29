@@ -56,17 +56,16 @@ Reported scores include the verified initial solution at round 0; mean ± sample
 
 ## Installation
 
-Installation uses Conda and a matching source checkout or sdist. Python must match the selected profile (**3.10+**, with **3.12** shown below). Public package qualification is pending; installation currently uses a supplied **verified wheelhouse and hash-locked profile**.
+Installation uses Conda and a matching source checkout or sdist. First-party dependencies are pinned to exact release commits. Python **3.10+** is required; **3.12** is shown below. The commands require those commits to be available in the public repositories; this candidate has not yet been published there.
 
 ```bash
 conda create -n alphahebe python=3.12 pip -y
 conda activate alphahebe
-python -m pip install --no-index --find-links "/path/to/verified/wheels" \
-  --require-hashes -r "/path/to/profile.lock"
+python -m pip install ".[cli,diana,gepa]"
 python -m pip check
 ```
 
-[Installation profiles](docs/guides/installation.md) cover Core/Hebe, CLI, Diana and training dependencies. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
+[Installation profiles](docs/guides/installation.md) list the pinned commits and the candidate wheel route. Apollo trajectory access uses the optional `apollo` extra. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
 
 ## Run Examples
 
