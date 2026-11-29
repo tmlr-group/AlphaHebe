@@ -109,17 +109,5 @@ bash examples/skydiscover_math_optimization/sums_diffs_finite_sets/run_gepa.sh
 
 [API 参考](docs/reference/public-api.md) · [开发指南](docs/development/README.md) · [验证范围](docs/reference/validation.md) · [发布说明](docs/release-notes.md)
 
-## 引用
-
-如果您在研究中使用了 AlphaHebe，请引用 [AlphaApollo](https://arxiv.org/abs/2510.06261)：
-
-```bibtex
-@article{zhou2025alphaapollo,
-  title   = {{AlphaApollo}: A System for Deep Agentic Reasoning},
-  author  = {Zhou, Zhanke and Cao, Chentao and Feng, Xiao and Li, Xuan and Li, Zongze and Lu, Xiangyu and Yao, Jiangchao and Huang, Weikai and Cheng, Tian and Zhang, Jianghangfan and Jiang, Tangyu and Xu, Linrui and Zheng, Yiming and Miranda, Brando and Liu, Tongliang and Koyejo, Sanmi and Sugiyama, Masashi and Han, Bo},
-  journal = {arXiv preprint arXiv:2510.06261},
-  year    = {2025}
-}
-```
 
 [Apache 2.0](LICENSE) · [第三方许可声明](third_party/NOTICE.txt)
