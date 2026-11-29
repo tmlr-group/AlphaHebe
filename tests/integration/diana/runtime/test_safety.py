@@ -62,7 +62,7 @@ def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
     resources = files("alphahebe.integrations.diana")
     pin = json.loads(resources.joinpath("pin.json").read_text())
     anchor = json.loads(resources.joinpath("provenance-anchor.json").read_text())
-    assert pin["repository"] == "https://example.invalid/private-reference"
+    assert pin["repository"] == "https://github.com/tmlr-group/AlphaDiana.git"
     assert len(pin["commit"]) == 40 and int(pin["commit"], 16) > 0
     assert anchor["commit"] == pin["commit"]
     assert anchor["source_files"] and anchor["wheel_files"]

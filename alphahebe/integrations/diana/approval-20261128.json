@@ -2000,7 +2000,7 @@
   },
   "pin": {
     "commit": "93c79545d5b0e9e1be51d2c6d8f4bff468f43b19",
-    "repository": "https://example.invalid/private-reference"
+    "repository": "https://github.com/tmlr-group/AlphaDiana.git"
   },
   "schema": "alphahebe.diana-approval.v1"
 }

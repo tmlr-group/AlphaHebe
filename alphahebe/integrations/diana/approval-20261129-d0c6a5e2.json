@@ -2022,7 +2022,7 @@
   },
   "pin": {
     "commit": "d0c6a5e27e75d45fb393136c843d61a4433b0bae",
-    "repository": "https://example.invalid/private-reference"
+    "repository": "https://github.com/tmlr-group/AlphaDiana.git"
   },
   "schema": "alphahebe.diana-approval.v1"
 }
