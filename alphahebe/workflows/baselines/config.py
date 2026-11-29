@@ -1324,7 +1324,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 def read_yaml(path: str | Path) -> dict:
     try:
-        text = Path(path).read_text()
+        text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         # UnicodeDecodeError and embedded-NUL ValueErrors are not OSError
         # subclasses; they belong to the same unreadable-file failure class.

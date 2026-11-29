@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import json
 import multiprocessing
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -196,7 +197,17 @@ def test_two_processes_publish_at_most_one_complete_export(tmp_path):
         )
         writers.append((process, version, name))
 
+    repo_root = str(Path(__file__).resolve().parents[3])
+    previous_pythonpath = os.environ.get("PYTHONPATH")
+    pythonpath_entries = [p for p in (previous_pythonpath or "").split(os.pathsep) if p]
+    added_sys_path = False
+
     try:
+        if repo_root not in sys.path:
+            sys.path.append(repo_root)
+            added_sys_path = True
+        if repo_root not in pythonpath_entries:
+            os.environ["PYTHONPATH"] = os.pathsep.join([*pythonpath_entries, repo_root])
         for process, _, _ in writers:
             process.start()
         for process, _, _ in writers:
@@ -213,6 +224,12 @@ def test_two_processes_publish_at_most_one_complete_export(tmp_path):
             if process.is_alive():
                 process.kill()
                 process.join(timeout=5)
+        if added_sys_path and repo_root in sys.path:
+            sys.path.remove(repo_root)
+        if previous_pythonpath is None:
+            os.environ.pop("PYTHONPATH", None)
+        else:
+            os.environ["PYTHONPATH"] = previous_pythonpath
 
 
 def test_export_without_exclusive_rename_fails_safely(tmp_path, monkeypatch):
