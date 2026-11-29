@@ -10,16 +10,17 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "third_party/NOTICE.txt", "third_party/licenses/*.txt"]
 requires-python = ">=3.10"
-dependencies = ["pyyaml>=6,<7", "alphacore>=0.1.2,<0.2"]
+dependencies = ["pyyaml>=6,<7", "alphacore @ git+https://github.com/tmlr-group/AlphaCore.git@e2a8c692c03439e61313badb3f27dc8aa4b8fcad"]
 
 [project.optional-dependencies]
-cli = ["alphacore-cli>=0.2.2,<0.3"]
+cli = ["alphacore-cli @ git+https://github.com/tmlr-group/AlphaCore.git@e2a8c692c03439e61313badb3f27dc8aa4b8fcad#subdirectory=alphacore/interfaces/cli"]
+apollo = ["alphaapollo @ git+https://github.com/tmlr-group/AlphaApollo.git@41b8373fd5eae49ba62e56242941a2939fca0549"]
 apollo-tools = ["mcp>=1.27,<2"]
 bounded-chat = ["transformers==5.10.2", "tokenizers==0.22.2", "jsonschema==4.26.0", "jinja2==3.1.6"]
 apple-metal-sft = ["torch==2.15.0", "transformers==5.10.2", "peft==0.19.1"]
 adamast = ["adamast==0.2.2.2"]
-dev = ["pytest>=8.2,<10", "ruff==0.15.6", "build>=1,<2", "alphacore-cli>=0.2.2,<0.3"]
-diana = ["alphadiana>=0.2.1,<0.3", "datasets>=2,<6", "httpx>=0.24,<1", "requests>=2.28,<3", "openai>=1,<4", "scipy>=1.14,<2", "psutil>=7,<8"]
+dev = ["pytest>=8.2,<10", "ruff==0.15.6", "build>=1,<2", "alphacore-cli @ git+https://github.com/tmlr-group/AlphaCore.git@e2a8c692c03439e61313badb3f27dc8aa4b8fcad#subdirectory=alphacore/interfaces/cli"]
+diana = ["alphadiana @ git+https://github.com/tmlr-group/AlphaDiana.git@9ff99826ad9c9c8b304d4df6582007a1e9e0e54d", "datasets>=2,<6", "httpx>=0.24,<1", "requests>=2.28,<3", "openai>=1,<4", "scipy>=1.14,<2", "psutil>=7,<8"]
 ale-bench = ["ale_bench @ git+https://github.com/SakanaAI/ALE-Bench.git@f7d927906dc1dcd860ee086e4560d576438b1354"]
 evox-problems = ["skydiscover @ git+https://github.com/skydiscover-ai/skydiscover.git@700711ec4c37d0be677456f66d38461310c0bcf8"]
 evox-native = ["psutil>=7,<8", "packaging>=24,<27", "numpy>=2,<3", "scipy>=1.14,<2"]

@@ -20,7 +20,7 @@ implementations are grouped by their responsibility.
 | Task | Entry points |
 | --- | --- |
 | Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261129-b3872286.json) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261129-9ff99826.json) |
 | Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
@@ -67,19 +67,9 @@ its recorded implementation and environment.
 Command parsing belongs to Core CLI. Call its improvement and replay commands;
 Hebe exposes the backend operations through `alphahebe.api`.
 
-The current approval selects Diana at `b38722863f2f8d889eb0f62e225716b331ed2f89`.
+The current approval selects Diana release commit `9ff99826ad9c9c8b304d4df6582007a1e9e0e54d`.
 Benchmark plugins use its canonical ALE, HLE, SkyDiscover and Harbor modules;
-benchmark/scorer names and registry identity checks are unchanged. The preceding
-[20261128 approval](approval-20261128.json) and the superseded
-[11b8 candidate](approval-20261129-11b8b4d2.json),
-[5aee candidate](approval-20261129-5aee6956.json) and
-[d0c6 candidate](approval-20261129-d0c6a5e2.json) remain immutable historical
-records, not alternative providers for this runtime. The 11b8 candidate passed
-its source tests but was superseded before formal combination qualification.
-The 5aee provider and its selecting Hebe implementation passed their source
-tests and scoped local model checks; that combination was superseded without
-formal approval after a separate CLI cancellation failure. Historical records
-remain readable, but no preceding provider is a runtime fallback.
-The d0c6 provider and its selecting Hebe implementation passed their source
-tests and scoped local model checks. That combination was superseded by new
-upstream runtime changes before formal approval.
+benchmark/scorer names and registry identity checks are unchanged. Earlier
+approvals remain immutable historical records, not alternative providers for
+this runtime. Historical records remain readable; continuation and replay
+require the environment recorded by that run.

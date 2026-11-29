@@ -113,6 +113,10 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
             "approval-20261129-d0c6a5e2.json",
             "dfc544dec87ec74ea564bc701d5090cdf214f3ae750677b58a59e5071b2672e3",
         ),
+        (
+            "approval-20261129-b3872286.json",
+            "062af7cc61a9dc302aba5a12f8623751fde3610d68e545db70b394bfab46e7a4",
+        ),
     ],
 )
 def test_historical_trust_records_are_preserved(name, expected):
@@ -130,6 +134,7 @@ def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypat
         "approval-20261129-11b8b4d2.json",
         "approval-20261129-5aee6956.json",
         "approval-20261129-d0c6a5e2.json",
+        "approval-20261129-b3872286.json",
     ):
         (tmp_path / name).write_bytes(resources.joinpath(name).read_bytes())
     if content is not None:
@@ -183,6 +188,7 @@ def test_historical_provider_is_not_an_automatic_fallback(measured):
         "approval-20261129-11b8b4d2.json",
         "approval-20261129-5aee6956.json",
         "approval-20261129-d0c6a5e2.json",
+        "approval-20261129-b3872286.json",
     ],
 )
 def test_preceding_provider_is_not_an_automatic_fallback(measured, kind, record):
