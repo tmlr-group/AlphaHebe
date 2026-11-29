@@ -31,8 +31,11 @@ The current Diana approval is selected explicitly by `ACTIVE_APPROVAL` in
 `9ff99826ad9c9c8b304d4df6582007a1e9e0e54d` to independently checked source and
 wheel file maps. This commit must become available at the public source URL
 before public installation. A missing, malformed or mismatched approval fails closed.
-The historical `pin.json` and `provenance-anchor.json` remain byte-for-byte
-unchanged; they are records of the prior environment, not an automatic fallback.
+Development history preserves the original `pin.json`, provenance anchor and
+earlier approvals. Public cuts replace private repository locations in those
+records and update their bound digests; they are a new publication identity,
+not a claim that historical environments used the public location. Earlier
+records never provide an automatic runtime fallback.
 Changing the approval also changes Hebe's implementation identity. Historical
 records remain readable, but continuation or replay requires the recorded
 environment or an explicit new run, never relabeling old evidence.
