@@ -44,10 +44,6 @@ Reported scores include the verified initial solution at round 0; mean ± sample
 
 ![Pi-only final best-so-far results: mean and sample standard deviation over seeds 0, 1 and 2, including the verified initial solution. Fixed Pi is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/pi-only-final-best-bars.png)
 
-![Pi-only optimization: full-search means and sample standard deviations above, means and sample standard deviations for rounds 12 to 18 below, with exact final means. Fixed Pi is highlighted; the C6 detail axis is 1.10 to 1.12.](docs/assets/pi-only-optimization-curves.png)
-
-[Full-range curves, including the initial solution and AFlow on C₆](docs/assets/pi-only-optimization-curves-full-range.png)
-
 ### AlphaApollo + Pi RSI
 
 ![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
