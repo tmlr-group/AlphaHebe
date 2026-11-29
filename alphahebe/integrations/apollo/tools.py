@@ -61,7 +61,7 @@ class ApolloPiTools:
         apollo = packages["alphaapollo"]
         if (
             not apollo["verified"]
-            or apollo["version"] != "4.0.0.dev0"
+            or apollo["version"] != "0.3.0"
             or apollo["sha256"] != recipe["package_sha256"]
             or not packages["alphacore"]["verified"]
         ):
