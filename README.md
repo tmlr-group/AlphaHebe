@@ -23,8 +23,8 @@ AlphaHebe diagnoses feedback, proposes harness edits or model updates, evaluates
 | Category | Capabilities |
 | --- | --- |
 | Optimization targets | Prompts, skills, workflows, source code and model checkpoints |
-| Harness methods | GEPA/ComBEE, TextGrad, SkillOpt, Meta-Harness and AFlow |
-| Model methods | SFT, DPO, GRPO, CoDaPO, RewardFlow and OPD ([training profiles](docs/guides/model_learning.md)) |
+| Harness optimization methods | GEPA/ComBEE, TextGrad, SkillOpt, Meta-Harness and AFlow |
+| Model optimization methods | SFT, DPO, GRPO, CoDaPO, RewardFlow and OPD ([training profiles](docs/guides/model_learning.md)) |
 | Distributed training | Multi-node SFT and GRPO through verl ([setup](docs/guides/verl-installation.md#multi-node-sft-and-grpo)) |
 | Search control | Budgeted proposals, candidate evaluation and selection |
 | History | Versioned artifacts, scores and lineage; recovery on supported routes |
@@ -104,18 +104,5 @@ bash examples/skydiscover_math_optimization/sums_diffs_finite_sets/run_gepa.sh
 Recipes are embedded in each script. `--help` lists options; `validate` compiles the configuration without model or evaluator dispatch. Each task also has `run_naive.sh` for a fixed Pi harness. [Other methods, parameters and resume](docs/guides/quickstart.md).
 
 [API](docs/reference/public-api.md) · [Development](docs/development/README.md) · [Validation scope](docs/reference/validation.md) · [Release notes](docs/release-notes.md)
-
-## Citation
-
-If you use AlphaHebe in your research, please cite [AlphaApollo](https://arxiv.org/abs/2510.06261):
-
-```bibtex
-@article{zhou2025alphaapollo,
-  title   = {{AlphaApollo}: A System for Deep Agentic Reasoning},
-  author  = {Zhou, Zhanke and Cao, Chentao and Feng, Xiao and Li, Xuan and Li, Zongze and Lu, Xiangyu and Yao, Jiangchao and Huang, Weikai and Cheng, Tian and Zhang, Jianghangfan and Jiang, Tangyu and Xu, Linrui and Zheng, Yiming and Miranda, Brando and Liu, Tongliang and Koyejo, Sanmi and Sugiyama, Masashi and Han, Bo},
-  journal = {arXiv preprint arXiv:2510.06261},
-  year    = {2025}
-}
-```
 
 [Apache 2.0](LICENSE) · [Third-party notices](third_party/NOTICE.txt)
