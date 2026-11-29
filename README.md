@@ -58,7 +58,7 @@ Reported scores include the verified initial solution at round 0; mean ± sample
 
 ## Installation
 
-Installation uses Conda and a matching source checkout or sdist. First-party dependencies are pinned to exact release commits. Python **3.10+** is required; **3.12** is shown below. The commands require those commits to be available in the public repositories; this candidate has not yet been published there.
+Installation uses Conda and a matching source checkout or sdist. First-party dependencies are pinned to exact release commits. Python **3.10+** is required; **3.12** is shown below.
 
 ```bash
 conda create -n alphahebe python=3.12 pip -y

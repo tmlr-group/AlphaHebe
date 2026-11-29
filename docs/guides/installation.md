@@ -1,17 +1,14 @@
 # Installation
 
-This candidate fixes first-party dependencies to the release commits below.
-The source installation becomes publicly usable when these exact commits are
-published in the named public repositories. Until then, use the verified
-candidate wheel route below; a private validation is not public availability.
+AlphaHebe pins first-party dependencies to the published release commits below.
 Hebe requires Python 3.10 or newer. The shell examples use Bash.
 
 | Dependency | Release commit | Installation |
 | --- | --- | --- |
-| Core 0.1.5 | `e2a8c692c03439e61313badb3f27dc8aa4b8fcad` | Required |
+| Core 0.1.5 | `e4b9ce67597fd406916d511461cc19659455d855` | Required |
 | Core CLI 0.2.3 | Same Core commit, `alphacore/interfaces/cli` | `cli` extra |
-| Diana 0.2.4 | `9ff99826ad9c9c8b304d4df6582007a1e9e0e54d` | `diana` extra |
-| Apollo 0.3.0 | `41b8373fd5eae49ba62e56242941a2939fca0549` | `apollo` extra |
+| Diana 0.2.4 | `39321c6fa070ea7717a259c034e477cf428aa56c` | `diana` extra |
+| Apollo 0.3.0 | `d5e4bb99817afab1b0de147576865818925734c6` | `apollo` extra |
 
 These are immutable selections in [package metadata](../../pyproject.toml),
 not moving branch names. From the matching Hebe checkout or unpacked sdist:
