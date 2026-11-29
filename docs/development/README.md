@@ -62,19 +62,9 @@ allowlist and resource-preservation requirements.
 
 Keep earlier approval files, `pin.json` and `provenance-anchor.json` unchanged.
 After selecting an explicitly authorized, published Diana commit, build its
-wheel with the combination's exact builder. From a full Hebe source checkout,
-freeze a new candidate record:
-
-```bash
-python scripts/freeze_diana_approval.py \
-  --source /path/to/clean/AlphaDiana \
-  --wheel /path/to/canonical/alphadiana-0.2.4-py3-none-any.whl \
-  --commit 93c79545d5b0e9e1be51d2c6d8f4bff468f43b19 \
-  --output /new/path/approval.json
-```
-
-The tool checks the independent Git blobs and wheel RECORD and refuses to
-overwrite its output. Generating a record is not qualification. Review the
+wheel with the combination's exact builder and freeze a new candidate approval
+record bound to the clean Diana Git blobs and verified wheel `RECORD`, without
+overwriting existing approval records. Generating a record is not qualification. Review the
 new packaged approval and the explicit `ACTIVE_APPROVAL` change together;
 verify source and isolated wheel admission, parent/worker agreement, drift and
 tamper rejection, separate search/promotion authority, historical reading and
