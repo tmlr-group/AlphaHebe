@@ -16,8 +16,8 @@ from alphacore.identity import measure_package
 from alphahebe.runs.provenance import core_identity as _core_identity
 from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
 
-ACTIVE_APPROVAL = "approval-20261129-9ff99826.json"
-_DIANA_REPOSITORY = "https://example.invalid/private-reference"
+ACTIVE_APPROVAL = "approval-20261130-9eaeaf63.json"
+_DIANA_REPOSITORY = "https://github.com/tmlr-group/AlphaDiana.git"
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:

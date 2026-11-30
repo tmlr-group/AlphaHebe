@@ -144,13 +144,17 @@ def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypat
         provenance.verify_runtime()
 
 
-@pytest.mark.parametrize("mutation", ["commit", "schema", "empty_map", "path", "digest"])
+@pytest.mark.parametrize(
+    "mutation", ["repository", "commit", "schema", "empty_map", "path", "digest"]
+)
 def test_invalid_active_anchor_fails_closed(tmp_path, monkeypatch, mutation):
     record = json.loads(
         files("alphahebe.integrations.diana").joinpath(provenance.ACTIVE_APPROVAL).read_text()
     )
     anchor = record["anchor"]
-    if mutation == "commit":
+    if mutation == "repository":
+        record["pin"]["repository"] = "https://untrusted.example/AlphaDiana.git"
+    elif mutation == "commit":
         anchor["commit"] = "0" * 40
     elif mutation == "schema":
         anchor["schema"] = "unreviewed"

@@ -9,7 +9,7 @@ artifacts and profiles. See [installation](../guides/installation.md).
 | Hebe | Python >=3.10, package 0.1.0, API v1 | Native backend/platform qualification |
 | Core foundation | Release commit `e4b9ce67597fd406916d511461cc19659455d855` (0.1.5) | Exact compatible identity/storage/generation semantics |
 | Core CLI | The same Core commit, `alphacore/interfaces/cli` (0.2.3); loader targets `alphahebe.api` | Loader/API compatibility and exact wheel identity |
-| Diana | Release commit `39321c6fa070ea7717a259c034e477cf428aa56c` and the [selected approval](../../alphahebe/integrations/diana/approval-20261129-9ff99826.json) | A matching 0.2.x version or same filename is insufficient |
+| Diana | Release commit `9eaeaf639e9a77db56d2ca398fabeaa47046cdba` and the [selected approval](../../alphahebe/integrations/diana/approval-20261130-9eaeaf63.json) | A matching 0.2.x version or same filename is insufficient |
 | Apollo | Optional release commit `d5e4bb99817afab1b0de147576865818925734c6`; native-runtime API v1 | Producer/service presence does not validate tokens, policy, authorization or native sandbox execution |
 | verl | External clean Git checkout at `1876b06d0a3e4e71e06230be10af14492ca8a75b` | A copied directory or wheel does not satisfy the selected provenance check |
 | Pi/OpenCode | Selected provider's pinned executable/SDK/image contract | Packaged API documentation does not install or qualify a harness |
@@ -27,8 +27,8 @@ validation. Registry publication and full history/privacy review are separate ga
 
 The current Diana approval is selected explicitly by `ACTIVE_APPROVAL` in
 `integrations.diana.runtime.provenance`. It binds the approved Diana release
-content (`approval-20261129-9ff99826.json`, published as commit
-`39321c6fa070ea7717a259c034e477cf428aa56c`) to independently checked source and
+content (`approval-20261130-9eaeaf63.json`, public source commit
+`9eaeaf639e9a77db56d2ca398fabeaa47046cdba`) to independently checked source and
 wheel file maps. A missing, malformed or mismatched approval fails closed.
 Development history preserves the original `pin.json`, provenance anchor and
 earlier approvals. Public cuts replace private repository locations in those
