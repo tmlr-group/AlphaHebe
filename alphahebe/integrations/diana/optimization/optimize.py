@@ -802,7 +802,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if reflection is None:
             from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
-            reflection = OpenAIMessageLLM(**options["reflection"])
+            settings = dict(options["reflection"])
+            if settings.pop("kind", None) == "codex":
+                from alphahebe.integrations.providers.codex_reflection import CodexReflectionLLM
+
+                reflection = CodexReflectionLLM(workspace=private / "reflection", **settings)
+            else:
+                reflection = OpenAIMessageLLM(**settings)
         proposer_identity = reflection.run_identity
         if config["method"] == "gepa":
             from alphahebe.integrations.providers.gepa_provenance import backend_identity
