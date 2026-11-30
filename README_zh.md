@@ -54,7 +54,7 @@ AlphaHebe 在限定预算内诊断任务反馈、提出 Harness 修改或模型�
 
 ![AlphaApollo 负责运行智能体，AlphaDiana 负责评测性能，AlphaHebe 负责优化 Harness 或模型。三者共享 AlphaCore。](docs/assets/agent-ecosystem.svg)
 
-![Apollo 记录的最优结果：截至 2026 年 11 月 28 日 00:40 HKT 快照的三个随机种子均值与样本标准差（含未完成运行）。固定基线为灰色，Hebe 方法为绿色系；纵轴断点表示截断坐标轴。](docs/assets/apollo-best-bars.png)
+![Apollo 记录的最优结果：三个随机种子的均值与样本标准差。固定基线为灰色，Hebe 方法为绿色系；纵轴断点表示截断坐标轴。](docs/assets/apollo-best-bars.png)
 
 ## 安装指南
 

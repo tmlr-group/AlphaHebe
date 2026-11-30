@@ -54,7 +54,7 @@ Reported scores include the verified initial solution at round 0; mean ± sample
 
 ![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
 
-![Apollo recorded best results: mean and sample standard deviation over three seeds from the 28 November 2026, 00:40 HKT snapshot. The fixed baseline is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/apollo-best-bars.png)
+![Apollo recorded best results: mean and sample standard deviation over three seeds. The fixed baseline is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/apollo-best-bars.png)
 
 ## Installation
 
