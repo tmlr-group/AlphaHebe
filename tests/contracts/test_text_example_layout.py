@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MATH = ROOT / "examples/skydiscover_math_optimization"
 SCRIPTS = sorted((ROOT / "examples").rglob("*.sh"))
-EMBEDDED_SCRIPTS = [p for p in SCRIPTS if p.parent.name != "rsi"]
+EMBEDDED_SCRIPTS = [p for p in SCRIPTS if p.parent.name == "ale_bench" or p.is_relative_to(MATH)]
 
 
 def load_cli():
@@ -82,12 +82,13 @@ def capture(script, tmp_path, upstream, *arguments, **settings):
 
 def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 23
+    assert len(files) == 27
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
     assert {p.name for p in (ROOT / "examples").iterdir()} == {
         "ale_bench",
         "skydiscover_math_optimization",
-        "rsi",
+        "terminal-bench",
+        "swe-bench",
     }
     assert len(list((ROOT / "examples").rglob("run_naive.sh"))) == 4
 
@@ -109,10 +110,7 @@ def test_help_needs_no_provider_inputs_and_starts_no_python(script, tmp_path):
         timeout=10,
     )
     assert result.returncode == 0
-    if script.name == "run_meta_harness.sh" and script.parent.name == "rsi":
-        assert "CONFIG supplies an existing math/ALE source-artifact recipe" in result.stdout
-    else:
-        assert "No --config file is needed" in result.stdout
+    assert "No --config file is needed" in result.stdout
     assert list(tmp_path.iterdir()) == []
 
 
