@@ -47,6 +47,7 @@ def test_diana_installation_matches_the_active_runtime_approval():
     approval = json.loads(
         files("alphahebe.integrations.diana").joinpath(ACTIVE_APPROVAL).read_text()
     )
+    assert approval["pin"]["repository"] == "https://github.com/tmlr-group/AlphaDiana.git"
     assert approval["pin"]["commit"] == approval["anchor"]["commit"] == commit
 
 
