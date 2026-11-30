@@ -1,5 +1,6 @@
-"""Emit the engineering study recipe from frozen split IDs and deployment settings."""
+"""Emit a task launcher's engineering recipe from explicit deployment inputs."""
 
+import argparse
 import json
 import os
 import sys
@@ -7,12 +8,11 @@ from pathlib import Path
 
 import yaml
 
-benchmark = os.environ.get("BENCHMARK", "terminal_bench2")
-if benchmark not in {"terminal_bench2", "swe_bench"}:
-    raise ValueError("BENCHMARK must be terminal_bench2 or swe_bench")
-method = os.environ.get("METHOD", "meta_harness")
-if method not in {"none", "meta_harness", "tthe_frozen"}:
-    raise ValueError("METHOD must be none, meta_harness or tthe_frozen")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--benchmark", required=True, choices=("terminal_bench2", "swe_bench"))
+parser.add_argument("--method", required=True, choices=("none", "meta_harness", "tthe_frozen"))
+arguments = parser.parse_args()
+benchmark, method = arguments.benchmark, arguments.method
 ids = json.loads(Path(os.environ["SPLITS_JSON"]).read_text())
 counts = (18, 18, 53) if benchmark == "terminal_bench2" else (32, 32, 236)
 if set(ids) != {"train", "validation", "test"}:

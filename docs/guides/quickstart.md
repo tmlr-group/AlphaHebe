@@ -35,8 +35,12 @@ SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
   bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh
 ```
 
-ALE supports GEPA, Meta-Harness and naive. Each SkyDiscover task supports those
-plus TextGrad, SkillOpt and AFlow: 21 scripts total.
+ALE supports GEPA, Meta-Harness and naive. Each included SkyDiscover task supports
+those plus TextGrad, SkillOpt and AFlow: 21 math/ALE scripts total. Existing
+Meta-Harness launchers also accept `PROPOSER_KIND=codex` with a separate proposer
+endpoint. Engineering task directories `examples/terminal-bench/` and
+`examples/swe-bench/` each provide Fixed, Meta-Harness and frozen TTHE launchers;
+see [engineering inputs](benchmarks.md#engineering-task-inputs).
 See [task assets and scoring](benchmarks.md#task-assets-and-scoring) for upstream pins.
 
 ## Find the results

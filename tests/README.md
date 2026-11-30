@@ -17,7 +17,9 @@ training and capture routes. Diana cases follow the product's `runtime/`,
 `models/`, `training/`, `serving/`, `optimization/`, `harnesses/` and
 `benchmarks/` responsibilities. Unified baseline parsing and dispatch cases live
 under `unit/experiments/`. The examples directory contains ALE-Bench, SkyDiscover
-math optimization and the shared RSI launchers in `examples/rsi/`.
+math optimization, `examples/terminal-bench/` and `examples/swe-bench/`.
+Each task directory contains its method launchers. Existing math/ALE Meta-Harness
+launchers select Codex with `PROPOSER_KIND=codex`.
 Use the shell launchers for examples and the selected test profile for validation.
 
 A provider directory is not permission to start a

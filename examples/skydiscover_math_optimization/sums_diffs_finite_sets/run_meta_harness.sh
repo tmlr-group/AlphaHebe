@@ -6,6 +6,8 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 Usage: bash examples/skydiscover_math_optimization/sums_diffs_finite_sets/run_meta_harness.sh [validate|run] [--set PATH=VALUE] [--resume]
 All experiment parameters are embedded below. No --config file is needed.
 Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENAI_API_KEY, PI_BIN, WORK_ROOT.
+Proposer: PROPOSER_KIND=structured_chat|codex, PROPOSER_MODEL, PROPOSER_BASE_URL.
+Codex uses PROPOSER_API_KEY and defaults to GPT-6.1-Terra medium.
 SkyDiscover: set SKYDISCOVER_ROOT to the clean pinned upstream checkout.
 HELP
   exit 0
@@ -41,7 +43,24 @@ args=("$command" --output "$output"
 sky_root="${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned SkyDiscover checkout}"
 args+=(--skydiscover-root "$sky_root" --skydiscover-task "math/sums_diffs_finite_sets")
 args+=(--set "search.iterations=$iterations" --set "search.max_trials=$max_trials")
-args+=(--set "internal_models.proposer.model=$model" --set "internal_models.proposer.base_url=$api_base")
+proposer_kind="${PROPOSER_KIND:-structured_chat}"
+args+=(--set "internal_models.proposer.kind=$proposer_kind")
+case "$proposer_kind" in
+  structured_chat)
+    args+=(--set "internal_models.proposer.model=${PROPOSER_MODEL:-$model}"
+      --set "internal_models.proposer.base_url=${PROPOSER_BASE_URL:-$api_base}")
+    ;;
+  codex)
+    : "${PROPOSER_BASE_URL:?Set the Codex Responses endpoint}"
+    args+=(--set "internal_models.proposer.model=${PROPOSER_MODEL:-gpt-6.1-terra}"
+      --set "internal_models.proposer.base_url=$PROPOSER_BASE_URL"
+      --set internal_models.proposer.api_key_env=PROPOSER_API_KEY
+      --set internal_models.proposer.reasoning_effort=medium
+      --set internal_models.proposer.max_model_calls=20
+      --set internal_models.proposer.output_tokens=32768)
+    ;;
+  *) echo 'PROPOSER_KIND must be structured_chat or codex' >&2; exit 2 ;;
+esac
 workspace="${HARNESS_WORKSPACE:-$output-seed}"
 if [[ ! -e "$workspace" ]]; then
   mkdir -p "$workspace"

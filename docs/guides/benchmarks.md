@@ -1,7 +1,8 @@
 # Benchmark launchers
 
-The 21 scripts embed unified recipes, accepting environment variables and `--set`
-overrides. They reject external `--config`; file-based recipes use the generic CLI.
+Launchers are grouped by task, with one script per method. They embed or generate
+unified recipes, accepting environment variables and `--set` overrides. They
+reject external `--config`; file-based recipes use the generic CLI.
 See [Quickstart](quickstart.md) for commands, defaults and fixed-solution modes.
 
 | Task family | Launchers |
@@ -9,6 +10,59 @@ See [Quickstart](quickstart.md) for commands, defaults and fixed-solution modes.
 | `examples/ale_bench` | `gepa`, `meta_harness`, `naive` |
 | `examples/skydiscover_math_optimization/circle_packing` | `gepa`, `meta_harness`, `textgrad`, `skillopt`, `aflow`, `naive` |
 | `.../third_autocorr_ineq`, `.../sums_diffs_finite_sets` | The same six methods for each task |
+| `examples/terminal-bench` | `fixed`, `meta_harness`, `tthe_frozen` |
+| `examples/swe-bench` | `fixed`, `meta_harness`, `tthe_frozen` |
+
+Every launcher calls `scripts/run_baseline.py`. For math and ALE, the existing
+`run_meta_harness.sh` accepts `PROPOSER_KIND=structured_chat` (default) or `codex`.
+The solver keeps its own `MODEL` and `OPENAI_BASE_URL`; proposer selection does
+not change those settings.
+
+```bash
+PROPOSER_KIND=codex PROPOSER_BASE_URL=https://responses.example/v1 \
+  bash examples/ale_bench/run_meta_harness.sh validate
+```
+
+Codex reads `PROPOSER_API_KEY` when executing, defaults to `gpt-6.1-terra` with
+medium reasoning, and accepts `PROPOSER_MODEL`. Its proposal allowance is 20
+model calls including delivery and 32,768 cumulative generated tokens including
+reasoning/retries. Context-window and automatic-compaction settings retain the
+harness defaults. Structured chat can also use `PROPOSER_MODEL` and
+`PROPOSER_BASE_URL`; otherwise it retains the solver model and endpoint.
+
+## Engineering task inputs
+
+The task directory fixes the benchmark and each method script fixes the method;
+ambient `BENCHMARK` and `METHOD` variables do not change that selection. Both
+tasks use the existing engineering Train/Validation/frozen-Test loop.
+
+| Input | Contents |
+| --- | --- |
+| `SPLITS_JSON` | Disjoint canonical IDs under `train`, `validation`, `test`; 18/18/53 for Terminal-Bench or 32/32/236 for SWE-bench Lite |
+| `BENCHMARK_CONFIG_JSON` | Dataset revision, assets and scorer settings shared by the three splits |
+| `SOLVER_CONFIG_JSON` | Native agent inference, tool, turn and wall limits |
+| `SYSTEM_PROMPT_FILE` | The native agent's initial system prompt |
+| `SOLVER_BASE_URL`, `SOLVER_API_KEY` | Solver endpoint and execution credential |
+| `SOLVER_MODEL`, `SOLVER_VERSION` | Selected solver model and prepared agent version |
+| `OUTPUT` | Fresh output directory |
+| `PROPOSER_BASE_URL`, `PROPOSER_API_KEY` | Codex binding for the optimization methods; Fixed does not need a proposer |
+
+```bash
+SPLITS_JSON=/absolute/splits.json \
+BENCHMARK_CONFIG_JSON=/absolute/benchmark.json \
+SOLVER_CONFIG_JSON=/absolute/solver.json \
+SYSTEM_PROMPT_FILE=/absolute/system-prompt.txt \
+SOLVER_BASE_URL=https://solver.example/v1 OUTPUT=/absolute/fresh-output \
+  bash examples/terminal-bench/run_fixed.sh validate
+```
+
+Use the corresponding method file in `examples/swe-bench/` for SWE-bench Lite.
+Terminal-Bench uses batch size 9 and SWE-bench Lite uses 16; both use three epochs
+and at most six new candidates, with the starting version measured separately.
+Keep exact split IDs and deployment files explicit. Execution requires the
+selected Diana agent, task assets and verifier environment. The native
+Harbor-free Terminus 2 and mini-SWE-agent v2 adapters remain prerequisites to
+qualify; successful configuration validation does not establish native execution.
 
 ## Task assets and scoring
 
