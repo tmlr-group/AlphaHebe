@@ -19,7 +19,7 @@ exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "$mode" \
   --set "internal_models.proposer.base_url=$PROPOSER_BASE_URL" \
   --set internal_models.proposer.api_key_env=PROPOSER_API_KEY \
   --set internal_models.proposer.reasoning_effort=medium \
-  --set internal_models.proposer.context_window=131072 \
-  --set internal_models.proposer.compact_at=98304 \
+  --set internal_models.proposer.context_window=null \
+  --set internal_models.proposer.compact_at=null \
   --set internal_models.proposer.max_model_calls=20 \
   --set internal_models.proposer.output_tokens=32768 "$@"

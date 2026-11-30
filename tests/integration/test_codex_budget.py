@@ -139,16 +139,63 @@ def test_context_and_complete_budget_validation():
         model="model",
         base_url="https://example.com",
         api_key_env="KEY",
-        context_window=131072,
-        compact_at=98304,
         max_model_calls=20,
         output_tokens=32768,
     )
     CodexProposer.validate_options(**options)
-    with pytest.raises(ValueError, match="four positive"):
+    with pytest.raises(ValueError, match="call and output limits together"):
         CodexProposer.validate_options(**{**options, "output_tokens": None})
+    with pytest.raises(ValueError, match="positive integer"):
+        CodexProposer.validate_options(**{**options, "compact_at": True})
+    options.update(context_window=131072, compact_at=98304)
+    CodexProposer.validate_options(**options)
     with pytest.raises(ValueError, match="leave room"):
         CodexProposer.validate_options(**{**options, "compact_at": 120000})
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"context_window": 131072},
+        {"compact_at": 98304},
+        {"context_window": 131072, "compact_at": 98304},
+    ],
+)
+def test_native_context_defaults_with_enforced_proposal_budget(tmp_path, monkeypatch, overrides):
+    from alphahebe.integrations.providers import codex
+
+    monkeypatch.setattr(codex.shutil, "which", lambda name: f"/opt/fixture/bin/{name}")
+    monkeypatch.setattr(
+        codex.subprocess, "check_output", lambda *args, **kwargs: "codex-cli 0.171.0"
+    )
+    proposer = CodexProposer(
+        workspace=tmp_path,
+        model="gpt-6.1-terra",
+        base_url="https://provider.example/v1",
+        api_key_env="PROPOSER_KEY",
+        max_model_calls=20,
+        output_tokens=32768,
+        **overrides,
+    )
+    command = proposer.command(tmp_path / "inputs", tmp_path / "outputs")
+    settings = {
+        command[i + 1].split("=", 1)[0]: json.loads(command[i + 1].split("=", 1)[1])
+        for i, arg in enumerate(command)
+        if arg == "-c"
+    }
+    for option, native in (
+        ("context_window", "model_context_window"),
+        ("compact_at", "model_auto_compact_token_limit"),
+    ):
+        if option in overrides:
+            assert settings[native] == overrides[option]
+        else:
+            assert native not in settings
+        assert proposer.identity["budget"][option] == overrides.get(option)
+    assert settings["model_reasoning_effort"] == "medium"
+    assert proposer.identity["budget"]["max_model_calls"] == 20
+    assert proposer.identity["budget"]["output_tokens"] == 32768
 
 
 def test_reflection_operations_share_one_candidate_scope(upstream, tmp_path, monkeypatch):

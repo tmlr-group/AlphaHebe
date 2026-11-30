@@ -70,8 +70,6 @@ if method != "none":
                 "base_url": os.environ["PROPOSER_BASE_URL"],
                 "api_key_env": "PROPOSER_API_KEY",
                 "reasoning_effort": "medium",
-                "context_window": 131072,
-                "compact_at": 98304,
                 "max_model_calls": 20,
                 "output_tokens": 32768,
             }

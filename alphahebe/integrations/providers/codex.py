@@ -133,14 +133,20 @@ class CodexProposer:
         output_tokens=None,
     ):
         """Validate configuration before inspecting credentials or starting executables."""
-        limits = (context_window, compact_at, max_model_calls, output_tokens)
+        limits = (max_model_calls, output_tokens)
         if any(value is not None for value in limits):
             if any(type(value) is not int or value <= 0 for value in limits):
-                raise ValueError("Codex budgets require four positive integer limits")
-            if compact_at >= context_window or output_tokens > context_window - compact_at:
-                raise ValueError("Codex compaction must leave room for the output allowance")
+                raise ValueError("Codex budgets require positive call and output limits together")
             if auth_file is not None:
                 raise ValueError("Bounded Codex requires an explicit Responses endpoint")
+        for name, value in (("context_window", context_window), ("compact_at", compact_at)):
+            if value is not None and (type(value) is not int or value <= 0):
+                raise ValueError(f"Codex {name} must be a positive integer when set")
+        if context_window is not None and compact_at is not None:
+            if compact_at >= context_window or (
+                output_tokens is not None and output_tokens > context_window - compact_at
+            ):
+                raise ValueError("Codex compaction must leave room for the output allowance")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("Proposer model is required")
         if proxy_env is not None and (
@@ -277,7 +283,10 @@ class CodexProposer:
             "isolation": "bubblewrap-v1",
             "subagents": False,
         }
-        if context_window is not None:
+        if any(
+            value is not None
+            for value in (context_window, compact_at, max_model_calls, output_tokens)
+        ):
             self.identity["budget"] = {
                 "context_window": context_window,
                 "compact_at": compact_at,
@@ -373,10 +382,9 @@ class CodexProposer:
                 }
             )
         if self.context_window is not None:
-            settings.update(
-                model_context_window=self.context_window,
-                model_auto_compact_token_limit=self.compact_at,
-            )
+            settings["model_context_window"] = self.context_window
+        if self.compact_at is not None:
+            settings["model_auto_compact_token_limit"] = self.compact_at
         for key, value in settings.items():
             command += ["-c", f"{key}={json.dumps(value)}"]
         return [*command, "-"]

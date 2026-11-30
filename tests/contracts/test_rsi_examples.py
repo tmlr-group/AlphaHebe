@@ -97,6 +97,8 @@ def test_engineering_wrapper_reaches_compiler(
     if method != "none":
         assert config["proposer"]["max_model_calls"] == 20
         assert config["proposer"]["output_tokens"] == 32768
+        assert "context_window" not in config["proposer"]
+        assert "compact_at" not in config["proposer"]
 
 
 @pytest.mark.parametrize("command", ["validate", "run"])
@@ -106,8 +108,12 @@ def test_meta_wrapper_preserves_existing_recipe_and_selects_study_proposer(
     initial = capture(
         ROOT / "examples/ale_bench/run_meta_harness.sh", tmp_path, upstream, "validate"
     )
+    import yaml
+
+    config = yaml.safe_load(initial["recipe"])
+    config["internal_models"]["proposer"].update(context_window=131072, compact_at=98304)
     recipe = tmp_path / "existing.yaml"
-    recipe.write_text(initial["recipe"])
+    recipe.write_text(yaml.safe_dump(config))
     captured = capture(
         ROOT / "examples/rsi/run_meta_harness.sh",
         tmp_path,
@@ -144,4 +150,6 @@ def test_meta_wrapper_preserves_existing_recipe_and_selects_study_proposer(
     assert plan.method == "meta_harness"
     assert prepared["model"] == "gpt-6.1-terra"
     assert prepared["output_tokens"] == 32768
+    assert prepared["context_window"] is None
+    assert prepared["compact_at"] is None
     assert Path(plan.artifact["source"]["workspace"]).is_dir()
