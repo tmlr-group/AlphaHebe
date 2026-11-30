@@ -5,7 +5,6 @@ mode="${1:-validate}"
 if [[ "$mode" == --help || "$mode" == -h ]]; then
   echo 'Usage: CONFIG=... OUTPUT=... PROPOSER_BASE_URL=... bash examples/rsi/run_meta_harness.sh [validate|run] [--set PATH=VALUE]'
   echo 'CONFIG supplies an existing math/ALE source-artifact recipe; this wrapper selects the study proposer.'
-  echo 'See docs/experiments/rsi-xiao.md for supported mutation entry points and deployment inputs.'
   exit 0
 fi
 [[ "$mode" == validate || "$mode" == run ]] || { echo 'Expected validate or run' >&2; exit 2; }

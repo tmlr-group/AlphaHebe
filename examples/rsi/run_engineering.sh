@@ -6,7 +6,7 @@ if [[ "$mode" == --help || "$mode" == -h ]]; then
   echo 'Usage: SPLITS_JSON=... SYSTEM_PROMPT_FILE=... OUTPUT=... bash examples/rsi/run_engineering.sh [validate|run] [--set PATH=VALUE]'
   echo 'BENCHMARK=terminal_bench2|swe_bench; METHOD=none|meta_harness|tthe_frozen'
   echo 'No --config file is needed; the recipe is generated from the explicit JSON inputs.'
-  echo 'See docs/experiments/rsi-xiao.md for required deployment inputs.'
+  echo 'Required: SPLITS_JSON, BENCHMARK_CONFIG_JSON, SOLVER_CONFIG_JSON, SYSTEM_PROMPT_FILE, SOLVER_BASE_URL, OUTPUT; optimization also requires PROPOSER_BASE_URL.'
   exit 0
 fi
 [[ "$mode" == validate || "$mode" == run ]] || { echo 'Expected validate or run' >&2; exit 2; }
