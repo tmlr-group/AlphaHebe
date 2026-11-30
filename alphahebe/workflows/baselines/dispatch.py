@@ -49,6 +49,8 @@ def _reflection(settings):
     from alphahebe.workflows.baselines.runner import _public_endpoint
 
     value = dict(settings)
+    if value.get("kind") == "codex":
+        return _proposer(value, base_dir=".")
     if "name" in value:
         if "model" in value:
             raise UnifiedSpecificationError("reflection.name and reflection.model conflict")
@@ -301,7 +303,7 @@ def _native_composition(plan):
         ):
             cap = options["budget"]["max_tokens"]
             agent["config"]["max_tokens"] = min(agent["config"].get("max_tokens", cap), cap)
-            if "reflection" in options:
+            if "reflection" in options and options["reflection"].get("kind") != "codex":
                 options["reflection"]["max_tokens"] = min(
                     options["reflection"].get("max_tokens", cap), cap
                 )
@@ -446,6 +448,12 @@ def prepare_plan(plan, output=None):
         )
     if (plan.pipeline or plan.campaign) and plan.method != "agent_driven":
         raise UnifiedSpecificationError("pipeline/campaign settings apply only to agent_driven")
+    if plan.measurement.get("engineering"):
+        from alphahebe.integrations.diana.optimization.engineering import prepare_engineering
+
+        return "engineering", prepare_engineering(plan)
+    if plan.method == "tthe_frozen":
+        raise UnifiedSpecificationError("tthe_frozen requires measurement.engineering")
     if plan.method in OPTIMIZATION_METHODS:
         if plan.training:
             raise UnifiedSpecificationError("Harness optimization cannot consume training settings")
@@ -576,6 +584,10 @@ def run_plan(plan, output, *, context=None, resume=False):
         from alphahebe.workflows.baselines.offline import run_dpo
 
         result = run_dpo(config)
+    elif route == "engineering":
+        from alphahebe.integrations.diana.optimization.engineering import run_engineering
+
+        result = run_engineering(config, root / "engineering")
     elif route == "native":
         from alphahebe.integrations.diana.optimization.optimize import run
 

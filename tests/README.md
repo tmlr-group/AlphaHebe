@@ -16,7 +16,10 @@ opt-ins. `integration/verl`, `megatron` and `diana` preserve distinct
 training and capture routes. Diana cases follow the product's `runtime/`,
 `models/`, `training/`, `serving/`, `optimization/`, `harnesses/` and
 `benchmarks/` responsibilities. Unified baseline parsing and dispatch cases live
-under `unit/experiments/`. The examples directory now contains only ALE-Bench and SkyDiscover math optimization.
+under `unit/experiments/`. The examples directory contains ALE-Bench, SkyDiscover
+math optimization and the shared RSI launchers in `examples/rsi/`. The RSI
+deployment inputs and remaining native adapter dependencies are documented in
+[the study guide](../docs/experiments/rsi-xiao.md).
 Use the shell launchers for examples and the selected test profile for validation.
 
 A provider directory is not permission to start a

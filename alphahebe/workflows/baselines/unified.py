@@ -32,13 +32,16 @@ METHODS = (
     "dpo",
     "gepa",
     "meta_harness",
+    "tthe_frozen",
     "textgrad",
     "skillopt",
     "aflow",
 )
-OPTIMIZATION_METHODS = frozenset({"gepa", "meta_harness", "textgrad", "skillopt", "aflow"})
+OPTIMIZATION_METHODS = frozenset(
+    {"gepa", "meta_harness", "tthe_frozen", "textgrad", "skillopt", "aflow"}
+)
 TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
-TARGETS = frozenset({"pi", "deepseek_harness", "opencode", "custom"})
+TARGETS = frozenset({"pi", "deepseek_harness", "opencode", "custom", "terminus2", "mini_swe_agent"})
 ARTIFACTS = frozenset({"prompt", "source", "workflow", "model", "none"})
 
 
@@ -459,6 +462,7 @@ def _capabilities(
     target: Mapping[str, Any],
     artifact: Mapping[str, Any],
     training: Mapping[str, Any],
+    engineering: bool = False,
 ) -> tuple[MethodCapability, ...]:
     target_name = str(target.get("harness") or target.get("runtime") or "custom")
     artifact_kind = str(artifact.get("kind") or "none")
@@ -469,9 +473,9 @@ def _capabilities(
         status, reason = "unsupported", "the native adapter edits a single text prompt"
     if method == "aflow" and artifact_kind != "workflow":
         status, reason = "unsupported", "AFlow requires a workflow artifact"
-    if method == "meta_harness" and artifact_kind != "source":
+    if method == "meta_harness" and artifact_kind != "source" and not engineering:
         status, reason = "unsupported", "Meta-Harness requires a source artifact"
-    elif method == "meta_harness" and target_name == "opencode":
+    elif method == "meta_harness" and target_name == "opencode" and not engineering:
         if not str(artifact.get("source", {}).get("entrypoint", "")).endswith(".txt"):
             status, reason = "unsupported", "OpenCode only accepts a text prompt source"
     if method == "dpo" and not training.get("preference_data"):
@@ -488,6 +492,7 @@ def _capabilities(
         "dpo": "alphahebe.backends.verl.offline.off_policy",
         "gepa": "alphahebe.optimization.methods.text.gepa",
         "meta_harness": "alphahebe.optimization.methods.text.meta_harness",
+        "tthe_frozen": "alphahebe.optimization.methods.text.tthe",
         "textgrad": "alphahebe.optimization.methods.text.textgrad",
         "skillopt": "alphahebe.optimization.methods.text.skillopt",
         "aflow": "alphahebe.optimization.methods.text.aflow",
@@ -729,6 +734,7 @@ def compile_config(
             "concurrency",
             "timeout_seconds",
             "retention",
+            "engineering",
             "benchmark",
             "search",
             "promotion",
@@ -765,7 +771,7 @@ def compile_config(
         raise UnifiedSpecificationError(f"method {method!r} requires mode=training")
     if method == "agent_driven" and mode != "agent":
         raise UnifiedSpecificationError("agent_driven requires mode=agent")
-    if method == "meta_harness":
+    if method == "meta_harness" and not measurement.get("engineering"):
         if artifact_kind != "source":
             raise UnifiedSpecificationError("meta_harness requires artifact.kind=source")
         source_spec = _copy_mapping(artifact.get("source"), "artifact.source")
@@ -829,7 +835,9 @@ def compile_config(
         raise UnifiedSpecificationError("resume.enabled must be boolean")
     if resume.get("enabled") and resume.get("policy") != "reject_identity_change":
         raise UnifiedSpecificationError("resume.policy must be reject_identity_change")
-    capabilities = _capabilities(method, target, artifact, training)
+    capabilities = _capabilities(
+        method, target, artifact, training, bool(measurement.get("engineering"))
+    )
     if capabilities[0].status == "unsupported":
         raise UnifiedSpecificationError(capabilities[0].reason or "unsupported capability")
 
@@ -875,6 +883,8 @@ def capability_matrix() -> list[dict[str, Any]]:
         targets = (
             ("checkpoint",)
             if method == "dpo"
+            else ("terminus2", "mini_swe_agent")
+            if method == "tthe_frozen"
             else ("pipeline",)
             if method == "agent_driven"
             else ("pi", "deepseek_harness", "opencode")
@@ -892,6 +902,8 @@ def capability_matrix() -> list[dict[str, Any]]:
                     )
                 if method == "meta_harness" and target == "opencode":
                     reason = "Text-only .txt prompt source; executable replacement is unsupported"
+                if method == "tthe_frozen":
+                    reason = "Requires engineering Train/Validation/Test envelopes"
                 backend = (
                     "verl-offline"
                     if method == "dpo"

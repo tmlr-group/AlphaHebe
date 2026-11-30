@@ -14,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -112,6 +113,8 @@ def _force_loopback_direct(environment: dict[str, str]) -> None:
 
 
 class CodexProposer:
+    context_window = compact_at = max_model_calls = output_tokens = None
+
     @staticmethod
     def validate_options(
         *,
@@ -124,8 +127,20 @@ class CodexProposer:
         reasoning_effort="medium",
         max_attempts=3,
         attempt_timeout_seconds=None,
+        context_window=None,
+        compact_at=None,
+        max_model_calls=None,
+        output_tokens=None,
     ):
         """Validate configuration before inspecting credentials or starting executables."""
+        limits = (context_window, compact_at, max_model_calls, output_tokens)
+        if any(value is not None for value in limits):
+            if any(type(value) is not int or value <= 0 for value in limits):
+                raise ValueError("Codex budgets require four positive integer limits")
+            if compact_at >= context_window or output_tokens > context_window - compact_at:
+                raise ValueError("Codex compaction must leave room for the output allowance")
+            if auth_file is not None:
+                raise ValueError("Bounded Codex requires an explicit Responses endpoint")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("Proposer model is required")
         if proxy_env is not None and (
@@ -188,6 +203,10 @@ class CodexProposer:
         reasoning_effort: str = "medium",
         max_attempts: int = 3,
         attempt_timeout_seconds: float | None = None,
+        context_window: int | None = None,
+        compact_at: int | None = None,
+        max_model_calls: int | None = None,
+        output_tokens: int | None = None,
     ):
         self.validate_options(
             model=model,
@@ -199,6 +218,10 @@ class CodexProposer:
             reasoning_effort=reasoning_effort,
             max_attempts=max_attempts,
             attempt_timeout_seconds=attempt_timeout_seconds,
+            context_window=context_window,
+            compact_at=compact_at,
+            max_model_calls=max_model_calls,
+            output_tokens=output_tokens,
         )
         self.auth_file = Path(auth_file).expanduser().resolve() if auth_file else None
         if proxy_env and not os.environ.get(proxy_env):
@@ -234,6 +257,8 @@ class CodexProposer:
             max_attempts,
         )
         self.attempt_timeout = attempt_timeout_seconds
+        self.context_window, self.compact_at = context_window, compact_at
+        self.max_model_calls, self.output_tokens = max_model_calls, output_tokens
         self.identity = {
             "provider": "codex-cli",
             "model": model,
@@ -252,8 +277,15 @@ class CodexProposer:
             "isolation": "bubblewrap-v1",
             "subagents": False,
         }
+        if context_window is not None:
+            self.identity["budget"] = {
+                "context_window": context_window,
+                "compact_at": compact_at,
+                "max_model_calls": max_model_calls,
+                "output_tokens": output_tokens,
+            }
 
-    def command(self, inputs: Path, output: Path) -> list[str]:
+    def command(self, inputs: Path, output: Path, *, base_url=None) -> list[str]:
         command = [
             self.bwrap,
             "--die-with-parent",
@@ -332,7 +364,7 @@ class CodexProposer:
                 {
                     "model_provider": "hebe",
                     "model_providers.hebe.name": "Hebe proposer endpoint",
-                    "model_providers.hebe.base_url": self.base_url,
+                    "model_providers.hebe.base_url": base_url or self.base_url,
                     "model_providers.hebe.wire_api": "responses",
                     "model_providers.hebe.env_key": self.api_key_env,
                     "model_reasoning_effort": self.effort,
@@ -340,12 +372,44 @@ class CodexProposer:
                     "model_providers.hebe.stream_max_retries": 0,
                 }
             )
+        if self.context_window is not None:
+            settings.update(
+                model_context_window=self.context_window,
+                model_auto_compact_token_limit=self.compact_at,
+            )
         for key, value in settings.items():
             command += ["-c", f"{key}={json.dumps(value)}"]
         return [*command, "-"]
 
     def propose(self, request: ProposalRequest) -> CodeProposal:
         return self.propose_with_timeout(request, timeout_s=self.timeout)
+
+    @contextmanager
+    def proposal_scope(self):
+        """Share one candidate allowance across multiple reflection operations."""
+        active = getattr(self, "_active_gateway", None)
+        if active is not None or self.max_model_calls is None:
+            yield active
+            return
+        from alphahebe.integrations.providers.codex_budget import ProposalBudgetGateway
+
+        credential = os.environ.get(self.api_key_env)
+        if not credential:
+            raise ValueError("Proposer credential environment variable is unavailable")
+        with ProposalBudgetGateway(
+            self.base_url,
+            calls=self.max_model_calls,
+            output_tokens=self.output_tokens,
+            timeout=self.timeout,
+            proxy=os.environ.get(self.proxy_env) if self.proxy_env else None,
+            credential=credential,
+        ) as gateway:
+            self._active_gateway = gateway
+            self._proposal_deadline = time.monotonic() + self.timeout
+            try:
+                yield gateway
+            finally:
+                self._active_gateway = None
 
     def propose_with_timeout(self, request: ProposalRequest, *, timeout_s) -> CodeProposal:
         from alphahebe._internal.deadline import Deadline
@@ -386,12 +450,32 @@ class CodexProposer:
             if not credential:
                 raise ValueError("Proposer credential environment variable is unavailable")
             environment[self.api_key_env] = credential
+        with self.proposal_scope() as gateway:
+            if gateway:
+                environment[self.api_key_env] = "hebe-proposal-budget"
+                deadline = min(deadline, self._proposal_deadline)
+            command = (
+                self.command(inputs, output, base_url=gateway.url)
+                if gateway
+                else self.command(inputs, output)
+            )
+            return self._run_attempts(
+                request, session, output, environment, command, deadline, gateway
+            )
+
+    def _run_attempts(self, request, session, output, environment, command, deadline, gateway):
         started = time.monotonic()
-        command = self.command(inputs, output)
+        initial_usage = gateway.usage if gateway else None
+
+        def usage():
+            return (
+                {key: value - initial_usage[key] for key, value in gateway.usage.items()}
+                if gateway
+                else None
+            )
+
         proposal_path = output / "proposal.json"
-        status = "failed"
-        attempts = []
-        proposal = None
+        status, attempts, proposal = "failed", [], None
         try:
             for attempt in range(1, self.max_attempts + 1):
                 remaining = deadline - time.monotonic()
@@ -477,6 +561,8 @@ class CodexProposer:
                 {
                     "status": status,
                     "attempts": attempts,
+                    "budget_usage": usage(),
+                    "proposal_budget_usage": gateway.usage if gateway else None,
                     "wall_seconds": time.monotonic() - started,
                 },
             )
@@ -498,6 +584,8 @@ class CodexProposer:
                 "identity": self.identity,
                 "wall_seconds": time.monotonic() - started,
                 "usage": usage_totals or None,
+                "budget_usage": usage(),
+                "proposal_budget_usage": gateway.usage if gateway else None,
                 "attempts": len(attempts),
                 "cost_usd": None,
             },
