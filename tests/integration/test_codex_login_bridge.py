@@ -35,7 +35,7 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import (
 def native_upstream(monkeypatch):
     from alphahebe.integrations.providers import codex_login
 
-    state = {"requests": [], "tokens": 4, "status": 200}
+    state = {"requests": [], "tokens": 4, "status": 200, "content_type": True}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -55,7 +55,10 @@ def native_upstream(monkeypatch):
                 else ("data: " + json.dumps(event) + "\n\n").encode()
             )
             self.send_response(state["status"])
-            self.send_header("Content-Type", "application/json" if compact else "text/event-stream")
+            if state["content_type"]:
+                self.send_header(
+                    "Content-Type", "application/json" if compact else "text/event-stream"
+                )
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -521,3 +524,16 @@ def test_expired_scope_cannot_reopen_or_replay_an_allowance(rpc):
     with pytest.raises(RuntimeError):
         client._rpc("POST", "/scopes/open", {"id": identifier, "identity": bridge.identity_digest})
     assert bridge.scope is None
+
+
+def test_native_sse_without_content_type_still_requires_terminal_usage(native_upstream):
+    native_upstream["content_type"] = False
+    with gate() as gateway:
+        gateway_call(gateway)
+        assert gateway.output_tokens == 4
+    native_upstream["tokens"] = None
+    with gate() as gateway:
+        with pytest.raises(HTTPError):
+            gateway_call(gateway)
+        assert gateway.provider_usage["output_tokens"] is None
+        assert gateway.failure == "unverified_usage"

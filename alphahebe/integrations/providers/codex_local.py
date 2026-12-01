@@ -404,6 +404,7 @@ class LocalCodexProposer:
                     "proposal_budget_usage": gateway.usage,
                     "wall_seconds": time.monotonic() - started,
                     "provider_usage": gateway.provider_usage,
+                    "failure_detail": gateway.failure_detail,
                 },
             )
         return CodeProposal(

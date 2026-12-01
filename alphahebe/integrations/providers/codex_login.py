@@ -147,6 +147,8 @@ class LoginBudgetGateway:
         self.calls = self.output_tokens = 0
         self.input_tokens = 0
         self.input_usage_known = True
+        self.output_usage_known = True
+        self.failure_detail = None
         self.failure = None
         self.timeout = timeout
         self.deadline = time.monotonic() + timeout
@@ -251,6 +253,14 @@ class LoginBudgetGateway:
                                     raise ValueError("Unbounded response")
                             body = b"".join(chunks)
                             content_type = response.headers.get("Content-Type", "")
+                        # The native ChatGPT transport can omit Content-Type.
+                        # Accept only its recognizable framing; terminal usage
+                        # and the native protocol still have to validate below.
+                        if not content_type:
+                            if compact and body.lstrip().startswith(b"{"):
+                                content_type = "application/json"
+                            elif not compact and body.startswith((b"event: ", b"data: ")):
+                                content_type = "text/event-stream"
                         if (
                             len(body) > 64_000_000
                             or ("application/json" if compact else "event-stream")
@@ -285,9 +295,21 @@ class LoginBudgetGateway:
                         self.send_header("Content-Length", str(len(body)))
                         self.end_headers()
                         self.wfile.write(body)
-                    except (OSError, ValueError, KeyError, TypeError, AttributeError, HTTPError):
+                    except (
+                        OSError,
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                        AttributeError,
+                        HTTPError,
+                    ) as error:
                         # Unknown billable effects use the full remaining budget;
                         # never retry under a fresh allowance after lost usage.
+                        gateway.input_usage_known = gateway.output_usage_known = False
+                        gateway.failure_detail = {
+                            "exception_type": type(error).__name__,
+                            "http_status": error.code if isinstance(error, HTTPError) else None,
+                        }
                         gateway.output_tokens = max(gateway.output_tokens, gateway.token_limit)
                         gateway.failure = gateway.failure or "unverified_usage"
                         self.send_error(502, "Local Codex transport failed; allowance closed")
@@ -308,7 +330,7 @@ class LoginBudgetGateway:
     def provider_usage(self):
         return {
             "input_tokens": self.input_tokens if self.input_usage_known else None,
-            "output_tokens": self.output_tokens,
+            "output_tokens": self.output_tokens if self.output_usage_known else None,
         }
 
     def __enter__(self):
