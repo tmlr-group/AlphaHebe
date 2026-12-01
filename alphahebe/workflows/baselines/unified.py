@@ -735,12 +735,26 @@ def compile_config(
             "timeout_seconds",
             "retention",
             "engineering",
+            "search_only",
+            "solution_rounds",
             "benchmark",
             "search",
             "promotion",
         },
         "measurement",
     )
+    if "search_only" in measurement and type(measurement["search_only"]) is not bool:
+        raise UnifiedSpecificationError("measurement.search_only must be boolean")
+    if "solution_rounds" in measurement:
+        value = measurement["solution_rounds"]
+        if type(value) is not int or value < 1 or not measurement.get("search_only"):
+            raise UnifiedSpecificationError(
+                "solution_rounds requires positive rounds and search_only"
+            )
+    if measurement.get("search_only") and (method != "meta_harness" or "promotion" in measurement):
+        raise UnifiedSpecificationError(
+            "search_only requires Meta-Harness without a promotion envelope"
+        )
     resume = _copy_mapping(merged.get("resume"), "resume")
     _reject_unknown(resume, {"enabled", "policy", "identity"}, "resume")
     output = _copy_mapping(merged.get("output"), "output")

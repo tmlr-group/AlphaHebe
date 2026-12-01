@@ -1,0 +1,129 @@
+"""Compile formal task scripts with explicit fixture assets, without model launch."""
+
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from alphahebe.workflows.baselines.dispatch import prepare_plan
+from tests.contracts.test_text_example_layout import FORMAL_SCRIPTS, ROOT, load_cli
+
+
+@pytest.fixture
+def sky(tmp_path):
+    root = tmp_path / "sky"
+    tasks = [
+        "circle_packing",
+        "third_autocorr_ineq",
+        "circle_packing_rect",
+        "heilbronn_triangle",
+        "heilbronn_convex/13",
+        "minimizing_max_min_dist/2",
+        "minimizing_max_min_dist/3",
+        "signal_processing",
+    ]
+    for task in tasks:
+        folder = root / "benchmarks/math" / task
+        folder.mkdir(parents=True)
+        (folder / "initial_program.py").write_text("score = 0\n")
+        (folder / "evaluator.py").write_text("# Fixture, never executed.\n")
+    for args in (
+        ["init", "-q"],
+        ["add", "."],
+        [
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    ):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    return root
+
+
+@pytest.mark.parametrize("script", FORMAL_SCRIPTS, ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize("command", ["validate", "run"])
+def test_formal_launchers_resolve_complete_budget(script, command, sky, tmp_path, monkeypatch):
+    proxy = tmp_path / "python-proxy"
+    proxy.write_text(
+        f"#!{sys.executable}\nimport json,os,runpy,sys\n"
+        "if sys.argv[1].endswith('meta_harness_config.py'):\n"
+        f"    sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+        "    import skydiscover_catalog\n"
+        "    skydiscover_catalog.REVISION=os.environ['FIXTURE_REVISION']\n"
+        "    sys.argv=sys.argv[1:]\n"
+        "    runpy.run_path(sys.argv[0],run_name='__main__')\n"
+        "else:\n"
+        "    print(json.dumps({'argv':sys.argv[1:],'recipe':sys.stdin.read()}))\n"
+    )
+    proxy.chmod(0o755)
+    env = {
+        **os.environ,
+        "PYTHON": str(proxy),
+        "PI_IMAGE": "sha256:" + "a" * 64,
+        "SKYDISCOVER_ROOT": str(sky),
+        "OPENAI_BASE_URL": "https://solver.example/v1",
+        "PROPOSER_BASE_URL": "https://responses.example/v1",
+        "ALE_TASK": "ahc008",
+        "FIXTURE_REVISION": subprocess.check_output(
+            ["git", "-C", str(sky), "rev-parse", "HEAD"], text=True
+        ).strip(),
+        "SEED": "2",
+        "OUTPUT": str(tmp_path / "output"),
+        "HARNESS_WORKSPACE": str(tmp_path / "seed"),
+    }
+    completed = subprocess.run(
+        ["bash", str(script), command],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=20,
+    )
+    captured = json.loads(completed.stdout)
+    assert captured["argv"][:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
+    monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
+    cli = load_cli()
+    plan = cli._compile(
+        SimpleNamespace(
+            config=Path("-"),
+            harness=None,
+            model=None,
+            algorithm=None,
+            benchmark=None,
+            skydiscover_task=None,
+            skydiscover_root=None,
+            set_values=[],
+        )
+    )
+    route, config = prepare_plan(plan)
+    assert route == "native" and config["acceptance"] == {"promotion": "disabled"}
+    assert "promotion" not in config and "run_budget" not in config
+    assert config["max_trials"] == 10 and config["optimizer"]["iterations"] == 9
+    proposer = config["optimizer"]["proposer"]
+    assert proposer["kind"] == "codex" and proposer["max_model_calls"] == 20
+    assert proposer["output_tokens"] == 32768
+    assert "context_window" not in proposer and "compact_at" not in proposer
+    solver = config["artifact"]["agent"]["config"]
+    assert solver["timeout"] is None and solver["context_window"] == 131072
+    assert solver["runtime_settings"]["output_budget"] == "remaining_context"
+    assert solver["runtime_settings"]["sampling"]["seed"] == 2
+    cfg = config["search"]["configuration"]
+    if script.parent.name == "ale_bench":
+        assert cfg["ale_feedback"]["rounds"] == 3
+        assert cfg["benchmark_config"]["lite_version"] is False
+        assert cfg["scorer_config"]["public_num_seeds"] == 50
+        assert cfg["scorer_config"]["submission_source"] == "workspace"
+        assert solver["max_tool_calls"] == 32
+    else:
+        assert config["solution_rounds"] == 10 and solver["max_tool_calls"] == 16
+        assert cfg["scorer_name"] == "evox_problems"
+    assert not (tmp_path / "output").exists()

@@ -198,6 +198,9 @@ def _native_composition(plan):
     measurement = plan.measurement
     search, promotion = measurement.get("search"), measurement.get("promotion")
     benchmark = measurement.get("benchmark")
+    search_only = measurement.get("search_only", False)
+    if search_only and search is not None:
+        promotion = copy.deepcopy(search)
     if benchmark and (search is not None or promotion is not None):
         raise UnifiedSpecificationError(
             "Choose either measurement.benchmark or explicit measurement envelopes"
@@ -380,6 +383,29 @@ def _native_composition(plan):
         config["run_budget"] = plan.run_budget
         for authority in ("search", "promotion"):
             config[authority]["configuration"].setdefault("task_retries", 0)
+    if search_only:
+        if plan.run_budget:
+            raise UnifiedSpecificationError(
+                "Search-only search uses its measured block/trial limits"
+            )
+        config.pop("promotion")
+        config["acceptance"] = {"promotion": "disabled"}
+        if "solution_rounds" in measurement:
+            from alphahebe.integrations.diana.optimization.math_evolution import (
+                validate_math_evolution,
+            )
+
+            config["solution_rounds"] = measurement["solution_rounds"]
+            validate_math_evolution(config)
+        else:
+            cfg = config["search"]["configuration"]
+            if cfg["benchmark_name"] != "ale_bench" or cfg.get("ale_feedback") is None:
+                raise UnifiedSpecificationError("Search-only requires math rounds or ALE feedback")
+        from alphahebe.integrations.diana.optimization.optimize import validate_public_search
+
+        validate_public_search(config)
+        validate_target_config(agent)
+        return config
     _envelopes(config)
     if plan.run_budget:
         from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
