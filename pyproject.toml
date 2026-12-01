@@ -13,6 +13,7 @@ requires-python = ">=3.10"
 dependencies = ["pyyaml>=6,<7", "alphacore @ git+https://github.com/tmlr-group/AlphaCore.git@e4b9ce67597fd406916d511461cc19659455d855"]
 
 [project.optional-dependencies]
+codex-local = ["psutil>=7,<8"]
 cli = ["alphacore-cli @ git+https://github.com/tmlr-group/AlphaCore.git@e4b9ce67597fd406916d511461cc19659455d855#subdirectory=alphacore/interfaces/cli"]
 apollo = ["alphaapollo @ git+https://github.com/tmlr-group/AlphaApollo.git@d5e4bb99817afab1b0de147576865818925734c6"]
 apollo-tools = ["mcp>=1.27,<2"]

@@ -8,10 +8,12 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import ProposalR
 
 
 class CodexReflectionLLM:
-    def __init__(self, *, workspace, **settings):
+    def __init__(self, *, workspace, kind="codex", **settings):
         from alphahebe.integrations.providers.codex import CodexProposer
+        from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
 
-        self.proposer = CodexProposer(workspace=workspace, **settings)
+        provider = {"codex": CodexProposer, "codex_remote": RemoteCodexProposer}[kind]
+        self.proposer = provider(workspace=workspace, **settings)
         self.run_identity = self.proposer.identity
         existing = [
             int(path.name.removeprefix("iteration-"))

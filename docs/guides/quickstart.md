@@ -39,7 +39,7 @@ ALE supports GEPA, Meta-Harness and naive. The original three SkyDiscover exampl
 directories also include TextGrad, SkillOpt and AFlow. All eight main math tasks
 now have formal Meta-Harness launchers: 100 sequential solves in ten blocks;
 ALE Meta-Harness uses 30 solves in ten blocks. These launchers default to
-`validate` and require `PI_IMAGE`, solver and Codex endpoints; see
+`validate` and require `PI_IMAGE`, the solver endpoint and local Codex bridge descriptor; see
 [formal same-task evolution](benchmarks.md#formal-same-task-evolution).
 Engineering task directories `examples/terminal-bench/` and
 `examples/swe-bench/` each provide Fixed, Meta-Harness and frozen TTHE launchers;

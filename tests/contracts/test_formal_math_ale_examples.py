@@ -51,7 +51,10 @@ def sky(tmp_path):
 
 @pytest.mark.parametrize("script", FORMAL_SCRIPTS, ids=lambda p: str(p.relative_to(ROOT)))
 @pytest.mark.parametrize("command", ["validate", "run"])
-def test_formal_launchers_resolve_complete_budget(script, command, sky, tmp_path, monkeypatch):
+@pytest.mark.parametrize("proposer_kind", ["codex", "codex_remote"])
+def test_formal_launchers_resolve_complete_budget(
+    script, command, sky, tmp_path, monkeypatch, proposer_kind
+):
     proxy = tmp_path / "python-proxy"
     proxy.write_text(
         f"#!{sys.executable}\nimport json,os,runpy,sys\n"
@@ -65,13 +68,35 @@ def test_formal_launchers_resolve_complete_budget(script, command, sky, tmp_path
         "    print(json.dumps({'argv':sys.argv[1:],'recipe':sys.stdin.read()}))\n"
     )
     proxy.chmod(0o755)
+    descriptor = tmp_path / "bridge.json"
+    descriptor.write_text(
+        json.dumps(
+            {
+                "kind": "codex_remote",
+                "model": "gpt-6.1-terra",
+                "reasoning_effort": "medium",
+                "max_model_calls": 20,
+                "output_tokens": 32768,
+                "output_budget_policy": "observe_then_reject",
+                "bridge_url": "http://127.0.0.1:48999",
+                "bridge_token_env": "CODEX_BRIDGE_TOKEN",
+                "server_identity": "b" * 64,
+            }
+        )
+    )
     env = {
         **os.environ,
         "PYTHON": str(proxy),
         "PI_IMAGE": "sha256:" + "a" * 64,
         "SKYDISCOVER_ROOT": str(sky),
         "OPENAI_BASE_URL": "https://solver.example/v1",
-        "PROPOSER_BASE_URL": "https://responses.example/v1",
+        "PROPOSER_KIND": proposer_kind,
+        "CODEX_BRIDGE_CONFIG_JSON": str(descriptor),
+        **(
+            {"PROPOSER_BASE_URL": "https://responses.example/v1"}
+            if proposer_kind == "codex"
+            else {}
+        ),
         "ALE_TASK": "ahc008",
         "FIXTURE_REVISION": subprocess.check_output(
             ["git", "-C", str(sky), "rev-parse", "HEAD"], text=True
@@ -109,7 +134,7 @@ def test_formal_launchers_resolve_complete_budget(script, command, sky, tmp_path
     assert "promotion" not in config and "run_budget" not in config
     assert config["max_trials"] == 10 and config["optimizer"]["iterations"] == 9
     proposer = config["optimizer"]["proposer"]
-    assert proposer["kind"] == "codex" and proposer["max_model_calls"] == 20
+    assert proposer["kind"] == proposer_kind and proposer["max_model_calls"] == 20
     assert proposer["output_tokens"] == 32768
     assert "context_window" not in proposer and "compact_at" not in proposer
     solver = config["artifact"]["agent"]["config"]
