@@ -23,7 +23,7 @@ pytest_plugins = ("tests.contracts.test_text_example_layout",)
         ("swe-bench", "swe_bench", (32, 32, 236), 16),
     ],
 )
-@pytest.mark.parametrize("method", ["none", "meta_harness", "tthe_frozen"])
+@pytest.mark.parametrize("method", ["none", "meta_harness", "tthe_frozen", "skillopt"])
 @pytest.mark.parametrize("command", ["validate", "run"])
 @pytest.mark.parametrize("proposer_kind", ["codex", "codex_remote"])
 def test_engineering_task_launcher_reaches_compiler(
@@ -125,7 +125,7 @@ def test_engineering_task_launcher_reaches_compiler(
     assert route == "engineering"
     assert config["method"] == method
     assert config["agent"]["name"] == (
-        "terminus2" if benchmark == "terminal_bench2" else "mini_swe_agent"
+        "terminus2_native" if benchmark == "terminal_bench2" else "mini_swe_agent"
     )
     assert config["candidate_slots"] == 6
     assert config["schedule"]["batch_size"] == batch
@@ -138,6 +138,16 @@ def test_engineering_task_launcher_reaches_compiler(
         assert config["proposer"]["output_tokens"] == 32768
         assert "context_window" not in config["proposer"]
         assert "compact_at" not in config["proposer"]
+    if method == "skillopt":
+        expected_reviews = 6 if benchmark == "terminal_bench2" else 8
+        assert config["skillopt_engine"] == {
+            "execution_mode": "reference",
+            "num_epochs": 3,
+            "use_slow_update": True,
+            "slow_update_samples": expected_reviews,
+            "slow_update_gate_with_selection": True,
+            "use_meta_skill": True,
+        }
 
 
 @pytest.mark.parametrize("script", [p for p in EMBEDDED_SCRIPTS if p.name == "run_meta_harness.sh"])

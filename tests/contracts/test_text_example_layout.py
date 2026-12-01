@@ -93,7 +93,7 @@ def capture(script, tmp_path, upstream, *arguments, **settings):
 
 def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 33
+    assert len(files) == 37
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
     assert {p.name for p in (ROOT / "examples").iterdir()} == {
         "ale_bench",
@@ -151,7 +151,12 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
     monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
     monkeypatch.chdir(tmp_path)
-    math_task = "math/" + script.parent.name if script.is_relative_to(MATH) else None
+    math_task = next(
+        (argv[index + 1] for index, value in enumerate(argv) if value == "--skydiscover-task"),
+        None,
+    )
+    if script.is_relative_to(MATH) and math_task is None:
+        math_task = "math/" + script.parent.name
     plan = cli._compile(
         SimpleNamespace(
             config=Path("-"),
@@ -165,8 +170,14 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         )
     )
     method = script.stem.removeprefix("run_")
-    assert plan.method == ("none" if method == "naive" else method)
+    planned_method = "none" if method in {"naive", "fixed_opencode"} else method
+    assert plan.method == planned_method
     assert plan.target["config"]["max_tokens"] == 4096
+    if method == "fixed_opencode":
+        assert plan.target["config"]["top_k"] == 20
+        assert plan.target["config"]["temperature"] == 1.0
+        assert plan.target["config"]["top_p"] == 0.95
+        assert plan.target["config"]["enable_thinking"] is True
     benchmark = plan.measurement["benchmark"]
     assert benchmark["num_samples"] == 2
     if math_task:
@@ -180,6 +191,47 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
     if method == "naive":
         assert argv[argv.index("--solution-rounds") + 1] == "18"
         assert not plan.optimizer and not plan.internal_models and not plan.budgets.as_dict()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        ROOT / "examples/ale_bench/run_fixed_opencode.sh",
+        ROOT / "examples/skydiscover_math_optimization/run_fixed_opencode.sh",
+    ],
+)
+def test_fixed_opencode_second_model_does_not_inherit_qwen_sampling(
+    script, tmp_path, upstream, monkeypatch
+):
+    captured = capture(script, tmp_path, upstream, "validate", MODEL="gpt-6-luna")
+    argv = captured["argv"]
+    cli = load_cli()
+    catalog = cli._task_catalog()
+    catalog.REVISION = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=upstream, text=True
+    ).strip()
+    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
+    monkeypatch.chdir(tmp_path)
+    math_task = next(
+        (argv[index + 1] for index, value in enumerate(argv) if value == "--skydiscover-task"),
+        None,
+    )
+    plan = cli._compile(
+        SimpleNamespace(
+            config=Path("-"),
+            harness=None,
+            model=None,
+            algorithm=None,
+            benchmark=None,
+            skydiscover_task=math_task,
+            skydiscover_root=upstream if math_task else None,
+            set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
+        )
+    )
+    assert plan.target["model"]["name"] == "gpt-6-luna"
+    for key in ("temperature", "top_p", "top_k", "enable_thinking"):
+        assert key not in plan.target["config"]
 
 
 @pytest.mark.parametrize("script", [p for p in SCRIPTS if p.name == "run_naive.sh"])

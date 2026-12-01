@@ -7,12 +7,13 @@ See [Quickstart](quickstart.md) for commands, defaults and fixed-solution modes.
 
 | Task family | Launchers |
 | --- | --- |
-| `examples/ale_bench` | `gepa`, `meta_harness`, `naive` |
+| `examples/ale_bench` | `gepa`, `meta_harness`, `naive`, `fixed_opencode` |
 | `examples/skydiscover_math_optimization/circle_packing` | `gepa`, `meta_harness`, `textgrad`, `skillopt`, `aflow`, `naive` |
 | `.../third_autocorr_ineq`, `.../sums_diffs_finite_sets` | The same six methods for each task |
 | `.../circle_packing_rect`, `.../heilbronn_triangle`, `.../heilbronn_convex/13`, `.../minimizing_max_min_dist/2`, `.../minimizing_max_min_dist/3`, `.../signal_processing` | `meta_harness` |
-| `examples/terminal-bench` | `fixed`, `meta_harness`, `tthe_frozen` |
-| `examples/swe-bench` | `fixed`, `meta_harness`, `tthe_frozen` |
+| `examples/skydiscover_math_optimization` | parameterized `fixed_opencode` |
+| `examples/terminal-bench` | `fixed`, `meta_harness`, `tthe_frozen`, `skillopt` |
+| `examples/swe-bench` | `fixed`, `meta_harness`, `tthe_frozen`, `skillopt` |
 
 Every launcher calls `scripts/run_baseline.py`. The eight main math tasks and
 ALE `run_meta_harness.sh` generate formal same-task recipes and default to
@@ -118,6 +119,8 @@ SOLVER_BASE_URL=https://solver.example/v1 OUTPUT=/absolute/fresh-output \
 Use the corresponding method file in `examples/swe-bench/` for SWE-bench Lite.
 Terminal-Bench uses batch size 9 and SWE-bench Lite uses 16; both use three epochs
 and at most six new candidates, with the starting version measured separately.
+`run_skillopt.sh` enables the four regular candidates plus two gated epoch-end
+slow reviews, paired previous/current Train runs, and cross-epoch optimizer memory.
 Keep exact split IDs and deployment files explicit. Execution requires the
 selected Diana agent, task assets and verifier environment. The native
 Harbor-free Terminus 2 and mini-SWE-agent v2 adapters remain prerequisites to

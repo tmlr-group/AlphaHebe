@@ -141,6 +141,113 @@ def test_fixed_only_runs_test(tmp_path):
     assert calls == ["frozen-test"]
 
 
+def test_full_skillopt_prepares_reviews_and_gated_memory():
+    raw = configuration("skillopt")
+    raw["optimizer"]["engine"] = {
+        "execution_mode": "reference",
+        "num_epochs": 3,
+        "use_slow_update": True,
+        "slow_update_samples": 6,
+        "slow_update_gate_with_selection": True,
+        "use_meta_skill": True,
+    }
+    prepared = prepare_engineering(compile_config(raw))
+    assert prepared["candidate_slots"] == 6
+    assert prepared["skillopt_engine"] == raw["optimizer"]["engine"]
+    raw["optimizer"]["engine"]["use_meta_skill"] = False
+    with pytest.raises(ValueError, match="optimizer memory"):
+        prepare_engineering(compile_config(raw))
+
+
+def test_full_skillopt_requires_codex():
+    raw = configuration("skillopt")
+    raw["internal_models"]["proposer"]["kind"] = "structured_chat"
+    with pytest.raises(ValueError, match="requires Codex"):
+        prepare_engineering(compile_config(raw))
+
+
+def test_full_skillopt_requires_explicit_engine_schedule():
+    with pytest.raises(ValueError, match="requires engine settings"):
+        prepare_engineering(compile_config(configuration("skillopt")))
+
+
+def test_full_skillopt_runs_validation_then_exact_frozen_test(tmp_path):
+    raw = configuration("skillopt")
+    raw["optimizer"]["engine"] = {
+        "execution_mode": "reference",
+        "num_epochs": 3,
+        "use_slow_update": True,
+        "slow_update_samples": 6,
+        "slow_update_gate_with_selection": True,
+        "use_meta_skill": True,
+    }
+    prepared = prepare_engineering(compile_config(raw))
+    executions = []
+
+    def evaluate(agent, envelope, ids, label):
+        executions.append((agent["config"]["system_prompt"], list(ids), label))
+        return {"status": "complete", "score": 1.0, "cost": {"samples": 1}, "feedback": {}}
+
+    def optimize(**kwargs):
+        sampler = kwargs["task_llm"]
+        sampler.sample("candidate guidance", kwargs["trainset"][0]["problem"])
+        return "candidate guidance", {
+            "skillopt_summary": {
+                "best_step": 4,
+                "total_steps": 6,
+                "total_skips": 1,
+            }
+        }
+
+    result = run_engineering(
+        prepared,
+        tmp_path / "run",
+        evaluate=evaluate,
+        skillopt_optimizer=optimize,
+        skillopt_reflection=SimpleNamespace(run_identity={"fixture": True}),
+    )
+    assert executions[0] == ("candidate guidance", ["a"], "skillopt-train-000001-train")
+    assert executions[-1] == ("candidate guidance", ["t"], "frozen-test")
+    assert result["selected"] == "skillopt-step-4"
+    assert result["new_candidates"] == 5
+    assert (tmp_path / "run/skillopt.json").is_file()
+    assert (tmp_path / "run/rollouts.json").is_file()
+
+
+def test_skillopt_proposal_scope_covers_each_review_boundary():
+    from contextlib import contextmanager
+
+    from alphahebe.integrations.diana.optimization.engineering_skillopt import (
+        SkillOptProposalScopes,
+    )
+
+    events = []
+
+    class Reflection:
+        @contextmanager
+        def proposal_scope(self):
+            events.append("enter")
+            try:
+                yield
+            finally:
+                events.append("exit")
+
+    scopes = SkillOptProposalScopes(Reflection())
+    scopes.before_rollout("/run/steps/step_0001/rollout")
+    scopes.after_rollout("/run/steps/step_0001/rollout")
+    scopes.begin_pending()
+    assert events == ["enter"]
+    scopes.before_rollout("/run/steps/step_0001/selection_eval")
+    assert events == ["enter", "exit"]
+    scopes.before_rollout("/run/slow_update/epoch_02/rollout_prev")
+    scopes.after_rollout("/run/slow_update/epoch_02/rollout_prev")
+    scopes.before_rollout("/run/slow_update/epoch_02/rollout_curr")
+    scopes.after_rollout("/run/slow_update/epoch_02/rollout_curr")
+    assert events == ["enter", "exit", "enter"]
+    scopes.finish()
+    assert events == ["enter", "exit", "enter", "exit"]
+
+
 def test_unknown_schedule_and_ignored_controls_rejected():
     raw = configuration()
     raw["measurement"]["engineering"]["extra"] = 3

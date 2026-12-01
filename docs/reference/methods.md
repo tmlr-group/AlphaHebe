@@ -30,13 +30,17 @@ steps/rounds. Do not copy a Python default over a resolved experiment setting.
 | --- | --- | --- |
 | [GEPA `optimize_text`](../../alphahebe/optimization/methods/text/gepa/engine.py) | `seed_text`, `trainset`, `valset`, `task_llm`, `reflection_llm`, `score_fn` | `budget`, `steps=4`, `batch_size=3`, `optimizer_config`, `run_identity`; explicit proposal admission/reconciliation options |
 | [TextGrad `optimize_text`](../../alphahebe/optimization/methods/text/textgrad/optimizer.py) | Same text/data/model/scorer bindings | `budget`, `steps=4`, `batch_size=3`, `role_description`, `optimizer_config`, `run_identity` |
-| [SkillOpt `optimize_text`](../../alphahebe/optimization/methods/text/skillopt/optimizer.py) | Same text/data/model/scorer bindings | `budget`, `steps=4`, `batch_size=3`, `optimizer_config`, `run_identity` |
+| [SkillOpt `optimize_text`](../../alphahebe/optimization/methods/text/skillopt/optimizer.py) | Same text/data/model/scorer bindings | `budget`, `steps=4`, `batch_size=3`, `optimizer_config`, `run_identity`, optional proposal-scope lifecycle |
 | [Meta-Harness `MetaHarnessOptimizer`](../../alphahebe/optimization/methods/text/meta_harness/optimizer.py) | `artifact_adapter`, `proposer`, `objective` | `iterations=1`, `journal`, `feedback`, `candidate_check`; unscored-baseline and rejected-proposal retries are explicit opt-ins |
 | [AFlow `AFlowWorkflowOptimizer`](../../alphahebe/optimization/methods/text/aflow/optimizer.py) | `artifact_adapter`, `aflow_root`, `optimizer_llm`, `workspace` | `rounds=8`, `sample=4`, `validation_rounds=1`, `check_convergence=False`, `proposal_attempt_limit=10`, `journal`, `source_digest`, `execution_mode="reference"` |
 
 For SkillOpt, set `optimizer_config={"execution_mode": "steps"}` to select
 component steps; the default is `"reference"`. Component steps require a nonempty
 `valset` and do not support resume. `execution_mode` is not a direct keyword.
+Reference mode also accepts `num_epochs`, `use_slow_update`,
+`slow_update_samples`, `slow_update_gate_with_selection` and `use_meta_skill`.
+Engineering launchers set three epochs, six samples per slow review, selection
+gating and cross-epoch optimizer memory.
 
 Text optimization uses `ComputeBudget`; source/workflow search uses its bound
 trial/evaluation contracts. The direct text APIs can admit data batches that the

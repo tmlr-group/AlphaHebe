@@ -41,7 +41,17 @@ OPTIMIZATION_METHODS = frozenset(
     {"gepa", "meta_harness", "tthe_frozen", "textgrad", "skillopt", "aflow"}
 )
 TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
-TARGETS = frozenset({"pi", "deepseek_harness", "opencode", "custom", "terminus2", "mini_swe_agent"})
+TARGETS = frozenset(
+    {
+        "pi",
+        "deepseek_harness",
+        "opencode",
+        "custom",
+        "terminus2",
+        "terminus2_native",
+        "mini_swe_agent",
+    }
+)
 ARTIFACTS = frozenset({"prompt", "source", "workflow", "model", "none"})
 
 
@@ -821,6 +831,7 @@ def compile_config(
         legacy is None
         and method in {"gepa", "aflow", "textgrad", "skillopt"}
         and not (internal_models.get("reflection") or optimizer.get("reflection"))
+        and not (measurement.get("engineering") and internal_models.get("proposer"))
     ):
         raise UnifiedSpecificationError(f"{method} requires internal_models.reflection")
     if method == "meta_harness" and not (
