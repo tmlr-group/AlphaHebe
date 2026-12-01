@@ -138,7 +138,10 @@ def run_turn(command, *, environment, output, prompt, model, effort, deadline, e
         except ProcessLookupError:
             pass
         process.wait()
-        process.stdin.close()
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass  # A sandbox startup failure must retain its original error.
         process.stdout.close()
         psutil.wait_procs(children, timeout=5)
         reader.join(timeout=5)
