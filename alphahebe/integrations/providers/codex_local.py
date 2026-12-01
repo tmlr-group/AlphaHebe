@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -286,9 +287,8 @@ class LocalCodexProposer:
 
     def _attempt_prompt(self, attempt, session):
         text = _INSTRUCTIONS if attempt == 1 else _CONTINUE
-        return text.replace("/input", str(session / "input")).replace(
-            "/workspace", str(session / "output")
-        )
+        roots = {"/input": str(session / "input"), "/workspace": str(session / "output")}
+        return re.sub(r"/(?:input|workspace)\b", lambda match: roots[match.group()], text)
 
     def command(self, inputs, output, *, base_url, unix_socket=None):
         session = output.parent

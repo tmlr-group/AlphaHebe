@@ -639,3 +639,17 @@ def test_failed_linux_sandbox_never_falls_back_to_native_host_execution(
     status = json.loads((tmp_path / "failed/iteration-000001/status.json").read_text())
     assert status["proposal_budget_usage"]["model_calls"] == 0
     assert native_upstream["requests"] == []
+
+
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_virtual_paths_are_replaced_once_inside_workspace_named_parent(tmp_path, attempt):
+    from alphahebe.integrations.providers.codex_local import LocalCodexProposer
+
+    proposer = object.__new__(LocalCodexProposer)
+    session = tmp_path / "workspace" / "input" / "job"
+    text = proposer._attempt_prompt(attempt, session)
+    assert str(session / "input/request.json") in text
+    assert str(session / "output") in text
+    assert text.count(str(session)) == text.count(str(session / "input")) + text.count(
+        str(session / "output")
+    )
