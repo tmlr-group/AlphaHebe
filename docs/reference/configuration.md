@@ -58,3 +58,17 @@ The local process alone owns the login, runtime and allowance. Native token
 usage is checked after each response; an over-budget candidate is rejected and
 its actual excess remains recorded. This is distinct from the existing explicit
 `codex` API provider's generation cap. See [setup, isolation and receipts](../guides/integration.md#local-codex-login-and-server-handoff).
+
+The formal profile uses `model: gpt-6.1-terra`, `reasoning_effort: medium` and
+`timeout_seconds: 300`. The local service keeps `max_attempts: 3`; that option is
+not a remote-client setting or a service CLI flag. Native context/compaction
+identity values are `null` to record inheritance, not to disable those controls.
+Do not add `compact_at=98304`, `model_context_window=131072`, or a per-response
+32,768-token generation limit to reproduce this profile. The 32,768 value is the
+proposal's cumulative output allowance with the selected post-response stop rule.
+
+The adapter also disables native request/stream retries and subagents, sets
+approval policy to `never`, and applies its Mac execution boundary. These controls
+are supplied automatically, not through extra remote configuration keys. See the
+[effective setting table](../guides/integration.md#codex-specific-settings) for
+the exact child-process overrides and their owners.
