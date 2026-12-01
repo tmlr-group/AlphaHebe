@@ -49,7 +49,7 @@ def _reflection(settings):
     from alphahebe.workflows.baselines.runner import _public_endpoint
 
     value = dict(settings)
-    if value.get("kind") == "codex":
+    if value.get("kind") in {"codex", "codex_remote"}:
         return _proposer(value, base_dir=".")
     if "name" in value:
         if "model" in value:
@@ -78,6 +78,7 @@ def _proposer(settings, *, base_dir):
     """Validate the selected existing proposer without starting its runtime."""
     from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.integrations.providers.codex import CodexProposer
+    from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
     from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
     from alphahebe.workflows.baselines.runner import _public_endpoint
 
@@ -85,11 +86,14 @@ def _proposer(settings, *, base_dir):
     kind = value.pop("kind", "codex")
     providers = {
         "codex": CodexProposer,
+        "codex_remote": RemoteCodexProposer,
         "pi": PiCodeProposer,
         "structured_chat": StructuredChatCodeProposer,
     }
     if not isinstance(kind, str) or kind not in providers:
-        raise UnifiedSpecificationError("Proposer kind must be codex, pi or structured_chat")
+        raise UnifiedSpecificationError(
+            "Proposer kind must be codex, codex_remote, pi or structured_chat"
+        )
     if "workspace" in value or "client" in value:
         raise UnifiedSpecificationError("Proposer workspace and client belong to execution")
     if "base_url" in value:
@@ -306,7 +310,10 @@ def _native_composition(plan):
         ):
             cap = options["budget"]["max_tokens"]
             agent["config"]["max_tokens"] = min(agent["config"].get("max_tokens", cap), cap)
-            if "reflection" in options and options["reflection"].get("kind") != "codex":
+            if "reflection" in options and options["reflection"].get("kind") not in {
+                "codex",
+                "codex_remote",
+            }:
                 options["reflection"]["max_tokens"] = min(
                     options["reflection"].get("max_tokens", cap), cap
                 )

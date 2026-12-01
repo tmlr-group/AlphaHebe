@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from proposer_config import proposer_config
 from skydiscover_catalog import benchmark_for_task
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -15,10 +16,6 @@ parser.add_argument("--task", required=True)
 args = parser.parse_args()
 math = args.task.startswith("math/")
 task = args.task if math else os.environ.get("ALE_TASK", "ahc027")
-if os.environ.get("PROPOSER_KIND", "codex") != "codex":
-    raise ValueError(
-        "Formal same-task launchers use Codex; use an explicit recipe for another proposer"
-    )
 seed = int(os.environ.get("SEED", "0"))
 image = os.environ["PI_IMAGE"]
 model = os.environ.get("MODEL", "qwen3.8-27b-fp8")
@@ -140,17 +137,7 @@ recipe = {
         "kind": "source",
         "source": {"workspace": str(workspace), "entrypoint": "candidate.ts"},
     },
-    "internal_models": {
-        "proposer": {
-            "kind": "codex",
-            "model": "gpt-6.1-terra",
-            "base_url": os.environ["PROPOSER_BASE_URL"],
-            "api_key_env": "PROPOSER_API_KEY",
-            "reasoning_effort": "medium",
-            "max_model_calls": 20,
-            "output_tokens": 32768,
-        }
-    },
+    "internal_models": {"proposer": proposer_config()},
     "optimizer": {"objective": "Improve the harness using only same-task public solver history."},
     "search": {"iterations": 9, "max_trials": 10},
     "measurement": measurement,

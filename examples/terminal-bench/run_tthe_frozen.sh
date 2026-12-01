@@ -8,7 +8,7 @@ Usage: bash examples/terminal-bench/run_tthe_frozen.sh [validate|run] [--set PAT
 No --config file is needed; the recipe uses explicit JSON deployment inputs.
 Required: SPLITS_JSON, BENCHMARK_CONFIG_JSON, SOLVER_CONFIG_JSON,
           SYSTEM_PROMPT_FILE, SOLVER_BASE_URL, OUTPUT.
-Optimization uses Codex with PROPOSER_BASE_URL and PROPOSER_API_KEY.
+Optimization uses the local Codex login bridge: CODEX_BRIDGE_CONFIG_JSON and CODEX_BRIDGE_TOKEN.
 Select SOLVER_MODEL and SOLVER_VERSION for the prepared native agent.
 HELP
   exit 0

@@ -331,7 +331,8 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     pi_proposer = (
         algorithm == "meta_harness" and isinstance(override, dict) and override.get("kind") == "pi"
     )
-    base_url = "" if auth_login or pi_proposer else _proposer_base_url(spec)
+    remote_proposer = isinstance(override, dict) and override.get("kind") == "codex_remote"
+    base_url = "" if auth_login or pi_proposer or remote_proposer else _proposer_base_url(spec)
     if algorithm == "gepa":
         reflection = {
             "base_url": base_url,
@@ -349,7 +350,7 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     else:
         if pi_proposer:
             proposer_config = {}
-        elif auth_login:
+        elif auth_login or remote_proposer:
             proposer_config = {
                 "model": proposer.model,
                 "timeout_seconds": proposer.timeout_seconds,

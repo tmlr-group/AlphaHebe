@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from proposer_config import proposer_config
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--benchmark", required=True, choices=("terminal_bench2", "swe_bench"))
@@ -63,16 +64,6 @@ if method != "none":
     config.update(
         search={"iterations": 6},
         optimizer={"objective": "Improve reusable solver guidance from training traces."},
-        internal_models={
-            "proposer": {
-                "kind": "codex",
-                "model": "gpt-6.1-terra",
-                "base_url": os.environ["PROPOSER_BASE_URL"],
-                "api_key_env": "PROPOSER_API_KEY",
-                "reasoning_effort": "medium",
-                "max_model_calls": 20,
-                "output_tokens": 32768,
-            }
-        },
+        internal_models={"proposer": proposer_config()},
     )
 yaml.safe_dump(config, stream=sys.stdout, sort_keys=False)

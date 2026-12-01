@@ -934,6 +934,7 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
 
     from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.integrations.providers.codex import CodexProposer
+    from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
     from alphahebe.integrations.providers.openai import OpenAIMessageLLM
     from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
 
@@ -943,11 +944,14 @@ def _validate_harness_arm(spec: BaselineSpec) -> None:
     )
     providers = {
         "codex": CodexProposer,
+        "codex_remote": RemoteCodexProposer,
         "structured_chat": StructuredChatCodeProposer,
         "pi": PiCodeProposer,
     }
     if not isinstance(provider, str) or provider not in providers:
-        raise SpecificationError("optimizer.proposer.kind must be codex, structured_chat or pi")
+        raise SpecificationError(
+            "optimizer.proposer.kind must be codex, codex_remote, structured_chat or pi"
+        )
     if (
         provider == "structured_chat"
         and "enable_thinking" in proposal_options

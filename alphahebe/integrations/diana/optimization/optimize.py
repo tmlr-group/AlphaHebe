@@ -522,7 +522,7 @@ def validate_public_search(config):
     _validate_model_bindings(config, reflection=None)
     options = config["optimizer"]
     proposer_settings = options.get("proposer", {})
-    if proposer_settings.get("kind", "codex") not in {"pi", "codex"}:
+    if proposer_settings.get("kind", "codex") not in {"pi", "codex", "codex_remote"}:
         raise ValueError("public-only protocol requires a Pi or Codex proposer")
     return envelope, math_evolution, revision_search, public_seed_count
 
@@ -603,7 +603,13 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             kind = proposer_settings.get("kind", "codex")
             if kind == "pi" and artifact["agent"]["name"] in {"pi", "opencode"}:
                 proposer_options["api_reference"] = artifact["agent"]["name"]
-            provider = PiCodeProposer if kind == "pi" else CodexProposer
+            from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
+
+            provider = {
+                "pi": PiCodeProposer,
+                "codex": CodexProposer,
+                "codex_remote": RemoteCodexProposer,
+            }[kind]
             proposer = provider(
                 workspace=private / "proposer",
                 **proposer_options,
@@ -858,10 +864,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
             settings = dict(options["reflection"])
-            if settings.pop("kind", None) == "codex":
+            reflection_kind = settings.pop("kind", None)
+            if reflection_kind in {"codex", "codex_remote"}:
                 from alphahebe.integrations.providers.codex_reflection import CodexReflectionLLM
 
-                reflection = CodexReflectionLLM(workspace=private / "reflection", **settings)
+                reflection = CodexReflectionLLM(
+                    workspace=private / "reflection", kind=reflection_kind, **settings
+                )
             else:
                 reflection = OpenAIMessageLLM(**settings)
         proposer_identity = reflection.run_identity
@@ -938,13 +947,16 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
             settings = dict(options["proposer"])
             provider = settings.pop("kind", "codex")
+            from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
+
             providers = {
                 "codex": CodexProposer,
+                "codex_remote": RemoteCodexProposer,
                 "structured_chat": StructuredChatCodeProposer,
                 "pi": PiCodeProposer,
             }
             if not isinstance(provider, str) or provider not in providers:
-                raise ValueError("Proposer kind must be codex, structured_chat or pi")
+                raise ValueError("Proposer kind must be codex, codex_remote, structured_chat or pi")
             if (
                 provider == "pi"
                 and prompt_mutation is None
@@ -1310,7 +1322,7 @@ def _validate_model_bindings(config, *, reflection):
         return
     options = config["optimizer"]
     settings = options.get("reflection", {})
-    if reflection is None:
+    if reflection is None and settings.get("kind") not in {"codex", "codex_remote"}:
         _require_endpoint(settings.get("base_url"), "optimizer.reflection.base_url")
     if config["method"] != "gepa":
         return

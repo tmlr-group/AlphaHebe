@@ -23,14 +23,16 @@ remain independent of the proposer.
 
 ```bash
 PI_IMAGE='sha256:<installed-pi-1.5.0-image-digest>' \
-OPENAI_BASE_URL=https://solver.example/v1 PROPOSER_BASE_URL=https://responses.example/v1 \
+OPENAI_BASE_URL=https://solver.example/v1 CODEX_BRIDGE_CONFIG_JSON=/absolute/bridge.json \
   bash examples/ale_bench/run_meta_harness.sh validate
 ```
 
-Codex reads `PROPOSER_API_KEY` when executing. Its proposal allowance is 20
-model calls including delivery and 32,768 cumulative generated tokens including
-reasoning/retries. Context-window and automatic-compaction settings retain the
-harness defaults. The legacy structured-chat example can use `PROPOSER_MODEL`
+The local Codex bridge uses the existing Mac login and a separate tunnel
+capability (`CODEX_BRIDGE_TOKEN`). It enforces 20 upstream requests; generated
+output above 32,768 tokens is measured and rejected after the response, including
+reasoning, delivery and retries. Context and compaction keep native defaults.
+See [local setup](integration.md#local-codex-login-and-server-handoff).
+The legacy structured-chat example can use `PROPOSER_MODEL`
 and `PROPOSER_BASE_URL`; otherwise it retains the solver model and endpoint.
 
 ## Formal same-task evolution
@@ -70,12 +72,12 @@ contract. For `MODEL=gpt-6-luna`, provide `SOLVER_CONFIG_JSON` containing the
 qualified model-specific Pi profile, including medium reasoning and the same
 context/output rule; the generator does not infer Qwen sampling for another model.
 `PI_IMAGE` must identify the prepared Pi 1.5.0 runtime. Credentials are read from
-`OPENAI_API_KEY` and `PROPOSER_API_KEY` only during execution.
+`OPENAI_API_KEY` and the independent `CODEX_BRIDGE_TOKEN` only during execution.
 
 ```bash
 PI_IMAGE='sha256:<installed-pi-1.5.0-image-digest>' \
 SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
-OPENAI_BASE_URL=https://solver.example/v1 PROPOSER_BASE_URL=https://responses.example/v1 \
+OPENAI_BASE_URL=https://solver.example/v1 CODEX_BRIDGE_CONFIG_JSON=/absolute/bridge.json \
 SEED=0 OUTPUT=/absolute/fresh-output \
   bash examples/skydiscover_math_optimization/circle_packing/run_meta_harness.sh validate
 ```
@@ -102,7 +104,7 @@ tasks use the existing engineering Train/Validation/frozen-Test loop.
 | `SOLVER_BASE_URL`, `SOLVER_API_KEY` | Solver endpoint and execution credential |
 | `SOLVER_MODEL`, `SOLVER_VERSION` | Selected solver model and prepared agent version |
 | `OUTPUT` | Fresh output directory |
-| `PROPOSER_BASE_URL`, `PROPOSER_API_KEY` | Codex binding for the optimization methods; Fixed does not need a proposer |
+| `CODEX_BRIDGE_CONFIG_JSON`, `CODEX_BRIDGE_TOKEN` | Local Codex login bridge for optimization; Fixed needs no proposer |
 
 ```bash
 SPLITS_JSON=/absolute/splits.json \

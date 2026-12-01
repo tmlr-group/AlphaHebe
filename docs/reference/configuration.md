@@ -44,3 +44,17 @@ opportunities and original round evidence. Infrastructure failures never refill
 the budget. ALE instead uses the pinned `ale_feedback` protocol and keeps its
 private aggregates separate from public search. These paths use method-owned
 trial/block limits and reject an incompatible outer `run_budget`.
+
+## Local logged-in Codex proposer
+
+`internal_models.proposer.kind: codex_remote` selects an authenticated loopback
+SSH handoff. Bind `model`, `reasoning_effort`, `bridge_url`, `bridge_token_env`
+(an environment-variable name), and `server_identity` (the frozen SHA-256).
+The descriptor also binds `max_model_calls=20`, `output_tokens=32768`,
+`output_budget_policy: observe_then_reject`, and `timeout_seconds`. Validation
+checks these fields without connecting; execution verifies the live identity.
+It accepts no model API key, login file, context override or compaction override.
+The local process alone owns the login, runtime and allowance. Native token
+usage is checked after each response; an over-budget candidate is rejected and
+its actual excess remains recorded. This is distinct from the existing explicit
+`codex` API provider's generation cap. See [setup, isolation and receipts](../guides/integration.md#local-codex-login-and-server-handoff).

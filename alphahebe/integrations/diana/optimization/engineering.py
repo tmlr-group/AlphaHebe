@@ -134,7 +134,7 @@ def prepare_engineering(plan):
         if set(plan.internal_models) != {"proposer"}:
             raise UnifiedSpecificationError("Engineering requires one explicit proposer binding")
         proposer = _proposer(plan.internal_models["proposer"], base_dir=plan.base_dir)
-        if proposer["kind"] not in {"codex", "structured_chat"}:
+        if proposer["kind"] not in {"codex", "codex_remote", "structured_chat"}:
             raise UnifiedSpecificationError("Engineering requires Codex or structured_chat")
         if not plan.optimizer.get("objective", "").strip():
             raise UnifiedSpecificationError("Engineering optimizer requires objective")
@@ -168,7 +168,13 @@ def run_engineering(config, output, *, evaluate=None, proposer=None):
 
         settings = dict(config["proposer"])
         kind = settings.pop("kind")
-        providers = {"codex": CodexProposer, "structured_chat": StructuredChatCodeProposer}
+        from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
+
+        providers = {
+            "codex": CodexProposer,
+            "codex_remote": RemoteCodexProposer,
+            "structured_chat": StructuredChatCodeProposer,
+        }
         if kind not in providers:
             raise ValueError("Engineering supports Codex and structured_chat proposers")
         proposer = providers[kind](workspace=root / "proposals", **settings)
