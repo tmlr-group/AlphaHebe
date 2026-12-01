@@ -67,6 +67,7 @@ if (
 # These are experiment controls, independent of the editable harness and model profile.
 solver.update(
     runtime="podman",
+    network_isolation=True,
     timeout=None,
     bash_timeout=600,
     max_tool_calls=16 if math else 32,
