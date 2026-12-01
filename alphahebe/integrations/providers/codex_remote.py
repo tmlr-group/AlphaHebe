@@ -55,10 +55,20 @@ def _request(value):
 class CodexBridge:
     """One local execution owner. Unknown effects are retained, never replayed."""
 
-    def __init__(self, proposer, *, workspace, token, port=0):
+    def __init__(
+        self, proposer, *, workspace, token, port=0, slots=None, queue_timeout_seconds=3600
+    ):
+        if (
+            type(queue_timeout_seconds) not in (int, float)
+            or not math.isfinite(queue_timeout_seconds)
+            or queue_timeout_seconds <= 0
+        ):
+            raise ValueError("Bridge queue timeout must be positive and finite")
         if len(token) < 32:
             raise ValueError("Bridge token must contain at least 32 characters")
         self.proposer = proposer
+        self.slots = slots
+        self.queue_timeout = queue_timeout_seconds
         self.root = Path(workspace).resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         import fcntl
@@ -70,6 +80,11 @@ class CodexBridge:
             self.owner.close()
             raise RuntimeError("Another process owns this bridge workspace") from None
         self.identity = {"schema": SCHEMA, **proposer.identity}
+        if slots is not None:
+            self.identity["admission"] = {
+                "max_active_proposals": slots.limit,
+                "queue_timeout_seconds": queue_timeout_seconds,
+            }
         self.identity_digest = digest(self.identity)
         self.lock = threading.RLock()
         self.scope = None
@@ -135,13 +150,18 @@ class CodexBridge:
         if self.scope:
             state = self.scope
             self.scope = None
-            state["context"].__exit__(None, None, None)
+            try:
+                state["context"].__exit__(None, None, None)
+            finally:
+                if state.get("slot"):
+                    state["slot"].close()
             write_json(
                 self.root / ("scope-" + state["id"] + ".json"),
                 {
                     "status": "closed",
                     "identity": self.identity_digest,
                     "usage": state["gateway"].usage,
+                    "queue_wait_seconds": state.get("queue_wait_seconds", 0),
                 },
             )
 
@@ -174,16 +194,36 @@ class CodexBridge:
             record = self.root / ("scope-" + value["id"] + ".json")
             if record.exists():
                 raise RuntimeError("A historical allowance cannot be reopened")
-            write_json(record, {"status": "opening", "identity": self.identity_digest})
-            context = self.proposer.proposal_scope()
-            gateway = context.__enter__()
+            queued_at = time.monotonic()
+            slot = (
+                self.slots.acquire(timeout=self.queue_timeout, stopped=self.stopped)
+                if self.slots is not None
+                else None
+            )
+            try:
+                write_json(record, {"status": "opening", "identity": self.identity_digest})
+                context = self.proposer.proposal_scope()
+                gateway = context.__enter__()
+            except BaseException:
+                if slot:
+                    slot.close()
+                raise
             self.scope = {
                 "id": value["id"],
                 "context": context,
                 "gateway": gateway,
                 "deadline": time.monotonic() + self.proposer.timeout,
+                "slot": slot,
+                "queue_wait_seconds": time.monotonic() - queued_at,
             }
-            write_json(record, {"status": "open", "identity": self.identity_digest})
+            write_json(
+                record,
+                {
+                    "status": "open",
+                    "identity": self.identity_digest,
+                    "queue_wait_seconds": time.monotonic() - queued_at,
+                },
+            )
             return {"id": value["id"], "usage": gateway.usage}
         if path == "/scopes/close":
             if set(value) != {"id"}:
@@ -291,6 +331,7 @@ class RemoteCodexProposer:
         output_tokens=32768,
         output_budget_policy=TOKEN_POLICY,
         timeout_seconds=300,
+        queue_timeout_seconds=3600,
     ):
         url = urlsplit(bridge_url)
         if (
@@ -324,6 +365,12 @@ class RemoteCodexProposer:
             or timeout_seconds <= 0
         ):
             raise ValueError("Remote Codex timeout must be positive and finite")
+        if (
+            type(queue_timeout_seconds) not in (int, float)
+            or not math.isfinite(queue_timeout_seconds)
+            or queue_timeout_seconds <= 0
+        ):
+            raise ValueError("Remote Codex queue timeout must be positive and finite")
 
     def __init__(
         self,
@@ -338,6 +385,7 @@ class RemoteCodexProposer:
         output_tokens=32768,
         output_budget_policy=TOKEN_POLICY,
         timeout_seconds=300,
+        queue_timeout_seconds=3600,
     ):
         settings = dict(
             model=model,
@@ -349,6 +397,7 @@ class RemoteCodexProposer:
             output_tokens=output_tokens,
             output_budget_policy=output_budget_policy,
             timeout_seconds=timeout_seconds,
+            queue_timeout_seconds=queue_timeout_seconds,
         )
         self.validate_options(**settings)
         self.workspace = Path(workspace).resolve()
@@ -358,6 +407,7 @@ class RemoteCodexProposer:
             timeout_seconds,
         )
         self.server_identity = server_identity
+        self.queue_timeout = queue_timeout_seconds
         self.scope_id = None
         self.opener = build_opener(
             _NoRedirect(), ProxyHandler({})
@@ -420,7 +470,10 @@ class RemoteCodexProposer:
         opened = False
         try:
             self._rpc(
-                "POST", "/scopes/open", {"id": self.scope_id, "identity": self.server_identity}
+                "POST",
+                "/scopes/open",
+                {"id": self.scope_id, "identity": self.server_identity},
+                timeout=self.queue_timeout + 10,
             )
             opened = True
             yield self

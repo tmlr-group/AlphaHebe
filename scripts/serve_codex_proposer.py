@@ -10,6 +10,7 @@ from pathlib import Path
 from alphahebe._internal.json_file import write_json
 from alphahebe.integrations.providers.codex_local import LocalCodexProposer
 from alphahebe.integrations.providers.codex_remote import CodexBridge
+from alphahebe.integrations.providers.codex_slots import ProposalSlots
 
 
 def main():
@@ -29,6 +30,9 @@ def main():
     parser.add_argument("--calls", type=int, default=20)
     parser.add_argument("--output-tokens", type=int, default=32768)
     parser.add_argument("--timeout", type=float, default=300)
+    parser.add_argument("--slots-directory", type=Path)
+    parser.add_argument("--max-active-proposals", type=int, default=4)
+    parser.add_argument("--queue-timeout", type=float, default=3600)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -60,6 +64,12 @@ def main():
         workspace=args.workspace / "requests",
         token=args.token_file.read_text().strip(),
         port=args.port,
+        slots=(
+            ProposalSlots(args.slots_directory, args.max_active_proposals)
+            if args.slots_directory
+            else None
+        ),
+        queue_timeout_seconds=args.queue_timeout,
     )
     descriptor = {
         key: proposer.identity[key]
@@ -77,6 +87,7 @@ def main():
         bridge_url=bridge.url,
         bridge_token_env="CODEX_BRIDGE_TOKEN",
         server_identity=bridge.identity_digest,
+        queue_timeout_seconds=args.queue_timeout,
     )
     write_json(args.descriptor_file, descriptor)
     print(

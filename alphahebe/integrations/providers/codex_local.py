@@ -251,6 +251,7 @@ class LocalCodexProposer:
                     "codex_local.py",
                     "codex_login.py",
                     "codex_remote.py",
+                    "codex_slots.py",
                     "codex_appserver.py",
                     "codex_linux.py",
                 ]

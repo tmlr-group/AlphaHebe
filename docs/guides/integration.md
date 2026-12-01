@@ -114,6 +114,17 @@ python -I scripts/serve_codex_proposer.py \
   --calls 20 --output-tokens 32768 --timeout 300
 ```
 
+For concurrent experiments, run one bridge with its own workspace, descriptor,
+capability and port per task. Give every bridge on the proposer host the same
+private `--slots-directory` and `--max-active-proposals 4`. Cross-process kernel
+leases admit at most four proposal scopes, including grouped reflection calls.
+Other scopes wait before opening their model allowance. The descriptor's
+`queue_timeout_seconds` (default 3,600 seconds) bounds admission separately from
+the unchanged 300-second proposal deadline, 20 requests and 32,768 output tokens.
+The pool records its limit and refuses conflicting limits. Restarting a bridge
+does not authorize replay of a request with unknown effects. Supervise all bridge
+processes and tunnels on their hosts; preserve each task's receipt directory.
+
 On Linux/WSL, select the **native ELF executable**, not a shell wrapper that
 sets host proxy variables. Keep its matching `codex-package.json`, Code Mode
 host and resources in their shipped directory structure:
