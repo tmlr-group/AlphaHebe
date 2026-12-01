@@ -1,8 +1,12 @@
 """Real HTTP, native filesystem isolation and durable RPC without model services."""
 
+import base64
+import http.client
 import json
+import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -29,6 +33,19 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import (
     ProposalRejected,
     ProposalRequest,
 )
+
+
+def native_codex():
+    path = os.environ.get("HEBE_CODEX_NATIVE_BINARY") or shutil.which("codex")
+    if not path or not shutil.which("node"):
+        return None
+    if sys.platform == "darwin":
+        return path
+    if sys.platform == "linux" and shutil.which("bwrap"):
+        with Path(path).open("rb") as file:
+            if file.read(4) == b"\x7fELF":
+                return path
+    return None
 
 
 @pytest.fixture
@@ -366,8 +383,8 @@ Path({str(output / "checked")!r}).write_text('ok')
 
 
 @pytest.mark.skipif(
-    sys.platform != "darwin" or not shutil.which("codex") or not shutil.which("node"),
-    reason="Native Mac Codex/Node profile",
+    not native_codex(),
+    reason="Native Mac or Linux Codex/Node/Bubblewrap profile",
 )
 @pytest.mark.parametrize("budget", ["admitted", "token_limit", "call_limit"])
 def test_real_codex_appserver_tool_handoff_and_over_budget_file_refusal(
@@ -389,13 +406,31 @@ def test_real_codex_appserver_tool_handoff_and_over_budget_file_refusal(
 from pathlib import Path
 for name in [{str(auth)!r}, {str(private)!r}]:
  try: Path(name).read_text()
- except PermissionError: pass
+ except (PermissionError, FileNotFoundError): pass
  else: raise AssertionError('native tool read private host file')
 assert 'PRIVATE_OTHER_CREDENTIAL' not in os.environ
 value={{'parent':'baseline','files':{{'candidate.txt':'native-checked'}},
        'rationale':'isolated native fixture'}}
 Path({str(output / "proposal.json")!r}).write_text(json.dumps(value))
 """
+    if sys.platform == "linux":
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        host_port = listener.getsockname()[1]
+        body = body.replace(
+            "value=",
+            f"""s=socket.socket();s.settimeout(.5)
+assert s.connect_ex(('127.0.0.1',{host_port})) != 0
+s.close()
+s=socket.socket();s.settimeout(.5)
+assert s.connect_ex(('1.1.1.1',443)) != 0
+s.close()
+try: Path({str(output.parent / "input/request.json")!r}).write_text('bad')
+except (PermissionError,OSError): pass
+else: raise AssertionError('input was writable')
+value=""",
+        )
     command = "/usr/bin/python3 -c " + shlex.quote(body)
     records = []
 
@@ -471,6 +506,7 @@ Path({str(output / "proposal.json")!r}).write_text(json.dumps(value))
         output_tokens=7 if budget == "token_limit" else 32768,
         timeout_seconds=30,
         max_attempts=1,
+        codex_executable=native_codex(),
     )
     try:
         if budget == "admitted":
@@ -490,6 +526,8 @@ Path({str(output / "proposal.json")!r}).write_text(json.dumps(value))
         assert len(records) == (1 if budget == "call_limit" else 2)
         assert private.read_text() == "never exposed"
     finally:
+        if sys.platform == "linux":
+            listener.close()
         server.shutdown()
         server.server_close()
         thread.join()
@@ -537,3 +575,67 @@ def test_native_sse_without_content_type_still_requires_terminal_usage(native_up
             gateway_call(gateway)
         assert gateway.provider_usage["output_tokens"] is None
         assert gateway.failure == "unverified_usage"
+
+
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="Unix broker transport")
+def test_unix_and_tcp_gateway_share_one_allowance(native_upstream):
+    with gate(unix_socket=True) as gateway:
+        path = gateway.unix_path
+        assert path.stat().st_mode & 0o777 == 0o600
+        connection = http.client.HTTPConnection("localhost")
+        connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.sock.connect(str(path))
+        payload = json.dumps({"model": "fixture", "reasoning": {"effort": "medium"}, "input": []})
+        connection.request(
+            "POST", "/responses", body=payload, headers={"Authorization": "Bearer " + gateway.token}
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        response.read()
+        connection.close()
+        with pytest.raises(HTTPError):
+            gateway_call(gateway)
+        assert gateway.failure == "token_limit"
+        assert gateway.usage == {"model_calls": 2, "output_tokens": 8}
+    assert not path.exists() and not path.parent.exists()
+
+
+def test_auth_refresh_acknowledgement_cannot_accept_a_still_expired_token(tmp_path, monkeypatch):
+    body = base64.urlsafe_b64encode(json.dumps({"exp": 1}).encode()).rstrip(b"=").decode()
+    auth = tmp_path / "auth.json"
+    auth.write_text(
+        json.dumps(
+            {"auth_mode": "chatgpt", "tokens": {"access_token": "header." + body + ".signature"}}
+        )
+    )
+    auth.chmod(0o600)
+    monkeypatch.setattr(ChatGPTLogin, "_refresh", lambda self: None)
+    with pytest.raises(RuntimeError, match="still expired"):
+        ChatGPTLogin(auth, codex="unused")
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not native_codex(), reason="Linux native boundary")
+def test_failed_linux_sandbox_never_falls_back_to_native_host_execution(
+    tmp_path, monkeypatch, native_upstream
+):
+    from alphahebe.integrations.providers import codex_linux
+    from alphahebe.integrations.providers.codex_local import LocalCodexProposer
+
+    auth = tmp_path / "auth.json"
+    auth.write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": "fixture"}}))
+    auth.chmod(0o600)
+    proposer = LocalCodexProposer(
+        workspace=tmp_path / "failed",
+        model="fixture",
+        auth_file=auth,
+        codex_executable=native_codex(),
+        timeout_seconds=5,
+    )
+    monkeypatch.setattr(
+        codex_linux, "linux_command", lambda **kw: [str(kw["bwrap"]), "--invalid-hebe-test-option"]
+    )
+    with pytest.raises(RuntimeError, match="exited"):
+        proposer.propose(request())
+    status = json.loads((tmp_path / "failed/iteration-000001/status.json").read_text())
+    assert status["proposal_budget_usage"]["model_calls"] == 0
+    assert native_upstream["requests"] == []

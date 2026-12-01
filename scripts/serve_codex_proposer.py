@@ -1,4 +1,4 @@
-"""Serve a logged-in Mac Codex proposer; never launches solver experiments."""
+"""Serve a logged-in Mac/Linux Codex proposer; never launches solver experiments."""
 
 import argparse
 import json
@@ -18,6 +18,11 @@ def main():
     parser.add_argument("--token-file", required=True, type=Path)
     parser.add_argument("--descriptor-file", required=True, type=Path)
     parser.add_argument("--auth-file", type=Path, default=Path.home() / ".codex/auth.json")
+    parser.add_argument(
+        "--codex-executable",
+        type=Path,
+        help="Native CLI binary; select ELF instead of a Linux proxy wrapper",
+    )
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--model", default="gpt-6.1-terra")
     parser.add_argument("--reasoning-effort", default="medium")
@@ -48,6 +53,7 @@ def main():
         max_model_calls=args.calls,
         output_tokens=args.output_tokens,
         timeout_seconds=args.timeout,
+        codex_executable=args.codex_executable,
     )
     bridge = CodexBridge(
         proposer,

@@ -1,6 +1,6 @@
 """Authenticated loopback RPC for public CodeProposal work, with durable receipts.
 
-SSH carries this protocol between the solver host and the Mac. Neither protocol
+SSH carries this protocol between the solver and proposer hosts. Neither protocol
 direction contains the ChatGPT login, evaluator paths or private judge records.
 """
 
