@@ -1,40 +1,43 @@
 """Cross-process proposal admission and real bridge queuing, without model calls."""
 
-import multiprocessing
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 
 from alphahebe.integrations.providers.codex_slots import ProposalSlots
 
 
-def _holder(root, ready, release):
-    slots = ProposalSlots(root, 4)
-    lease = slots.acquire(timeout=5, stopped=threading.Event())
-    ready.put(True)
-    deadline = time.monotonic() + 10
-    while not Path(release).exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    lease.close()
-
-
 def test_four_slots_are_shared_across_processes_and_released_after_owner_exit(tmp_path):
-    context = multiprocessing.get_context("spawn")
-    ready, release = context.Queue(), tmp_path / "release"
-    children = [context.Process(target=_holder, args=(tmp_path, ready, release)) for _ in range(4)]
+    release = tmp_path / "release"
+    code = """import sys,threading,time
+from pathlib import Path
+from alphahebe.integrations.providers.codex_slots import ProposalSlots
+root=Path(sys.argv[1])
+lease=ProposalSlots(root,4).acquire(timeout=5,stopped=threading.Event())
+(root/('ready-'+sys.argv[2])).touch()
+deadline=time.monotonic()+30
+while not (root/'release').exists() and time.monotonic()<deadline:time.sleep(.05)
+lease.close()
+"""
+    children = [
+        subprocess.Popen([sys.executable, "-I", "-c", code, str(tmp_path), str(i)])
+        for i in range(4)
+    ]
     try:
-        for child in children:
-            child.start()
-        for _ in children:
-            assert ready.get(timeout=10)
+        deadline = time.monotonic() + 10
+        while len(list(tmp_path.glob("ready-*"))) < 4 and time.monotonic() < deadline:
+            assert all(child.poll() is None for child in children)
+            time.sleep(0.05)
+        assert len(list(tmp_path.glob("ready-*"))) == 4
         slots = ProposalSlots(tmp_path, 4)
         with pytest.raises(RuntimeError, match="timed out"):
             slots.acquire(timeout=0.1, stopped=threading.Event())
         children[0].terminate()
-        children[0].join(5)
+        children[0].wait(5)
         lease = slots.acquire(timeout=2, stopped=threading.Event())
         lease.close()
         with pytest.raises(ValueError, match="different concurrency"):
@@ -42,10 +45,11 @@ def test_four_slots_are_shared_across_processes_and_released_after_owner_exit(tm
     finally:
         release.touch()
         for child in children:
-            child.join(5)
-            if child.is_alive():
+            try:
+                child.wait(5)
+            except subprocess.TimeoutExpired:
                 child.kill()
-                child.join()
+                child.wait()
 
 
 def test_bridge_waits_before_opening_allowance_and_preserves_receipt_replay(tmp_path, monkeypatch):
