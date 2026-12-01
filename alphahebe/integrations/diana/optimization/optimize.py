@@ -286,7 +286,7 @@ def validate_run_budget(config, envelopes=None):
 def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials", "acceptance"}
-    optional = {"run_id", "run_budget", "runtime_preset"}
+    optional = {"run_id", "run_budget", "runtime_preset", "solution_rounds"}
     required = {"method", "artifact", "search", "optimizer", "max_trials"}
     if set(config) - allowed - optional or not required <= set(config):
         raise ValueError("Expected method, artifact, search, optimizer and max_trials")
@@ -305,6 +305,8 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         or acceptance["promotion"] not in {"enabled", "disabled"}
     ):
         raise ValueError("acceptance must contain promotion=enabled or promotion=disabled")
+    if "solution_rounds" in config and acceptance["promotion"] != "disabled":
+        raise ValueError("Math solution_rounds requires search-only acceptance")
     if acceptance["promotion"] == "disabled":
         return _run_public(config, output, resume=resume, proposer=proposer)
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
@@ -461,8 +463,8 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
 
 
-def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=None):
-    """Run a public-only Meta-Harness arm without constructing promotion state."""
+def validate_public_search(config):
+    """Resolve a same-task search protocol without creating a run or model."""
     if config["method"] != "meta_harness":
         raise ValueError("public-only evaluation supports only meta_harness")
     if config.get("acceptance", {}).get("promotion") != "disabled":
@@ -475,37 +477,61 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         raise ValueError("public-only optimizer settings must be a mapping")
     envelope = EvaluationEnvelope(**config["search"])
     configuration = envelope.configuration
-    if (
-        configuration.get("benchmark_name") != "ale_bench"
-        or configuration.get("scorer_name") != "ale_bench"
-    ):
-        raise ValueError("public-only protocol is fixed to ALE-Bench")
-    benchmark = configuration.get("benchmark_config", {})
-    revision_search = configuration.get("ale_feedback") is not None
-    problem_ids = benchmark.get("problem_ids")
-    if (
-        not isinstance(problem_ids, (list, tuple))
-        or len(problem_ids) != 1
-        or not isinstance(problem_ids[0], str)
-        or not problem_ids[0].strip()
-    ):
-        raise ValueError("public-only protocol requires one explicit ALE problem")
-    if revision_search and benchmark.get("lite_version") is not False:
-        raise ValueError("ALE revision search requires one full-split problem")
-    if benchmark.get("code_language") != "cpp20" or str(benchmark.get("judge_version")) != "202301":
-        raise ValueError("public-only protocol requires C++20 and judge_version 202301")
-    if configuration.get("scorer_config", {}).get("evaluation_mode") != (
-        "private" if revision_search else "public"
-    ):
-        raise ValueError("public-only protocol requires ALE-Bench public scoring")
-    if configuration.get("num_samples", 1) != 1:
-        raise ValueError("public-only protocol requires one sample per public evaluation")
-    public_seed_count = 5 if bool(benchmark.get("lite_version", True)) else 50
+    math_evolution = "solution_rounds" in config
+    if math_evolution:
+        from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
+
+        validate_math_evolution(config)
+        revision_search = False
+        public_seed_count = None
+    else:
+        if (
+            configuration.get("benchmark_name") != "ale_bench"
+            or configuration.get("scorer_name") != "ale_bench"
+        ):
+            raise ValueError("public-only protocol is fixed to ALE-Bench")
+        benchmark = configuration.get("benchmark_config", {})
+        revision_search = configuration.get("ale_feedback") is not None
+        if revision_search and (
+            config.get("artifact", {}).get("agent", {}).get("name") != "pi"
+            or config["artifact"]["agent"]["config"].get("runtime", "podman") != "podman"
+        ):
+            raise ValueError("ALE revision search requires the native Pi Podman target")
+        problem_ids = benchmark.get("problem_ids")
+        if (
+            not isinstance(problem_ids, (list, tuple))
+            or len(problem_ids) != 1
+            or not isinstance(problem_ids[0], str)
+            or not problem_ids[0].strip()
+        ):
+            raise ValueError("public-only protocol requires one explicit ALE problem")
+        if revision_search and benchmark.get("lite_version") is not False:
+            raise ValueError("ALE revision search requires one full-split problem")
+        if (
+            benchmark.get("code_language") != "cpp20"
+            or str(benchmark.get("judge_version")) != "202301"
+        ):
+            raise ValueError("public-only protocol requires C++20 and judge_version 202301")
+        if configuration.get("scorer_config", {}).get("evaluation_mode") != (
+            "private" if revision_search else "public"
+        ):
+            raise ValueError("public-only protocol requires ALE-Bench public scoring")
+        if configuration.get("num_samples", 1) != 1:
+            raise ValueError("public-only protocol requires one sample per public evaluation")
+        public_seed_count = 5 if bool(benchmark.get("lite_version", True)) else 50
     _validate_model_bindings(config, reflection=None)
     options = config["optimizer"]
     proposer_settings = options.get("proposer", {})
-    if proposer_settings.get("kind", "codex") != "pi":
-        raise ValueError("public-only protocol requires the Pi proposer")
+    if proposer_settings.get("kind", "codex") not in {"pi", "codex"}:
+        raise ValueError("public-only protocol requires a Pi or Codex proposer")
+    return envelope, math_evolution, revision_search, public_seed_count
+
+
+def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=None):
+    """Run same-task Meta-Harness without an independent promotion search."""
+    envelope, math_evolution, revision_search, public_seed_count = validate_public_search(config)
+    options = config["optimizer"]
+    proposer_settings = options.get("proposer", {})
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
     if resume and not output.is_dir():
@@ -550,22 +576,35 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             policy=policy,
             method_id=config["method"],
         )
-        executor = HarnessSourceDianaExecutor(
+        executor_type = HarnessSourceDianaExecutor
+        executor_options = {}
+        if math_evolution:
+            from alphahebe.integrations.diana.optimization.math_evolution import (
+                MathEvolutionExecutor,
+            )
+
+            executor_type = MathEvolutionExecutor
+            executor_options["rounds"] = config["solution_rounds"]
+        executor = executor_type(
             private / "search",
             envelope,
             materializer=adapter.materializer,
             agent=artifact["agent"],
             entrypoint=artifact["entrypoint"],
+            **executor_options,
         )
         if proposer is None:
             from alphahebe.integrations.pi.proposer import PiCodeProposer
+            from alphahebe.integrations.providers.codex import CodexProposer
 
             proposer_options = {
                 key: value for key, value in proposer_settings.items() if key != "kind"
             }
-            if artifact["agent"]["name"] in {"pi", "opencode"}:
+            kind = proposer_settings.get("kind", "codex")
+            if kind == "pi" and artifact["agent"]["name"] in {"pi", "opencode"}:
                 proposer_options["api_reference"] = artifact["agent"]["name"]
-            proposer = PiCodeProposer(
+            provider = PiCodeProposer if kind == "pi" else CodexProposer
+            proposer = provider(
                 workspace=private / "proposer",
                 **proposer_options,
             )
@@ -626,6 +665,12 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
         feedback_type = RevisionSearchFeedback if revision_search else PiALEMetaHarnessFeedback
+        if math_evolution:
+            from alphahebe.integrations.diana.optimization.math_evolution import (
+                MathEvolutionFeedback,
+            )
+
+            feedback_type = MathEvolutionFeedback
         feedback = feedback_type(collector, executor)
         method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
         method = MetaHarnessOptimizer(
@@ -636,7 +681,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             journal=method_journal,
             feedback=feedback,
             candidate_check=executor.candidate_effect if revision_search else None,
-            allow_unscored_baseline=revision_search,
+            allow_unscored_baseline=revision_search or math_evolution,
         )
         result = WorkflowOptimizationController(
             method,
@@ -646,7 +691,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             search_collector=collector,
             promotion_collector=None,
             public_only=True,
-            allow_unscored_baseline=revision_search,
+            allow_unscored_baseline=revision_search or math_evolution,
             repository=repository,
             run_id=run_id,
         ).run(baseline)
@@ -732,6 +777,16 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
                 "public_envelope": str(envelope_path),
             },
         }
+        if math_evolution:
+            from alphahebe.integrations.diana.optimization.math_evolution import math_report
+
+            summary["math_evolution"] = math_report(executor, collector.evidence, output)
+            summary["math_evolution"]["solve_limit"] = (options.get("iterations", 1) + 1) * config[
+                "solution_rounds"
+            ]
+            if summary["math_evolution"]["selected_answer_sha256"] is None:
+                summary["best_public_version"] = None
+                summary["selected_execution_status"] = "unscored"
         if revision_search:
             from alphahebe.integrations.diana.benchmarks.ale_bench import revision_report
 

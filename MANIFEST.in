@@ -35,6 +35,7 @@ include docs/reference/validation.md
 include docs/release-notes.md
 include scripts/run_baseline.py
 include scripts/engineering_config.py
+include scripts/meta_harness_config.py
 include scripts/skydiscover_catalog.py
 recursive-include examples *.sh
 prune tests

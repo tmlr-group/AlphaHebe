@@ -1,0 +1,192 @@
+"""Sequential, budgeted same-task solves over immutable harness candidates.
+
+Each round is a real Diana execution with the original scorer. A block restarts
+at the upstream seed, retains its best valid program, and exposes only public
+score/correctness feedback. Derived block evidence retains all original receipts.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+from uuid import uuid4
+
+from alphahebe._internal.deadline import Deadline
+from alphahebe._internal.json_file import digest, write_json
+from alphahebe.integrations.diana.benchmarks.math_round import NAME
+from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
+from alphahebe.integrations.diana.runtime.execution import DianaExecutor
+from alphahebe.optimization.evidence import ExecutionCost, ExecutionEvidence
+from alphahebe.optimization.evidence.search import SearchNoSubmission
+
+
+def validate_math_evolution(config):
+    rounds = config.get("solution_rounds")
+    if type(rounds) is not int or rounds < 1:
+        raise ValueError("Math solution_rounds must be a positive integer")
+    cfg = config["search"]["configuration"]
+    if cfg.get("benchmark_name") != "evox_problems" or cfg.get("scorer_name") != "evox_problems":
+        raise ValueError("Math evolution requires the original evox_problems benchmark/scorer")
+    problems = cfg.get("benchmark_config", {}).get("problems", [])
+    if len(problems) != 1 or not problems[0].get("path", "").startswith("benchmarks/math/"):
+        raise ValueError("Math evolution requires one explicit SkyDiscover math task")
+    if cfg.get("num_samples", 1) != 1 or cfg.get("task_retries", 0) != 0:
+        raise ValueError("Sequential solves require one sample and no automatic task retries")
+    if "hebe_continuation" in cfg.get("benchmark_config", {}):
+        raise ValueError("The trusted block driver owns solution continuation")
+
+
+class MathEvolutionExecutor(HarnessSourceDianaExecutor):
+    def __init__(self, *args, rounds, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rounds = rounds
+        self.identity.update(math_evolution={"rounds": rounds, "restart": "upstream_seed"})
+        self.evaluator_digest = digest(self.identity)
+
+    def _execute_material(self, payload, material, *, candidate_id, timeout_s=None):
+        started = time.monotonic()
+        limits = [x for x in (timeout_s, self.envelope.timeout_seconds) if x is not None]
+        deadline = Deadline(min(limits) if limits else None)
+        block_id = uuid4().hex
+        block_root = self.root / block_id
+        block_root.mkdir(mode=0o700)
+        best = None
+        continuation = None
+        receipts, records, costs = [], [], []
+        problem = self.envelope.configuration["benchmark_config"]["problems"][0]
+        task_id = "evox_" + problem.get("id", Path(problem["path"]).name)
+        for index in range(self.rounds):
+            cfg = copy.deepcopy(dict(self.envelope.configuration))
+            cfg["benchmark_name"] = NAME
+            if continuation is not None:
+                cfg["benchmark_config"]["hebe_continuation"] = continuation
+            envelope = replace(
+                self.envelope,
+                configuration=cfg,
+                imports=tuple(
+                    dict.fromkeys(
+                        (
+                            *self.envelope.imports,
+                            "alphahebe.integrations.diana.benchmarks.math_round",
+                        )
+                    )
+                ),
+            )
+            executor = DianaExecutor(block_root / f"round-{index + 1:03d}", envelope)
+            evidence, result = executor._run_material(
+                payload,
+                material,
+                candidate_id=f"{candidate_id}-solve-{index + 1}",
+                **deadline.kwargs(),
+            )
+            costs.append(evidence.cost)
+            receipts.append({"round": index + 1, "evidence": asdict(evidence)})
+            write_json(block_root / "rounds.json", receipts)
+            if evidence.status != "complete" or result is None:
+                # Preserve completed receipts. Never turn an infrastructure failure
+                # into a low score, refill its solve slot, or silently replay it.
+                raise RuntimeError(f"Math solve {index + 1} failed; receipts: {block_root}")
+            if len(result["records"]) != 1:
+                raise ValueError("Math round did not execute exactly one task/sample")
+            row = result["records"][0]
+            if row["task_id"] != task_id or row.get("sample_index", 0) != 0:
+                raise ValueError("Math task/sample identity changed within the block")
+            records.append(row)
+            valid = row.get("correct") is True and bool(row.get("predicted"))
+            if valid and (best is None or float(row["score"]) > float(best["score"])):
+                best = row
+            continuation = {
+                "task_id": task_id,
+                "source": best["predicted"] if best else None,
+                "score": float(best["score"] if best else row["score"]),
+                "correct": best is not None,
+            }
+        selected = best or records[-1]
+        result = {
+            "runtime": self.runtime,
+            "records": [selected],
+            "math_rounds": records,
+            "has_valid_solution": best is not None,
+            "round_receipts": receipts,
+        }
+        write_json(block_root / "result.json", result)
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=hashlib.sha256(payload.content).hexdigest(),
+            evaluator_digest=self.evaluator_digest,
+            execution_digest=digest({"block": block_id, "result": result}),
+            score=float(selected["score"]),
+            rewards=(float(selected["score"]),),
+            successes=(best is not None,),
+            trajectory_refs=(f"diana://{block_id}",),
+            cost=ExecutionCost(
+                **{
+                    key: sum(getattr(cost, key) for cost in costs)
+                    for key in ("prompt_tokens", "completion_tokens", "model_calls", "tool_calls")
+                },
+                wall_seconds=time.monotonic() - started,
+            ),
+        )
+
+
+class MathEvolutionFeedback(ScoredTrainingFeedback):
+    def _result(self, feedback):
+        result = super()._result(feedback)
+        evidence = self.collector.evidence[feedback.candidate_id]
+        ref = next(ref for ref in evidence.trajectory_refs if ref.startswith("diana://"))
+        if digest({"block": ref[8:], "result": result}) != evidence.execution_digest:
+            raise ValueError("Math block result differs from its recorded derivation")
+        return result
+
+    def __call__(self, feedback):
+        result = self._result(feedback)
+        if not result["has_valid_solution"]:
+            raise SearchNoSubmission("No valid solution in the measured math block")
+        # Use the existing allowlisted projection for every round, never raw scorer
+        # metadata, gold answers, private paths or arbitrary response metadata.
+        projected = super().__call__(feedback)
+        projected["solution_rounds"] = [
+            self._project({"records": [row]}) for row in result["math_rounds"]
+        ]
+        return projected
+
+
+def math_report(executor, evidence, output):
+    """Publish curves and the exact selected answer without additional solver calls."""
+    rounds = []
+    best = None
+    elapsed = 0.0
+    for item in evidence.values():
+        ref = next(ref for ref in item.trajectory_refs if ref.startswith("diana://"))
+        result = json.loads((executor.root / ref[8:] / "result.json").read_text())
+        if digest({"block": ref[8:], "result": result}) != item.execution_digest:
+            raise ValueError("Math report differs from its recorded derivation")
+        for row, receipt in zip(result["math_rounds"], result["round_receipts"], strict=True):
+            elapsed += receipt["evidence"]["cost"]["wall_seconds"]
+            if row.get("correct") is True and (best is None or row["score"] > best["score"]):
+                best = row
+            rounds.append(
+                {
+                    "solve": len(rounds) + 1,
+                    "score": row["score"],
+                    "valid": row.get("correct") is True,
+                    "best_score": best["score"] if best else None,
+                    "solver_wall_seconds": elapsed,
+                }
+            )
+    if best is not None:
+        source = best["predicted"]
+        (output / "selected-answer.txt").write_text(source, encoding="utf-8")
+    return {
+        "solves": len(rounds),
+        "curve": rounds,
+        "selected_answer_sha256": hashlib.sha256(best["predicted"].encode()).hexdigest()
+        if best
+        else None,
+    }

@@ -16,7 +16,18 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MATH = ROOT / "examples/skydiscover_math_optimization"
 SCRIPTS = sorted((ROOT / "examples").rglob("*.sh"))
-EMBEDDED_SCRIPTS = [p for p in SCRIPTS if p.parent.name == "ale_bench" or p.is_relative_to(MATH)]
+FORMAL_SCRIPTS = [
+    p
+    for p in SCRIPTS
+    if p.name == "run_meta_harness.sh"
+    and (p.parent.name == "ale_bench" or p.is_relative_to(MATH))
+    and p.parent.name != "sums_diffs_finite_sets"
+]
+EMBEDDED_SCRIPTS = [
+    p
+    for p in SCRIPTS
+    if (p.parent.name == "ale_bench" or p.is_relative_to(MATH)) and p not in FORMAL_SCRIPTS
+]
 
 
 def load_cli():
@@ -82,7 +93,7 @@ def capture(script, tmp_path, upstream, *arguments, **settings):
 
 def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 27
+    assert len(files) == 33
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
     assert {p.name for p in (ROOT / "examples").iterdir()} == {
         "ale_bench",

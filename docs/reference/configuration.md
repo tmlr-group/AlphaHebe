@@ -13,6 +13,7 @@ generic CLI's `--config`. The compiler and selected provider validators own vali
 | Optimizer | `objective`, `engine`, method-specific options | Validated by the concrete method; no arbitrary replacement of scoring or mutable scope |
 | Search | `iterations`, `max_trials` | Requested search work, subject to actual admission and termination |
 | Measurement | `benchmark` or search/promotion envelopes | Frozen workload and evaluator identity; conflicting sample counts are rejected |
+| Same-task search | `measurement.search_only`, `measurement.solution_rounds` | Meta-Harness with an explicit search envelope; math rounds are sequential solves with original scoring, not independent samples |
 | Method budget | `solver_calls`, `target_measurements`, `reflection_calls`, `wall_seconds`, `output_tokens` | Supported prompt routes map these to the existing compute budget |
 | Outer budget | `run_budget.search_measurements`, `promotion_measurements`, `reflection_calls`, `proposer_calls`, `wall_seconds` | Reservations/accounting for outer effects; method support determines applicable keys |
 | Agent composition | `pipeline` or `campaign` | Exactly one owner; campaign limits belong to `campaign.budget` |
@@ -33,3 +34,13 @@ generic CLI's `--config`. The compiler and selected provider validators own vali
 
 `--set` values use YAML types. Duplicate keys, unsupported fields and conflicting
 owners are errors. Inspect the resolved plan before allocation.
+
+For same-task Meta-Harness, `measurement.search_only: true` disables independent
+promotion selection. Math sets positive `measurement.solution_rounds` with one
+explicit SkyDiscover math task and `num_samples: 1`, `task_retries: 0`.
+Each trial then measures a whole restart block; `search.iterations + 1` bounds
+harness versions including the initial one. The report records actual solve
+opportunities and original round evidence. Infrastructure failures never refill
+the budget. ALE instead uses the pinned `ale_feedback` protocol and keeps its
+private aggregates separate from public search. These paths use method-owned
+trial/block limits and reject an incompatible outer `run_budget`.

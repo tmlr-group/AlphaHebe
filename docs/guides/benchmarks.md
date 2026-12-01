@@ -10,25 +10,82 @@ See [Quickstart](quickstart.md) for commands, defaults and fixed-solution modes.
 | `examples/ale_bench` | `gepa`, `meta_harness`, `naive` |
 | `examples/skydiscover_math_optimization/circle_packing` | `gepa`, `meta_harness`, `textgrad`, `skillopt`, `aflow`, `naive` |
 | `.../third_autocorr_ineq`, `.../sums_diffs_finite_sets` | The same six methods for each task |
+| `.../circle_packing_rect`, `.../heilbronn_triangle`, `.../heilbronn_convex/13`, `.../minimizing_max_min_dist/2`, `.../minimizing_max_min_dist/3`, `.../signal_processing` | `meta_harness` |
 | `examples/terminal-bench` | `fixed`, `meta_harness`, `tthe_frozen` |
 | `examples/swe-bench` | `fixed`, `meta_harness`, `tthe_frozen` |
 
-Every launcher calls `scripts/run_baseline.py`. For math and ALE, the existing
-`run_meta_harness.sh` accepts `PROPOSER_KIND=structured_chat` (default) or `codex`.
-The solver keeps its own `MODEL` and `OPENAI_BASE_URL`; proposer selection does
-not change those settings.
+Every launcher calls `scripts/run_baseline.py`. The eight main math tasks and
+ALE `run_meta_harness.sh` generate formal same-task recipes and default to
+`validate`. They use GPT-6.1-Terra medium through Codex. The older
+`sums_diffs_finite_sets` example retains its small recipe and selectable
+structured-chat/Codex proposer. Solver `MODEL` and `OPENAI_BASE_URL` bindings
+remain independent of the proposer.
 
 ```bash
-PROPOSER_KIND=codex PROPOSER_BASE_URL=https://responses.example/v1 \
+PI_IMAGE='sha256:<installed-pi-1.5.0-image-digest>' \
+OPENAI_BASE_URL=https://solver.example/v1 PROPOSER_BASE_URL=https://responses.example/v1 \
   bash examples/ale_bench/run_meta_harness.sh validate
 ```
 
-Codex reads `PROPOSER_API_KEY` when executing, defaults to `gpt-6.1-terra` with
-medium reasoning, and accepts `PROPOSER_MODEL`. Its proposal allowance is 20
+Codex reads `PROPOSER_API_KEY` when executing. Its proposal allowance is 20
 model calls including delivery and 32,768 cumulative generated tokens including
 reasoning/retries. Context-window and automatic-compaction settings retain the
-harness defaults. Structured chat can also use `PROPOSER_MODEL` and
-`PROPOSER_BASE_URL`; otherwise it retains the solver model and endpoint.
+harness defaults. The legacy structured-chat example can use `PROPOSER_MODEL`
+and `PROPOSER_BASE_URL`; otherwise it retains the solver model and endpoint.
+
+## Formal same-task evolution
+
+| Track | Harness blocks | Sequential solves / block | Maximum solves | Tools / solve |
+| --- | ---: | ---: | ---: | ---: |
+| Eight main math tasks | 10 | 10 | 100 | 16 |
+| Each ALE problem | 10 | 3 | 30 | 32 |
+
+The initial harness occupies the first block; at most nine proposals follow.
+Invalid/duplicate proposals consume their slots without refill, so actual solves
+can be lower than the maximum. Each run handles one task and one experiment seed.
+Set `SEED` explicitly and retain the resolved plan.
+
+Math restarts each harness block from the pinned original program. Each round
+receives the best valid program in that block and its public score/correctness.
+Every solve goes through Diana's original SkyDiscover scorer. Failed candidate
+outputs consume solve slots; infrastructure failures stop the run with retained
+receipts rather than becoming low scores or triggering implicit retries.
+The report includes every solve, a best-so-far curve, solver elapsed time, and
+the exact selected solver answer. No extra solver run is used for selection.
+This is same-task optimization, not held-out generalization.
+
+ALE uses the existing native Pi Podman revision protocol: a fresh workspace per
+harness, three successive `solution.cpp` revisions, 50 public cases per round,
+full official judging (`lite_version: false`, C++20/202301), and the exact
+public-selected source for private judging. Codex receives the allowlisted public
+round history only. Private aggregates remain outside search and version selection.
+The native turn guard is 33 (32 tool opportunities plus final delivery); math
+retains its 18-turn guard. Solver-wide timeouts are disabled, Bash is limited to
+600 seconds, and the original judge limits remain separate.
+
+The default Qwen profile binds a 131,072-token context, per-response remaining
+context, medium reasoning, temperature 1/top-p 0.95/top-k 20, and compaction
+reserve 16,384/recent 20,000. It requires the compatible serving `/tokenize`
+contract. For `MODEL=gpt-6-luna`, provide `SOLVER_CONFIG_JSON` containing the
+qualified model-specific Pi profile, including medium reasoning and the same
+context/output rule; the generator does not infer Qwen sampling for another model.
+`PI_IMAGE` must identify the prepared Pi 1.5.0 runtime. Credentials are read from
+`OPENAI_API_KEY` and `PROPOSER_API_KEY` only during execution.
+
+```bash
+PI_IMAGE='sha256:<installed-pi-1.5.0-image-digest>' \
+SKYDISCOVER_ROOT=/absolute/clean/pinned/skydiscover \
+OPENAI_BASE_URL=https://solver.example/v1 PROPOSER_BASE_URL=https://responses.example/v1 \
+SEED=0 OUTPUT=/absolute/fresh-output \
+  bash examples/skydiscover_math_optimization/circle_packing/run_meta_harness.sh validate
+```
+
+`measurement.search_only: true` selects this public same-task path. Math also
+sets `measurement.solution_rounds: 10`; independent `num_samples` remains 1.
+ALE uses the explicit search envelope's `ale_feedback.rounds: 3`. `--resume`
+reuses completed call journals and rejects unresolved effects; it does not
+refill consumed slots. OpenCode/DeepSeek feedback adaptations remain separate
+integrations, not implied by these Pi launchers.
 
 ## Engineering task inputs
 
