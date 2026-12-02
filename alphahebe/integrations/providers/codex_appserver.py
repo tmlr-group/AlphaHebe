@@ -51,8 +51,11 @@ def run_turn(command, *, environment, output, prompt, model, effort, deadline, e
     serial = 0
 
     def send(value):
-        process.stdin.write((json.dumps(value) + "\n").encode())
-        process.stdin.flush()
+        try:
+            process.stdin.write((json.dumps(value) + "\n").encode())
+            process.stdin.flush()
+        except BrokenPipeError as error:
+            raise RuntimeError("Native Codex app-server exited before turn completion") from error
 
     def receive():
         remaining = deadline - time.monotonic()
