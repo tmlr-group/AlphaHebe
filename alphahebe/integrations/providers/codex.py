@@ -326,6 +326,9 @@ class CodexProposer:
         ]
         if self.codex_source is not None:
             command += ["--ro-bind", str(self.codex_source), str(self.codex_target.parent)]
+        # Native child tool sandboxes need the same admitted Bubblewrap even
+        # when the host installs it outside /usr (for example on WSL).
+        command += ["--ro-bind", str(Path(self.bwrap).resolve()), "/runtime/tools/bwrap"]
         for path in (
             "/usr",
             "/bin",
@@ -351,7 +354,7 @@ class CodexProposer:
             "/home/proposer/.codex",
             "--setenv",
             "PATH",
-            "/runtime/node/bin:/usr/bin:/bin",
+            "/runtime/tools:/runtime/node/bin:/usr/bin:/bin",
             str(self.codex_target),
             "exec",
             "--skip-git-repo-check",

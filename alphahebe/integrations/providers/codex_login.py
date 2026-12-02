@@ -9,6 +9,7 @@ import os
 import queue
 import secrets
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -57,6 +58,18 @@ class ChatGPTLogin:
         if isinstance(expires, (int, float)) and expires <= time.time() + 60:
             self._refresh()
             tokens = self._read()
+            try:
+                part = tokens["access_token"].split(".")[1]
+                refreshed = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+            except (ValueError, IndexError, KeyError):
+                raise RuntimeError(
+                    "Native login did not provide a refreshed token; sign in locally again"
+                ) from None
+            if (
+                not isinstance(refreshed.get("exp"), (int, float))
+                or refreshed["exp"] <= time.time()
+            ):
+                raise RuntimeError("Native login is still expired; sign in locally again")
         headers = {"Authorization": "Bearer " + tokens["access_token"]}
         if account := tokens.get("account_id"):
             headers["ChatGPT-Account-Id"] = account
@@ -141,7 +154,9 @@ class LoginBudgetGateway:
     and permanently closes this proposal's gate. No later candidate is admitted.
     """
 
-    def __init__(self, *, login, model, effort, calls, output_tokens, timeout, proxy=None):
+    def __init__(
+        self, *, login, model, effort, calls, output_tokens, timeout, proxy=None, unix_socket=False
+    ):
         self.login, self.model, self.effort = login, model, effort
         self.call_limit, self.token_limit = calls, output_tokens
         self.calls = self.output_tokens = 0
@@ -301,6 +316,7 @@ class LoginBudgetGateway:
                         KeyError,
                         TypeError,
                         AttributeError,
+                        RuntimeError,
                         HTTPError,
                     ) as error:
                         # Unknown billable effects use the full remaining budget;
@@ -317,6 +333,23 @@ class LoginBudgetGateway:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.unix_path = self.unix_server = self.unix_thread = self.unix_directory = None
+        if unix_socket:
+            from socketserver import ThreadingUnixStreamServer
+
+            self.unix_directory = tempfile.TemporaryDirectory(prefix="hebe-login-")
+            self.unix_path = Path(self.unix_directory.name) / "gateway.sock"
+            try:
+                self.unix_server = ThreadingUnixStreamServer(str(self.unix_path), Handler)
+                self.unix_path.chmod(0o600)
+                self.unix_server.daemon_threads = True
+                self.unix_thread = threading.Thread(
+                    target=self.unix_server.serve_forever, daemon=True
+                )
+            except BaseException:
+                self.server.server_close()
+                self.unix_directory.cleanup()
+                raise
 
     @property
     def url(self):
@@ -335,9 +368,16 @@ class LoginBudgetGateway:
 
     def __enter__(self):
         self.thread.start()
+        if self.unix_thread:
+            self.unix_thread.start()
         return self
 
     def __exit__(self, *_):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()
+        if self.unix_server:
+            self.unix_server.shutdown()
+            self.unix_server.server_close()
+            self.unix_thread.join()
+            self.unix_directory.cleanup()

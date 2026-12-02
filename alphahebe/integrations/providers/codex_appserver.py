@@ -1,4 +1,4 @@
-"""One native Codex turn under an already-applied external Seatbelt boundary."""
+"""One native Codex turn under an already-applied OS isolation boundary."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import time
 
 
 def run_turn(command, *, environment, output, prompt, model, effort, deadline, events, errors):
-    """Use the supported externalSandbox policy; macOS cannot nest Seatbelt.
+    """Delegate to the caller's Seatbelt or Linux namespace boundary.
 
     The caller's command MUST apply its concrete OS profile before app-server.
     This function never selects an unrestricted process or suppresses managed
@@ -138,7 +138,10 @@ def run_turn(command, *, environment, output, prompt, model, effort, deadline, e
         except ProcessLookupError:
             pass
         process.wait()
-        process.stdin.close()
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass  # A sandbox startup failure must retain its original error.
         process.stdout.close()
         psutil.wait_procs(children, timeout=5)
         reader.join(timeout=5)

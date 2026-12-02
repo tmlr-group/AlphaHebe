@@ -139,6 +139,7 @@ def test_formal_launchers_resolve_complete_budget(
     assert "context_window" not in proposer and "compact_at" not in proposer
     solver = config["artifact"]["agent"]["config"]
     assert solver["timeout"] is None and solver["context_window"] == 131072
+    assert solver["network_isolation"] is True
     assert solver["runtime_settings"]["output_budget"] == "remaining_context"
     assert solver["runtime_settings"]["sampling"]["seed"] == 2
     cfg = config["search"]["configuration"]

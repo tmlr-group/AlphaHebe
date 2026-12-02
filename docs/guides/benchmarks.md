@@ -65,6 +65,12 @@ The native turn guard is 33 (32 tool opportunities plus final delivery); math
 retains its 18-turn guard. Solver-wide timeouts are disabled, Bash is limited to
 600 seconds, and the original judge limits remain separate.
 
+On rootless Podman, bind `DOCKER_HOST` to a Docker-compatible API configured with
+`userns = "keep-id"`. The official ALE Rust builder and C++ judge write through
+host bind mounts as the caller's UID; a generic rootless API can map that UID to
+a different host user. A working native Pi container alone does not verify this
+separate judge binding. Check it with the original tools and one retained source.
+
 The default Qwen profile binds a 131,072-token context, per-response remaining
 context, medium reasoning, temperature 1/top-p 0.95/top-k 20, and compaction
 reserve 16,384/recent 20,000. It requires the compatible serving `/tokenize`

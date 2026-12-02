@@ -1,6 +1,6 @@
 """Install a bridge descriptor/capability and hold an SSH reverse tunnel.
 
-Only the random bridge capability is sent. The ChatGPT login file is not read.
+Only the random bridge capability is sent. The proposer host's ChatGPT login file is not read.
 Run this and the local service under a host-owned supervisor for real campaigns.
 """
 

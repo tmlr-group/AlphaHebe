@@ -68,7 +68,16 @@ Do not add `compact_at=98304`, `model_context_window=131072`, or a per-response
 proposal's cumulative output allowance with the selected post-response stop rule.
 
 The adapter also disables native request/stream retries and subagents, sets
-approval policy to `never`, and applies its Mac execution boundary. These controls
+approval policy to `never`, and applies its platform execution boundary (Seatbelt on macOS, Bubblewrap and
+a private Unix broker socket on Linux/WSL). These controls
 are supplied automatically, not through extra remote configuration keys. See the
 [effective setting table](../guides/integration.md#codex-specific-settings) for
 the exact child-process overrides and their owners.
+
+For Linux/WSL, `serve_codex_proposer.py --codex-executable /absolute/native/codex`
+selects the real ELF binary when the shell's `codex` command is a proxy wrapper.
+Bubblewrap and `/usr/bin/python3` are local prerequisites. The native CLI package
+and Code Mode host must remain intact. These local launch inputs and their
+digests belong to the proposer host; do not add them to `internal_models.proposer`
+on the solver host. Native login refresh acknowledgement is insufficient if the
+resulting access token remains expired; the service then requires local sign-in.
