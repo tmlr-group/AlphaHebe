@@ -9,6 +9,8 @@ Required: PYTHON, PI_IMAGE (Pi 1.5.0 sha256), OPENAI_BASE_URL, CODEX_BRIDGE_CONF
 Math also requires SKYDISCOVER_ROOT at the pinned revision. ALE_TASK selects ahcNNN.
 MODEL defaults to qwen3.8-27b-fp8; other models require SOLVER_CONFIG_JSON.
 Proposer: GPT-6.1-Terra medium + Codex, existing local ChatGPT login, native context/compaction.
+HARNESS_EDIT_ROUTE=vanilla (default) edits the full Pi harness; candidate_ts edits the entrypoint.
+Use a fresh HARNESS_WORKSPACE when switching routes.
 Set SEED, OUTPUT, WORK_ROOT, HARNESS_WORKSPACE as needed. Default mode: validate.
 HELP
   exit 0

@@ -136,7 +136,10 @@ def _legacy_from_unified(plan):
     for key in ("image", "image_env", "source"):
         if key in target:
             harness[key] = target[key]
-    if plan.artifact.get("prompt") is not None:
+    if (
+        plan.artifact.get("prompt") is not None
+        and plan.artifact.get("edit_route") != "candidate_ts"
+    ):
         if "system_prompt" in harness["config"]:
             raise UnifiedSpecificationError(
                 "artifact.prompt conflicts with target.config.system_prompt"
@@ -366,10 +369,44 @@ def _native_composition(plan):
             "agent": agent,
             "workspace": source["workspace"],
             "entrypoint": source["entrypoint"],
-            "revision": _source_revision(Path(source["workspace"]), source["entrypoint"]),
+            "revision": _source_revision(
+                Path(source["workspace"]),
+                source["entrypoint"],
+                full_harness=source.get("edit_scope") == "full_harness",
+            ),
         }
+        if source.get("edit_scope") == "full_harness":
+            material["edit_scope"] = "full_harness"
     else:
         material = {"kind": "configuration", "agent": agent}
+        if plan.method in {"gepa", "textgrad"} and artifact.get("edit_route") == "candidate_ts":
+            from alphahebe.integrations.diana.harnesses.prompt_harness import package_prompt_slot
+
+            material["agent"] = package_prompt_slot(agent, artifact.get("prompt", ""))
+            for envelope in (search, promotion):
+                envelope["imports"] = list(
+                    dict.fromkeys(
+                        [
+                            *envelope.get("imports", []),
+                            "alphahebe.integrations.diana.harnesses.prompt_harness",
+                        ]
+                    )
+                )
+        if plan.method == "skillopt" and artifact["kind"] == "skill":
+            from alphahebe.integrations.diana.harnesses.skill_harness import package_skill
+
+            material["agent"] = package_skill(
+                agent, artifact["skill"], edit_route=artifact.get("edit_route", "vanilla")
+            )
+            for envelope in (search, promotion):
+                envelope["imports"] = list(
+                    dict.fromkeys(
+                        [
+                            *envelope.get("imports", []),
+                            "alphahebe.integrations.diana.harnesses.skill_harness",
+                        ]
+                    )
+                )
     if workflow is not None:
         material["agent"] = {
             **agent,

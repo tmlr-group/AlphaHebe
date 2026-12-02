@@ -74,6 +74,20 @@ def package_prompt(agent, text):
     }
 
 
+def package_prompt_slot(agent, text):
+    """A mutable text table compiled into a trusted candidate.ts extension."""
+    return {
+        "name": AGENT_NAME,
+        "version": agent["version"],
+        "config": {
+            "target": agent["name"],
+            "settings": agent["config"],
+            "prompt": text,
+            "edit_route": "candidate_ts",
+        },
+    }
+
+
 @register_agent(AGENT_NAME)
 class PackagedPromptAgent(Agent):
     """Only a trusted renderer can produce executable material from the text slot."""
@@ -93,6 +107,7 @@ class PackagedPromptAgent(Agent):
             "package_sha256",
             "api_key",
             "_execution_id",
+            "edit_route",
         }:
             raise ValueError("Unsupported prompt bundle configuration")
         target = config["target"]
@@ -100,7 +115,9 @@ class PackagedPromptAgent(Agent):
         if not isinstance(text, str) or "\0" in text or len(text.encode("utf-8")) > 65536:
             raise ValueError("Prompt bundle requires at most 65536 bytes of UTF-8 text")
         rendered = _native_prompt(target, text)
-        if _sha256(rendered) != config["package_sha256"]:
+        slot_route = config.get("edit_route") == "candidate_ts"
+        expected_digest = _sha256(rendered) if slot_route else config["package_sha256"]
+        if _sha256(rendered) != expected_digest:
             raise ValueError("Native prompt package digest mismatch")
         settings = dict(config["settings"])
         validate_prompt_target({"name": target, "config": settings})
@@ -113,7 +130,7 @@ class PackagedPromptAgent(Agent):
                 self._workspace = tempfile.TemporaryDirectory(prefix="hebe-pi-prompt-")
                 root = Path(self._workspace.name).resolve()
                 root.chmod(0o755)
-                entry = root / "prompt-overlay.mjs"
+                entry = root / ("candidate.ts" if slot_route else "prompt-overlay.mjs")
                 entry.write_text(rendered, encoding="utf-8")
                 entry.chmod(0o644)
                 settings.update(
@@ -132,7 +149,7 @@ class PackagedPromptAgent(Agent):
                 self._delegate = OpenCodeAgent()
             self._delegate.version = self.version
             self._delegate.setup(settings)
-            self._package_sha256 = config["package_sha256"]
+            self._package_sha256 = expected_digest
         except BaseException:
             with suppress(Exception):
                 self.teardown()

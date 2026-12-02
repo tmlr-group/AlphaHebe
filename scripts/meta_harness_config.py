@@ -20,14 +20,43 @@ seed = int(os.environ.get("SEED", "0"))
 image = os.environ["PI_IMAGE"]
 model = os.environ.get("MODEL", "qwen3.8-27b-fp8")
 workspace = Path(os.environ["HARNESS_WORKSPACE"]).resolve()
+legacy_scope = os.environ.get("HARNESS_EDIT_SCOPE")
+if legacy_scope is not None and legacy_scope not in {"entrypoint", "full_harness"}:
+    raise ValueError("HARNESS_EDIT_SCOPE must be entrypoint or full_harness")
+edit_route = os.environ.get(
+    "HARNESS_EDIT_ROUTE", "candidate_ts" if legacy_scope == "entrypoint" else "vanilla"
+)
+if edit_route not in {"vanilla", "candidate_ts"}:
+    raise ValueError("HARNESS_EDIT_ROUTE must be vanilla or candidate_ts")
+edit_scope = "full_harness" if edit_route == "vanilla" else "entrypoint"
+if legacy_scope is not None and legacy_scope != edit_scope:
+    raise ValueError("HARNESS_EDIT_ROUTE conflicts with HARNESS_EDIT_SCOPE")
+entrypoint = "harness.json" if edit_scope == "full_harness" else "candidate.ts"
 if not workspace.exists():
     workspace.mkdir(parents=True)
-    (workspace / "candidate.ts").write_text(
-        'export default function (pi) { pi.on("session_start", async () => {}); }\n'
-    )
+    if edit_scope == "full_harness":
+        (workspace / "harness.json").write_text(
+            json.dumps(
+                {
+                    "schema": "diana.pi-harness-bundle.v1",
+                    "extension": "extension.ts",
+                    "system_prompt": "system.md",
+                    "system_prompt_mode": "append",
+                    "pi_overrides": {},
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        (workspace / "system.md").write_text("")
+        (workspace / "extension.ts").write_text("export default function (pi) {}\n")
+    else:
+        (workspace / "candidate.ts").write_text(
+            'export default function (pi) { pi.on("session_start", async () => {}); }\n'
+        )
     for command in (
         ["init", "-q"],
-        ["add", "candidate.ts"],
+        ["add", "."],
         [
             "-c",
             "user.name=Hebe",
@@ -39,6 +68,10 @@ if not workspace.exists():
         ],
     ):
         subprocess.run(["git", "-C", str(workspace), *command], check=True)
+if not (workspace / entrypoint).is_file():
+    raise ValueError(
+        "Prepare a fresh harness workspace for the selected edit scope; do not migrate a live run"
+    )
 if os.environ.get("SOLVER_CONFIG_JSON"):
     solver = json.loads(Path(os.environ["SOLVER_CONFIG_JSON"]).read_text())
 else:
@@ -136,7 +169,9 @@ recipe = {
     },
     "artifact": {
         "kind": "source",
-        "source": {"workspace": str(workspace), "entrypoint": "candidate.ts"},
+        "edit_route": "vanilla" if edit_scope == "full_harness" else "candidate_ts",
+        "edit_scope": "harness",
+        "source": {"workspace": str(workspace), "entrypoint": entrypoint, "edit_scope": edit_scope},
     },
     "internal_models": {"proposer": proposer_config()},
     "optimizer": {"objective": "Improve the harness using only same-task public solver history."},

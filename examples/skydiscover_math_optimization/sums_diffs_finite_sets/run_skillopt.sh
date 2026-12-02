@@ -63,8 +63,12 @@ target:
     max_turns: 18
     max_tool_calls: 16
 artifact:
-  kind: prompt
-  prompt: Solve the task.
+  kind: skill
+  edit_route: vanilla
+  edit_scope: skill
+  skill:
+    name: solver-guidance
+    instructions: Solve the task.
 internal_models:
   reflection:
     model: qwen3.8-27b-fp8

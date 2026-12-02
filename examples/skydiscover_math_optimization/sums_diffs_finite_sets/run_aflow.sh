@@ -67,6 +67,11 @@ target:
     max_tool_calls: 16
 artifact:
   kind: workflow
+  edit_route: vanilla
+  edit_scope: workflow
+  workflow:
+    draft_guidance: ""
+    steps: []
 internal_models:
   reflection:
     model: qwen3.8-27b-fp8

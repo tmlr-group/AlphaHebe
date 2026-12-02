@@ -64,14 +64,21 @@ the diff against the parent.
    the exact limitation; do not claim that it passed. The helper supports erasable
    TypeScript; report unsupported syntax as a check limitation. Syntax checks
    alone do not prove real Pi extension loading or behavior.
+   For full harness bundles, also parse JSON manifests and Python helpers with
+   the standard library; Markdown guidance is text, not JavaScript.
 4. Write /workspace/proposal.json only after the checks. Return exactly one
    candidate with this JSON shape:
    {"parent": "existing population key", "files": {"relative/path": "complete file text"},
     "rationale": "evidence; hypothesis; mechanism; expected effect; local checks"}.
    Describe validation commands, results and any limitations in the rationale.
    Keep the candidate self-contained; do not import another candidate.
-   Include the exact same candidate file set as the chosen parent; keep local
-   check scripts out of files. Ensure the submitted bytes match the checked files.
+   When request.frontier.edit_scope is full_harness, return the complete harness
+   bundle: its prompt, extension, context/tool/feedback policy, helper files and
+   candidate-local Pi implementation overrides are editable. Preserve the
+   harness.json schema and all externally fixed model, budget and judge bindings.
+   Bundle files may be added or removed; do not edit the shared Pi installation.
+   Otherwise include the exact same candidate file set as the chosen parent.
+   Keep local check scripts out of files. Ensure submitted bytes match checked files.
 
 Do not run benchmark evaluations, access held-out data or other experiments, or
 invoke Diana/scorers. Keep model/runtime bindings unchanged. Edit only the allowed

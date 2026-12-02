@@ -577,7 +577,8 @@ def _run_public(
         run_id = config.get("run_id") or config["method"]
         artifact = config["artifact"]
         if (
-            set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}
+            set(artifact) - {"edit_scope"}
+            != {"kind", "workspace", "revision", "entrypoint", "agent"}
             or artifact["kind"] != "source"
         ):
             raise ValueError("Public Meta-Harness requires a single source artifact")
@@ -587,7 +588,17 @@ def _run_public(
         policy = SourceMutationPolicy(
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
-        adapter = SourceArtifactAdapter(
+        from alphahebe.integrations.diana.harnesses.harness_bundle import (
+            HarnessBundleArtifactAdapter,
+        )
+
+        full_harness = artifact.get("edit_scope") == "full_harness"
+        if artifact.get("edit_scope", "entrypoint") not in {"entrypoint", "full_harness"}:
+            raise ValueError("Unknown Meta-Harness edit scope")
+        if artifact["entrypoint"].endswith(".json") != full_harness:
+            raise ValueError("JSON harness bundles require explicit full_harness edit scope")
+        adapter_type = HarnessBundleArtifactAdapter if full_harness else SourceArtifactAdapter
+        adapter = adapter_type(
             repository,
             run_id,
             revision=artifact["revision"],
@@ -731,10 +742,21 @@ def _run_public(
             feedback_type = MathEvolutionFeedback
         feedback = feedback_type(collector, executor)
         method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
+        from alphahebe.integrations.diana._internal.harness_hooks import harness_proposal_objective
+        from alphahebe.integrations.diana.harnesses.harness_bundle import HarnessBundleFileAdapter
+
         method = MetaHarnessOptimizer(
-            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            artifact_adapter=(
+                HarnessBundleFileAdapter(adapter)
+                if full_harness
+                else SourceFileAdapter(adapter.materializer)
+            ),
             proposer=proposer,
-            objective=options["objective"],
+            objective=harness_proposal_objective(
+                options["objective"], artifact["agent"]["name"], edit_scope="full_harness"
+            )
+            if full_harness
+            else options["objective"],
             iterations=options.get("iterations", 1),
             journal=method_journal,
             feedback=feedback,
@@ -902,11 +924,28 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("Configuration search requires a configuration artifact")
         agent = artifact["agent"]
+        skill_scope = config["method"] == "skillopt" and agent["name"] == "hebe_skill_harness"
+        prompt_slot_scope = (
+            agent["name"] == "hebe_prompt_harness"
+            and agent["config"].get("edit_route") == "candidate_ts"
+        )
         pi_workflow = PI_WORKFLOW_KEY in agent["config"]
         policy = (
             _aflow_policy(options.get("mutable_paths"), pi_workflow=pi_workflow)
             if config["method"] == "aflow"
-            else StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+            else StructuredMutationPolicy(
+                frozenset(
+                    {
+                        ConfigSelector(
+                            ("config", "skill", "instructions")
+                            if skill_scope
+                            else ("config", "prompt")
+                            if prompt_slot_scope
+                            else ("config", "system_prompt")
+                        )
+                    }
+                )
+            )
         )
         adapter_type = PiWorkflowArtifactAdapter if pi_workflow else ConfigurationArtifactAdapter
         adapter = adapter_type(repository, run_id, policy=policy, method_id=config["method"])
@@ -951,7 +990,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
 
-        if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
+        if set(artifact) - {"edit_scope"} != {
+            "kind",
+            "workspace",
+            "revision",
+            "entrypoint",
+            "agent",
+        }:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
         if artifact["kind"] != "source":
             raise ValueError("Meta-Harness CLI requires a source artifact")
@@ -959,7 +1004,17 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         policy = SourceMutationPolicy(
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
-        adapter = SourceArtifactAdapter(
+        from alphahebe.integrations.diana.harnesses.harness_bundle import (
+            HarnessBundleArtifactAdapter,
+        )
+
+        full_harness = artifact.get("edit_scope") == "full_harness"
+        if artifact.get("edit_scope", "entrypoint") not in {"entrypoint", "full_harness"}:
+            raise ValueError("Unknown Meta-Harness edit scope")
+        if artifact["entrypoint"].endswith(".json") != full_harness:
+            raise ValueError("JSON harness bundles require explicit full_harness edit scope")
+        adapter_type = HarnessBundleArtifactAdapter if full_harness else SourceArtifactAdapter
+        adapter = adapter_type(
             repository,
             run_id,
             revision=artifact["revision"],
@@ -988,7 +1043,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 "guidance. Do not write code: an owned harness hook loads the text."
             )
         else:
-            source_objective = harness_proposal_objective(objective, target["name"])
+            source_objective = harness_proposal_objective(
+                objective,
+                target["name"],
+                edit_scope="full_harness" if full_harness else "entrypoint",
+            )
         search = envelopes[0].configuration
         if prompt_mutation or (
             target["name"] == "pi"
@@ -1023,7 +1082,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                     "opencode",
                 }
             ):
-                settings["api_reference"] = target["name"]
+                settings["api_reference"] = "pi_harness" if full_harness else target["name"]
             proposer = providers[provider](workspace=private / "proposer", **settings)
         proposer_identity = proposer.identity
     identity = {
@@ -1163,12 +1222,14 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
         def replace_prompt(parent, prompt):
             child = copy.deepcopy(parent)
-            child["config"]["system_prompt"] = prompt
+            child["config"]["prompt" if prompt_slot_scope else "system_prompt"] = prompt
             adapter.validate_candidate(parent, child, policy)
             return child
 
         method = GEPAWorkflowOptimizer(
-            read_prompt=lambda candidate: candidate["config"]["system_prompt"],
+            read_prompt=lambda candidate: candidate["config"][
+                "prompt" if prompt_slot_scope else "system_prompt"
+            ],
             replace_prompt=replace_prompt,
             candidate_digest=adapter.candidate_digest,
             reflection_llm=reflection,
@@ -1184,13 +1245,20 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
         def replace_native_prompt(parent, prompt):
             child = copy.deepcopy(parent)
-            child["config"]["system_prompt"] = prompt
+            if skill_scope:
+                child["config"]["skill"]["instructions"] = prompt
+            else:
+                child["config"]["prompt" if prompt_slot_scope else "system_prompt"] = prompt
             adapter.validate_candidate(parent, child, policy)
             return child
 
         method = DianaPromptOptimizer(
             method=config["method"],
-            read_prompt=lambda candidate: candidate["config"]["system_prompt"],
+            read_prompt=lambda candidate: (
+                candidate["config"]["skill"]["instructions"]
+                if skill_scope
+                else candidate["config"]["prompt" if prompt_slot_scope else "system_prompt"]
+            ),
             replace_prompt=replace_native_prompt,
             candidate_digest=adapter.candidate_digest,
             reflection=reflection,
@@ -1228,10 +1296,15 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         )
     else:
         from alphahebe.integrations.bindings.source_search import SourceFileAdapter
+        from alphahebe.integrations.diana.harnesses.harness_bundle import HarnessBundleFileAdapter
         from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
-            artifact_adapter=prompt_mutation or SourceFileAdapter(adapter.materializer),
+            artifact_adapter=(
+                HarnessBundleFileAdapter(adapter)
+                if full_harness
+                else prompt_mutation or SourceFileAdapter(adapter.materializer)
+            ),
             proposer=proposer,
             objective=source_objective,
             iterations=options.get("iterations", 1),
