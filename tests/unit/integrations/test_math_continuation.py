@@ -324,3 +324,32 @@ def test_math_recovery_refuses_to_reset_block_deadline():
         MathEvolutionExecutor.continue_block(
             executor, None, candidate_id="baseline", block=None, binding=None, journal=None
         )
+
+
+def test_math_continuation_refuses_unowned_output_directory(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from alphahebe.integrations.diana.optimization import math_continuation
+    from alphahebe.integrations.diana.optimization.math_evolution import MathEvolutionExecutor
+
+    block = tmp_path / "original"
+    block.mkdir()
+    binding = {"fixture": True}
+    recovery = tmp_path / digest({"recovery_block": block.name, "binding": binding})[:32]
+    recovery.mkdir()
+    monkeypatch.setattr(math_continuation, "read_partial_block", lambda *args, **kwargs: ([], []))
+    executor = SimpleNamespace(
+        envelope=SimpleNamespace(
+            timeout_seconds=None,
+            configuration={
+                "benchmark_config": {"problems": [{"id": "fixture", "path": "fixture"}]}
+            },
+        ),
+        root=tmp_path,
+    )
+    payload = SimpleNamespace(content=b"fixture")
+    with pytest.raises(ValueError, match="output is not owned"):
+        MathEvolutionExecutor.continue_block(
+            executor, payload, candidate_id="baseline", block=block, binding=binding, journal=None
+        )
+    assert list(recovery.iterdir()) == []

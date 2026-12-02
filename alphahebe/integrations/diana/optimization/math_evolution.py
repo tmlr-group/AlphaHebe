@@ -151,7 +151,21 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
         task_id = "evox_" + problem.get("id", Path(problem["path"]).name)
         block_ref = digest({"recovery_block": block.name, "binding": binding})[:32]
         resumed_root = self.root / block_ref
-        resumed_root.mkdir(mode=0o700, exist_ok=True)
+        marker = {
+            "schema": "alphahebe.math-continuation-owner.v1",
+            "source_block": block.name,
+            "binding_digest": digest(binding),
+        }
+        try:
+            resumed_root.mkdir(mode=0o700)
+        except FileExistsError:
+            marker_path = resumed_root / "owner.json"
+            if resumed_root.is_symlink() or not marker_path.is_file() or marker_path.is_symlink():
+                raise ValueError("Math continuation output is not owned") from None
+            if digest(json.loads(marker_path.read_text())) != digest(marker):
+                raise ValueError("Math continuation output identity changed") from None
+        else:
+            write_json(resumed_root / "owner.json", marker)
         deadline = Deadline(self.envelope.timeout_seconds)
         with self._staged_candidate(self.materializer.load(payload)) as material:
 
@@ -201,7 +215,14 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 r["round"] for r in resumed["receipts"] if r["evidence"]["status"] == "complete"
             ],
         }
-        write_json(resumed_root / "result.json", result)
+        result_path = resumed_root / "result.json"
+        if result_path.exists():
+            if result_path.is_symlink() or digest(json.loads(result_path.read_text())) != digest(
+                result
+            ):
+                raise ValueError("Math continuation result changed")
+        else:
+            write_json(result_path, result)
         costs = [r["evidence"]["cost"] for r in resumed["receipts"]]
         return ExecutionEvidence(
             candidate_id,
