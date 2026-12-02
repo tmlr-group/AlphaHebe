@@ -537,3 +537,131 @@ def test_real_diana_workers_receive_sequential_public_solutions(tmp_path, model_
 
 
 pytest_plugins = ("tests.integration.diana.runtime.test_execution",)
+
+
+def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from copy import deepcopy
+
+    from alphahebe._internal.json_file import digest
+    from alphahebe.integrations.diana.runtime import execution
+    from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+    from alphahebe.runs import RunRepository
+
+    config = configuration(tmp_path, rounds=5)
+    config["max_trials"] = 2
+    config["optimizer"]["iterations"] = 1
+    out = tmp_path / "run"
+    proposer = Proposer()
+    calls = []
+    interrupted = [True]
+
+    @contextmanager
+    def staged(self, tree):
+        yield {}
+
+    def execute(executor, payload, material, *, candidate_id, timeout_s=None):
+        calls.append(candidate_id)
+        artifact = hashlib.sha256(payload.content).hexdigest()
+        if candidate_id.endswith("baseline-solve-3") and interrupted[0]:
+            interrupted[0] = False
+            return ExecutionEvidence(
+                candidate_id, "failed", artifact_digest=artifact, error="failed"
+            ), None
+        index = int(candidate_id.rsplit("-", 1)[-1])
+        row = {
+            "task_id": "evox_fixture",
+            "sample_index": 0,
+            "problem": "fixture",
+            "predicted": f"score = {index}",
+            "score": index,
+            "correct": True,
+            "trajectory": [],
+        }
+        execution_id = uuid4().hex
+        evaluator = "c" * 64
+        result = {"records": [row]}
+        write_json(executor.root / execution_id / "result.json", result)
+        execution_digest = hashlib.sha256(
+            canonical_bytes(
+                {"artifact": artifact, "evaluator": evaluator, "execution_id": execution_id}
+            )
+        ).hexdigest()
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=artifact,
+            evaluator_digest=evaluator,
+            execution_digest=execution_digest,
+            score=index,
+            rewards=(index,),
+            trajectory_refs=(f"diana://{execution_id}",),
+        ), result
+
+    monkeypatch.setattr(MathEvolutionExecutor, "_staged_candidate", staged)
+    monkeypatch.setattr(DianaExecutor, "_run_material", execute)
+    with pytest.raises(RuntimeError, match="Math solve 3 failed"):
+        run(config, out, proposer=proposer)
+    assert len(calls) == 3 and not proposer.requests
+    private = out / "private"
+    old = json.loads((private / "search-calls.json").read_text())["state"]["identity"]
+    implementation = deepcopy(old["search"]["implementation"])
+    implementation["code_digest"] = "b" * 64
+    new = deepcopy(old)
+    new["search"]["implementation"] = implementation
+    monkeypatch.setattr(execution, "implementation_identity", lambda: implementation)
+    block = next((private / "search").glob("*/rounds.json")).parent
+    receipts = json.loads((block / "rounds.json").read_text())
+    hashes = {}
+    for item in receipts[:-1]:
+        ref = next(x[8:] for x in item["evidence"]["trajectory_refs"] if x.startswith("diana://"))
+        path = block / f"round-{item['round']:03d}" / ref / "result.json"
+        hashes[str(item["round"])] = hashlib.sha256(path.read_bytes()).hexdigest()
+    partial = {
+        "schema": "alphahebe.math-block-continuation.v1",
+        "rounds_digest": digest(receipts),
+        "result_digests": hashes,
+        "consumed": 3,
+    }
+    repo = RunRepository(
+        out / "history", protected_access_token=(private / "history-access").read_text()
+    )
+    original = repo.list_executions("meta_harness")[0]
+    wrapper = tmp_path / "podman"
+    wrapper.write_text("fixture")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + ":" + __import__("os").environ["PATH"])
+    resource = {
+        "schema": "alphahebe.math-podman-safety.v1",
+        "old_pids_limit": 2048,
+        "new_pids_limit": 1024,
+        "init": True,
+        "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+        "comparability": "fixture resource delta",
+    }
+    binding = {
+        "schema": "alphahebe.math-recovery.v1",
+        "original_execution_id": original.execution_id,
+        "block_id": block.name,
+        "partial": partial,
+        "resource": resource,
+        "transition": {
+            "schema": "alphahebe.diana.code-transition.v1",
+            "old_identity_digest": digest(old),
+            "new_identity_digest": digest(new),
+        },
+    }
+    result = run(config, out, resume=True, proposer=proposer, recovery_binding=binding)
+    assert len(calls) == 10 and len(proposer.requests) == 1
+    assert [int(x.rsplit("-", 1)[-1]) for x in calls[:5]] == [1, 2, 3, 4, 5]
+    assert result["math_evolution"]["solves"] == 10
+    assert result["math_evolution"]["curve"][2]["status"] == "failed"
+    assert repo.get_execution(original.execution_id).status == "failed"
+    linked = [
+        e
+        for e in repo.list_executions("meta_harness")
+        if e.replay_of_execution_id == original.execution_id
+    ]
+    assert len(linked) == 1 and linked[0].status == "complete"
+    assert run(config, out, resume=True, proposer=proposer, recovery_binding=binding) == result
+    assert len(calls) == 10 and len(proposer.requests) == 1

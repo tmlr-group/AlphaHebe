@@ -544,8 +544,10 @@ def _run_public(
 ):
     """Run same-task Meta-Harness without an independent promotion search."""
     envelope, math_evolution, revision_search, public_seed_count = validate_public_search(config)
-    if recovery_binding is not None and (not resume or not revision_search or math_evolution):
-        raise ValueError("Recovery transition requires resumed ALE revision search")
+    if recovery_binding is not None and (not resume or not (revision_search or math_evolution)):
+        raise ValueError("Recovery transition requires resumed ALE or math search")
+    if recovery_binding is not None and not isinstance(recovery_binding, dict):
+        raise ValueError("Recovery transition binding must be a mapping")
     options = config["optimizer"]
     proposer_settings = options.get("proposer", {})
     budget = TrialBudget(config["max_trials"])
@@ -647,11 +649,19 @@ def _run_public(
                 raise ValueError(f"Resume target run {run_id!r} not found") from exc
             old_identity = _plain_mapping(saved_run.manifest)
             if recovery_binding is not None:
-                from alphahebe.integrations.diana.optimization.identity_transition import (
-                    bind_public_recovery,
-                )
+                if math_evolution:
+                    from alphahebe.integrations.diana.optimization.identity_transition import (
+                        validate_code_transition,
+                    )
 
-                bind_public_recovery(private, old_identity, identity, recovery_binding)
+                    validate_code_transition(old_identity, identity, recovery_binding["transition"])
+                    recovery_new_identity = identity
+                else:
+                    from alphahebe.integrations.diana.optimization.identity_transition import (
+                        bind_public_recovery,
+                    )
+
+                    bind_public_recovery(private, old_identity, identity, recovery_binding)
                 identity = old_identity
             elif old_identity != identity:
                 raise ValueError("Public-only resume identity changed")
@@ -672,6 +682,23 @@ def _run_public(
             raise ValueError("Persisted public evaluation envelope changed")
         write_json(envelope_path, asdict(envelope))
         journal = SearchJournal(private / "search-calls.json", identity, resume=resume)
+        linked_recovery = None
+        if math_evolution and recovery_binding is not None:
+            from alphahebe.integrations.diana.optimization.math_continuation import (
+                recover_failed_math_block,
+            )
+
+            linked_recovery = recover_failed_math_block(
+                private=private,
+                repository=repository,
+                run_id=run_id,
+                version=baseline,
+                executor=executor,
+                journal=journal,
+                old_identity=old_identity,
+                new_identity=recovery_new_identity,
+                binding=recovery_binding,
+            )
         collector = JournalEvidenceCollector(
             RepositoryEvidenceCollector(
                 DianaEvidenceCollector(repository, executor),
@@ -686,6 +713,7 @@ def _run_public(
             "search",
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
+            linked_recovery=linked_recovery,
         )
         from alphahebe.integrations.bindings.source_search import SourceFileAdapter
         from alphahebe.integrations.diana.benchmarks.ale_bench import (
@@ -712,7 +740,9 @@ def _run_public(
             feedback=feedback,
             candidate_check=executor.candidate_effect if revision_search else None,
             reconcile_candidate_effect=(
-                executor.candidate_effect if recovery_binding is not None else None
+                executor.candidate_effect
+                if revision_search and recovery_binding is not None
+                else None
             ),
             allow_unscored_baseline=revision_search or math_evolution,
         )

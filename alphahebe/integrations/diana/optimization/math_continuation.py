@@ -152,3 +152,178 @@ def continue_math_rounds(
         rows.append(row)
     journal.finish()
     return {"rows": rows, "receipts": receipts, "best": best}
+
+
+def recover_failed_math_block(
+    *, private, repository, run_id, version, executor, journal, old_identity, new_identity, binding
+):
+    """Create one linked continuation and prepare the original journal receipt.
+
+    The caller must hold the original run lock. Unknown per-round effects remain
+    pending in the continuation journal and cannot be repeated here.
+    """
+    import shutil
+    from dataclasses import asdict
+
+    from alphahebe._internal.json_file import write_json
+    from alphahebe.integrations.diana.optimization.identity_transition import (
+        validate_code_transition,
+    )
+    from alphahebe.integrations.diana.optimization.optimize import _plain_mapping
+    from alphahebe.runs.search_journal import SearchJournal
+
+    expected = {"schema", "transition", "original_execution_id", "block_id", "partial", "resource"}
+    if not isinstance(binding, dict) or set(binding) != expected:
+        raise ValueError("Invalid math recovery binding")
+    if binding["schema"] != "alphahebe.math-recovery.v1":
+        raise ValueError("Unsupported math recovery binding")
+    validate_code_transition(old_identity, new_identity, binding["transition"])
+    resource = binding["resource"]
+    if not isinstance(resource, dict) or set(resource) != {
+        "schema",
+        "old_pids_limit",
+        "new_pids_limit",
+        "init",
+        "wrapper_sha256",
+        "comparability",
+    }:
+        raise ValueError("Invalid math recovery resource binding")
+    if (
+        resource["schema"] != "alphahebe.math-podman-safety.v1"
+        or resource["old_pids_limit"] != 2048
+        or resource["new_pids_limit"] != 1024
+        or resource["init"] is not True
+        or not isinstance(resource["comparability"], str)
+        or not resource["comparability"].strip()
+    ):
+        raise ValueError("Unsupported math recovery resource change")
+    binary = shutil.which("podman")
+    if (
+        binary is None
+        or hashlib.sha256(Path(binary).read_bytes()).hexdigest() != resource["wrapper_sha256"]
+    ):
+        raise ValueError("Math recovery resource wrapper changed")
+    block_id = binding["block_id"]
+    if not isinstance(block_id, str) or not re.fullmatch(r"[0-9a-f]{32}", block_id):
+        raise ValueError("Invalid math recovery block identity")
+    block = executor.root / block_id
+    if (
+        block.is_symlink()
+        or not block.is_dir()
+        or block.resolve().parent != executor.root.resolve()
+    ):
+        raise ValueError("Math recovery block is not the original owned directory")
+    calls = journal.state["calls"]
+    if not calls or calls[0]["status"] not in {"pending", "complete"}:
+        raise ValueError("Math recovery requires the original search call")
+    request = calls[0]["request"]
+    candidate_id = request.get("candidate_id")
+    if request.get("authority") != "search" or not isinstance(candidate_id, str):
+        raise ValueError("Math recovery search request changed")
+    trial_version = repository.get_version(request["version"])
+    if (
+        request.get("digest") != trial_version.artifact_digest
+        or trial_version.artifact_digest != version.artifact_digest
+    ):
+        raise ValueError("Math recovery search artifact changed")
+    version = trial_version
+    original = repository.get_execution(binding["original_execution_id"])
+    original_envelope = {
+        **old_identity["search"],
+        "authority": "search",
+        "candidate_id": candidate_id,
+    }
+    if (
+        original.run_id != run_id
+        or original.status != "failed"
+        or original.artifact_version_id != version.version_id
+        or digest(_plain_mapping(original.envelope)) != digest(original_envelope)
+        or not (original.error or "").endswith("receipts: " + str(block))
+    ):
+        raise ValueError("Math recovery does not match the failed original execution")
+    read_partial_block(
+        block,
+        binding["partial"],
+        candidate_id=candidate_id,
+        artifact_digest=version.artifact_digest,
+    )
+    if binding["partial"]["consumed"] >= executor.rounds:
+        raise ValueError("Math recovery has no remaining solve slots")
+    record_path = private / "math-recovery-v1.json"
+    record = {"binding": binding, "old_identity": old_identity, "new_identity": new_identity}
+    if record_path.exists():
+        if digest(json.loads(record_path.read_text())) != digest(record):
+            raise ValueError("Math recovery record changed")
+    else:
+        if len(calls) != 1 or calls[0]["status"] != "pending":
+            raise ValueError("Math recovery requires one pending original search")
+        method = json.loads((private / "method-calls.json").read_text())
+        if (
+            method["digest"] != digest(method["state"])
+            or digest(method["state"]["identity"]) != digest(old_identity)
+            or method["state"]["calls"]
+        ):
+            raise ValueError("Math recovery requires an undispatched method journal")
+        write_json(record_path, record)
+    envelope = {**executor.identity, "authority": "search", "candidate_id": candidate_id}
+    reservation = repository.reserve_execution(
+        run_id=run_id,
+        artifact_version_id=version.version_id,
+        envelope=envelope,
+        idempotency_key="math-recovery-v1:" + digest(binding),
+        replay_of_execution_id=original.execution_id,
+    )
+    linked = reservation.execution
+    if linked.status == "pending":
+        continuation_path = private / "math-continuation-v1.json"
+        continuation_identity = {
+            "binding": binding,
+            "old_identity_digest": digest(old_identity),
+            "new_identity_digest": digest(new_identity),
+        }
+        continuation = SearchJournal(
+            continuation_path, continuation_identity, resume=continuation_path.exists()
+        )
+        evidence = executor.continue_block(
+            repository.load_payload(version.version_id),
+            candidate_id=candidate_id,
+            block=block,
+            binding=binding["partial"],
+            journal=continuation,
+        )
+        raw = asdict(evidence)
+        ref = repository.store_execution_evidence(linked.execution_id, raw)
+        repository.finish_execution(
+            linked.execution_id,
+            status="complete",
+            evidence_ref=ref,
+            trajectory_refs=evidence.trajectory_refs,
+            cost=asdict(evidence.cost),
+        )
+    elif linked.status == "complete":
+        raw = dict(repository.load_execution_evidence(linked.execution_id))
+    else:
+        raise RuntimeError("Linked math recovery failed; refusing to repeat it")
+    owner = {
+        "run_id": run_id,
+        "authority": "search",
+        "journal_identity": digest(journal.state["identity"]),
+    }
+    receipt_state = {
+        "schema": "alphahebe.execution-receipt.v1",
+        "owner": owner,
+        "request": request,
+        "result": raw,
+    }
+    receipt_path = journal.path.parent / f"{journal.path.stem}-receipts" / f"{digest(request)}.json"
+    receipt = {"state": receipt_state, "digest": digest(receipt_state)}
+    if receipt_path.exists():
+        if digest(json.loads(receipt_path.read_text())) != digest(receipt):
+            raise ValueError("Math recovery receipt changed")
+    else:
+        write_json(receipt_path, receipt)
+    return {
+        "candidate_id": candidate_id,
+        "original_execution_id": original.execution_id,
+        "linked_execution_id": linked.execution_id,
+    }

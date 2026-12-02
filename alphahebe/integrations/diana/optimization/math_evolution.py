@@ -147,7 +147,8 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
         )
         problem = self.envelope.configuration["benchmark_config"]["problems"][0]
         task_id = "evox_" + problem.get("id", Path(problem["path"]).name)
-        resumed_root = block / "continuation-v1"
+        block_ref = digest({"recovery_block": block.name, "binding": binding})[:32]
+        resumed_root = self.root / block_ref
         resumed_root.mkdir(mode=0o700, exist_ok=True)
         deadline = Deadline(self.envelope.timeout_seconds)
         with self._staged_candidate(self.materializer.load(payload)) as material:
@@ -199,7 +200,6 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             ],
         }
         write_json(resumed_root / "result.json", result)
-        block_ref = f"{block.name}/continuation-v1"
         costs = [r["evidence"]["cost"] for r in resumed["receipts"]]
         return ExecutionEvidence(
             candidate_id,

@@ -8,8 +8,7 @@ from alphahebe.integrations.diana.optimization.math_continuation import read_par
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 
 
-def fixture_block(path):
-    artifact = "a" * 64
+def fixture_block(path, artifact="a" * 64):
     receipts = []
     result_digests = {}
     for index in range(1, 4):
@@ -206,3 +205,109 @@ def test_math_report_keeps_failed_slot_without_a_score(tmp_path):
     assert report["curve"][1]["status"] == "failed"
     assert report["curve"][1]["score"] is None and report["curve"][1]["valid"] is None
     assert report["curve"][2]["solve"] == 3
+
+
+def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, monkeypatch):
+    from alphahebe import ExecutionEvidence, RunRepository
+    from alphahebe.integrations.diana.optimization.math_continuation import (
+        recover_failed_math_block,
+    )
+    from alphahebe.optimization.lifecycle.evaluation.resuming import JournalEvidenceCollector
+    from alphahebe.runs.search_journal import SearchJournal
+    from tests.unit.control.test_recording import _seed
+
+    private = tmp_path / "private"
+    private.mkdir()
+    root = private / "search"
+    block = root / ("1" * 32)
+    block.mkdir(parents=True)
+    repository = RunRepository(tmp_path / "history")
+    version = _seed(repository)
+    partial, artifact = fixture_block(block, version.artifact_digest)
+    old = {"search": {"implementation": {"code_digest": "a" * 64}}}
+    new = {"search": {"implementation": {"code_digest": "b" * 64}}}
+    transition = {
+        "schema": "alphahebe.diana.code-transition.v1",
+        "old_identity_digest": digest(old),
+        "new_identity_digest": digest(new),
+    }
+    wrapper = tmp_path / "podman"
+    wrapper.write_text("fixture")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    resource = {
+        "schema": "alphahebe.math-podman-safety.v1",
+        "old_pids_limit": 2048,
+        "new_pids_limit": 1024,
+        "init": True,
+        "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+        "comparability": "fixture resource limit",
+    }
+    request = {
+        "version": version.version_id,
+        "digest": version.artifact_digest,
+        "candidate_id": "baseline",
+        "authority": "search",
+    }
+    journal_path = private / "search-calls.json"
+    journal = SearchJournal(journal_path, old)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        journal.call(request, lambda: (_ for _ in ()).throw(RuntimeError("interrupted")))
+    SearchJournal(private / "method-calls.json", old)
+    original = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={**old["search"], "authority": "search", "candidate_id": "baseline"},
+        idempotency_key="original",
+    ).execution
+    repository.finish_execution(
+        original.execution_id,
+        status="failed",
+        error=f"RuntimeError: Math solve 3 failed; receipts: {block}",
+    )
+    binding = {
+        "schema": "alphahebe.math-recovery.v1",
+        "transition": transition,
+        "original_execution_id": original.execution_id,
+        "block_id": block.name,
+        "partial": partial,
+        "resource": resource,
+    }
+    calls = []
+
+    class Executor:
+        identity = new["search"]
+        rounds = 5
+
+        def __init__(self):
+            self.root = root
+
+        def continue_block(self, payload, **kwargs):
+            calls.append("new-rounds")
+            return ExecutionEvidence("baseline", "complete", artifact_digest=artifact, score=1)
+
+    executor = Executor()
+    journal = SearchJournal(journal_path, old, resume=True)
+    kwargs = dict(
+        private=private,
+        repository=repository,
+        run_id="run-1",
+        version=version,
+        executor=executor,
+        journal=journal,
+        old_identity=old,
+        new_identity=new,
+        binding=binding,
+    )
+    linked = recover_failed_math_block(**kwargs)
+    collector = JournalEvidenceCollector(
+        None, journal, repository, "run-1", "search", linked_recovery=linked
+    )
+    assert collector.collect(version, "baseline").status == "complete"
+    assert repository.get_execution(original.execution_id).status == "failed"
+    assert calls == ["new-rounds"]
+    again = recover_failed_math_block(**kwargs)
+    assert again == linked and calls == ["new-rounds"]
+    wrapper.write_text("changed")
+    with pytest.raises(ValueError, match="wrapper changed"):
+        recover_failed_math_block(**kwargs)
