@@ -71,6 +71,7 @@ target:
     persistent_memory: false
     context_limit: 131072
     output_budget: remaining_context
+    compaction_reserve_tokens: 16384
     timeout: 600
     seed: 0
     tool_call: true
@@ -79,6 +80,9 @@ target:
     agent_md_content: |-
       ---
       steps: 18
+      permission:
+        webfetch: deny
+        websearch: deny
       ---
       Follow the task instructions. Reserve the final step for the complete answer.
 measurement:

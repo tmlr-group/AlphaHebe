@@ -72,6 +72,7 @@ target:
     persistent_memory: false
     context_limit: 131072
     output_budget: remaining_context
+    compaction_reserve_tokens: 16384
     timeout: 600
     seed: 0
     max_tool_calls: 32
@@ -79,6 +80,9 @@ target:
     agent_md_content: |-
       ---
       steps: 33
+      permission:
+        webfetch: deny
+        websearch: deny
       ---
       Follow the task instructions. Reserve the final step for the complete answer.
     system_prompt: >-
