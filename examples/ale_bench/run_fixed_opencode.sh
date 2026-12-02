@@ -74,6 +74,13 @@ target:
     output_budget: remaining_context
     timeout: 600
     seed: 0
+    max_tool_calls: 32
+    agent: hebe-qwen-fixed
+    agent_md_content: |-
+      ---
+      steps: 33
+      ---
+      Follow the task instructions. Reserve the final step for the complete answer.
     system_prompt: >-
       Solve the ALE task. Keep the complete C++20 submission in the final answer
       and revise it only from the supplied public feedback.

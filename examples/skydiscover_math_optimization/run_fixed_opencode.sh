@@ -74,6 +74,13 @@ target:
     timeout: 600
     seed: 0
     tool_call: true
+    max_tool_calls: 16
+    agent: hebe-qwen-fixed
+    agent_md_content: |-
+      ---
+      steps: 18
+      ---
+      Follow the task instructions. Reserve the final step for the complete answer.
 measurement:
   benchmark:
     name: evox_problems
