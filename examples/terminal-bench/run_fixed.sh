@@ -28,7 +28,11 @@ done
 : "${SOLVER_BASE_URL:?Set the solver endpoint}"
 : "${OUTPUT:?Set a fresh run output directory}"
 export SPLITS_JSON BENCHMARK_CONFIG_JSON SOLVER_CONFIG_JSON SYSTEM_PROMPT_FILE SOLVER_BASE_URL
+cli_args=()
+if [[ -n "${SEED:-}" ]]; then
+  cli_args+=(--set "target.config.seed=$SEED")
+fi
 "${PYTHON:-python}" "$repo_root/scripts/engineering_config.py" \
   --benchmark terminal_bench2 --method none | \
   "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "$mode" \
-  --config - --output "$OUTPUT" "$@"
+  --config - --output "$OUTPUT" "${cli_args[@]}" "$@"

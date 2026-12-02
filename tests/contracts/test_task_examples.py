@@ -99,6 +99,7 @@ def test_engineering_task_launcher_reaches_compiler(
             "SOLVER_CONFIG_JSON": str(files["solver"]),
             "SYSTEM_PROMPT_FILE": str(prompt),
             "SOLVER_BASE_URL": "https://solver.example/v1",
+            "SEED": "2",
             **(
                 {
                     "PROPOSER_KIND": proposer_kind,
@@ -117,6 +118,8 @@ def test_engineering_task_launcher_reaches_compiler(
     )
     captured = json.loads(result.stdout)
     assert captured["argv"][:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
+    if directory == "terminal-bench" and method == "none":
+        assert "target.config.seed=2" in captured["argv"]
     cli = load_cli()
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
     plan = cli._compile(
