@@ -139,6 +139,8 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
         from alphahebe.integrations.diana.optimization.math_continuation import (
             continue_math_rounds,
             read_partial_block,
+            validate_continuation_progress,
+            write_continuation_progress,
         )
 
         if self.envelope.timeout_seconds is not None:
@@ -166,6 +168,7 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 raise ValueError("Math continuation output identity changed") from None
         else:
             write_json(resumed_root / "owner.json", marker)
+        validate_continuation_progress(resumed_root / "rounds.json", journal, len(receipts))
         deadline = Deadline(self.envelope.timeout_seconds)
         with self._staged_candidate(self.materializer.load(payload)) as material:
 
@@ -203,6 +206,9 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 prior_rows=rows,
                 prior_receipts=receipts,
                 run_round=run_round,
+                on_progress=lambda progress: write_continuation_progress(
+                    resumed_root / "rounds.json", progress
+                ),
             )
         selected = resumed["best"] or resumed["rows"][-1]
         result = {

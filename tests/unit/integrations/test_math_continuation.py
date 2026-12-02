@@ -353,3 +353,41 @@ def test_math_continuation_refuses_unowned_output_directory(tmp_path, monkeypatc
             executor, payload, candidate_id="baseline", block=block, binding=binding, journal=None
         )
     assert list(recovery.iterdir()) == []
+
+
+def test_progress_prefix_only_extends_and_never_overwrites_changed_history(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import (
+        write_continuation_progress,
+    )
+
+    path = tmp_path / "rounds.json"
+    first = [{"round": 6, "evidence": {"status": "complete"}}]
+    second = first + [{"round": 7, "evidence": {"status": "failed"}}]
+    write_continuation_progress(path, first)
+    write_continuation_progress(path, second)
+    saved = path.read_bytes()
+    write_continuation_progress(path, first)
+    assert path.read_bytes() == saved
+    with pytest.raises(ValueError, match="progress changed"):
+        write_continuation_progress(path, [{"round": 6, "evidence": {"status": "failed"}}])
+    assert path.read_bytes() == saved
+
+
+def test_progress_requires_completed_matching_journal_before_any_new_dispatch(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import (
+        validate_continuation_progress,
+        write_continuation_progress,
+    )
+    from alphahebe.runs.search_journal import SearchJournal
+
+    path = tmp_path / "rounds.json"
+    journal = SearchJournal(tmp_path / "calls.json", {})
+    first = {"round": 6, "evidence": {"status": "complete"}}
+    write_continuation_progress(path, [first])
+    with pytest.raises(ValueError, match="lacks journal evidence"):
+        validate_continuation_progress(path, journal, 5)
+    journal.call({"round": 6}, lambda: {"evidence": first["evidence"]})
+    validate_continuation_progress(path, journal, 5)
+    write_continuation_progress(path, [first, {"round": 7, "evidence": {"status": "complete"}}])
+    with pytest.raises(ValueError, match="lacks journal evidence"):
+        validate_continuation_progress(path, journal, 5)

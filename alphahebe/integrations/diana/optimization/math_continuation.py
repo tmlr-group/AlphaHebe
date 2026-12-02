@@ -81,6 +81,7 @@ def continue_math_rounds(
     prior_rows: list,
     prior_receipts: list,
     run_round,
+    on_progress=None,
 ):
     """Execute only unconsumed slots; a pending external round is never repeated.
 
@@ -143,15 +144,60 @@ def continue_math_rounds(
         if evidence["artifact_digest"] != artifact_digest:
             raise ValueError("Math continuation artifact identity changed")
         receipts.append({"round": index, "evidence": evidence})
-        if evidence["status"] != "complete" or result is None:
+        if evidence["status"] != "complete":
+            if on_progress is not None:
+                on_progress(copy.deepcopy(receipts[consumed:]))
             raise RuntimeError(f"Math continuation solve {index} failed; slot remains consumed")
+        if result is None:
+            raise ValueError("Completed math continuation has no result")
         if len(result["records"]) != 1:
             raise ValueError("Math continuation requires one task/sample result")
         row = result["records"][0]
         consider(row)
         rows.append(row)
+        if on_progress is not None:
+            on_progress(copy.deepcopy(receipts[consumed:]))
     journal.finish()
     return {"rows": rows, "receipts": receipts, "best": best}
+
+
+def validate_continuation_progress(path: Path, journal, consumed: int) -> None:
+    """Refuse progress that is not backed by completed continuation calls."""
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Math continuation progress is not an owned file")
+    if not path.exists():
+        return
+    receipts = json.loads(path.read_text())
+    if not isinstance(receipts, list) or len(receipts) > len(journal.state["calls"]):
+        raise ValueError("Math continuation progress lacks journal evidence")
+    for offset, receipt in enumerate(receipts):
+        call = journal.state["calls"][offset]
+        index = consumed + offset + 1
+        if (
+            call["status"] != "complete"
+            or call["request"].get("round") != index
+            or receipt.get("round") != index
+            or digest(receipt.get("evidence")) != digest(call["result"].get("evidence"))
+        ):
+            raise ValueError("Math continuation progress lacks journal evidence")
+
+
+def write_continuation_progress(path: Path, receipts: list) -> None:
+    """Atomically extend a derived receipt prefix without discarding history."""
+    from alphahebe._internal.json_file import write_json
+
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Math continuation progress is not an owned file")
+    if path.exists():
+        previous = json.loads(path.read_text())
+        if not isinstance(previous, list):
+            raise ValueError("Math continuation progress is invalid")
+        shared = min(len(previous), len(receipts))
+        if digest(previous[:shared]) != digest(receipts[:shared]):
+            raise ValueError("Math continuation progress changed")
+        if len(previous) >= len(receipts):
+            return
+    write_json(path, receipts)
 
 
 def recover_failed_math_block(
