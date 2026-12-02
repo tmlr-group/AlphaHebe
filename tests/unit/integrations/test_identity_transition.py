@@ -38,3 +38,50 @@ def test_transition_rejects_json_type_changes_even_when_python_values_compare_eq
     }
     with pytest.raises(ValueError, match="non-code change"):
         validate_code_transition(old, new, binding)
+
+
+def test_transition_keeps_journal_and_budget_bound_to_original_identity(tmp_path):
+    from alphahebe.runs.budget import RunBudget, RunBudgetLedger
+    from alphahebe.runs.search_journal import SearchJournal
+
+    old = {"search": {"implementation": {"code_digest": "a" * 64}}}
+    new = {"search": {"implementation": {"code_digest": "b" * 64}}}
+    binding = {
+        "schema": "alphahebe.diana.code-transition.v1",
+        "old_identity_digest": digest(old),
+        "new_identity_digest": digest(new),
+    }
+    journal_path = tmp_path / "calls.json"
+    budget_path = tmp_path / "budget.json"
+    budget = RunBudget(proposer_calls=2)
+    ledger = RunBudgetLedger(budget_path, budget, old)
+    journal = SearchJournal(journal_path, old)
+    ledger.reserve("proposer_calls")
+    assert journal.call({"kind": "proposal"}, lambda: {"candidate": "saved"}) == {
+        "candidate": "saved"
+    }
+    with pytest.raises(RuntimeError, match="preflight interrupted"):
+        journal.call(
+            {"kind": "candidate_effect"},
+            lambda: (_ for _ in ()).throw(RuntimeError("preflight interrupted")),
+        )
+    before = budget_path.read_bytes()
+    validate_code_transition(old, new, binding)
+    ledger = RunBudgetLedger(budget_path, budget, old, resume=True)
+    journal = SearchJournal(journal_path, old, resume=True)
+    assert journal.call({"kind": "proposal"}, lambda: pytest.fail("proposal repeated")) == {
+        "candidate": "saved"
+    }
+    request = {"kind": "candidate_effect"}
+    assert journal.call(
+        request,
+        lambda: pytest.fail("pending effect repeated as ordinary dispatch"),
+        reconcile=lambda recorded: {"request": recorded, "result": {"reason": None}},
+    ) == {"reason": None}
+    journal.finish()
+    assert ledger.snapshot()["reserved"]["proposer_calls"] == 1
+    assert budget_path.read_bytes() == before
+    with pytest.raises(ValueError, match="identity changed"):
+        SearchJournal(journal_path, new, resume=True)
+    with pytest.raises(ValueError, match="identity changed"):
+        RunBudgetLedger(budget_path, budget, new, resume=True)
