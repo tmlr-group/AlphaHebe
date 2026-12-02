@@ -132,12 +132,13 @@ def test_loads_minimal_none_arm() -> None:
 
 
 @pytest.mark.parametrize(
-    ("harness", "benchmark", "benchmark_config"),
+    ("harness", "benchmark", "benchmark_config", "expected_task_id"),
     [
         (
             "terminus2_native",
             "terminal_bench2",
             lambda root: {"tasks_dir": str(root), "task_ids": ["fixture-task"]},
+            "tb2_fixture-task",
         ),
         (
             "mini_swe_agent",
@@ -147,11 +148,16 @@ def test_loads_minimal_none_arm() -> None:
                 "split": "test",
                 "task_ids": ["fixture-task"],
             },
+            "swe_fixture-task",
         ),
     ],
 )
 def test_engineering_native_targets_are_supported(
-    tmp_path: Path, harness: str, benchmark: str, benchmark_config
+    tmp_path: Path,
+    harness: str,
+    benchmark: str,
+    benchmark_config,
+    expected_task_id: str,
 ) -> None:
     config = mutate(
         ALE_NONE,
@@ -169,6 +175,7 @@ def test_engineering_native_targets_are_supported(
     assert spec.benchmark.name == benchmark
     tag = "tb2" if benchmark == "terminal_bench2" else "swe"
     assert spec.default_run_id.endswith(f"none-{tag}")
+    assert task_ids(spec, "promotion") == (expected_task_id,)
     assert "image" not in _agent_material(spec)["config"]
     public_keys = _envelope_kwargs(spec, "promotion", credentials=False)["public_metadata_keys"]
     if benchmark == "terminal_bench2":

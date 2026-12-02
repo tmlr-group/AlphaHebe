@@ -1234,6 +1234,8 @@ def _authority_problems(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
         return benchmark.train_problem_ids
     if spec.algorithm.name in MODEL_ALGORITHMS and authority == "promotion":
         return benchmark.heldout_problem_ids
+    if benchmark.name in {"terminal_bench2", "swe_bench"}:
+        return tuple(str(task_id) for task_id in benchmark.config.get("task_ids") or ())
     if benchmark.name == "evox_problems":
         return tuple(problem["id"] for problem in benchmark.config.get("problems", []))
     # load_spec normalizes problem_ids to a list of stripped ids.
@@ -1254,8 +1256,13 @@ def task_ids(spec: BaselineSpec, authority: str) -> tuple[str, ...]:
         "evox_problems": "evox_",
         "frontier_cs": "frontier_cs_",
         "sky_harbor": "sky_harbor_",
+        "terminal_bench2": "tb2_",
+        "swe_bench": "swe_",
     }[spec.benchmark.name]
-    return tuple(f"{prefix}{problem}" for problem in _authority_problems(spec, authority))
+    return tuple(
+        f"{prefix}{problem.removeprefix(prefix)}"
+        for problem in _authority_problems(spec, authority)
+    )
 
 
 def merge_cli(config: dict, overrides: dict) -> dict:

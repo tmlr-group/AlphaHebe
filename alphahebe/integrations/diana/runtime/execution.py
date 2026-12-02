@@ -151,6 +151,10 @@ _WORKER_ENV_KEYS = {
     *_PROXY_ENV_KEYS,
     "NO_PROXY",
     "no_proxy",
+    "HF_HOME",
+    "HF_ENDPOINT",
+    "HF_DATASETS_CACHE",
+    "HF_HUB_CACHE",
 }
 
 _IDENTITY_PROBE_TIMEOUT_S = 300.0
