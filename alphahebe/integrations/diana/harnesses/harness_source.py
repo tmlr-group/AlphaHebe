@@ -18,6 +18,13 @@ from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 
 
+def _mock_provider_host(settings):
+    """Address the mock from the process that actually opens the model connection."""
+    if settings.get("runtime") == "process" or settings.get("network_isolation"):
+        return "127.0.0.1"
+    return "10.0.2.2"
+
+
 class HarnessSourceDianaExecutor(DianaExecutor):
     """Load one allowlisted extension/plugin from CAS in a disposable container.
 
@@ -187,7 +194,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 if target == "opencode":
                     settings.update(api_base=f"http://127.0.0.1:{port}/v1", capture_logprobs=False)
                 else:
-                    host = "127.0.0.1" if settings.get("runtime") == "process" else "10.0.2.2"
+                    host = _mock_provider_host(settings)
                     settings.update(api_base=f"http://{host}:{port}/v1", max_turns=4)
                     for field in ("training", "tool_session"):
                         settings.pop(field, None)

@@ -206,7 +206,9 @@ def pi_binding(tmp_path, runtime):
     return target
 
 
-@pytest.mark.parametrize("runtime", ["podman", "process"])
+@pytest.mark.parametrize(
+    ("runtime", "isolated"), [("podman", False), ("podman", True), ("process", False)]
+)
 @pytest.mark.parametrize(
     ("source", "changes_behavior"),
     [
@@ -222,11 +224,13 @@ def pi_binding(tmp_path, runtime):
         ),
     ],
 )
-def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime):
+def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime, isolated):
     port = adapter()
     parent = SourceTree("a" * 40, {"candidate.ts": b"export default function () {}"})
     child = port.rebuild(parent, {"candidate.ts": source})
     target = pi_binding(tmp_path, runtime)
+    if isolated:
+        target["config"]["network_isolation"] = True
     executor = HarnessSourceDianaExecutor(
         tmp_path,
         envelope(),
