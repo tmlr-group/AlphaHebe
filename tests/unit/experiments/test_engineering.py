@@ -131,6 +131,10 @@ def test_fixed_only_runs_test(tmp_path):
     raw.pop("internal_models")
     raw.pop("search")
     prepared = prepare_engineering(compile_config(raw))
+    assert prepared["schedule"]["test"]["imports"] == (
+        "alphadiana.benchmarks.terminal_bench2.benchmark",
+    )
+    assert "docker_image" in prepared["schedule"]["test"]["public_metadata_keys"]
     calls = []
 
     def evaluate(agent, envelope, ids, label):
@@ -139,6 +143,17 @@ def test_fixed_only_runs_test(tmp_path):
 
     run_engineering(prepared, tmp_path / "run", evaluate=evaluate)
     assert calls == ["frozen-test"]
+
+
+def test_fixed_engineering_allows_explicit_source_snapshot():
+    raw = configuration("none")
+    raw.pop("optimizer")
+    raw.pop("internal_models")
+    raw.pop("search")
+    for split in ("train", "validation", "test"):
+        raw["measurement"]["engineering"][split]["provenance_mode"] = "source_snapshot"
+    prepared = prepare_engineering(compile_config(raw))
+    assert prepared["schedule"]["test"]["provenance_mode"] == "source_snapshot"
 
 
 @pytest.mark.parametrize("method", ["gepa", "ahe", "autosaddler", "rrsi"])

@@ -17,6 +17,8 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import (
     ProposalRejected,
     ProposalRequest,
 )
+from alphahebe.workflows.baselines.config import BENCHMARK_PLUGINS
+from alphahebe.workflows.baselines.runner import _PUBLIC_BENCHMARK_METADATA
 from alphahebe.workflows.baselines.unified import UnifiedSpecificationError
 
 ENGINEERING_METHODS = {
@@ -67,6 +69,7 @@ def prepare_engineering(plan):
         if type(spec[key]) is not int or spec[key] < (0 if key == "seed" else 1):
             raise UnifiedSpecificationError(f"Invalid engineering {key}")
     inventories = []
+    provenance_modes = set()
     for split in ("train", "validation", "test"):
         envelope = EvaluationEnvelope(**spec[split])
         cfg = envelope.configuration
@@ -87,12 +90,22 @@ def prepare_engineering(plan):
             raise UnifiedSpecificationError(
                 "Engineering uses one rollout per task and no task retries"
             )
-        if envelope.provenance_mode != "verified":
-            raise UnifiedSpecificationError("Engineering requires verified Diana provenance")
+        provenance_modes.add(envelope.provenance_mode)
         inventories.append(set(ids))
+    if len(provenance_modes) != 1:
+        raise UnifiedSpecificationError(
+            "Train, Validation and Test must share one Diana provenance mode"
+        )
     if any(inventories[i] & inventories[j] for i, j in ((0, 1), (0, 2), (1, 2))):
         raise UnifiedSpecificationError("Train, Validation and Test task IDs must be disjoint")
     cfgs = [spec[k]["configuration"] for k in ("train", "validation", "test")]
+    benchmark_name = cfgs[0]["benchmark_name"]
+    for split in ("train", "validation", "test"):
+        spec[split].setdefault("imports", (BENCHMARK_PLUGINS[benchmark_name],))
+        spec[split].setdefault(
+            "public_metadata_keys",
+            _PUBLIC_BENCHMARK_METADATA.get(benchmark_name, ()),
+        )
 
     def shared(cfg):
         value = copy.deepcopy(cfg)

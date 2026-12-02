@@ -1019,6 +1019,14 @@ def test_public_hf_cache_and_mirror_reach_worker_without_token(monkeypatch, tmp_
     assert "HF_TOKEN" not in env
 
 
+def test_container_registry_override_reaches_execution_worker(monkeypatch, tmp_path):
+    registry_config = tmp_path / "registries.conf"
+    monkeypatch.setenv("CONTAINERS_REGISTRIES_CONF", str(registry_config))
+    from alphahebe.integrations.diana.runtime.execution import _WORKER_ENV_KEYS
+
+    assert "CONTAINERS_REGISTRIES_CONF" in _WORKER_ENV_KEYS
+
+
 @pytest.mark.parametrize("benchmark", ["ale_bench", "unused"])
 @pytest.mark.parametrize("for_execution", [False, True])
 def test_official_ale_worker_receives_only_its_selected_runtime_paths(

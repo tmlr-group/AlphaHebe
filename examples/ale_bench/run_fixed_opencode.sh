@@ -30,6 +30,7 @@ controller_image="${OPENCODE_CONTROLLER_IMAGE:-alphadiana-opencode-podman:2.4.1}
 max_tokens="${MAX_TOKENS:-32000}"
 context_limit="${CONTEXT_LIMIT:-131072}"
 solver_timeout="${SOLVER_TIMEOUT:-600}"
+seed="${SEED:-0}"
 args=("$command" --output "$output"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
   --set "target.config.controller_image=$controller_image"
@@ -38,6 +39,9 @@ args=("$command" --output "$output"
   --set "target.config.context_limit=$context_limit"
   --set "target.config.timeout=$solver_timeout"
   --set "measurement.benchmark.config.problem_ids=[$task]")
+if [[ "$model" == "qwen3.8-27b-fp8" ]]; then
+  args+=(--set "target.config.seed=$seed")
+fi
 if [[ "$model" == "qwen3.8-27b-fp8" ]]; then
   args+=(--set target.config.enable_thinking=true
     --set target.config.temperature=1.0
@@ -62,16 +66,17 @@ target:
     controller_network: host
     fresh_session: true
     persistent_memory: false
-    memory_enabled: false
     max_tokens: 32000
     context_limit: 131072
     timeout: 600
+    seed: 0
     system_prompt: >-
       Solve the ALE task. Keep the complete C++20 submission in the final answer
       and revise it only from the supplied public feedback.
 measurement:
   benchmark:
     name: ale_bench
+    provenance_mode: source_snapshot
     config:
       problem_ids:
         - ahc027
@@ -86,5 +91,6 @@ measurement:
       rounds: 5
       parallel_judges: 1
   concurrency: 1
-  timeout_seconds: null
+acceptance:
+  promotion: disabled
 CONFIG

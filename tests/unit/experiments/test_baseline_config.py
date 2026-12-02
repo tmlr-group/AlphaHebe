@@ -183,6 +183,7 @@ def test_engineering_native_targets_are_supported(
     else:
         assert {"instance_id", "repo", "base_commit"} <= set(public_keys)
         assert "test_patch" not in public_keys
+    assert "execution_id" in public_keys
 
 
 def test_source_snapshot_provenance_is_explicit_and_not_promotable() -> None:

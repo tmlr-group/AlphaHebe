@@ -28,6 +28,7 @@ controller_image="${OPENCODE_CONTROLLER_IMAGE:-alphadiana-opencode-podman:2.4.1}
 max_tokens="${MAX_TOKENS:-32000}"
 context_limit="${CONTEXT_LIMIT:-131072}"
 solver_timeout="${SOLVER_TIMEOUT:-600}"
+seed="${SEED:-0}"
 sky_root="${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned SkyDiscover checkout}"
 args=("$command" --output "$output"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
@@ -36,6 +37,9 @@ args=("$command" --output "$output"
   --set "target.config.max_tokens=$max_tokens"
   --set "target.config.context_limit=$context_limit"
   --set "target.config.timeout=$solver_timeout")
+if [[ "$model" == "qwen3.8-27b-fp8" ]]; then
+  args+=(--set "target.config.seed=$seed")
+fi
 args+=(--skydiscover-root "$sky_root" --skydiscover-task "$task")
 if [[ "$model" == "qwen3.8-27b-fp8" ]]; then
   args+=(--set target.config.enable_thinking=true
@@ -59,17 +63,19 @@ target:
     opencode_version: "2.4.1"
     controller_image: alphadiana-opencode-podman:2.4.1
     controller_network: host
-    fresh_session: true
+    fresh_session: false
     persistent_memory: false
-    memory_enabled: false
     max_tokens: 32000
     context_limit: 131072
     timeout: 600
+    seed: 0
     tool_call: true
 measurement:
   benchmark:
     name: evox_problems
+    provenance_mode: source_snapshot
     config: {}
   concurrency: 1
-  timeout_seconds: null
+acceptance:
+  promotion: disabled
 CONFIG

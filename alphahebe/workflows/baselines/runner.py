@@ -50,6 +50,7 @@ _PUBLIC_BENCHMARK_METADATA = {
         "build_timeout_sec",
         "timeout_sec",
         "task_dir",
+        "execution_id",
     ),
     "swe_bench": (
         "source",
@@ -59,6 +60,7 @@ _PUBLIC_BENCHMARK_METADATA = {
         "base_commit",
         "version",
         "environment_setup_commit",
+        "execution_id",
     ),
 }
 
