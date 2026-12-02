@@ -63,3 +63,77 @@ def test_restore_rejects_changed_receipt_or_result(tmp_path):
     (tmp_path / "rounds.json").write_text("[]")
     with pytest.raises(ValueError, match="receipts changed"):
         read_partial_block(tmp_path, binding, candidate_id="baseline", artifact_digest=artifact)
+
+
+def test_continuation_replays_new_rounds_without_duplicate_dispatch(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import continue_math_rounds
+    from alphahebe.runs.search_journal import SearchJournal
+
+    binding, artifact = fixture_block(tmp_path)
+    rows, receipts = read_partial_block(
+        tmp_path, binding, candidate_id="baseline", artifact_digest=artifact
+    )
+    for row in rows:
+        row.update(task_id="fixture", correct=False, predicted=None)
+    calls = []
+
+    def solve(index, continuation):
+        calls.append(index)
+        return {
+            "evidence": {
+                "candidate_id": f"baseline-solve-{index}",
+                "artifact_digest": artifact,
+                "status": "complete",
+            },
+            "result": {
+                "records": [
+                    {"task_id": "fixture", "score": index, "correct": True, "predicted": str(index)}
+                ]
+            },
+        }
+
+    path = tmp_path / "continuation.json"
+    kwargs = dict(
+        candidate_id="baseline",
+        task_id="fixture",
+        artifact_digest=artifact,
+        total_rounds=5,
+        prior_rows=rows,
+        prior_receipts=receipts,
+        run_round=solve,
+    )
+    first = continue_math_rounds(SearchJournal(path, binding), **kwargs)
+    assert calls == [4, 5] and len(first["receipts"]) == 5 and len(first["rows"]) == 4
+    calls.clear()
+    second = continue_math_rounds(SearchJournal(path, binding, resume=True), **kwargs)
+    assert calls == [] and second == first
+
+
+def test_continuation_refuses_to_repeat_pending_new_solve(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import continue_math_rounds
+    from alphahebe.runs.search_journal import SearchJournal
+
+    binding, artifact = fixture_block(tmp_path)
+    rows, receipts = read_partial_block(
+        tmp_path, binding, candidate_id="baseline", artifact_digest=artifact
+    )
+    for row in rows:
+        row.update(task_id="fixture", correct=False, predicted=None)
+    path = tmp_path / "continuation.json"
+
+    def interrupt(index, continuation):
+        raise RuntimeError("unknown effect")
+
+    kwargs = dict(
+        candidate_id="baseline",
+        task_id="fixture",
+        artifact_digest=artifact,
+        total_rounds=5,
+        prior_rows=rows,
+        prior_receipts=receipts,
+        run_round=interrupt,
+    )
+    with pytest.raises(RuntimeError, match="unknown effect"):
+        continue_math_rounds(SearchJournal(path, binding), **kwargs)
+    with pytest.raises(RuntimeError, match="unresolved"):
+        continue_math_rounds(SearchJournal(path, binding, resume=True), **kwargs)

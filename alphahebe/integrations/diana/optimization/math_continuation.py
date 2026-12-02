@@ -69,3 +69,86 @@ def read_partial_block(block: Path, binding: dict, *, candidate_id: str, artifac
             raise ValueError("Partial math result cardinality changed")
         rows.append(result["records"][0])
     return rows, receipts
+
+
+def continue_math_rounds(
+    journal,
+    *,
+    candidate_id: str,
+    task_id: str,
+    artifact_digest: str,
+    total_rounds: int,
+    prior_rows: list,
+    prior_receipts: list,
+    run_round,
+):
+    """Execute only unconsumed slots; a pending external round is never repeated.
+
+    The caller owns the original run lock and creates a distinct identity-bound
+    journal for this continuation. A failed new round remains consumed and stops
+    recovery; an interrupted dispatch requires its own explicit reconciliation.
+    """
+    import copy
+    import math
+
+    consumed = len(prior_receipts)
+    if type(total_rounds) is not int or not consumed < total_rounds:
+        raise ValueError("Math continuation has no remaining rounds")
+    if len(prior_rows) != sum(r["evidence"]["status"] == "complete" for r in prior_receipts):
+        raise ValueError("Math continuation rows differ from completed receipts")
+    rows, receipts = copy.deepcopy(prior_rows), copy.deepcopy(prior_receipts)
+    best = None
+
+    def consider(row):
+        nonlocal best
+        if row["task_id"] != task_id or row.get("sample_index", 0) != 0:
+            raise ValueError("Math continuation task/sample changed")
+        score = float(row["score"])
+        if not math.isfinite(score):
+            raise ValueError("Math continuation score must be finite")
+        if (
+            row.get("correct") is True
+            and row.get("predicted")
+            and (best is None or score > float(best["score"]))
+        ):
+            best = row
+
+    for row in rows:
+        consider(row)
+    for index in range(consumed + 1, total_rounds + 1):
+        continuation = {
+            "task_id": task_id,
+            "source": best["predicted"] if best else None,
+            "score": float(best["score"] if best else rows[-1]["score"]),
+            "correct": best is not None,
+        }
+        request = {
+            "kind": "math_round",
+            "round": index,
+            "candidate_id": candidate_id,
+            "artifact_digest": artifact_digest,
+            "continuation": continuation,
+        }
+        outcome = journal.call(
+            request,
+            lambda index=index, continuation=continuation: run_round(
+                index, copy.deepcopy(continuation)
+            ),
+        )
+        if not isinstance(outcome, dict) or set(outcome) != {"evidence", "result"}:
+            raise ValueError("Math continuation requires evidence and result")
+        evidence, result = outcome["evidence"], outcome["result"]
+        if evidence["candidate_id"] != f"{candidate_id}-solve-{index}":
+            raise ValueError("Math continuation candidate identity changed")
+        if evidence["artifact_digest"] != artifact_digest:
+            raise ValueError("Math continuation artifact identity changed")
+        receipts.append({"round": index, "evidence": evidence})
+        if evidence["status"] != "complete" or result is None:
+            raise RuntimeError(f"Math continuation solve {index} failed; slot remains consumed")
+        if len(result["records"]) != 1:
+            raise ValueError("Math continuation requires one task/sample result")
+        row = result["records"][0]
+        consider(row)
+        rows.append(row)
+    journal.finish()
+    return {"rows": rows, "receipts": receipts, "best": best}
