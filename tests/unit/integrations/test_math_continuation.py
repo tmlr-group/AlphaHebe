@@ -391,3 +391,55 @@ def test_progress_requires_completed_matching_journal_before_any_new_dispatch(tm
     write_continuation_progress(path, [first, {"round": 7, "evidence": {"status": "complete"}}])
     with pytest.raises(ValueError, match="lacks journal evidence"):
         validate_continuation_progress(path, journal, 5)
+
+
+def test_first_failed_round_continues_from_original_seed_and_replays(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import continue_math_rounds
+    from alphahebe.runs.search_journal import SearchJournal
+
+    artifact = "a" * 64
+    failed = {
+        "round": 1,
+        "evidence": {
+            "candidate_id": "baseline-solve-1",
+            "artifact_digest": artifact,
+            "status": "failed",
+        },
+    }
+    calls = []
+
+    def solve(index, continuation):
+        calls.append((index, continuation))
+        return {
+            "evidence": {
+                "candidate_id": f"baseline-solve-{index}",
+                "artifact_digest": artifact,
+                "status": "complete",
+            },
+            "result": {
+                "records": [
+                    {"task_id": "fixture", "score": index, "correct": True, "predicted": str(index)}
+                ]
+            },
+        }
+
+    path = tmp_path / "continuation.json"
+    kwargs = dict(
+        candidate_id="baseline",
+        task_id="fixture",
+        artifact_digest=artifact,
+        total_rounds=3,
+        prior_rows=[],
+        prior_receipts=[failed],
+        run_round=solve,
+    )
+    first = continue_math_rounds(SearchJournal(path, {}), **kwargs)
+    assert calls == [
+        (2, None),
+        (3, {"task_id": "fixture", "source": "2", "score": 2.0, "correct": True}),
+    ]
+    assert first["receipts"][0] == failed
+    assert len(first["receipts"]) == 3 and len(first["rows"]) == 2
+    calls.clear()
+    assert continue_math_rounds(SearchJournal(path, {}, resume=True), **kwargs) == first
+    assert calls == []

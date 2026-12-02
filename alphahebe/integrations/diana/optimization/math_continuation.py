@@ -117,12 +117,16 @@ def continue_math_rounds(
     for row in rows:
         consider(row)
     for index in range(consumed + 1, total_rounds + 1):
-        continuation = {
-            "task_id": task_id,
-            "source": best["predicted"] if best else None,
-            "score": float(best["score"] if best else rows[-1]["score"]),
-            "correct": best is not None,
-        }
+        continuation = (
+            {
+                "task_id": task_id,
+                "source": best["predicted"] if best else None,
+                "score": float(best["score"] if best else rows[-1]["score"]),
+                "correct": best is not None,
+            }
+            if rows
+            else None
+        )
         request = {
             "kind": "math_round",
             "round": index,
