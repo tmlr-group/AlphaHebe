@@ -682,7 +682,7 @@ def _run_public(
             baseline = repository.get_version(baseline_id)
         else:
             source = adapter.materializer.load(artifact["workspace"])
-            if set(source.files) != {artifact["entrypoint"]}:
+            if not full_harness and set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Pi optimization requires a single self-contained extension tree")
             baseline = adapter.seed(artifact["workspace"])
             write_json(private / "baseline.json", {"version": baseline.version_id})
@@ -1122,7 +1122,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     else:
         if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
-            if set(source.files) != {artifact["entrypoint"]}:
+            if not full_harness and set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Meta-Harness requires a single-file workspace")
             if prompt_mutation:
                 prompt_mutation.read_prompt(source)

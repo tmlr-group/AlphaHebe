@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -95,6 +96,45 @@ def configuration(tmp_path, rounds=10):
     }
 
 
+def full_bundle(config):
+    root = Path(config["artifact"]["workspace"])
+    (root / "candidate.ts").rename(root / "extension.ts")
+    (root / "system.md").write_text("")
+    (root / "harness.json").write_text(
+        json.dumps(
+            {
+                "schema": "diana.pi-harness-bundle.v1",
+                "extension": "extension.ts",
+                "system_prompt": "system.md",
+                "system_prompt_mode": "append",
+            }
+        )
+    )
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "bundle",
+        ],
+        check=True,
+    )
+    config["artifact"].update(
+        entrypoint="harness.json",
+        edit_scope="full_harness",
+        revision=subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip(),
+    )
+
+
 class Proposer:
     identity = {"fixture": "bounded-codex"}
 
@@ -105,16 +145,24 @@ class Proposer:
     def propose(self, request):
         self.requests.append(request)
         assert "PRIVATE_SENTINEL" not in str(request)
+        files = {"candidate.ts": f"export default function () {{ /* {request.iteration} */ }}\n"}
+        if request.frontier.get("edit_scope") == "full_harness":
+            files = dict(request.population["baseline"])
+            files["system.md"] = f"Improved guidance {request.iteration}."
+            files["helper.mjs"] = f"export const iteration = {request.iteration};"
         return CodeProposal(
             "baseline",
-            {"candidate.ts": f"export default function () {{ /* {request.iteration} */ }}\n"},
+            files,
             "change",
             {},
         )
 
 
-def test_ten_by_ten_through_real_controller_and_codex_factory(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bundle_scope", [False, True])
+def test_ten_by_ten_through_real_controller_and_codex_factory(tmp_path, monkeypatch, bundle_scope):
     config = configuration(tmp_path)
+    if bundle_scope:
+        full_bundle(config)
     proposer = Proposer()
     bindings, calls = [], []
 
@@ -257,11 +305,14 @@ def test_ale_public_protocol_accepts_codex_without_constructing_model(tmp_path):
         validate_public_search(config)
 
 
-def test_ale_codex_loop_selects_only_public_results(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bundle_scope", [False, True])
+def test_ale_codex_loop_selects_only_public_results(tmp_path, monkeypatch, bundle_scope):
     from alphahebe.integrations.diana.benchmarks.ale_bench import revision_record
     from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
 
     config = configuration(tmp_path)
+    if bundle_scope:
+        full_bundle(config)
     config.pop("solution_rounds")
     cfg = config["search"]["configuration"]
     cfg.update(

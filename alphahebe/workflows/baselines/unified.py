@@ -661,7 +661,9 @@ def compile_config(
             "candidate_ts"
             if (
                 method == "meta_harness"
+                and target_name == "pi"
                 and artifact_kind == "source"
+                and not artifact.get("source", {}).get("entrypoint", "").endswith(".txt")
                 and artifact.get("source", {}).get("edit_scope", "entrypoint") == "entrypoint"
             )
             else "vanilla"
