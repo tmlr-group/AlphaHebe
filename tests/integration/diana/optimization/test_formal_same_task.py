@@ -358,6 +358,131 @@ def test_ale_codex_loop_selects_only_public_results(tmp_path, monkeypatch):
     assert (tmp_path / "run/private/private-aggregates.json").is_file()
 
 
+def test_ale_bound_continuation_replays_saved_work(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana.benchmarks.ale_bench import revision_record
+    from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+
+    config = configuration(tmp_path)
+    config.pop("solution_rounds")
+    cfg = config["search"]["configuration"]
+    cfg.update(
+        benchmark_name="ale_bench",
+        scorer_name="ale_bench",
+        benchmark_config={
+            "problem_ids": ["ahc008"],
+            "lite_version": False,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+        },
+        scorer_config={"evaluation_mode": "private"},
+        ale_feedback={"rounds": 3, "parallel_judges": 8},
+    )
+    proposer, blocks = Proposer(), []
+    monkeypatch.setattr(
+        "alphahebe.integrations.providers.codex.CodexProposer", lambda **kw: proposer
+    )
+
+    def interrupted(*args):
+        raise RuntimeError("mock preflight interrupted")
+
+    monkeypatch.setattr(HarnessSourceDianaExecutor, "candidate_effect", interrupted)
+
+    def execute(executor, payload, material, *, candidate_id, timeout_s=None):
+        blocks.append(candidate_id)
+        sha = hashlib.sha256(payload.content).hexdigest()
+        # The second block wins publicly; private aggregates deliberately favor
+        # every other block and must never enter the proposer/selection input.
+        scores = [1, 10 if len(blocks) == 2 else 2, 0]
+        events = []
+        for number, score in enumerate(scores, 1):
+            events.append(
+                {
+                    "round": number,
+                    "finish_reason": "stop",
+                    "source_sha256": sha,
+                    "public": {
+                        "evaluation_mode": "public",
+                        "public_seed_count": 50,
+                        "reported_case_count": 50,
+                        "absolute_score": score,
+                        "score_type": "maximize",
+                        "source_sha256": sha,
+                        "judge_result": "ACCEPTED",
+                        "allow_score_non_ac": False,
+                        "case_results": [{"verdict": "ACCEPTED"}] * 50,
+                    },
+                }
+            )
+        native = {
+            "task_id": "ale_bench_ahc008",
+            "sample_index": 0,
+            "metadata": {
+                "ale_feedback": {"rounds": events, "outcome": "selected", "selected_round": 2}
+            },
+            "task_metadata": {"score_type": "maximize"},
+            "score_metadata": {
+                "evaluation_mode": "private",
+                "source_sha256": sha,
+                "absolute_score": -999 if len(blocks) == 2 else 999,
+                "judge_result": "ACCEPTED",
+                "private_case_count": 100,
+                "rank": 1,
+                "performance": 1,
+                "private": "PRIVATE_SENTINEL",
+            },
+        }
+        row = revision_record(native, 3)
+        ident = uuid4().hex
+        folder = executor.root / ident
+        write_json(folder / "result.json", {"runtime": executor.runtime, "records": [row]})
+        (folder / "traces").mkdir()
+        (folder / "traces" / (ident + ".jsonl")).write_text(json.dumps(native) + "\n")
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=sha,
+            evaluator_digest=executor.evaluator_digest,
+            execution_digest=sha,
+            score=row["score"],
+            rewards=(row["score"],),
+            trajectory_refs=(f"diana://{ident}",),
+            cost=ExecutionCost(),
+        )
+
+    monkeypatch.setattr(HarnessSourceDianaExecutor, "_execute_material", execute)
+    with pytest.raises(RuntimeError, match="mock preflight interrupted"):
+        run(config, tmp_path / "run")
+    assert len(blocks) == 1 and len(proposer.requests) == 1
+    journal = json.loads((tmp_path / "run/private/method-calls.json").read_text())
+    old = journal["state"]["identity"]
+    from copy import deepcopy
+
+    from alphahebe._internal.json_file import digest
+    from alphahebe.integrations.diana.runtime import execution
+
+    implementation = deepcopy(old["search"]["implementation"])
+    implementation["code_digest"] = "b" * 64
+    new = deepcopy(old)
+    new["search"]["implementation"] = implementation
+    binding = {
+        "schema": "alphahebe.diana.code-transition.v1",
+        "old_identity_digest": digest(old),
+        "new_identity_digest": digest(new),
+    }
+    monkeypatch.setattr(execution, "implementation_identity", lambda: implementation)
+    monkeypatch.setattr(HarnessSourceDianaExecutor, "candidate_effect", lambda *args: None)
+    result = run(config, tmp_path / "run", resume=True, recovery_binding=binding)
+    assert len(blocks) == 10 and len(proposer.requests) == 9
+    assert result["trial_count"] == 10
+    assert (
+        json.loads((tmp_path / "run/private/code-transition-v1.json").read_text())["binding"]
+        == binding
+    )
+    resumed = json.loads((tmp_path / "run/private/method-calls.json").read_text())
+    assert resumed["state"]["identity"] == old
+    assert all(call["status"] == "complete" for call in resumed["state"]["calls"])
+
+
 def test_math_projection_uses_original_public_boundary(monkeypatch):
     from alphadiana.benchmarks.base import BenchmarkTask
     from alphadiana.benchmarks.skydiscover.problems import EvoXProblemsBenchmark

@@ -7,9 +7,11 @@ and reconcile each pending effect before allowing a continuation.
 from __future__ import annotations
 
 import copy
+import json
 import re
+from pathlib import Path
 
-from alphahebe._internal.json_file import digest
+from alphahebe._internal.json_file import digest, write_json
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -37,3 +39,32 @@ def validate_code_transition(old: dict, new: dict, binding: dict) -> None:
     normalized["search"]["implementation"]["code_digest"] = old_code
     if digest(normalized) != digest(old):
         raise ValueError("Recovery identity includes a non-code change")
+
+
+def bind_public_recovery(private: Path, old: dict, new: dict, binding: dict) -> None:
+    """Record an exact transition while retaining the original journal identities.
+
+    The caller holds the run lock. Only a local mock preflight may be pending.
+    """
+    validate_code_transition(old, new, binding)
+    record_path = private / "code-transition-v1.json"
+    record = {"binding": binding, "old_identity": old, "new_identity": new}
+    if record_path.exists():
+        if digest(json.loads(record_path.read_text())) != digest(record):
+            raise ValueError("Recovery transition record changed")
+        return
+    for name in ("search-calls.json", "method-calls.json"):
+        saved = json.loads((private / name).read_text())
+        state = saved["state"]
+        if saved["digest"] != digest(state) or digest(state["identity"]) != digest(old):
+            raise ValueError("Recovery journal identity or digest changed")
+        pending = [i for i, call in enumerate(state["calls"]) if call["status"] != "complete"]
+        if name == "search-calls.json" and pending:
+            raise ValueError("Recovery search effect is unresolved")
+        if name == "method-calls.json" and (
+            pending != [len(state["calls"]) - 1]
+            or state["calls"][-1]["status"] != "pending"
+            or state["calls"][-1]["request"].get("kind") != "candidate_effect"
+        ):
+            raise ValueError("Recovery requires exactly one pending mock effect")
+    write_json(record_path, record)

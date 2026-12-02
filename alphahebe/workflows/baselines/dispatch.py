@@ -585,7 +585,9 @@ def effective_plan(route, config):
     return {"route": route, "configuration": value}
 
 
-def run_plan(plan, output, *, context=None, resume=False):
+def run_plan(plan, output, *, context=None, resume=False, recovery_binding=None):
+    if recovery_binding is not None and (not resume or plan.legacy is not None):
+        raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if context:
         raise UnifiedSpecificationError("Runtime callback injection is not a public baseline route")
     if plan.resume.get("enabled") and not resume:
@@ -606,6 +608,8 @@ def run_plan(plan, output, *, context=None, resume=False):
     root = Path(output).resolve()
     if resume and not (root / "resolved-plan.json").is_file():
         raise FileNotFoundError("Resume requires the original resolved plan")
+    if recovery_binding is not None and route != "native":
+        raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if route == "dpo":
         from alphahebe.workflows.baselines.offline import validate_dpo_launch, validate_dpo_runtime
 
@@ -624,7 +628,7 @@ def run_plan(plan, output, *, context=None, resume=False):
     elif route == "native":
         from alphahebe.integrations.diana.optimization.optimize import run
 
-        result = run(config, root / "native", resume=resume)
+        result = run(config, root / "native", resume=resume, recovery_binding=recovery_binding)
     elif route == "agent":
         from alphahebe.workflows.fixed.runtime import run_pipeline
 

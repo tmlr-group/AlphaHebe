@@ -117,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--output", required=True, type=Path)
         command.add_argument("--set", dest="set_values", action="append", default=[])
         command.add_argument("--resume", action="store_true")
+        command.add_argument("--recovery-binding", type=Path)
         command.add_argument("--solution-rounds", type=int)
         command.add_argument("--apollo-python", type=Path)
         command.add_argument("--apollo-package-sha256")
@@ -178,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.apollo_python is not None or args.apollo_package_sha256 is not None:
             raise UnifiedSpecificationError("Apollo flags apply only to --solution-rounds")
+        if args.recovery_binding is not None and args.command != "run":
+            raise UnifiedSpecificationError("Recovery binding is only accepted for run")
         if args.command == "validate":
             route, execution = prepare_plan(plan, args.output)
             path = write_plan(plan, args.output)
@@ -186,7 +189,8 @@ def main(argv: list[str] | None = None) -> int:
             write_json(args.output / "execution-plan.json", effective_plan(route, execution))
             print(json.dumps({"status": "validated", "plan": str(path), "digest": plan.identity}))
             return 0
-        result = run_plan(plan, args.output, resume=args.resume)
+        binding = json.loads(args.recovery_binding.read_text()) if args.recovery_binding else None
+        result = run_plan(plan, args.output, resume=args.resume, recovery_binding=binding)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (ValueError, TypeError) as exc:

@@ -283,7 +283,15 @@ def validate_run_budget(config, envelopes=None):
     return budget, counts
 
 
-def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
+def run(
+    config: dict,
+    output: Path,
+    *,
+    resume: bool = False,
+    reflection=None,
+    proposer=None,
+    recovery_binding=None,
+):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials", "acceptance"}
     optional = {"run_id", "run_budget", "runtime_preset", "solution_rounds"}
@@ -308,7 +316,11 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
     if "solution_rounds" in config and acceptance["promotion"] != "disabled":
         raise ValueError("Math solution_rounds requires search-only acceptance")
     if acceptance["promotion"] == "disabled":
-        return _run_public(config, output, resume=resume, proposer=proposer)
+        return _run_public(
+            config, output, resume=resume, proposer=proposer, recovery_binding=recovery_binding
+        )
+    if recovery_binding is not None:
+        raise ValueError("Recovery transition requires public-only execution")
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
         raise ValueError("Optional run_id must be a non-empty string")
     option_fields = OPTIMIZER_OPTION_FIELDS[config["method"]]
@@ -527,9 +539,13 @@ def validate_public_search(config):
     return envelope, math_evolution, revision_search, public_seed_count
 
 
-def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=None):
+def _run_public(
+    config: dict, output: Path, *, resume: bool = False, proposer=None, recovery_binding=None
+):
     """Run same-task Meta-Harness without an independent promotion search."""
     envelope, math_evolution, revision_search, public_seed_count = validate_public_search(config)
+    if recovery_binding is not None and (not resume or not revision_search or math_evolution):
+        raise ValueError("Recovery transition requires resumed ALE revision search")
     options = config["optimizer"]
     proposer_settings = options.get("proposer", {})
     budget = TrialBudget(config["max_trials"])
@@ -629,7 +645,15 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
                 saved_run = repository.get_run(run_id)
             except UnknownRecordError as exc:
                 raise ValueError(f"Resume target run {run_id!r} not found") from exc
-            if _plain_mapping(saved_run.manifest) != identity:
+            old_identity = _plain_mapping(saved_run.manifest)
+            if recovery_binding is not None:
+                from alphahebe.integrations.diana.optimization.identity_transition import (
+                    bind_public_recovery,
+                )
+
+                bind_public_recovery(private, old_identity, identity, recovery_binding)
+                identity = old_identity
+            elif old_identity != identity:
                 raise ValueError("Public-only resume identity changed")
         repository.create_run(run_id, identity)
         if resume:
@@ -687,6 +711,9 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             journal=method_journal,
             feedback=feedback,
             candidate_check=executor.candidate_effect if revision_search else None,
+            reconcile_candidate_effect=(
+                executor.candidate_effect if recovery_binding is not None else None
+            ),
             allow_unscored_baseline=revision_search or math_evolution,
         )
         result = WorkflowOptimizationController(

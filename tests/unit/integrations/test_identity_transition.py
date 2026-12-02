@@ -85,3 +85,51 @@ def test_transition_keeps_journal_and_budget_bound_to_original_identity(tmp_path
         SearchJournal(journal_path, new, resume=True)
     with pytest.raises(ValueError, match="identity changed"):
         RunBudgetLedger(budget_path, budget, new, resume=True)
+
+
+def test_public_recovery_records_binding_only_for_single_local_pending_effect(tmp_path):
+    import json
+
+    from alphahebe.integrations.diana.optimization.identity_transition import bind_public_recovery
+    from alphahebe.runs.search_journal import SearchJournal
+
+    old = {"search": {"implementation": {"code_digest": "a" * 64}}}
+    new = {"search": {"implementation": {"code_digest": "b" * 64}}}
+    binding = {
+        "schema": "alphahebe.diana.code-transition.v1",
+        "old_identity_digest": digest(old),
+        "new_identity_digest": digest(new),
+    }
+    search = SearchJournal(tmp_path / "search-calls.json", old)
+    search.call({"kind": "search"}, lambda: {"saved": True})
+    method = SearchJournal(tmp_path / "method-calls.json", old)
+    method.call({"kind": "proposal"}, lambda: {"saved": True})
+    with pytest.raises(RuntimeError):
+        method.call({"kind": "candidate_effect"}, lambda: (_ for _ in ()).throw(RuntimeError()))
+    originals = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    bind_public_recovery(tmp_path, old, new, binding)
+    assert json.loads((tmp_path / "code-transition-v1.json").read_text())["binding"] == binding
+    assert all((tmp_path / name).read_bytes() == data for name, data in originals.items())
+    bind_public_recovery(tmp_path, old, new, binding)
+    with pytest.raises(ValueError, match="binding mismatch"):
+        bind_public_recovery(tmp_path, old, new, {**binding, "new_identity_digest": "f" * 64})
+
+
+def test_public_recovery_rejects_pending_external_effect(tmp_path):
+    from alphahebe.integrations.diana.optimization.identity_transition import bind_public_recovery
+    from alphahebe.runs.search_journal import SearchJournal
+
+    old = {"search": {"implementation": {"code_digest": "a" * 64}}}
+    new = {"search": {"implementation": {"code_digest": "b" * 64}}}
+    binding = {
+        "schema": "alphahebe.diana.code-transition.v1",
+        "old_identity_digest": digest(old),
+        "new_identity_digest": digest(new),
+    }
+    search = SearchJournal(tmp_path / "search-calls.json", old)
+    with pytest.raises(RuntimeError):
+        search.call({"kind": "search"}, lambda: (_ for _ in ()).throw(RuntimeError()))
+    SearchJournal(tmp_path / "method-calls.json", old)
+    with pytest.raises(ValueError, match="search effect is unresolved"):
+        bind_public_recovery(tmp_path, old, new, binding)
+    assert not (tmp_path / "code-transition-v1.json").exists()
