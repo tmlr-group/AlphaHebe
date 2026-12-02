@@ -6,7 +6,7 @@ Usage: bash examples/ale_bench/run_fixed_opencode.sh [validate|run] [--set PATH=
 No --config file is needed. The recipe uses OpenCode 2.4.1 with five public
 feedback rounds and response-source judging.
 Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENCODE_CONTROLLER_IMAGE, WORK_ROOT.
-Use MAX_TOKENS, CONTEXT_LIMIT, SOLVER_TIMEOUT and ALE_TASK to override settings.
+Use OUTPUT_BUDGET, MAX_TOKENS, CONTEXT_LIMIT, SOLVER_TIMEOUT and ALE_TASK to override settings.
 HELP
   exit 0
 fi
@@ -28,6 +28,7 @@ model="${MODEL:-qwen3.8-27b-fp8}"
 api_base="${OPENAI_BASE_URL:-http://127.0.0.1:19400/v1}"
 controller_image="${OPENCODE_CONTROLLER_IMAGE:-alphadiana-opencode-podman:2.4.1}"
 max_tokens="${MAX_TOKENS:-32000}"
+output_budget="${OUTPUT_BUDGET:-remaining_context}"
 context_limit="${CONTEXT_LIMIT:-131072}"
 solver_timeout="${SOLVER_TIMEOUT:-600}"
 seed="${SEED:-0}"
@@ -35,10 +36,13 @@ args=("$command" --output "$output"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
   --set "target.config.controller_image=$controller_image"
   --set "target.config.opencode_version=2.4.1"
-  --set "target.config.max_tokens=$max_tokens"
   --set "target.config.context_limit=$context_limit"
+  --set "target.config.output_budget=$output_budget"
   --set "target.config.timeout=$solver_timeout"
   --set "measurement.benchmark.config.problem_ids=[$task]")
+if [[ "$output_budget" == "fixed" ]]; then
+  args+=(--set "target.config.max_tokens=$max_tokens")
+fi
 if [[ "$model" == "qwen3.8-27b-fp8" ]]; then
   args+=(--set "target.config.seed=$seed")
 fi
@@ -66,8 +70,8 @@ target:
     controller_network: host
     fresh_session: true
     persistent_memory: false
-    max_tokens: 32000
     context_limit: 131072
+    output_budget: remaining_context
     timeout: 600
     seed: 0
     system_prompt: >-

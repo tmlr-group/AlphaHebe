@@ -5,7 +5,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 Usage: bash examples/skydiscover_math_optimization/run_fixed_opencode.sh [validate|run] [--set PATH=VALUE]
 No --config file is needed. SKYDISCOVER_ROOT must name the pinned clean checkout.
 Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENCODE_CONTROLLER_IMAGE, WORK_ROOT.
-Use SKYDISCOVER_TASK, MAX_TOKENS, CONTEXT_LIMIT and SOLVER_TIMEOUT to override settings.
+Use SKYDISCOVER_TASK, OUTPUT_BUDGET, MAX_TOKENS, CONTEXT_LIMIT and SOLVER_TIMEOUT to override settings.
 HELP
   exit 0
 fi
@@ -26,6 +26,7 @@ model="${MODEL:-qwen3.8-27b-fp8}"
 api_base="${OPENAI_BASE_URL:-http://127.0.0.1:19400/v1}"
 controller_image="${OPENCODE_CONTROLLER_IMAGE:-alphadiana-opencode-podman:2.4.1}"
 max_tokens="${MAX_TOKENS:-32000}"
+output_budget="${OUTPUT_BUDGET:-remaining_context}"
 context_limit="${CONTEXT_LIMIT:-131072}"
 solver_timeout="${SOLVER_TIMEOUT:-600}"
 seed="${SEED:-0}"
@@ -34,9 +35,12 @@ args=("$command" --output "$output"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
   --set "target.config.controller_image=$controller_image"
   --set "target.config.opencode_version=2.4.1"
-  --set "target.config.max_tokens=$max_tokens"
   --set "target.config.context_limit=$context_limit"
+  --set "target.config.output_budget=$output_budget"
   --set "target.config.timeout=$solver_timeout")
+if [[ "$output_budget" == "fixed" ]]; then
+  args+=(--set "target.config.max_tokens=$max_tokens")
+fi
 if [[ "$model" == "qwen3.8-27b-fp8" ]]; then
   args+=(--set "target.config.seed=$seed")
 fi
@@ -65,8 +69,8 @@ target:
     controller_network: host
     fresh_session: false
     persistent_memory: false
-    max_tokens: 32000
     context_limit: 131072
+    output_budget: remaining_context
     timeout: 600
     seed: 0
     tool_call: true
