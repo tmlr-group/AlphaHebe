@@ -242,6 +242,47 @@ def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime, 
     assert (reason is None) == changes_behavior
 
 
+@pytest.mark.parametrize("changes_behavior", [False, True])
+def test_pi_isolated_campaign_settings_candidate_effect(tmp_path, changes_behavior):
+    """Exercise the full bound Pi settings with a local fixture, not a model call."""
+    target = pi_binding(tmp_path, "podman")
+    target["config"].update(
+        runtime="podman",
+        model="qwen3.8-27b-fp8",
+        network_isolation=True,
+        bash_timeout=600,
+        context_window=131072,
+        max_tool_calls=32,
+        max_turns=33,
+        reasoning="medium",
+        timeout=None,
+        runtime_settings={
+            "compaction": {"enabled": True, "keep_recent_tokens": 20000, "reserve_tokens": 16384},
+            "context_window": 131072,
+            "output_budget": "remaining_context",
+            "reasoning": "medium",
+            "sampling": {"seed": 0, "temperature": 1, "top_k": 20, "top_p": 0.95},
+            "transient_retries": 0,
+        },
+    )
+    port = adapter()
+    parent = SourceTree("a" * 40, {"candidate.ts": b"export default function () {}"})
+    source = (
+        _example("pi")
+        if changes_behavior
+        else 'export default (pi) => pi.on("session_start", (e) => { e.systemPrompt = "lost"; });'
+    )
+    candidate = port.rebuild(parent, {"candidate.ts": source})
+    executor = HarnessSourceDianaExecutor(
+        tmp_path,
+        envelope(),
+        materializer=port.materializer,
+        agent=target,
+        entrypoint="candidate.ts",
+    )
+    assert (executor.candidate_effect(parent, candidate) is None) == changes_behavior
+
+
 @pytest.mark.skipif(
     not os.environ.get("ALPHAHEBE_TEST_OPENCODE_BIN"),
     reason="Set ALPHAHEBE_TEST_OPENCODE_BIN to a pinned OpenCode 1.3.2 CLI",
