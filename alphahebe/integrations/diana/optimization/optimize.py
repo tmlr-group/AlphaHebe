@@ -687,6 +687,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             journal=method_journal,
             feedback=feedback,
             candidate_check=executor.candidate_effect if revision_search else None,
+            reconcile_candidate_effect=executor.candidate_effect if revision_search else None,
             allow_unscored_baseline=revision_search or math_evolution,
         )
         result = WorkflowOptimizationController(
