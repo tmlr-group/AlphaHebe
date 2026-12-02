@@ -35,5 +35,5 @@ def validate_code_transition(old: dict, new: dict, binding: dict) -> None:
         raise ValueError("Recovery requires a distinct implementation")
     normalized = copy.deepcopy(new)
     normalized["search"]["implementation"]["code_digest"] = old_code
-    if normalized != old:
+    if digest(normalized) != digest(old):
         raise ValueError("Recovery identity includes a non-code change")
