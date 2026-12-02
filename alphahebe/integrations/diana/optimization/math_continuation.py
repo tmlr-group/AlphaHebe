@@ -182,6 +182,7 @@ def recover_failed_math_block(
     if not isinstance(resource, dict) or set(resource) != {
         "schema",
         "old_pids_limit",
+        "old_limit_evidence",
         "new_pids_limit",
         "init",
         "wrapper_sha256",
@@ -190,7 +191,9 @@ def recover_failed_math_block(
         raise ValueError("Invalid math recovery resource binding")
     if (
         resource["schema"] != "alphahebe.math-podman-safety.v1"
-        or resource["old_pids_limit"] != 2048
+        or resource["old_pids_limit"] is not None
+        or not isinstance(resource["old_limit_evidence"], str)
+        or not resource["old_limit_evidence"].strip()
         or resource["new_pids_limit"] != 1024
         or resource["init"] is not True
         or not isinstance(resource["comparability"], str)

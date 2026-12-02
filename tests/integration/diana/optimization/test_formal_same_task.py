@@ -633,7 +633,8 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
     monkeypatch.setenv("PATH", str(tmp_path) + ":" + __import__("os").environ["PATH"])
     resource = {
         "schema": "alphahebe.math-podman-safety.v1",
-        "old_pids_limit": 2048,
+        "old_pids_limit": None,
+        "old_limit_evidence": "historical limit unknown; peer containers 2048",
         "new_pids_limit": 1024,
         "init": True,
         "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),

@@ -141,6 +141,8 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             read_partial_block,
         )
 
+        if self.envelope.timeout_seconds is not None:
+            raise ValueError("Math recovery cannot reset a persisted block deadline")
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
         rows, receipts = read_partial_block(
             block, binding, candidate_id=candidate_id, artifact_digest=artifact_digest

@@ -237,7 +237,8 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     monkeypatch.setenv("PATH", str(tmp_path))
     resource = {
         "schema": "alphahebe.math-podman-safety.v1",
-        "old_pids_limit": 2048,
+        "old_pids_limit": None,
+        "old_limit_evidence": "historical limit unknown; peer containers 2048",
         "new_pids_limit": 1024,
         "init": True,
         "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
@@ -311,3 +312,15 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     wrapper.write_text("changed")
     with pytest.raises(ValueError, match="wrapper changed"):
         recover_failed_math_block(**kwargs)
+
+
+def test_math_recovery_refuses_to_reset_block_deadline():
+    from types import SimpleNamespace
+
+    from alphahebe.integrations.diana.optimization.math_evolution import MathEvolutionExecutor
+
+    executor = SimpleNamespace(envelope=SimpleNamespace(timeout_seconds=60))
+    with pytest.raises(ValueError, match="cannot reset a persisted block deadline"):
+        MathEvolutionExecutor.continue_block(
+            executor, None, candidate_id="baseline", block=None, binding=None, journal=None
+        )
