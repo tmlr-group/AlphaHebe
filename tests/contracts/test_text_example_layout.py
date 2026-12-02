@@ -93,7 +93,7 @@ def capture(script, tmp_path, upstream, *arguments, **settings):
 
 def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 37
+    assert len(files) == 45
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
     assert {p.name for p in (ROOT / "examples").iterdir()} == {
         "ale_bench",

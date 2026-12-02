@@ -36,9 +36,22 @@ METHODS = (
     "textgrad",
     "skillopt",
     "aflow",
+    "ahe",
+    "autosaddler",
+    "rrsi",
 )
 OPTIMIZATION_METHODS = frozenset(
-    {"gepa", "meta_harness", "tthe_frozen", "textgrad", "skillopt", "aflow"}
+    {
+        "gepa",
+        "meta_harness",
+        "tthe_frozen",
+        "textgrad",
+        "skillopt",
+        "aflow",
+        "ahe",
+        "autosaddler",
+        "rrsi",
+    }
 )
 TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
 TARGETS = frozenset(
@@ -506,6 +519,9 @@ def _capabilities(
         "textgrad": "alphahebe.optimization.methods.text.textgrad",
         "skillopt": "alphahebe.optimization.methods.text.skillopt",
         "aflow": "alphahebe.optimization.methods.text.aflow",
+        "ahe": "alphahebe.integrations.diana.optimization.engineering",
+        "autosaddler": "alphahebe.integrations.diana.optimization.engineering",
+        "rrsi": "alphahebe.integrations.diana.optimization.engineering",
     }[method]
     return (MethodCapability(method, target_name, artifact_kind, backend, status, owner, reason),)
 

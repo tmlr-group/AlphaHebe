@@ -142,7 +142,7 @@ def _legacy_from_unified(plan):
                 "artifact.prompt conflicts with target.config.system_prompt"
             )
         harness["config"]["system_prompt"] = plan.artifact["prompt"]
-    return {
+    config = {
         "schema": "alphahebe.baseline-experiment.v1",
         "harness": harness,
         "model": target.get("model", {}),
@@ -156,6 +156,9 @@ def _legacy_from_unified(plan):
         ),
         "run_id": plan.output.get("run_id"),
     }
+    if plan.measurement.get("benchmark", {}).get("provenance_mode") == "source_snapshot":
+        config["acceptance"] = {"promotion": "disabled"}
+    return config
 
 
 def _native_composition(plan):

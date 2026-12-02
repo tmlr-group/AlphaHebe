@@ -24,9 +24,24 @@ from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 
 SCHEMA = "alphahebe.baseline-experiment.v1"
 
-HARNESSES = ("pi", "deepseek_harness", "opencode")
+HARNESSES = (
+    "pi",
+    "deepseek_harness",
+    "opencode",
+    "terminus2",
+    "terminus2_native",
+    "mini_swe_agent",
+)
 ALGORITHMS = ("none", "sft", "grpo", "codapo", "gepa", "meta_harness")
-BENCHMARKS = ("hle_verified", "ale_bench", "evox_problems", "frontier_cs", "sky_harbor")
+BENCHMARKS = (
+    "hle_verified",
+    "ale_bench",
+    "evox_problems",
+    "frontier_cs",
+    "sky_harbor",
+    "terminal_bench2",
+    "swe_bench",
+)
 MODEL_ALGORITHMS = ("sft", "grpo", "codapo")
 TRAINING_HARNESS_OPTIONS = ("hebe_local_model", "hebe_opencode", "hebe_pi", "hebe_deepseek")
 
@@ -36,6 +51,8 @@ BENCHMARK_PLUGINS = {
     "evox_problems": "alphadiana.benchmarks.skydiscover.problems",
     "frontier_cs": "alphadiana.benchmarks.skydiscover.frontier_cs",
     "sky_harbor": "alphadiana.benchmarks.harbor_single_file",
+    "terminal_bench2": "alphadiana.benchmarks.terminal_bench2.benchmark",
+    "swe_bench": "alphadiana.benchmarks.swe_bench.benchmark",
 }
 
 IMAGE_ENV = {
@@ -68,6 +85,8 @@ _BENCHMARK_KEYS = {
     "max_concurrent",
     "train_problem_ids",
     "heldout_problem_ids",
+    "provenance_mode",
+    "task_retries",
 }
 _ALGORITHM_KEYS = {"name", "optimizer"}
 _PROPOSER_KEYS = {
@@ -158,6 +177,8 @@ class BenchmarkSpec:
     heldout_problem_ids: tuple[str, ...] = ()
     max_concurrent: int = 1
     ale_feedback: dict[str, int] | None = None
+    provenance_mode: str = "verified"
+    task_retries: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +254,10 @@ class BaselineSpec:
             # Historical envelopes already default to one worker; preserve
             # their configuration/resume identity when no new control is used.
             del value["benchmark"]["max_concurrent"]
+        if self.benchmark.provenance_mode == "verified":
+            del value["benchmark"]["provenance_mode"]
+        if self.benchmark.task_retries == 0:
+            del value["benchmark"]["task_retries"]
         if self.training is not None and self.training.codapo is None:
             del value["training"]["codapo"]
         if self.training is not None and self.training.distributed is None:
@@ -247,6 +272,8 @@ def _benchmark_tag(name: str) -> str:
         "evox_problems": "evox",
         "frontier_cs": "frontier_cs",
         "sky_harbor": "sky_harbor",
+        "terminal_bench2": "tb2",
+        "swe_bench": "swe",
     }[name]
 
 
@@ -484,7 +511,14 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
         ),
         train_problem_ids=train_ids,
         heldout_problem_ids=heldout_ids,
+        provenance_mode=benchmark_raw.get("provenance_mode", "verified"),
+        task_retries=_nonnegative_int(
+            benchmark_raw.get("task_retries", 0),
+            "benchmark.task_retries",
+        ),
     )
+    if benchmark.provenance_mode not in {"verified", "source_snapshot"}:
+        raise SpecificationError("benchmark.provenance_mode must be verified or source_snapshot")
     if benchmark.name not in BENCHMARKS:
         raise SpecificationError(
             f"benchmark.name {benchmark.name!r} is unsupported; choose one of {list(BENCHMARKS)}"
@@ -689,11 +723,17 @@ def load_spec(config: dict, *, base_dir: str | Path | None = None) -> BaselineSp
             "harness.source applies to meta_harness only; remove it from this arm"
         )
     if acceptance.promotion == "disabled":
-        if algorithm.name != "meta_harness":
+        local_development = (
+            algorithm.name == "none" and benchmark.provenance_mode == "source_snapshot"
+        )
+        if algorithm.name != "meta_harness" and not local_development:
             raise SpecificationError(
-                "acceptance.promotion=disabled is supported only for meta_harness"
+                "acceptance.promotion=disabled requires meta_harness or a Fixed "
+                "source-snapshot baseline"
             )
-        if benchmark.name != "ale_bench" or harness.name != "pi":
+        if algorithm.name == "meta_harness" and (
+            benchmark.name != "ale_bench" or harness.name != "pi"
+        ):
             raise SpecificationError(
                 "public-only acceptance requires the Pi meta_harness on ALE-Bench"
             )

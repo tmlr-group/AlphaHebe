@@ -16,6 +16,9 @@ from alphahebe.workflows.baselines.config import (
     read_yaml,
     task_ids,
 )
+from alphahebe.workflows.baselines.dispatch import _legacy_from_unified
+from alphahebe.workflows.baselines.runner import _agent_material, _envelope_kwargs
+from alphahebe.workflows.baselines.unified import compile_config
 
 ALE_NONE = {
     "schema": "alphahebe.baseline-experiment.v1",
@@ -126,6 +129,90 @@ def test_loads_minimal_none_arm() -> None:
     assert spec.algorithm.name == "none"
     assert spec.benchmark.name == "ale_bench"
     assert spec.default_run_id == "pi-qwen3-6-35b-a3b-none-ale"
+
+
+@pytest.mark.parametrize(
+    ("harness", "benchmark", "benchmark_config"),
+    [
+        (
+            "terminus2_native",
+            "terminal_bench2",
+            lambda root: {"tasks_dir": str(root), "task_ids": ["fixture-task"]},
+        ),
+        (
+            "mini_swe_agent",
+            "swe_bench",
+            lambda root: {
+                "dataset": "fixture/dataset",
+                "split": "test",
+                "task_ids": ["fixture-task"],
+            },
+        ),
+    ],
+)
+def test_engineering_native_targets_are_supported(
+    tmp_path: Path, harness: str, benchmark: str, benchmark_config
+) -> None:
+    config = mutate(
+        ALE_NONE,
+        harness={"name": harness, "version": "2", "image_env": None, "config": {}},
+        benchmark={"name": benchmark, "config": benchmark_config(tmp_path)},
+        model={
+            "name": "fixture-model",
+            "api_base": "https://solver.example/v1",
+            "api_key_env": "OPENAI_API_KEY",
+        },
+    )
+    config["model"].pop("api_base_env")
+    spec = load_spec(config)
+    assert spec.harness.name == harness
+    assert spec.benchmark.name == benchmark
+    tag = "tb2" if benchmark == "terminal_bench2" else "swe"
+    assert spec.default_run_id.endswith(f"none-{tag}")
+    assert "image" not in _agent_material(spec)["config"]
+    public_keys = _envelope_kwargs(spec, "promotion", credentials=False)["public_metadata_keys"]
+    if benchmark == "terminal_bench2":
+        assert {"docker_image", "task_dir", "tests_dir"} <= set(public_keys)
+    else:
+        assert {"instance_id", "repo", "base_commit"} <= set(public_keys)
+        assert "test_patch" not in public_keys
+
+
+def test_source_snapshot_provenance_is_explicit_and_not_promotable() -> None:
+    config = mutate(ALE_NONE, benchmark={"provenance_mode": "source_snapshot"})
+    spec = load_spec(config)
+    envelope = _envelope_kwargs(spec, "promotion", credentials=False)
+    assert envelope["provenance_mode"] == "source_snapshot"
+    assert envelope["configuration"]["task_retries"] == 0
+    assert spec.resolved()["benchmark"]["provenance_mode"] == "source_snapshot"
+    config["acceptance"] = {"promotion": "disabled"}
+    assert load_spec(config).acceptance.promotion == "disabled"
+    unified = {
+        "schema": "alphahebe.baseline-unified.v1",
+        "method": "none",
+        "mode": "baseline",
+        "target": {
+            "harness": "pi",
+            "runtime": "diana",
+            "model": {
+                "name": "fixture-model",
+                "api_base": "https://solver.example/v1",
+                "api_key_env": "OPENAI_API_KEY",
+            },
+            "config": {},
+        },
+        "artifact": {"kind": "prompt"},
+        "measurement": {"benchmark": config["benchmark"]},
+    }
+    legacy = _legacy_from_unified(compile_config(unified))
+    assert legacy["acceptance"] == {"promotion": "disabled"}
+
+    config["benchmark"]["provenance_mode"] = "unreviewed"
+    with pytest.raises(SpecificationError, match="provenance_mode"):
+        load_spec(config)
+
+    assert "provenance_mode" not in load_spec(ALE_NONE).resolved()["benchmark"]
+    assert "task_retries" not in load_spec(ALE_NONE).resolved()["benchmark"]
 
 
 @pytest.mark.parametrize(

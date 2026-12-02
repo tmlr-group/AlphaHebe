@@ -4,7 +4,9 @@
 
 Canonical implementations live under `alphahebe.optimization.methods.text`.
 The unified compiler selects `gepa`, `textgrad`, `skillopt`, `meta_harness` or
-`aflow`; ComBEE is an opt-in GEPA reflection strategy, not another benchmark.
+`aflow`; engineering runs also expose `ahe`, `autosaddler` and `rrsi` through the
+shared Train/Validation/Test adapter. ComBEE is an opt-in GEPA reflection
+strategy, not another benchmark.
 See [configuration and prerequisites](../guides/text-optimization.md).
 
 | Implementation | Main concerns |
@@ -15,6 +17,7 @@ See [configuration and prerequisites](../guides/text-optimization.md).
 | `skillopt.optimizer`, `recipe`, `steps` | Official skill/text optimization binding and admitted settings |
 | `meta_harness.optimizer`, `contracts`, `archive` | Source mutation, artifact admission and search archive |
 | `aflow.optimizer`, `contracts`, `upstream` | Mutable workflow paths, upstream identity and supported recovery |
+| `integrations.diana.optimization.engineering` | Bounded engineering proposal, matched reruns and frozen selection for GEPA, AHE, AutoSaddler and RRSI prompt adaptations |
 
 Task wrappers do not establish official method parity or scientific gains. Keep
 the upstream revision, seed, task population, exact options and budget with each

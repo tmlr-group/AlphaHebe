@@ -14,7 +14,16 @@ parser.add_argument("--benchmark", required=True, choices=("terminal_bench2", "s
 parser.add_argument(
     "--method",
     required=True,
-    choices=("none", "meta_harness", "tthe_frozen", "skillopt"),
+    choices=(
+        "none",
+        "meta_harness",
+        "tthe_frozen",
+        "skillopt",
+        "gepa",
+        "ahe",
+        "autosaddler",
+        "rrsi",
+    ),
 )
 arguments = parser.parse_args()
 benchmark, method = arguments.benchmark, arguments.method

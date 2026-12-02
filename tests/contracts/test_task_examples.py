@@ -23,7 +23,19 @@ pytest_plugins = ("tests.contracts.test_text_example_layout",)
         ("swe-bench", "swe_bench", (32, 32, 236), 16),
     ],
 )
-@pytest.mark.parametrize("method", ["none", "meta_harness", "tthe_frozen", "skillopt"])
+@pytest.mark.parametrize(
+    "method",
+    [
+        "none",
+        "meta_harness",
+        "tthe_frozen",
+        "skillopt",
+        "gepa",
+        "ahe",
+        "autosaddler",
+        "rrsi",
+    ],
+)
 @pytest.mark.parametrize("command", ["validate", "run"])
 @pytest.mark.parametrize("proposer_kind", ["codex", "codex_remote"])
 def test_engineering_task_launcher_reaches_compiler(

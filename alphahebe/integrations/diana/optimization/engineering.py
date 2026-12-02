@@ -19,14 +19,25 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import (
 )
 from alphahebe.workflows.baselines.unified import UnifiedSpecificationError
 
+ENGINEERING_METHODS = {
+    "none",
+    "meta_harness",
+    "tthe_frozen",
+    "skillopt",
+    "gepa",
+    "ahe",
+    "autosaddler",
+    "rrsi",
+}
+
 
 def prepare_engineering(plan):
     """Validate frozen split IDs without starting workers or loading private tasks."""
     from alphahebe.workflows.baselines.dispatch import _proposer
 
-    if plan.method not in {"none", "meta_harness", "tthe_frozen", "skillopt"}:
+    if plan.method not in ENGINEERING_METHODS:
         raise UnifiedSpecificationError(
-            "Engineering currently supports none, meta_harness, tthe_frozen, skillopt"
+            f"Engineering currently supports {', '.join(sorted(ENGINEERING_METHODS))}"
         )
     if plan.declared.get("search", {}).keys() - {"iterations"}:
         raise UnifiedSpecificationError("Engineering owns batch size and candidate capacity")
@@ -263,6 +274,28 @@ def run_engineering(
     observations, ledger = [], []
     seen = {digest(incumbent)}
 
+    method_objective = {
+        "ahe": (
+            "Diagnose each task trajectory, synthesize a cross-task diagnosis, then "
+            "propose exactly one attributed prompt edit."
+        ),
+        "autosaddler": (
+            "Diagnose failed trajectories and propose one minimal prompt patch that "
+            "can be matched on the same Train batch."
+        ),
+        "gepa": (
+            "Reflect on successful and failed trajectories and propose one diverse "
+            "prompt improvement."
+        ),
+        "rrsi": (
+            "Screen the current behavior for the largest reusable failure mode and "
+            "propose one conservative prompt revision for matched reruns."
+        ),
+    }.get(config["method"], "")
+    objective = config["objective"]
+    if method_objective:
+        objective = f"{objective}\n\n{method_objective}"
+
     def measure(agent, split, ids, label):
         entry = {
             "label": label,
@@ -301,11 +334,13 @@ def run_engineering(
                     {"candidate": selected, "epoch": epoch + 1, "feedback": feedback}
                 )
                 population = (
-                    candidates if config["method"] == "meta_harness" else {selected: incumbent}
+                    candidates
+                    if config["method"] in {"gepa", "meta_harness"}
+                    else {selected: incumbent}
                 )
                 request = ProposalRequest(
                     iteration,
-                    config["objective"],
+                    objective,
                     {
                         key: {"candidate.txt": value["config"].get("system_prompt", "")}
                         for key, value in population.items()
@@ -322,7 +357,12 @@ def run_engineering(
                         iteration, config["objective"], selected, incumbent, observations
                     )
                 try:
-                    proposal = proposer.propose(request)
+                    scope = getattr(proposer, "proposal_scope", None)
+                    if callable(scope):
+                        with scope():
+                            proposal = proposer.propose(request)
+                    else:
+                        proposal = proposer.propose(request)
                     if proposal.parent not in population or set(proposal.files) != {
                         "candidate.txt"
                     }:
@@ -345,6 +385,45 @@ def run_engineering(
                     root / (name + ".json"),
                     {"proposal": asdict(proposal), "status": "awaiting_validation"},
                 )
+                if config["method"] == "autosaddler":
+                    rerun = measure(child, "train", batch, name + "-train-rerun")
+                    write_json(
+                        root / (name + ".json"),
+                        {
+                            "proposal": asdict(proposal),
+                            "matched_train_rerun": {
+                                "score": rerun["score"],
+                                "cost": rerun["cost"],
+                            },
+                            "status": "awaiting_validation",
+                        },
+                    )
+                elif config["method"] == "rrsi":
+                    reruns = [
+                        measure(child, "train", batch, name + f"-train-rerun-{index}")
+                        for index in (1, 2)
+                    ]
+                    means = [float(result["score"]) for result in reruns]
+                    screening = {
+                        "baseline_score": train["score"],
+                        "rerun_scores": means,
+                        "mean_score": sum(means) / len(means),
+                        "accepted_for_validation": sum(means) / len(means) > float(train["score"]),
+                    }
+                    write_json(
+                        root / (name + ".json"),
+                        {
+                            "proposal": asdict(proposal),
+                            "rrsi_screening": screening,
+                            "status": (
+                                "awaiting_validation"
+                                if screening["accepted_for_validation"]
+                                else "screened_out"
+                            ),
+                        },
+                    )
+                    if not screening["accepted_for_validation"]:
+                        continue
                 score = measure(child, "validation", val_ids, name + "-val")["score"]
                 write_json(
                     root / (name + ".json"),
@@ -356,7 +435,7 @@ def run_engineering(
                     selected = name
                 if score > best_score:
                     best_score, best = score, name
-                if config["method"] == "meta_harness":
+                if config["method"] in {"gepa", "meta_harness"}:
                     selected = best
                     incumbent = candidates[best]
         selected = best

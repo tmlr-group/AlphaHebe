@@ -141,6 +141,39 @@ def test_fixed_only_runs_test(tmp_path):
     assert calls == ["frozen-test"]
 
 
+@pytest.mark.parametrize("method", ["gepa", "ahe", "autosaddler", "rrsi"])
+def test_additional_engineering_method_policies(tmp_path, method):
+    prepared = prepare_engineering(compile_config(configuration(method)))
+    executions = []
+
+    def evaluate(agent, envelope, ids, label):
+        executions.append((agent["config"]["system_prompt"], list(ids), label))
+        return {
+            "status": "complete",
+            "score": 10 if agent["config"]["system_prompt"] != "start" else 1,
+            "cost": {"wall_seconds": 1},
+            "feedback": {"traces": []},
+        }
+
+    proposer = SimpleNamespace(
+        propose=lambda request: CodeProposal(
+            "baseline", {"candidate.txt": f"edit-{request.iteration}"}, "change", {}
+        )
+    )
+    result = run_engineering(
+        prepared,
+        tmp_path / "run",
+        evaluate=evaluate,
+        proposer=proposer,
+    )
+
+    expected_reruns = {"autosaddler": 6, "rrsi": 12}.get(method, 0)
+    reruns = [label for _, _, label in executions if "-train-rerun" in label]
+    assert len(reruns) == expected_reruns
+    assert result["new_candidates"] == 6
+    assert executions[-1][2] == "frozen-test"
+
+
 def test_full_skillopt_prepares_reviews_and_gated_memory():
     raw = configuration("skillopt")
     raw["optimizer"]["engine"] = {

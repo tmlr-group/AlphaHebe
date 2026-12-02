@@ -41,6 +41,27 @@ from alphahebe.workflows.baselines.config import (
 
 _IMAGE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
+_PUBLIC_BENCHMARK_METADATA = {
+    "terminal_bench2": (
+        "docker_image",
+        "tests_dir",
+        "category",
+        "difficulty",
+        "build_timeout_sec",
+        "timeout_sec",
+        "task_dir",
+    ),
+    "swe_bench": (
+        "source",
+        "dataset_index",
+        "instance_id",
+        "repo",
+        "base_commit",
+        "version",
+        "environment_setup_commit",
+    ),
+}
+
 
 def run_baseline(spec: BaselineSpec, output: str | Path, *, resume: bool = False) -> dict:
     """Execute one arm end to end and persist its report under ``output``."""
@@ -141,7 +162,12 @@ def _agent_material(spec: BaselineSpec) -> dict:
                     "or controller_image/prepared_runtime"
                 )
             images["controller_image"] = _image_id(spec)
-    elif settings.get("runtime", "podman") == "podman":
+    elif (
+        spec.harness.name in {"pi", "deepseek_harness"}
+        and settings.get("runtime", "podman") == "podman"
+    ):
+        # Terminal-Bench and SWE-bench native agents own a benchmark-specific
+        # task image selected by Diana for each instance.
         images["image"] = _image_id(spec)
     config = {
         **settings,
@@ -227,6 +253,7 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
         "benchmark_config": _benchmark_config(spec, authority),
         "scorer_config": _scorer_config(spec, authority),
         "num_samples": benchmark.num_samples,
+        "task_retries": benchmark.task_retries,
         **({"max_concurrent": benchmark.max_concurrent} if benchmark.max_concurrent != 1 else {}),
     }
     if benchmark.ale_feedback is not None:
@@ -240,6 +267,8 @@ def _envelope_kwargs(spec: BaselineSpec, authority: str, *, credentials: bool) -
         "configuration": configuration,
         "imports": (BENCHMARK_PLUGINS[benchmark.name],),
         "timeout_seconds": benchmark.timeout_seconds,
+        "provenance_mode": benchmark.provenance_mode,
+        "public_metadata_keys": _PUBLIC_BENCHMARK_METADATA.get(benchmark.name, ()),
     }
     if not credentials:
         return kwargs
@@ -421,16 +450,17 @@ def _execution_cost(repository: RunRepository, execution_id: str) -> dict | None
 def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
     material = _agent_material(spec)
     envelope = EvaluationEnvelope(**_envelope_kwargs(spec, "promotion", credentials=True))
+    authority = "promotion" if envelope.provenance_mode == "verified" else "search"
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     repository = _new_repository(output)
     run_id = spec.run_id or spec.default_run_id
-    executor = DianaExecutor(output / "private" / "promotion", envelope)
+    executor = DianaExecutor(output / "private" / authority, envelope)
     repository.create_run(
         run_id,
         {
             "schema": "alphahebe.baseline-evaluation.v1",
             "spec_digest": spec_digest(spec),
-            "promotion": executor.identity,
+            authority: executor.identity,
         },
     )
     attempt = repository.record_attempt(
@@ -446,7 +476,7 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
         DianaEvidenceCollector(repository, executor),
         repository,
         run_id=run_id,
-        authority="promotion",
+        authority=authority,
         envelope=executor.identity,
     )
     evidence = collector.collect(baseline, "baseline")
