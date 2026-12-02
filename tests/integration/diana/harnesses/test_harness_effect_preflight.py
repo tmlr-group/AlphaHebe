@@ -175,6 +175,7 @@ def test_process_public_ale_entrypoint_installs_effect_check(tmp_path, monkeypat
 
     def inspect(**kwargs):
         assert callable(kwargs["candidate_check"])
+        assert kwargs.get("reconcile_candidate_effect") is None
         assert kwargs["candidate_check"].__self__.agent["config"]["runtime"] == "process"
         expected = "Only replace solver.txt" if entry.endswith(".txt") else "before_agent_start"
         assert expected in kwargs["objective"]
