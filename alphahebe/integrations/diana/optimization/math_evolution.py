@@ -1,8 +1,8 @@
 """Sequential, budgeted same-task solves over immutable harness candidates.
 
-Each round is a real Diana execution with the original scorer. A block restarts
-at the upstream seed, retains its best valid program, and exposes only public
-score/correctness feedback. Derived block evidence retains all original receipts.
+Each round is a real Diana execution with the original scorer. The configured
+block start uses the upstream seed or the best prior search solution. Only
+public score/correctness feedback crosses rounds and harness boundaries.
 """
 
 from __future__ import annotations
@@ -10,7 +10,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import threading
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from uuid import uuid4
@@ -19,6 +21,7 @@ from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.json_file import digest, write_json
 from alphahebe.integrations.diana.benchmarks.math_round import NAME
 from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.pi_workflow import PiWorkflowDianaExecutor
 from alphahebe.integrations.diana.optimization.search_feedback import ScoredTrainingFeedback
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor
 from alphahebe.optimization.evidence import ExecutionCost, ExecutionEvidence
@@ -29,27 +32,102 @@ def validate_math_evolution(config):
     rounds = config.get("solution_rounds")
     if type(rounds) is not int or rounds < 1:
         raise ValueError("Math solution_rounds must be a positive integer")
-    cfg = config["search"]["configuration"]
-    if cfg.get("benchmark_name") != "evox_problems" or cfg.get("scorer_name") != "evox_problems":
-        raise ValueError("Math evolution requires the original evox_problems benchmark/scorer")
-    problems = cfg.get("benchmark_config", {}).get("problems", [])
-    if len(problems) != 1 or not problems[0].get("path", "").startswith("benchmarks/math/"):
-        raise ValueError("Math evolution requires one explicit SkyDiscover math task")
-    if cfg.get("num_samples", 1) != 1 or cfg.get("task_retries", 0) != 0:
-        raise ValueError("Sequential solves require one sample and no automatic task retries")
-    if "hebe_continuation" in cfg.get("benchmark_config", {}):
-        raise ValueError("The trusted block driver owns solution continuation")
+    if config.get("solution_start", "original") not in ("original", "best"):
+        raise ValueError("Math solution_start must be original or best")
+    for authority in ("search", "promotion"):
+        if authority not in config:
+            continue
+        cfg = config[authority]["configuration"]
+        if (
+            cfg.get("benchmark_name") != "evox_problems"
+            or cfg.get("scorer_name") != "evox_problems"
+        ):
+            raise ValueError("Math evolution requires the original evox_problems benchmark/scorer")
+        problems = cfg.get("benchmark_config", {}).get("problems", [])
+        if len(problems) != 1 or not problems[0].get("path", "").startswith("benchmarks/math/"):
+            raise ValueError("Math evolution requires one explicit SkyDiscover math task")
+        if cfg.get("num_samples", 1) != 1 or cfg.get("task_retries", 0) != 0:
+            raise ValueError("Sequential solves require one sample and no automatic task retries")
+        if "hebe_continuation" in cfg.get("benchmark_config", {}):
+            raise ValueError("The trusted block driver owns solution continuation")
 
 
-class MathEvolutionExecutor(HarnessSourceDianaExecutor):
-    def __init__(self, *args, rounds, recover_failures=False, **kwargs):
+class MathEvolution:
+    """Shared block execution for source, configuration and compiled workflow targets."""
+
+    def __init__(self, *args, rounds, solution_start="original", recover_failures=False, **kwargs):
+        if solution_start not in ("original", "best"):
+            raise ValueError("Math solution_start must be original or best")
         super().__init__(*args, **kwargs)
         self.rounds = rounds
         self.recover_failures = recover_failures
-        self.identity.update(math_evolution={"rounds": rounds, "restart": "upstream_seed"})
+        self.solution_start = solution_start
+        self._solution_lock = threading.Lock()
+        self.identity.update(
+            math_evolution={
+                "rounds": rounds,
+                "restart": "upstream_seed" if solution_start == "original" else "best_solution",
+            }
+        )
         self.evaluator_digest = digest(self.identity)
 
+    def _prior_solution(self):
+        path = self.root / "best-solution.json"
+        if self.solution_start == "original":
+            return None
+        if not path.exists():
+            for result_path in self.root.glob("*/result.json"):
+                result = json.loads(result_path.read_text())
+                if result.get("has_valid_solution"):
+                    raise ValueError("Best math solution state is missing")
+            return None
+        state = json.loads(path.read_text())
+        if state["evaluator_digest"] != self.evaluator_digest:
+            raise ValueError("Saved math solution belongs to a different evaluation binding")
+        block_id = state["block"]
+        if (
+            not isinstance(block_id, str)
+            or len(block_id) != 32
+            or any(ch not in "0123456789abcdef" for ch in block_id)
+        ):
+            raise ValueError("Invalid best math solution block")
+        result = json.loads((self.root / block_id / "result.json").read_text())
+        if digest({"block": block_id, "result": result}) != state["execution_digest"]:
+            raise ValueError("Saved best math solution differs from its recorded result")
+        valid = [
+            r for r in result["math_rounds"] if r.get("correct") is True and r.get("predicted")
+        ]
+        row = max(valid, key=lambda r: float(r["score"]))
+        return {
+            "task_id": row["task_id"],
+            "source": row["predicted"],
+            "score": float(row["score"]),
+            "correct": True,
+        }
+
+    def _save_best(self, block_id, result, best, prior):
+        if (
+            self.solution_start == "best"
+            and best is not None
+            and (prior is None or float(best["score"]) > prior["score"])
+        ):
+            write_json(
+                self.root / "best-solution.json",
+                {
+                    "evaluator_digest": self.evaluator_digest,
+                    "block": block_id,
+                    "execution_digest": digest({"block": block_id, "result": result}),
+                },
+            )
+
     def _execute_material(self, payload, material, *, candidate_id, timeout_s=None):
+        deadline = Deadline(timeout_s)
+        with self._solution_lock if self.solution_start == "best" else nullcontext():
+            return self._measure_block(
+                payload, material, candidate_id=candidate_id, **deadline.kwargs()
+            )
+
+    def _measure_block(self, payload, material, *, candidate_id, timeout_s=None):
         started = time.monotonic()
         limits = [x for x in (timeout_s, self.envelope.timeout_seconds) if x is not None]
         deadline = Deadline(min(limits) if limits else None)
@@ -57,7 +135,10 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
         block_root = self.root / block_id
         block_root.mkdir(mode=0o700)
         best = None
-        continuation = None
+        prior = self._prior_solution()
+        continuation = prior
+        if self.solution_start == "best":
+            write_json(block_root / "start.json", {"continuation": prior})
         receipts, records, costs = [], [], []
         problem = self.envelope.configuration["benchmark_config"]["problems"][0]
         task_id = "evox_" + problem.get("id", Path(problem["path"]).name)
@@ -87,6 +168,8 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             )
             costs.append(evidence.cost)
             receipts.append({"round": index + 1, "evidence": asdict(evidence)})
+            if self.solution_start == "best" and index == 0:
+                receipts[-1]["initial_continuation_digest"] = digest(prior)
             write_json(block_root / "rounds.json", receipts)
             if evidence.status != "complete" or result is None:
                 if self.recover_failures and evidence.status == "failed":
@@ -112,6 +195,8 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 "score": float(best["score"] if best else row["score"]),
                 "correct": best is not None,
             }
+            if prior is not None and (best is None or prior["score"] >= float(best["score"])):
+                continuation = prior
         if not records:
             raise SearchNoSubmission("All math solve slots failed; no official score")
         selected = best or records[-1]
@@ -126,6 +211,7 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             ],
         }
         write_json(block_root / "result.json", result)
+        self._save_best(block_id, result, best, prior)
         return ExecutionEvidence(
             candidate_id,
             "complete",
@@ -160,6 +246,11 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
         rows, receipts = read_partial_block(
             block, binding, candidate_id=candidate_id, artifact_digest=artifact_digest
         )
+        prior = None
+        if self.solution_start == "best":
+            prior = json.loads((block / "start.json").read_text())["continuation"]
+            if receipts[0].get("initial_continuation_digest") != digest(prior):
+                raise ValueError("Math block starting solution changed")
         problem = self.envelope.configuration["benchmark_config"]["problems"][0]
         task_id = "evox_" + problem.get("id", Path(problem["path"]).name)
         block_ref = digest({"recovery_block": block.name, "binding": binding})[:32]
@@ -220,6 +311,7 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 on_progress=lambda progress: write_continuation_progress(
                     resumed_root / "rounds.json", progress
                 ),
+                initial_continuation=prior,
                 recover_failures=self.recover_failures,
             )
         selected = resumed["best"] or resumed["rows"][-1]
@@ -241,6 +333,7 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 raise ValueError("Math continuation result changed")
         else:
             write_json(result_path, result)
+        self._save_best(block_ref, result, resumed["best"], prior)
         costs = [r["evidence"]["cost"] for r in resumed["receipts"]]
         return ExecutionEvidence(
             candidate_id,
@@ -260,6 +353,18 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 wall_seconds=sum(c["wall_seconds"] for c in costs),
             ),
         )
+
+
+class MathEvolutionExecutor(MathEvolution, HarnessSourceDianaExecutor):
+    """Math rounds with a CAS-backed source harness."""
+
+
+class MathConfigurationEvolutionExecutor(MathEvolution, DianaExecutor):
+    """Math rounds with a prompt or skill configuration artifact."""
+
+
+class MathWorkflowEvolutionExecutor(MathEvolution, PiWorkflowDianaExecutor):
+    """Math rounds with an optimizer-editable compiled Pi workflow."""
 
 
 class MathEvolutionFeedback(ScoredTrainingFeedback):

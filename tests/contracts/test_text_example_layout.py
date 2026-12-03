@@ -327,3 +327,41 @@ def test_stdin_uses_the_same_strict_yaml_parser(monkeypatch):
     monkeypatch.setattr(sys, "stdin", io.StringIO("method: none\nmethod: gepa\n"))
     with pytest.raises(ValueError, match="repeats mapping key"):
         cli._load(Path("-"))
+
+
+@pytest.mark.parametrize(
+    "script",
+    [p for p in EMBEDDED_SCRIPTS if p.is_relative_to(MATH) and p.name != "run_naive.sh"],
+    ids=lambda p: str(p.relative_to(ROOT)),
+)
+@pytest.mark.parametrize("solution_start", ["original", "best"])
+def test_math_launchers_forward_the_selected_solution_start(
+    script, solution_start, tmp_path, upstream, monkeypatch
+):
+    captured = capture(
+        script, tmp_path, upstream, "validate", SOLUTION_START=solution_start, SOLUTION_ROUNDS="3"
+    )
+    argv = captured["argv"]
+    assert argv[:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), "validate"]
+    cli = load_cli()
+    catalog = cli._task_catalog()
+    catalog.REVISION = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=upstream, text=True
+    ).strip()
+    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
+    monkeypatch.chdir(tmp_path)
+    plan = cli._compile(
+        SimpleNamespace(
+            config=Path("-"),
+            harness=None,
+            model=None,
+            algorithm=None,
+            benchmark=None,
+            skydiscover_task="math/" + script.parent.name,
+            skydiscover_root=upstream,
+            set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
+        )
+    )
+    assert plan.measurement["solution_start"] == solution_start
+    assert plan.measurement["solution_rounds"] == 3
