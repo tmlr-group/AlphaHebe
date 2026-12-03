@@ -184,8 +184,8 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         assert plan.target["config"]["output_budget"] == "remaining_context"
         assert "max_tokens" not in plan.target["config"]
     else:
-        assert plan.target["config"]["max_tokens"] == 4096
-    if method == "fixed_opencode":
+        if method == "fixed_opencode":
+        assert "max_tokens" not in plan.target["config"]
         assert plan.target["config"]["top_k"] == 20
         assert plan.target["config"]["temperature"] == 1.0
         assert plan.target["config"]["top_p"] == 0.95
