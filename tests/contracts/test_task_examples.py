@@ -139,6 +139,8 @@ def test_engineering_task_launcher_reaches_compiler(
     assert config["schedule"]["batch_size"] == batch
     assert config["schedule"]["epochs"] == 3
     assert config["agent"]["config"]["system_prompt"] == prompt.read_text()
+    assert config["agent"]["config"]["token_budget_notice"] is True
+    assert config["agent"]["config"]["context_window"] == 131072
     assert not (tmp_path / "output").exists()
     if method != "none":
         assert config["proposer"]["kind"] == proposer_kind

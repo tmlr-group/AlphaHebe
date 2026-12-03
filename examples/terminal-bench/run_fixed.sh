@@ -18,6 +18,10 @@ for arg in "$@"; do
   [[ "$arg" != --config && "$arg" != --config=* ]] || { echo 'Use --set or deployment inputs' >&2; exit 2; }
 done
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# Solver budget notices apply to every method; generation/tool caps stay below.
+token_budget_notice=true
+context_window=131072
 python="${PYTHON:-python}"
 : "${SPLITS_JSON:?Set the frozen task-ID split file}"
 : "${BENCHMARK_CONFIG_JSON:?Set the benchmark dataset and scoring settings}"
@@ -54,6 +58,8 @@ for split in train validation test; do
     --set "measurement.engineering.$split.configuration.benchmark_config.task_ids=$(read_json "$SPLITS_JSON" "$split")")
 done
 # The full recipe stays in this Bash file; the shared runner owns execution.
+args+=(--set "target.config.token_budget_notice=$token_budget_notice"
+  --set "target.config.context_window=$context_window")
 exec "$python" -I "$repo_root/scripts/run_baseline.py" "${args[@]}" "$@" --config - <<'CONFIG'
 schema: alphahebe.baseline-unified.v1
 method: none
@@ -66,7 +72,9 @@ target:
     name: qwen3.8-27b-fp8
     api_base: SET_SOLVER_BASE_URL
     api_key_env: SOLVER_API_KEY
-  config: {}
+  config:
+    token_budget_notice: true
+    context_window: 131072
 artifact:
   kind: prompt
   prompt: SET_SYSTEM_PROMPT_FILE

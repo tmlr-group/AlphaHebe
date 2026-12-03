@@ -228,6 +228,12 @@ def _reject_credentials(value: Any, label: str) -> None:
 
     if isinstance(value, Mapping):
         for key, nested in value.items():
+            if label == "target.config" and key == "token_budget_notice":
+                if type(nested) is not bool:
+                    raise UnifiedSpecificationError(
+                        "target.config.token_budget_notice must be boolean"
+                    )
+                continue
             if key in {"credential_env", "scorer_credential_env"}:
                 if not isinstance(nested, Mapping) or any(
                     name not in {"api_key", "token", "password", "authorization", "secret"}
@@ -1179,6 +1185,18 @@ def option_ledger() -> list[dict[str, Any]]:
                 "Pi/DeepSeek image; OpenCode controller_image, exclusive with prepared_runtime",
             ),
             ("target.image_env", None, "runner._image_id", "container image binding"),
+            (
+                "target.config.token_budget_notice",
+                "harness default; true in task examples",
+                "Diana Runner / TokenBudgetNoticeProxy",
+                "request-local rendered token counts; requires context_window and /tokenize",
+            ),
+            (
+                "target.config.context_window",
+                131072,
+                "Diana Runner / TokenBudgetNoticeProxy and native harness",
+                "solver context capacity; does not expand a fixed response ceiling",
+            ),
             (
                 "target.config.controller_mode",
                 "host",

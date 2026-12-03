@@ -175,6 +175,8 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
     method = script.stem.removeprefix("run_")
     assert plan.method == ("none" if method == "naive" else method)
     assert plan.target["config"]["max_tokens"] == 4096
+    assert plan.target["config"]["token_budget_notice"] is True
+    assert plan.target["config"]["context_window"] == 131072
     benchmark = plan.measurement["benchmark"]
     assert benchmark["num_samples"] == 2
     if math_task:

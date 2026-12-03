@@ -153,6 +153,7 @@ def test_formal_launchers_resolve_complete_budget(
     solver = config["artifact"]["agent"]["config"]
     assert solver["timeout"] is None and solver["context_window"] == 131072
     assert solver["network_isolation"] is True
+    assert solver["token_budget_notice"] is True
     assert solver["runtime_settings"]["output_budget"] == "remaining_context"
     assert solver["runtime_settings"]["sampling"]["seed"] == 2
     cfg = config["search"]["configuration"]

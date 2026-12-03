@@ -20,6 +20,10 @@ for arg in "$@"; do
   [[ "$arg" != --config && "$arg" != --config=* ]] || { echo 'Use --set or deployment inputs' >&2; exit 2; }
 done
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+
+# Solver budget notices apply to every method; generation/tool caps stay below.
+token_budget_notice=true
+context_window=131072
 python="${PYTHON:-python}"
 : "${PI_IMAGE:?Set the installed Pi 1.5.0 image digest}"
 : "${OPENAI_BASE_URL:?Set the solver endpoint}"
@@ -133,6 +137,8 @@ sky_root="${SKYDISCOVER_ROOT:?Set the clean pinned SkyDiscover checkout}"
 args+=(--skydiscover-root "$sky_root" --skydiscover-task "math/heilbronn_convex/13"
   --set 'measurement.search.configuration.benchmark_config.problems=[{id: heilbronn_convex_13, path: benchmarks/math/heilbronn_convex/13, mode: train}]')
 # The full recipe stays in this Bash file; the shared runner owns execution.
+args+=(--set "target.config.token_budget_notice=$token_budget_notice"
+  --set "target.config.context_window=$context_window")
 exec "$python" -I "$repo_root/scripts/run_baseline.py" "${args[@]}" "$@" --config - <<CONFIG
 schema: alphahebe.baseline-unified.v1
 method: meta_harness
@@ -147,6 +153,7 @@ target:
     api_base: SET_OPENAI_BASE_URL
     api_key_env: OPENAI_API_KEY
   config:
+    token_budget_notice: true
     context_window: 131072
     reasoning: medium
     runtime_settings:
