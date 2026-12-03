@@ -31,6 +31,7 @@ max_tokens="${MAX_TOKENS:-32000}"
 output_budget="${OUTPUT_BUDGET:-remaining_context}"
 context_limit="${CONTEXT_LIMIT:-131072}"
 solver_timeout="${SOLVER_TIMEOUT:-600}"
+measurement_timeout="${TOTAL_TIMEOUT:-}"
 seed="${SEED:-0}"
 args=("$command" --output "$output"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
@@ -39,6 +40,7 @@ args=("$command" --output "$output"
   --set "target.config.context_limit=$context_limit"
   --set "target.config.output_budget=$output_budget"
   --set "target.config.timeout=$solver_timeout"
+  --set "measurement.timeout_seconds=$measurement_timeout"
   --set "measurement.benchmark.config.problem_ids=[$task]")
 if [[ "$output_budget" == "fixed" ]]; then
   args+=(--set "target.config.max_tokens=$max_tokens")

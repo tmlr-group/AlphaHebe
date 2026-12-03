@@ -273,6 +273,18 @@ def test_fixed_opencode_math_requires_one_complete_source_block(
     assert "no exploratory code blocks" in recipe
     assert "$$\\boxed" not in recipe
 
+def test_ale_fixed_opencode_timeout_covers_all_feedback_rounds(
+    tmp_path, upstream
+):
+    captured = capture(
+        ROOT / "examples/ale_bench/run_fixed_opencode.sh",
+        tmp_path,
+        upstream,
+        "validate",
+        SOLVER_TIMEOUT="900",
+    )
+    assert "measurement.timeout_seconds=6300" in captured["argv"]
+
 @pytest.mark.parametrize("script", [p for p in SCRIPTS if p.name == "run_naive.sh"])
 def test_naive_can_select_fixed_apollo_pi(script, tmp_path, upstream):
     captured = capture(
