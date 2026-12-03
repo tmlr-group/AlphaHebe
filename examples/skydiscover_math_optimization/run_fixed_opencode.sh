@@ -84,7 +84,9 @@ target:
       message must contain exactly one fenced Python code block containing the
       complete runnable program requested by the task. Do not include any other
       fenced code block, pseudo-code, diff, shell fragment, explanation before
-      the code, or numeric boxed answer.
+      the code, or numeric boxed answer. After the final tool call, stop analysis
+      immediately and emit that code block as the very next assistant message.
+      Do not write <think>, prose, or another code block in the final response.
     agent: hebe-qwen-fixed
     agent_md_content: |-
       ---
@@ -95,7 +97,8 @@ target:
       ---
       Follow the task instructions and reserve the final step for delivery.
       The final message must contain exactly one complete Python fenced block
-      and no exploratory code blocks.
+      and no exploratory code blocks. After the final tool call, stop analysis
+      and deliver the source only; do not continue reasoning in the final response.
 measurement:
   benchmark:
     name: evox_problems
