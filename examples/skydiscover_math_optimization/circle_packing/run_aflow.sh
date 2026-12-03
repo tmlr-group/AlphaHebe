@@ -88,7 +88,7 @@ optimizer:
   root: /absolute/pinned/aflow
   mutable_paths:
   - - config
-    - system_prompt
+    - pi_workflow
 run_budget:
   search_measurements: 32
   promotion_measurements: 2
