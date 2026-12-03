@@ -135,22 +135,23 @@ def test_native_output_overage_is_measured_withheld_and_permanently_closes_gate(
             assert auth == "Bearer host-only-secret"
 
 
-def test_twenty_request_limit_counts_every_actual_request(native_upstream):
+@pytest.mark.parametrize("limit", [20, 32])
+def test_request_limit_counts_every_actual_request(native_upstream, limit):
     native_upstream["tokens"] = 1
     with LoginBudgetGateway(
         login=SimpleNamespace(headers=lambda: {}),
         model="fixture",
         effort="medium",
-        calls=20,
-        output_tokens=32768,
+        calls=limit,
+        output_tokens=65536,
         timeout=2,
     ) as gateway:
-        for _ in range(20):
+        for _ in range(limit):
             gateway_call(gateway)
         with pytest.raises(HTTPError):
             gateway_call(gateway)
-        assert gateway.usage == {"model_calls": 20, "output_tokens": 20}
-        assert len(native_upstream["requests"]) == 20
+        assert gateway.usage == {"model_calls": limit, "output_tokens": limit}
+        assert len(native_upstream["requests"]) == limit
 
 
 def test_native_compaction_uses_the_same_proposal_allowance(native_upstream):
@@ -677,3 +678,27 @@ def test_virtual_paths_are_replaced_once_inside_workspace_named_parent(tmp_path,
     assert text.count(str(session)) == text.count(str(session / "input")) + text.count(
         str(session / "output")
     )
+
+
+@pytest.mark.parametrize("tokens,accepted", [(65536, True), (65537, False)])
+def test_64k_boundary_is_observed_without_truncation(native_upstream, tokens, accepted):
+    native_upstream["tokens"] = tokens
+    with LoginBudgetGateway(
+        login=SimpleNamespace(headers=lambda: {}),
+        model="fixture",
+        effort="medium",
+        calls=32,
+        output_tokens=65536,
+        timeout=2,
+    ) as gateway:
+        if accepted:
+            gateway_call(gateway)
+        else:
+            with pytest.raises(HTTPError):
+                gateway_call(gateway)
+            assert gateway.failure == "token_limit"
+        assert gateway.usage == {"model_calls": 1, "output_tokens": tokens}
+        with pytest.raises(HTTPError):
+            gateway_call(gateway)
+        assert len(native_upstream["requests"]) == 1
+        assert "max_output_tokens" not in native_upstream["requests"][0][0]
