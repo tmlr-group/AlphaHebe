@@ -33,7 +33,9 @@ Do not embed task names, answers or task-specific branches. Preserve model/runti
 bindings and change only the objective's allowed surface. Return a single JSON
 object, without markdown: {"parent": "population key", "files": {"relative/path":
 "complete file text"}, "rationale": "evidence, hypothesis, mechanism, expected effect"}.
-Keep exactly the parent's file set. There are no tools: do not claim to run checks.
+Keep exactly the parent's file set unless frontier.edit_scope is full_harness.
+For full_harness, return the complete inherited harness bundle; helper files may
+be added or removed within its declared scope. There are no tools: do not claim checks.
 For a .txt slot, return plain UTF-8 guidance, at most 65536 bytes, without NUL;
 do not wrap it in executable code. The controller owns the runtime hook.
 The controller checks submitted bytes and evaluates candidates independently.
@@ -59,7 +61,12 @@ def parse_proposal(text: str, request: ProposalRequest) -> dict:
     if not isinstance(parent, str) or parent not in request.population:
         raise ValueError("Proposal parent must be an evaluated population key")
     files = value["files"]
-    if not isinstance(files, dict) or not files or set(files) != set(request.population[parent]):
+    full_harness = request.frontier.get("edit_scope") == "full_harness"
+    if (
+        not isinstance(files, dict)
+        or not files
+        or (not full_harness and set(files) != set(request.population[parent]))
+    ):
         raise ValueError("Proposal must retain exactly the parent file set")
     for name, source in files.items():
         path = PurePosixPath(name)
@@ -115,6 +122,31 @@ def check_proposal_source(
         path.write_text(content, encoding="utf-8")
     checks = []
     for name in files:
+        if "harness.json" in files and PurePosixPath(name).suffix in {
+            ".json",
+            ".py",
+            ".md",
+            ".txt",
+        }:
+            import ast
+
+            if name.endswith(".json"):
+                json.loads(files[name])
+            elif name.endswith(".py"):
+                ast.parse(files[name], filename=name)
+            elif "\0" in files[name]:
+                raise ValueError("Harness guidance must be UTF-8 text without NUL")
+            checks.append(
+                {
+                    "file": name,
+                    "digest": digest(files[name]),
+                    "returncode": 0,
+                    "stdout": "",
+                    "stderr": "",
+                    "scope": "bundle-content",
+                }
+            )
+            continue
         if PurePosixPath(name).suffix not in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
             raise ValueError("Structured source checks require JavaScript or TypeScript")
         # The fixed helper parses source without linking imports or evaluating it.

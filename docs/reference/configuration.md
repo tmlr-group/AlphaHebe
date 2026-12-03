@@ -8,7 +8,7 @@ generic CLI's `--config`. The compiler and selected provider validators own vali
 | --- | --- | --- |
 | Identity | `schema`, `mode`, `method`, `output` | A resolved plan has a content-derived identity; changing settings can invalidate continuation |
 | Target | `harness`, `runtime`, `image`, `model`, `config` | Explicit executable/container and solver binding; only fields admitted by that harness |
-| Artifact | `kind`, `prompt`, `source`, `workflow` | Complete material of the selected kind; source workspace/entrypoint must be explicitly bound |
+| Artifact | `kind`, `prompt`, `skill`, `source`, `workflow`, `edit_route`, `edit_scope` | Complete method-owned material; the route does not grant another method's edit scope |
 | Internal models | `reflection`, `proposer` | Method-selected model transport; authentication belongs to environment/configuration bindings, not raw evidence |
 | Optimizer | `objective`, `engine`, method-specific options | Validated by the concrete method; no arbitrary replacement of scoring or mutable scope |
 | Search | `iterations`, `max_trials` | Requested search work, subject to actual admission and termination |
@@ -44,3 +44,40 @@ opportunities and original round evidence. Infrastructure failures never refill
 the budget. ALE instead uses the pinned `ale_feedback` protocol and keeps its
 private aggregates separate from public search. These paths use method-owned
 trial/block limits and reject an incompatible outer `run_budget`.
+
+## Local logged-in Codex proposer
+
+`internal_models.proposer.kind: codex_remote` selects an authenticated loopback
+SSH handoff. Bind `model`, `reasoning_effort`, `bridge_url`, `bridge_token_env`
+(an environment-variable name), and `server_identity` (the frozen SHA-256).
+The descriptor also binds `max_model_calls=20`, `output_tokens=32768`,
+`output_budget_policy: observe_then_reject`, and `timeout_seconds`. Validation
+checks these fields without connecting; execution verifies the live identity.
+It accepts no model API key, login file, context override or compaction override.
+The local process alone owns the login, runtime and allowance. Native token
+usage is checked after each response; an over-budget candidate is rejected and
+its actual excess remains recorded. This is distinct from the existing explicit
+`codex` API provider's generation cap. See [setup, isolation and receipts](../guides/integration.md#local-codex-login-and-server-handoff).
+
+The formal profile uses `model: gpt-6.1-terra`, `reasoning_effort: medium` and
+`timeout_seconds: 300`. The local service keeps `max_attempts: 3`; that option is
+not a remote-client setting or a service CLI flag. Native context/compaction
+identity values are `null` to record inheritance, not to disable those controls.
+Do not add `compact_at=98304`, `model_context_window=131072`, or a per-response
+32,768-token generation limit to reproduce this profile. The 32,768 value is the
+proposal's cumulative output allowance with the selected post-response stop rule.
+
+The adapter also disables native request/stream retries and subagents, sets
+approval policy to `never`, and applies its platform execution boundary (Seatbelt on macOS, Bubblewrap and
+a private Unix broker socket on Linux/WSL). These controls
+are supplied automatically, not through extra remote configuration keys. See the
+[effective setting table](../guides/integration.md#codex-specific-settings) for
+the exact child-process overrides and their owners.
+
+For Linux/WSL, `serve_codex_proposer.py --codex-executable /absolute/native/codex`
+selects the real ELF binary when the shell's `codex` command is a proxy wrapper.
+Bubblewrap and `/usr/bin/python3` are local prerequisites. The native CLI package
+and Code Mode host must remain intact. These local launch inputs and their
+digests belong to the proposer host; do not add them to `internal_models.proposer`
+on the solver host. Native login refresh acknowledgement is insufficient if the
+resulting access token remains expired; the service then requires local sign-in.

@@ -19,7 +19,8 @@ training and capture routes. Diana cases follow the product's `runtime/`,
 under `unit/experiments/`. The examples directory contains ALE-Bench, SkyDiscover
 math optimization, `examples/terminal-bench/` and `examples/swe-bench/`.
 Each task directory contains its method launchers. Existing math/ALE Meta-Harness
-launchers select Codex with `PROPOSER_KIND=codex`.
+launchers default to the local-login `codex_remote` bridge;
+`PROPOSER_KIND=codex` explicitly selects the API route.
 Use the shell launchers for examples and the selected test profile for validation.
 
 A provider directory is not permission to start a

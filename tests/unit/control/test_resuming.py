@@ -229,3 +229,106 @@ def test_promotion_receipt_requires_protected_execution_access(tmp_path, monkeyp
     assert resumed.journal.cursor == 0
     assert resumed.journal.path.read_bytes() == saved
     assert calls == ["candidate"]
+
+
+def test_explicit_linked_recovery_reconciles_failed_original_without_redispatch(tmp_path):
+    from dataclasses import asdict
+
+    repository = RunRepository(tmp_path / "history")
+    version = _seed(repository)
+    original = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"authority": "search", "candidate_id": "candidate"},
+        idempotency_key="original",
+    ).execution
+    repository.finish_execution(original.execution_id, status="failed", error="partial block")
+    linked = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope={"authority": "search", "candidate_id": "candidate"},
+        idempotency_key="recovery-v1",
+        replay_of_execution_id=original.execution_id,
+    ).execution
+    evidence = ExecutionEvidence(
+        "candidate", "complete", artifact_digest=version.artifact_digest, score=1
+    )
+    ref = repository.store_execution_evidence(linked.execution_id, asdict(evidence))
+    repository.finish_execution(linked.execution_id, status="complete", evidence_ref=ref)
+    path = tmp_path / "calls.json"
+    journal = SearchJournal(path, {"fixture": True})
+    request = {
+        "version": version.version_id,
+        "digest": version.artifact_digest,
+        "candidate_id": "candidate",
+        "authority": "search",
+    }
+    with pytest.raises(RuntimeError, match="interrupted"):
+        journal.call(request, lambda: (_ for _ in ()).throw(RuntimeError("interrupted")))
+    journal = SearchJournal(path, {"fixture": True}, resume=True)
+    collector = JournalEvidenceCollector(
+        None,
+        journal,
+        repository,
+        "run-1",
+        "search",
+        linked_recovery={
+            "candidate_id": "candidate",
+            "original_execution_id": original.execution_id,
+            "linked_execution_id": linked.execution_id,
+        },
+    )
+    state = {
+        "schema": "alphahebe.execution-receipt.v1",
+        "owner": collector._receipt_owner(),
+        "request": request,
+        "result": asdict(evidence),
+    }
+    write_json(collector._receipt_path(request), {"state": state, "digest": digest(state)})
+    assert collector.collect(version, "candidate") == evidence
+    assert collector.execution_id_for("candidate") == linked.execution_id
+    assert repository.get_execution(original.execution_id).status == "failed"
+    bad = dict(collector.linked_recovery, original_execution_id=linked.execution_id)
+    collector.linked_recovery = bad
+    with pytest.raises(ValueError, match="does not match"):
+        collector.execution_id_for("candidate")
+
+
+def test_linked_recovery_rejects_competing_originals(tmp_path):
+    repository = RunRepository(tmp_path / "history")
+    version = _seed(repository)
+    envelope = {"authority": "search", "candidate_id": "candidate"}
+    original = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope=envelope,
+        idempotency_key="original",
+    ).execution
+    repository.finish_execution(original.execution_id, status="failed", error="failed")
+    linked = repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope=envelope,
+        idempotency_key="linked",
+        replay_of_execution_id=original.execution_id,
+    ).execution
+    repository.reserve_execution(
+        run_id="run-1",
+        artifact_version_id=version.version_id,
+        envelope=envelope,
+        idempotency_key="competing",
+    )
+    collector = JournalEvidenceCollector(
+        None,
+        SearchJournal(tmp_path / "calls.json", {}),
+        repository,
+        "run-1",
+        "search",
+        linked_recovery={
+            "candidate_id": "candidate",
+            "original_execution_id": original.execution_id,
+            "linked_execution_id": linked.execution_id,
+        },
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        collector.execution_id_for("candidate")

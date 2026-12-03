@@ -134,6 +134,121 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             ),
         )
 
+    def continue_block(self, payload, *, candidate_id, block, binding, journal):
+        """Continue explicitly bound remaining slots of one interrupted block."""
+        from alphahebe.integrations.diana.optimization.math_continuation import (
+            continue_math_rounds,
+            read_partial_block,
+            validate_continuation_progress,
+            write_continuation_progress,
+        )
+
+        if self.envelope.timeout_seconds is not None:
+            raise ValueError("Math recovery cannot reset a persisted block deadline")
+        artifact_digest = hashlib.sha256(payload.content).hexdigest()
+        rows, receipts = read_partial_block(
+            block, binding, candidate_id=candidate_id, artifact_digest=artifact_digest
+        )
+        problem = self.envelope.configuration["benchmark_config"]["problems"][0]
+        task_id = "evox_" + problem.get("id", Path(problem["path"]).name)
+        block_ref = digest({"recovery_block": block.name, "binding": binding})[:32]
+        resumed_root = self.root / block_ref
+        marker = {
+            "schema": "alphahebe.math-continuation-owner.v1",
+            "source_block": block.name,
+            "binding_digest": digest(binding),
+        }
+        try:
+            resumed_root.mkdir(mode=0o700)
+        except FileExistsError:
+            marker_path = resumed_root / "owner.json"
+            if resumed_root.is_symlink() or not marker_path.is_file() or marker_path.is_symlink():
+                raise ValueError("Math continuation output is not owned") from None
+            if digest(json.loads(marker_path.read_text())) != digest(marker):
+                raise ValueError("Math continuation output identity changed") from None
+        else:
+            write_json(resumed_root / "owner.json", marker)
+        validate_continuation_progress(resumed_root / "rounds.json", journal, len(receipts))
+        deadline = Deadline(self.envelope.timeout_seconds)
+        with self._staged_candidate(self.materializer.load(payload)) as material:
+
+            def run_round(index, continuation):
+                cfg = copy.deepcopy(dict(self.envelope.configuration))
+                cfg["benchmark_name"] = NAME
+                cfg["benchmark_config"]["hebe_continuation"] = continuation
+                envelope = replace(
+                    self.envelope,
+                    configuration=cfg,
+                    imports=tuple(
+                        dict.fromkeys(
+                            (
+                                *self.envelope.imports,
+                                "alphahebe.integrations.diana.benchmarks.math_round",
+                            )
+                        )
+                    ),
+                )
+                executor = DianaExecutor(resumed_root / f"round-{index:03d}", envelope)
+                evidence, result = executor._run_material(
+                    payload,
+                    material,
+                    candidate_id=f"{candidate_id}-solve-{index}",
+                    **deadline.kwargs(),
+                )
+                return {"evidence": asdict(evidence), "result": result}
+
+            resumed = continue_math_rounds(
+                journal,
+                candidate_id=candidate_id,
+                task_id=task_id,
+                artifact_digest=artifact_digest,
+                total_rounds=self.rounds,
+                prior_rows=rows,
+                prior_receipts=receipts,
+                run_round=run_round,
+                on_progress=lambda progress: write_continuation_progress(
+                    resumed_root / "rounds.json", progress
+                ),
+            )
+        selected = resumed["best"] or resumed["rows"][-1]
+        result = {
+            "runtime": self.runtime,
+            "records": [selected],
+            "math_rounds": resumed["rows"],
+            "has_valid_solution": resumed["best"] is not None,
+            "round_receipts": resumed["receipts"],
+            "math_round_slots": [
+                r["round"] for r in resumed["receipts"] if r["evidence"]["status"] == "complete"
+            ],
+        }
+        result_path = resumed_root / "result.json"
+        if result_path.exists():
+            if result_path.is_symlink() or digest(json.loads(result_path.read_text())) != digest(
+                result
+            ):
+                raise ValueError("Math continuation result changed")
+        else:
+            write_json(result_path, result)
+        costs = [r["evidence"]["cost"] for r in resumed["receipts"]]
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=artifact_digest,
+            evaluator_digest=self.evaluator_digest,
+            execution_digest=digest({"block": block_ref, "result": result}),
+            score=float(selected["score"]),
+            rewards=(float(selected["score"]),),
+            successes=(resumed["best"] is not None,),
+            trajectory_refs=(f"diana://{block_ref}",),
+            cost=ExecutionCost(
+                **{
+                    key: sum(c[key] for c in costs)
+                    for key in ("prompt_tokens", "completion_tokens", "model_calls", "tool_calls")
+                },
+                wall_seconds=sum(c["wall_seconds"] for c in costs),
+            ),
+        )
+
 
 class MathEvolutionFeedback(ScoredTrainingFeedback):
     def _result(self, feedback):
@@ -167,8 +282,22 @@ def math_report(executor, evidence, output):
         result = json.loads((executor.root / ref[8:] / "result.json").read_text())
         if digest({"block": ref[8:], "result": result}) != item.execution_digest:
             raise ValueError("Math report differs from its recorded derivation")
-        for row, receipt in zip(result["math_rounds"], result["round_receipts"], strict=True):
+        row_iter = iter(result["math_rounds"])
+        for receipt in result["round_receipts"]:
             elapsed += receipt["evidence"]["cost"]["wall_seconds"]
+            if receipt["evidence"]["status"] != "complete":
+                rounds.append(
+                    {
+                        "solve": len(rounds) + 1,
+                        "score": None,
+                        "valid": None,
+                        "status": "failed",
+                        "best_score": best["score"] if best else None,
+                        "solver_wall_seconds": elapsed,
+                    }
+                )
+                continue
+            row = next(row_iter)
             if row.get("correct") is True and (best is None or row["score"] > best["score"]):
                 best = row
             rounds.append(
@@ -180,6 +309,8 @@ def math_report(executor, evidence, output):
                     "solver_wall_seconds": elapsed,
                 }
             )
+        if next(row_iter, None) is not None:
+            raise ValueError("Math result has more rows than completed receipts")
     if best is not None:
         source = best["predicted"]
         (output / "selected-answer.txt").write_text(source, encoding="utf-8")

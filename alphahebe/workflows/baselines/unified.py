@@ -42,7 +42,14 @@ OPTIMIZATION_METHODS = frozenset(
 )
 TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
 TARGETS = frozenset({"pi", "deepseek_harness", "opencode", "custom", "terminus2", "mini_swe_agent"})
-ARTIFACTS = frozenset({"prompt", "source", "workflow", "model", "none"})
+ARTIFACTS = frozenset({"prompt", "skill", "source", "workflow", "model", "none"})
+METHOD_EDIT_SCOPES = {
+    "meta_harness": "harness",
+    "aflow": "workflow",
+    "gepa": "prompt",
+    "skillopt": "skill",
+    "textgrad": "prompt",
+}
 
 
 class UnifiedSpecificationError(ValueError):
@@ -145,6 +152,14 @@ class UnifiedPlan:
         }
         if self.run_budget:
             value["run_budget"] = self.run_budget
+        if self.method in METHOD_EDIT_SCOPES:
+            value["edit_scope"] = {
+                "kind": METHOD_EDIT_SCOPES[self.method],
+                "route": self.artifact.get("edit_route", "vanilla"),
+                "profile": self.artifact.get("source", {}).get("edit_scope", "entrypoint")
+                if self.method == "meta_harness" and self.artifact["kind"] == "source"
+                else self.artifact["kind"],
+            }
         if self.campaign:
             value["campaign"] = self.campaign
         if self.legacy is not None:
@@ -213,6 +228,12 @@ def _reject_credentials(value: Any, label: str) -> None:
 
     if isinstance(value, Mapping):
         for key, nested in value.items():
+            if label == "target.config" and key == "token_budget_notice":
+                if type(nested) is not bool:
+                    raise UnifiedSpecificationError(
+                        "target.config.token_budget_notice must be boolean"
+                    )
+                continue
             if key in {"credential_env", "scorer_credential_env"}:
                 if not isinstance(nested, Mapping) or any(
                     name not in {"api_key", "token", "password", "authorization", "secret"}
@@ -469,8 +490,10 @@ def _capabilities(
     backend = str(training.get("backend") or target.get("runtime") or "diana")
     status = "experimental"
     reason = None
-    if method in {"textgrad", "skillopt"} and artifact_kind != "prompt":
+    if method == "textgrad" and artifact_kind != "prompt":
         status, reason = "unsupported", "the native adapter edits a single text prompt"
+    if method == "skillopt" and artifact_kind not in {"skill", "prompt"}:
+        status, reason = "unsupported", "SkillOpt requires skill instructions"
     if method == "aflow" and artifact_kind != "workflow":
         status, reason = "unsupported", "AFlow requires a workflow artifact"
     if method == "meta_harness" and artifact_kind != "source" and not engineering:
@@ -618,6 +641,7 @@ def compile_config(
             "kind",
             "source",
             "prompt",
+            "skill",
             "workflow",
             "workspace",
             "revision",
@@ -625,12 +649,54 @@ def compile_config(
             "agent",
             "constraints",
             "immutable",
+            "edit_route",
+            "edit_scope",
         },
         "artifact",
     )
     artifact_kind = _nonempty(artifact.get("kind"), "artifact.kind")
     if artifact_kind not in ARTIFACTS:
         raise UnifiedSpecificationError(f"unsupported artifact kind {artifact_kind!r}")
+    if method in METHOD_EDIT_SCOPES:
+        expected_scope = METHOD_EDIT_SCOPES[method]
+        if artifact.get("edit_scope", expected_scope) != expected_scope:
+            raise UnifiedSpecificationError(
+                f"{method} edits {expected_scope}, not another method's scope"
+            )
+        inferred_route = (
+            "candidate_ts"
+            if (
+                method == "meta_harness"
+                and target_name == "pi"
+                and artifact_kind == "source"
+                and not artifact.get("source", {}).get("entrypoint", "").endswith(".txt")
+                and artifact.get("source", {}).get("edit_scope", "entrypoint") == "entrypoint"
+            )
+            else "vanilla"
+        )
+        route = artifact.get("edit_route", inferred_route)
+        if route not in {"vanilla", "candidate_ts"}:
+            raise UnifiedSpecificationError("artifact.edit_route must be vanilla or candidate_ts")
+        if route == "candidate_ts" and target_name != "pi":
+            raise UnifiedSpecificationError("candidate_ts requires the Pi target")
+        artifact["edit_route"] = route
+        artifact["edit_scope"] = expected_scope
+        if (
+            method == "meta_harness"
+            and artifact_kind == "source"
+            and "edit_route" in declared.get("artifact", {})
+        ):
+            profile = "full_harness" if route == "vanilla" else "entrypoint"
+            source_spec = artifact.setdefault("source", {})
+            if source_spec.get("edit_scope", profile) != profile:
+                raise UnifiedSpecificationError(
+                    "artifact.edit_route conflicts with source.edit_scope"
+                )
+            source_spec["edit_scope"] = profile
+        if method == "aflow" and route == "candidate_ts" and artifact.get("workflow") is None:
+            raise UnifiedSpecificationError(
+                "AFlow candidate_ts requires the workflow configuration table"
+            )
     optimizer = _copy_mapping(merged.get("optimizer"), "optimizer")
     _reject_unknown(
         optimizer,
@@ -789,7 +855,16 @@ def compile_config(
         if artifact_kind != "source":
             raise UnifiedSpecificationError("meta_harness requires artifact.kind=source")
         source_spec = _copy_mapping(artifact.get("source"), "artifact.source")
-        _reject_unknown(source_spec, {"workspace", "entrypoint"}, "artifact.source")
+        _reject_unknown(source_spec, {"workspace", "entrypoint", "edit_scope"}, "artifact.source")
+        scope = source_spec.get("edit_scope", "entrypoint")
+        if scope not in {"entrypoint", "full_harness"}:
+            raise UnifiedSpecificationError("Unknown Meta-Harness source edit scope")
+        if scope == "full_harness" and (
+            target_name != "pi" or not str(source_spec.get("entrypoint", "")).endswith(".json")
+        ):
+            raise UnifiedSpecificationError(
+                "Full harness scope requires Pi and a JSON bundle entry"
+            )
         if any(
             not isinstance(source_spec.get(key), str) or not source_spec[key]
             for key in ("workspace", "entrypoint")
@@ -803,8 +878,16 @@ def compile_config(
         )
     if method == "aflow" and artifact_kind != "workflow":
         raise UnifiedSpecificationError("aflow requires artifact.kind=workflow")
-    if method in {"textgrad", "skillopt"} and artifact_kind != "prompt":
+    if method == "aflow" and legacy is None and artifact.get("workflow") is None:
+        raise UnifiedSpecificationError("aflow requires artifact.workflow as its editable graph")
+    if method in {"gepa", "textgrad"} and artifact_kind != "prompt":
         raise UnifiedSpecificationError(f"{method} requires artifact.kind=prompt")
+    if method == "skillopt" and legacy is None:
+        if artifact_kind != "skill":
+            raise UnifiedSpecificationError("skillopt requires artifact.kind=skill")
+        from alphahebe.artifacts.skill import validate_skill
+
+        validate_skill(artifact.get("skill"))
     if method == "dpo" and (
         not training.get("preference_data")
         or not training.get("reference_model")
@@ -890,6 +973,8 @@ def capability_matrix() -> list[dict[str, Any]]:
             artifacts = ("source",)
         elif method == "aflow":
             artifacts = ("workflow",)
+        elif method == "skillopt":
+            artifacts = ("skill",)
         elif method in {"sft", "grpo", "codapo", "dpo"}:
             artifacts = ("model",)
         else:
@@ -976,13 +1061,31 @@ def option_ledger() -> list[dict[str, Any]]:
             "artifact.prompt",
             None,
             "ConfigurationArtifactAdapter",
-            "GEPA/TextGrad/SkillOpt prompt slot",
+            "GEPA/TextGrad prompt slot",
         ),
         (
             "artifact.source",
             None,
             "SourceMutationPolicy",
-            "Meta-Harness single replace_file entrypoint",
+            "Meta-Harness entrypoint or explicit full_harness bundle",
+        ),
+        (
+            "artifact.skill",
+            None,
+            "PackagedSkillAgent",
+            "SkillOpt skill instructions; base prompt fixed",
+        ),
+        (
+            "artifact.edit_route",
+            "method adapter",
+            "dispatch._native_composition",
+            "vanilla or candidate_ts",
+        ),
+        (
+            "artifact.edit_scope",
+            "method definition",
+            "compile_config",
+            "harness/workflow/prompt/skill",
         ),
         ("optimizer.mutable_paths", None, "optimize._aflow_policy", "AFlow bounded configuration"),
         ("optimizer", {}, "native optimizer constructor", "selected native algorithm only"),
@@ -1082,6 +1185,18 @@ def option_ledger() -> list[dict[str, Any]]:
                 "Pi/DeepSeek image; OpenCode controller_image, exclusive with prepared_runtime",
             ),
             ("target.image_env", None, "runner._image_id", "container image binding"),
+            (
+                "target.config.token_budget_notice",
+                "harness default; true in task examples",
+                "Diana Runner / TokenBudgetNoticeProxy",
+                "request-local rendered token counts; requires context_window and /tokenize",
+            ),
+            (
+                "target.config.context_window",
+                131072,
+                "Diana Runner / TokenBudgetNoticeProxy and native harness",
+                "solver context capacity; does not expand a fixed response ceiling",
+            ),
             (
                 "target.config.controller_mode",
                 "host",

@@ -19,6 +19,10 @@ for arg in "$@"; do
   fi
 done
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
+
+# Solver budget notices apply to every method; generation/tool caps stay below.
+token_budget_notice=true
+context_window=131072
 method=textgrad
 task="circle_packing"
 work_root="${WORK_ROOT:-${TMPDIR:-/tmp}/alphahebe-examples}"
@@ -43,6 +47,8 @@ args+=(--skydiscover-root "$sky_root" --skydiscover-task "math/circle_packing")
 args+=(--set "search.iterations=$iterations" --set "search.max_trials=$max_trials")
 args+=(--set "internal_models.reflection.model=$model" --set "internal_models.reflection.base_url=$api_base")
 # The quoted here-document is the complete recipe; overrides carry deployment values.
+args+=(--set "target.config.token_budget_notice=$token_budget_notice"
+  --set "target.config.context_window=$context_window")
 exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "${args[@]}" "$@" \
   --config - --set "method=textgrad" <<'CONFIG'
 schema: alphahebe.baseline-unified.v1
@@ -56,6 +62,8 @@ target:
     api_base: http://127.0.0.1:18952/v1
     api_key_env: OPENAI_API_KEY
   config:
+    token_budget_notice: true
+    context_window: 131072
     pi_bin: /absolute/path/to/pi
     process_root: /absolute/private/process-root
     max_tokens: 8192
@@ -64,6 +72,8 @@ target:
     max_tool_calls: 16
 artifact:
   kind: prompt
+  edit_route: vanilla
+  edit_scope: prompt
   prompt: Solve the task.
 internal_models:
   reflection:

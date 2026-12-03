@@ -175,6 +175,7 @@ def test_process_public_ale_entrypoint_installs_effect_check(tmp_path, monkeypat
 
     def inspect(**kwargs):
         assert callable(kwargs["candidate_check"])
+        assert kwargs.get("reconcile_candidate_effect") is None
         assert kwargs["candidate_check"].__self__.agent["config"]["runtime"] == "process"
         expected = "Only replace solver.txt" if entry.endswith(".txt") else "before_agent_start"
         assert expected in kwargs["objective"]
@@ -206,7 +207,9 @@ def pi_binding(tmp_path, runtime):
     return target
 
 
-@pytest.mark.parametrize("runtime", ["podman", "process"])
+@pytest.mark.parametrize(
+    ("runtime", "isolated"), [("podman", False), ("podman", True), ("process", False)]
+)
 @pytest.mark.parametrize(
     ("source", "changes_behavior"),
     [
@@ -222,11 +225,13 @@ def pi_binding(tmp_path, runtime):
         ),
     ],
 )
-def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime):
+def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime, isolated):
     port = adapter()
     parent = SourceTree("a" * 40, {"candidate.ts": b"export default function () {}"})
     child = port.rebuild(parent, {"candidate.ts": source})
     target = pi_binding(tmp_path, runtime)
+    if isolated:
+        target["config"]["network_isolation"] = True
     executor = HarnessSourceDianaExecutor(
         tmp_path,
         envelope(),
@@ -236,6 +241,47 @@ def test_pi_image_candidate_effect(tmp_path, source, changes_behavior, runtime):
     )
     reason = executor.candidate_effect(parent, child)
     assert (reason is None) == changes_behavior
+
+
+@pytest.mark.parametrize("changes_behavior", [False, True])
+def test_pi_isolated_campaign_settings_candidate_effect(tmp_path, changes_behavior):
+    """Exercise the full bound Pi settings with a local fixture, not a model call."""
+    target = pi_binding(tmp_path, "podman")
+    target["config"].update(
+        runtime="podman",
+        model="qwen3.8-27b-fp8",
+        network_isolation=True,
+        bash_timeout=600,
+        context_window=131072,
+        max_tool_calls=32,
+        max_turns=33,
+        reasoning="medium",
+        timeout=None,
+        runtime_settings={
+            "compaction": {"enabled": True, "keep_recent_tokens": 20000, "reserve_tokens": 16384},
+            "context_window": 131072,
+            "output_budget": "remaining_context",
+            "reasoning": "medium",
+            "sampling": {"seed": 0, "temperature": 1, "top_k": 20, "top_p": 0.95},
+            "transient_retries": 0,
+        },
+    )
+    port = adapter()
+    parent = SourceTree("a" * 40, {"candidate.ts": b"export default function () {}"})
+    source = (
+        _example("pi")
+        if changes_behavior
+        else 'export default (pi) => pi.on("session_start", (e) => { e.systemPrompt = "lost"; });'
+    )
+    candidate = port.rebuild(parent, {"candidate.ts": source})
+    executor = HarnessSourceDianaExecutor(
+        tmp_path,
+        envelope(),
+        materializer=port.materializer,
+        agent=target,
+        entrypoint="candidate.ts",
+    )
+    assert (executor.candidate_effect(parent, candidate) is None) == changes_behavior
 
 
 @pytest.mark.skipif(

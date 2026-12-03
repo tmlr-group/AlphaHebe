@@ -38,6 +38,7 @@ class MetaHarnessOptimizer:
         candidate_check=None,
         allow_unscored_baseline: bool = False,
         reconcile_proposal=None,
+        reconcile_candidate_effect=None,
         retry_rejected_proposals: bool = False,
         max_proposal_retries: int | None = None,
     ):
@@ -51,6 +52,7 @@ class MetaHarnessOptimizer:
         self.candidate_check = candidate_check
         self.allow_unscored_baseline = allow_unscored_baseline
         self.reconcile_proposal = reconcile_proposal
+        self.reconcile_candidate_effect = reconcile_candidate_effect
         self.retry_rejected_proposals = retry_rejected_proposals
         self.max_proposal_retries = max_proposal_retries
 
@@ -189,6 +191,14 @@ class MetaHarnessOptimizer:
                     "candidate": self.adapter.candidate_digest(candidate),
                 },
                 check,
+                reconcile=(
+                    lambda request: {
+                        "request": request,
+                        "result": {"reason": self.reconcile_candidate_effect(parent, candidate)},
+                    }
+                )
+                if self.reconcile_candidate_effect is not None
+                else None,
             )
             if self.journal
             else check()

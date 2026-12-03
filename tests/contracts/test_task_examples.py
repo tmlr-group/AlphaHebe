@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from tests.contracts.test_text_example_layout import EMBEDDED_SCRIPTS, MATH, capture, load_cli
 
@@ -25,8 +26,9 @@ pytest_plugins = ("tests.contracts.test_text_example_layout",)
 )
 @pytest.mark.parametrize("method", ["none", "meta_harness", "tthe_frozen"])
 @pytest.mark.parametrize("command", ["validate", "run"])
+@pytest.mark.parametrize("proposer_kind", ["codex", "codex_remote"])
 def test_engineering_task_launcher_reaches_compiler(
-    tmp_path, monkeypatch, directory, benchmark, counts, batch, method, command
+    tmp_path, monkeypatch, directory, benchmark, counts, batch, method, command, proposer_kind
 ):
     files = {}
     for name, value in {
@@ -39,16 +41,33 @@ def test_engineering_task_launcher_reaches_compiler(
     }.items():
         files[name] = tmp_path / (name + ".json")
         files[name].write_text(json.dumps(value))
+    bridge = tmp_path / "bridge.json"
+    bridge.write_text(
+        json.dumps(
+            {
+                "kind": "codex_remote",
+                "model": "gpt-6.1-terra",
+                "reasoning_effort": "medium",
+                "max_model_calls": 20,
+                "output_tokens": 32768,
+                "output_budget_policy": "observe_then_reject",
+                "bridge_url": "http://127.0.0.1:48999",
+                "bridge_token_env": "CODEX_BRIDGE_TOKEN",
+                "server_identity": "b" * 64,
+            }
+        )
+    )
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("Initial solver instructions")
-    # Execute the generator with Python; record the shared CLI instead of
-    # launching a provider. The resulting recipe goes through its real compiler.
+    prompt.write_text('Initial solver instructions\nPreserve "quotes", colon: and $dollars.\n')
+    # Execute inline asset reads, recording only the final common CLI invocation.
+    # Compile that actual Bash recipe without launching a provider.
     proxy = tmp_path / "python-proxy"
     proxy.write_text(
         f"#!{sys.executable}\nimport json,os,sys\n"
-        "if sys.argv[1].endswith('engineering_config.py'):\n"
+        "if len(sys.argv) > 2 and sys.argv[2].endswith('/scripts/run_baseline.py'):\n"
+        "    print(json.dumps({'argv': sys.argv[1:], 'recipe': sys.stdin.read()}))\n"
+        "else:\n"
         f"    os.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n"
-        "print(json.dumps({'argv': sys.argv[1:], 'recipe': sys.stdin.read()}))\n"
     )
     proxy.chmod(0o755)
     result = subprocess.run(
@@ -70,7 +89,15 @@ def test_engineering_task_launcher_reaches_compiler(
             "SOLVER_CONFIG_JSON": str(files["solver"]),
             "SYSTEM_PROMPT_FILE": str(prompt),
             "SOLVER_BASE_URL": "https://solver.example/v1",
-            **({"PROPOSER_BASE_URL": "https://proposer.example/v1"} if method != "none" else {}),
+            **(
+                {
+                    "PROPOSER_KIND": proposer_kind,
+                    "CODEX_BRIDGE_CONFIG_JSON": str(bridge),
+                    "PROPOSER_BASE_URL": "https://proposer.example/v1",
+                }
+                if method != "none"
+                else {}
+            ),
             "OUTPUT": str(tmp_path / "output"),
         },
         capture_output=True,
@@ -79,6 +106,8 @@ def test_engineering_task_launcher_reaches_compiler(
         timeout=20,
     )
     captured = json.loads(result.stdout)
+    if method != "none":
+        assert yaml.safe_load(captured["recipe"])["artifact"]["edit_route"] == "vanilla"
     assert captured["argv"][:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
     cli = load_cli()
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
@@ -91,7 +120,11 @@ def test_engineering_task_launcher_reaches_compiler(
             benchmark=None,
             skydiscover_task=None,
             skydiscover_root=None,
-            set_values=[],
+            set_values=[
+                captured["argv"][i + 1]
+                for i, item in enumerate(captured["argv"])
+                if item == "--set"
+            ],
         )
     )
     from alphahebe.workflows.baselines.dispatch import prepare_plan
@@ -106,8 +139,11 @@ def test_engineering_task_launcher_reaches_compiler(
     assert config["schedule"]["batch_size"] == batch
     assert config["schedule"]["epochs"] == 3
     assert config["agent"]["config"]["system_prompt"] == prompt.read_text()
+    assert config["agent"]["config"]["token_budget_notice"] is True
+    assert config["agent"]["config"]["context_window"] == 131072
     assert not (tmp_path / "output").exists()
     if method != "none":
+        assert config["proposer"]["kind"] == proposer_kind
         assert config["proposer"]["max_model_calls"] == 20
         assert config["proposer"]["output_tokens"] == 32768
         assert "context_window" not in config["proposer"]

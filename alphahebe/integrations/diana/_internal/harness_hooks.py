@@ -56,9 +56,13 @@ def invalid_pi_extension_api(source: str) -> str | None:
     )
 
 
-def harness_proposal_objective(objective: str, harness: str) -> str:
+def harness_proposal_objective(objective: str, harness: str, *, edit_scope="entrypoint") -> str:
     if not isinstance(objective, str) or not objective.strip():
         raise ValueError("objective must be nonempty")
+    if edit_scope == "full_harness":
+        from alphahebe.integrations.providers.api_references import api_reference
+
+        return objective + "\n\n" + api_reference("pi_harness").content
     guidance = _GUIDANCE.get(harness)
     return f"{objective}\n\n{guidance}" if guidance else objective
 

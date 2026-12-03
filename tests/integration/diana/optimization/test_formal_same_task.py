@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -95,6 +96,45 @@ def configuration(tmp_path, rounds=10):
     }
 
 
+def full_bundle(config):
+    root = Path(config["artifact"]["workspace"])
+    (root / "candidate.ts").rename(root / "extension.ts")
+    (root / "system.md").write_text("")
+    (root / "harness.json").write_text(
+        json.dumps(
+            {
+                "schema": "diana.pi-harness-bundle.v1",
+                "extension": "extension.ts",
+                "system_prompt": "system.md",
+                "system_prompt_mode": "append",
+            }
+        )
+    )
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "bundle",
+        ],
+        check=True,
+    )
+    config["artifact"].update(
+        entrypoint="harness.json",
+        edit_scope="full_harness",
+        revision=subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip(),
+    )
+
+
 class Proposer:
     identity = {"fixture": "bounded-codex"}
 
@@ -105,16 +145,24 @@ class Proposer:
     def propose(self, request):
         self.requests.append(request)
         assert "PRIVATE_SENTINEL" not in str(request)
+        files = {"candidate.ts": f"export default function () {{ /* {request.iteration} */ }}\n"}
+        if request.frontier.get("edit_scope") == "full_harness":
+            files = dict(request.population["baseline"])
+            files["system.md"] = f"Improved guidance {request.iteration}."
+            files["helper.mjs"] = f"export const iteration = {request.iteration};"
         return CodeProposal(
             "baseline",
-            {"candidate.ts": f"export default function () {{ /* {request.iteration} */ }}\n"},
+            files,
             "change",
             {},
         )
 
 
-def test_ten_by_ten_through_real_controller_and_codex_factory(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bundle_scope", [False, True])
+def test_ten_by_ten_through_real_controller_and_codex_factory(tmp_path, monkeypatch, bundle_scope):
     config = configuration(tmp_path)
+    if bundle_scope:
+        full_bundle(config)
     proposer = Proposer()
     bindings, calls = [], []
 
@@ -257,11 +305,14 @@ def test_ale_public_protocol_accepts_codex_without_constructing_model(tmp_path):
         validate_public_search(config)
 
 
-def test_ale_codex_loop_selects_only_public_results(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bundle_scope", [False, True])
+def test_ale_codex_loop_selects_only_public_results(tmp_path, monkeypatch, bundle_scope):
     from alphahebe.integrations.diana.benchmarks.ale_bench import revision_record
     from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
 
     config = configuration(tmp_path)
+    if bundle_scope:
+        full_bundle(config)
     config.pop("solution_rounds")
     cfg = config["search"]["configuration"]
     cfg.update(
@@ -358,6 +409,131 @@ def test_ale_codex_loop_selects_only_public_results(tmp_path, monkeypatch):
     assert (tmp_path / "run/private/private-aggregates.json").is_file()
 
 
+def test_ale_bound_continuation_replays_saved_work(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana.benchmarks.ale_bench import revision_record
+    from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+
+    config = configuration(tmp_path)
+    config.pop("solution_rounds")
+    cfg = config["search"]["configuration"]
+    cfg.update(
+        benchmark_name="ale_bench",
+        scorer_name="ale_bench",
+        benchmark_config={
+            "problem_ids": ["ahc008"],
+            "lite_version": False,
+            "code_language": "cpp20",
+            "judge_version": "202301",
+        },
+        scorer_config={"evaluation_mode": "private"},
+        ale_feedback={"rounds": 3, "parallel_judges": 8},
+    )
+    proposer, blocks = Proposer(), []
+    monkeypatch.setattr(
+        "alphahebe.integrations.providers.codex.CodexProposer", lambda **kw: proposer
+    )
+
+    def interrupted(*args):
+        raise RuntimeError("mock preflight interrupted")
+
+    monkeypatch.setattr(HarnessSourceDianaExecutor, "candidate_effect", interrupted)
+
+    def execute(executor, payload, material, *, candidate_id, timeout_s=None):
+        blocks.append(candidate_id)
+        sha = hashlib.sha256(payload.content).hexdigest()
+        # The second block wins publicly; private aggregates deliberately favor
+        # every other block and must never enter the proposer/selection input.
+        scores = [1, 10 if len(blocks) == 2 else 2, 0]
+        events = []
+        for number, score in enumerate(scores, 1):
+            events.append(
+                {
+                    "round": number,
+                    "finish_reason": "stop",
+                    "source_sha256": sha,
+                    "public": {
+                        "evaluation_mode": "public",
+                        "public_seed_count": 50,
+                        "reported_case_count": 50,
+                        "absolute_score": score,
+                        "score_type": "maximize",
+                        "source_sha256": sha,
+                        "judge_result": "ACCEPTED",
+                        "allow_score_non_ac": False,
+                        "case_results": [{"verdict": "ACCEPTED"}] * 50,
+                    },
+                }
+            )
+        native = {
+            "task_id": "ale_bench_ahc008",
+            "sample_index": 0,
+            "metadata": {
+                "ale_feedback": {"rounds": events, "outcome": "selected", "selected_round": 2}
+            },
+            "task_metadata": {"score_type": "maximize"},
+            "score_metadata": {
+                "evaluation_mode": "private",
+                "source_sha256": sha,
+                "absolute_score": -999 if len(blocks) == 2 else 999,
+                "judge_result": "ACCEPTED",
+                "private_case_count": 100,
+                "rank": 1,
+                "performance": 1,
+                "private": "PRIVATE_SENTINEL",
+            },
+        }
+        row = revision_record(native, 3)
+        ident = uuid4().hex
+        folder = executor.root / ident
+        write_json(folder / "result.json", {"runtime": executor.runtime, "records": [row]})
+        (folder / "traces").mkdir()
+        (folder / "traces" / (ident + ".jsonl")).write_text(json.dumps(native) + "\n")
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=sha,
+            evaluator_digest=executor.evaluator_digest,
+            execution_digest=sha,
+            score=row["score"],
+            rewards=(row["score"],),
+            trajectory_refs=(f"diana://{ident}",),
+            cost=ExecutionCost(),
+        )
+
+    monkeypatch.setattr(HarnessSourceDianaExecutor, "_execute_material", execute)
+    with pytest.raises(RuntimeError, match="mock preflight interrupted"):
+        run(config, tmp_path / "run")
+    assert len(blocks) == 1 and len(proposer.requests) == 1
+    journal = json.loads((tmp_path / "run/private/method-calls.json").read_text())
+    old = journal["state"]["identity"]
+    from copy import deepcopy
+
+    from alphahebe._internal.json_file import digest
+    from alphahebe.integrations.diana.runtime import execution
+
+    implementation = deepcopy(old["search"]["implementation"])
+    implementation["code_digest"] = "b" * 64
+    new = deepcopy(old)
+    new["search"]["implementation"] = implementation
+    binding = {
+        "schema": "alphahebe.diana.code-transition.v1",
+        "old_identity_digest": digest(old),
+        "new_identity_digest": digest(new),
+    }
+    monkeypatch.setattr(execution, "implementation_identity", lambda: implementation)
+    monkeypatch.setattr(HarnessSourceDianaExecutor, "candidate_effect", lambda *args: None)
+    result = run(config, tmp_path / "run", resume=True, recovery_binding=binding)
+    assert len(blocks) == 10 and len(proposer.requests) == 9
+    assert result["trial_count"] == 10
+    assert (
+        json.loads((tmp_path / "run/private/code-transition-v1.json").read_text())["binding"]
+        == binding
+    )
+    resumed = json.loads((tmp_path / "run/private/method-calls.json").read_text())
+    assert resumed["state"]["identity"] == old
+    assert all(call["status"] == "complete" for call in resumed["state"]["calls"])
+
+
 def test_math_projection_uses_original_public_boundary(monkeypatch):
     from alphadiana.benchmarks.base import BenchmarkTask
     from alphadiana.benchmarks.skydiscover.problems import EvoXProblemsBenchmark
@@ -412,3 +588,132 @@ def test_real_diana_workers_receive_sequential_public_solutions(tmp_path, model_
 
 
 pytest_plugins = ("tests.integration.diana.runtime.test_execution",)
+
+
+def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from copy import deepcopy
+
+    from alphahebe._internal.json_file import digest
+    from alphahebe.integrations.diana.runtime import execution
+    from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
+    from alphahebe.runs import RunRepository
+
+    config = configuration(tmp_path, rounds=5)
+    config["max_trials"] = 2
+    config["optimizer"]["iterations"] = 1
+    out = tmp_path / "run"
+    proposer = Proposer()
+    calls = []
+    interrupted = [True]
+
+    @contextmanager
+    def staged(self, tree):
+        yield {}
+
+    def execute(executor, payload, material, *, candidate_id, timeout_s=None):
+        calls.append(candidate_id)
+        artifact = hashlib.sha256(payload.content).hexdigest()
+        if candidate_id.endswith("baseline-solve-3") and interrupted[0]:
+            interrupted[0] = False
+            return ExecutionEvidence(
+                candidate_id, "failed", artifact_digest=artifact, error="failed"
+            ), None
+        index = int(candidate_id.rsplit("-", 1)[-1])
+        row = {
+            "task_id": "evox_fixture",
+            "sample_index": 0,
+            "problem": "fixture",
+            "predicted": f"score = {index}",
+            "score": index,
+            "correct": True,
+            "trajectory": [],
+        }
+        execution_id = uuid4().hex
+        evaluator = "c" * 64
+        result = {"records": [row]}
+        write_json(executor.root / execution_id / "result.json", result)
+        execution_digest = hashlib.sha256(
+            canonical_bytes(
+                {"artifact": artifact, "evaluator": evaluator, "execution_id": execution_id}
+            )
+        ).hexdigest()
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=artifact,
+            evaluator_digest=evaluator,
+            execution_digest=execution_digest,
+            score=index,
+            rewards=(index,),
+            trajectory_refs=(f"diana://{execution_id}",),
+        ), result
+
+    monkeypatch.setattr(MathEvolutionExecutor, "_staged_candidate", staged)
+    monkeypatch.setattr(DianaExecutor, "_run_material", execute)
+    with pytest.raises(RuntimeError, match="Math solve 3 failed"):
+        run(config, out, proposer=proposer)
+    assert len(calls) == 3 and not proposer.requests
+    private = out / "private"
+    old = json.loads((private / "search-calls.json").read_text())["state"]["identity"]
+    implementation = deepcopy(old["search"]["implementation"])
+    implementation["code_digest"] = "b" * 64
+    new = deepcopy(old)
+    new["search"]["implementation"] = implementation
+    monkeypatch.setattr(execution, "implementation_identity", lambda: implementation)
+    block = next((private / "search").glob("*/rounds.json")).parent
+    receipts = json.loads((block / "rounds.json").read_text())
+    hashes = {}
+    for item in receipts[:-1]:
+        ref = next(x[8:] for x in item["evidence"]["trajectory_refs"] if x.startswith("diana://"))
+        path = block / f"round-{item['round']:03d}" / ref / "result.json"
+        hashes[str(item["round"])] = hashlib.sha256(path.read_bytes()).hexdigest()
+    partial = {
+        "schema": "alphahebe.math-block-continuation.v1",
+        "rounds_digest": digest(receipts),
+        "result_digests": hashes,
+        "consumed": 3,
+    }
+    repo = RunRepository(
+        out / "history", protected_access_token=(private / "history-access").read_text()
+    )
+    original = repo.list_executions("meta_harness")[0]
+    wrapper = tmp_path / "podman"
+    wrapper.write_text("fixture")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + ":" + __import__("os").environ["PATH"])
+    resource = {
+        "schema": "alphahebe.math-podman-safety.v1",
+        "old_pids_limit": None,
+        "old_limit_evidence": "historical limit unknown; peer containers 2048",
+        "new_pids_limit": 1024,
+        "init": True,
+        "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+        "comparability": "fixture resource delta",
+    }
+    binding = {
+        "schema": "alphahebe.math-recovery.v1",
+        "original_execution_id": original.execution_id,
+        "block_id": block.name,
+        "partial": partial,
+        "resource": resource,
+        "transition": {
+            "schema": "alphahebe.diana.code-transition.v1",
+            "old_identity_digest": digest(old),
+            "new_identity_digest": digest(new),
+        },
+    }
+    result = run(config, out, resume=True, proposer=proposer, recovery_binding=binding)
+    assert len(calls) == 10 and len(proposer.requests) == 1
+    assert [int(x.rsplit("-", 1)[-1]) for x in calls[:5]] == [1, 2, 3, 4, 5]
+    assert result["math_evolution"]["solves"] == 10
+    assert result["math_evolution"]["curve"][2]["status"] == "failed"
+    assert repo.get_execution(original.execution_id).status == "failed"
+    linked = [
+        e
+        for e in repo.list_executions("meta_harness")
+        if e.replay_of_execution_id == original.execution_id
+    ]
+    assert len(linked) == 1 and linked[0].status == "complete"
+    assert run(config, out, resume=True, proposer=proposer, recovery_binding=binding) == result
+    assert len(calls) == 10 and len(proposer.requests) == 1

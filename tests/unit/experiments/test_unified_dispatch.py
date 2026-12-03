@@ -115,6 +115,36 @@ def test_native_target_and_reflection_reach_separate_consumers(target_preflight)
     )
 
 
+@pytest.mark.parametrize("method", ["gepa", "textgrad"])
+def test_candidate_ts_prompt_route_uses_only_a_text_configuration_slot(method):
+    raw = native_config(method)
+    raw["artifact"].update(edit_route="candidate_ts", edit_scope="prompt")
+    raw["target"]["config"]["system_prompt"] = "Immutable base."
+    _, config = prepare_plan(compile_config(raw))
+    material = config["artifact"]["agent"]
+    assert material["name"] == "hebe_prompt_harness"
+    assert material["config"]["prompt"] == "Solve carefully."
+    assert material["config"]["settings"]["system_prompt"] == "Immutable base."
+    assert material["config"]["settings"]["max_tokens"] == 123
+    assert "alphahebe.integrations.diana.harnesses.prompt_harness" in config["search"]["imports"]
+
+
+def test_skillopt_edits_a_skill_and_keeps_the_solver_base_prompt():
+    raw = native_config("skillopt")
+    raw["artifact"] = {
+        "kind": "skill",
+        "edit_route": "vanilla",
+        "edit_scope": "skill",
+        "skill": {"name": "solver-guidance", "instructions": "Review tool evidence."},
+    }
+    raw["target"]["config"]["system_prompt"] = "Immutable base."
+    _, config = prepare_plan(compile_config(raw))
+    material = config["artifact"]["agent"]
+    assert material["name"] == "hebe_skill_harness"
+    assert material["config"]["skill"]["instructions"] == "Review tool evidence."
+    assert material["config"]["settings"]["system_prompt"] == "Immutable base."
+
+
 def test_native_benchmark_sample_count_is_used_without_unified_override():
     raw = native_config("gepa")
     raw["measurement"] = {
@@ -362,6 +392,11 @@ def test_budgeted_prompt_adapters_use_the_explicit_task_inventory(
     from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
 
     raw = native_config(method)
+    if method == "skillopt":
+        raw["artifact"] = {
+            "kind": "skill",
+            "skill": {"name": "solver-guidance", "instructions": "Solve carefully."},
+        }
     for authority, tasks in (("search", search_tasks), ("promotion", promotion_tasks)):
         raw["measurement"][authority]["configuration"].update(
             benchmark_name=benchmark, scorer_name=benchmark, benchmark_config=tasks

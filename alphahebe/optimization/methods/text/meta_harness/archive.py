@@ -30,12 +30,15 @@ class SourceArchive:
     def request(self, iteration: int, objective: str) -> ProposalRequest:
         if not self.candidates:
             raise ValueError("Source proposal requires a measured baseline")
+        frontier = {"per_task": copy.deepcopy(self.frontier), "best": self.best}
+        if scope := getattr(self.adapter, "edit_scope", None):
+            frontier["edit_scope"] = scope
         return ProposalRequest(
             iteration,
             objective,
             {name: self.adapter.files(candidate) for name, candidate in self.candidates.items()},
             tuple(copy.deepcopy(self.observations)),
-            {"per_task": copy.deepcopy(self.frontier), "best": self.best},
+            frontier,
         )
 
     def seed_unscored(self, candidate: Any, reason: str) -> None:
