@@ -13,7 +13,7 @@ generic CLI's `--config`. The compiler and selected provider validators own vali
 | Optimizer | `objective`, `engine`, method-specific options | Validated by the concrete method; no arbitrary replacement of scoring or mutable scope |
 | Search | `iterations`, `max_trials` | Requested search work, subject to actual admission and termination |
 | Measurement | `benchmark` or search/promotion envelopes | Frozen workload and evaluator identity; conflicting sample counts are rejected |
-| Same-task search | `measurement.search_only`, `measurement.solution_rounds` | Meta-Harness with an explicit search envelope; math rounds are sequential solves with original scoring, not independent samples |
+| Same-task search | `measurement.search_only`, `measurement.solution_rounds`, `measurement.solution_start` | Meta-Harness with an explicit search envelope; math rounds are sequential solves with original scoring, not independent samples |
 | Method budget | `solver_calls`, `target_measurements`, `reflection_calls`, `wall_seconds`, `output_tokens` | Supported prompt routes map these to the existing compute budget |
 | Outer budget | `run_budget.search_measurements`, `promotion_measurements`, `reflection_calls`, `proposer_calls`, `wall_seconds` | Reservations/accounting for outer effects; method support determines applicable keys |
 | Agent composition | `pipeline` or `campaign` | Exactly one owner; campaign limits belong to `campaign.budget` |
@@ -38,7 +38,7 @@ owners are errors. Inspect the resolved plan before allocation.
 For same-task Meta-Harness, `measurement.search_only: true` disables independent
 promotion selection. Math sets positive `measurement.solution_rounds` with one
 explicit SkyDiscover math task and `num_samples: 1`, `task_retries: 0`.
-Each trial then measures a whole restart block; `search.iterations + 1` bounds
+Each trial then measures a sequential solution block; `search.iterations + 1` bounds
 harness versions including the initial one. The report records actual solve
 opportunities and original round evidence. Infrastructure failures never refill
 the budget. ALE instead uses the pinned `ale_feedback` protocol and keeps its
@@ -81,3 +81,22 @@ and Code Mode host must remain intact. These local launch inputs and their
 digests belong to the proposer host; do not add them to `internal_models.proposer`
 on the solver host. Native login refresh acknowledgement is insufficient if the
 resulting access token remains expired; the service then requires local sign-in.
+
+
+For sequential SkyDiscover math measurements, `measurement.solution_start` selects
+`original` (the default) or `best`. `original` starts each measured harness from
+the pinned upstream program. `best` starts the next harness from the highest-scoring
+valid solution found in this run's prior search blocks, together with its public
+score/correctness feedback. Both policies retain the best program within each
+block. Failed, invalid and worse submissions preserve the incumbent. Until a
+valid solution exists, the task's original program remains the starting point.
+
+Set `measurement.solution_rounds` to the number of sequential solves per harness.
+The policy applies to GEPA, Meta-Harness, AFlow, SkillOpt and TextGrad through the
+shared math executor. Harness parent selection remains method-specific. Promotion
+measurements use fresh original-program blocks and never inherit search solutions.
+The selected policy is bound into the resolved plan and evaluator identity, so
+changing it requires a fresh run directory. Existing results retain their original
+protocol. Example launchers accept `SOLUTION_START=best` or
+`SOLUTION_START=original`; the per-task scripts expose their inner round count
+through `SOLUTION_ROUNDS` or their embedded `solution_rounds` parameter.

@@ -427,6 +427,13 @@ def _native_composition(plan):
         config["run_budget"] = plan.run_budget
         for authority in ("search", "promotion"):
             config[authority]["configuration"].setdefault("task_retries", 0)
+    if "solution_rounds" in measurement:
+        from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
+
+        config["solution_rounds"] = measurement["solution_rounds"]
+        if "solution_start" in measurement:
+            config["solution_start"] = measurement["solution_start"]
+        validate_math_evolution(config)
     if search_only:
         if plan.run_budget:
             raise UnifiedSpecificationError(
@@ -434,14 +441,7 @@ def _native_composition(plan):
             )
         config.pop("promotion")
         config["acceptance"] = {"promotion": "disabled"}
-        if "solution_rounds" in measurement:
-            from alphahebe.integrations.diana.optimization.math_evolution import (
-                validate_math_evolution,
-            )
-
-            config["solution_rounds"] = measurement["solution_rounds"]
-            validate_math_evolution(config)
-        else:
+        if "solution_rounds" not in measurement:
             cfg = config["search"]["configuration"]
             if cfg["benchmark_name"] != "ale_bench" or cfg.get("ale_feedback") is None:
                 raise UnifiedSpecificationError("Search-only requires math rounds or ALE feedback")

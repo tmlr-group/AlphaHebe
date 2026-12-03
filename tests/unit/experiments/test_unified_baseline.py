@@ -94,3 +94,30 @@ def test_prompt_methods_require_complete_native_configuration():
     plan = compile_config(textgrad_config())
     with pytest.raises(ValueError):
         prepare_plan(plan)
+
+
+@pytest.mark.parametrize("value", ["best", "original"])
+def test_math_solution_start_is_bound_to_plan_identity(value):
+    config = textgrad_config()
+    config["measurement"].update(solution_rounds=3, solution_start=value)
+    plan = compile_config(config)
+    assert plan.measurement["solution_start"] == value
+    other = compile_config(
+        config, overrides={"measurement.solution_start": "original" if value == "best" else "best"}
+    )
+    assert plan.identity != other.identity
+
+
+@pytest.mark.parametrize("value", [None, True, "latest", "BEST", 1])
+def test_math_solution_start_rejects_unknown_policy(value):
+    config = textgrad_config()
+    config["measurement"].update(solution_rounds=3, solution_start=value)
+    with pytest.raises(UnifiedSpecificationError, match="solution_start"):
+        compile_config(config)
+
+
+def test_math_solution_start_requires_sequential_rounds():
+    config = textgrad_config()
+    config["measurement"]["solution_start"] = "best"
+    with pytest.raises(UnifiedSpecificationError, match="solution_rounds"):
+        compile_config(config)

@@ -294,7 +294,7 @@ def run(
 ):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials", "acceptance"}
-    optional = {"run_id", "run_budget", "runtime_preset", "solution_rounds"}
+    optional = {"run_id", "run_budget", "runtime_preset", "solution_rounds", "solution_start"}
     required = {"method", "artifact", "search", "optimizer", "max_trials"}
     if set(config) - allowed - optional or not required <= set(config):
         raise ValueError("Expected method, artifact, search, optimizer and max_trials")
@@ -313,8 +313,12 @@ def run(
         or acceptance["promotion"] not in {"enabled", "disabled"}
     ):
         raise ValueError("acceptance must contain promotion=enabled or promotion=disabled")
-    if "solution_rounds" in config and acceptance["promotion"] != "disabled":
-        raise ValueError("Math solution_rounds requires search-only acceptance")
+    if "solution_start" in config and "solution_rounds" not in config:
+        raise ValueError("solution_start requires solution_rounds")
+    if "solution_rounds" in config:
+        from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
+
+        validate_math_evolution(config)
     if acceptance["promotion"] == "disabled":
         return _run_public(
             config, output, resume=resume, proposer=proposer, recovery_binding=recovery_binding
@@ -614,6 +618,7 @@ def _run_public(
 
             executor_type = MathEvolutionExecutor
             executor_options["rounds"] = config["solution_rounds"]
+            executor_options["solution_start"] = config.get("solution_start", "original")
         executor = executor_type(
             private / "search",
             envelope,
@@ -866,6 +871,7 @@ def _run_public(
             from alphahebe.integrations.diana.optimization.math_evolution import math_report
 
             summary["math_evolution"] = math_report(executor, collector.evidence, output)
+            summary["math_evolution"]["solution_start"] = config.get("solution_start", "original")
             summary["math_evolution"]["solve_limit"] = (options.get("iterations", 1) + 1) * config[
                 "solution_rounds"
             ]
@@ -950,10 +956,30 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         adapter_type = PiWorkflowArtifactAdapter if pi_workflow else ConfigurationArtifactAdapter
         adapter = adapter_type(repository, run_id, policy=policy, method_id=config["method"])
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
-            executor = (
-                PiWorkflowDianaExecutor(private / authority, envelope, agent=agent)
-                if pi_workflow
-                else DianaExecutor(private / authority, envelope)
+            executor_type = PiWorkflowDianaExecutor if pi_workflow else DianaExecutor
+            math_options = {}
+            if "solution_rounds" in config:
+                from alphahebe.integrations.diana.optimization.math_evolution import (
+                    MathConfigurationEvolutionExecutor,
+                    MathWorkflowEvolutionExecutor,
+                )
+
+                executor_type = (
+                    MathWorkflowEvolutionExecutor
+                    if pi_workflow
+                    else MathConfigurationEvolutionExecutor
+                )
+                math_options = {
+                    "rounds": config["solution_rounds"],
+                    "solution_start": config.get("solution_start", "original")
+                    if authority == "search"
+                    else "original",
+                }
+            executor = executor_type(
+                private / authority,
+                envelope,
+                **({"agent": agent} if pi_workflow else {}),
+                **math_options,
             )
             executors.append(executor)
         if reflection is None:
@@ -1022,13 +1048,28 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             method_id=config["method"],
         )
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
+            executor_type = HarnessSourceDianaExecutor
+            math_options = {}
+            if "solution_rounds" in config:
+                from alphahebe.integrations.diana.optimization.math_evolution import (
+                    MathEvolutionExecutor,
+                )
+
+                executor_type = MathEvolutionExecutor
+                math_options = {
+                    "rounds": config["solution_rounds"],
+                    "solution_start": config.get("solution_start", "original")
+                    if authority == "search"
+                    else "original",
+                }
             executors.append(
-                HarnessSourceDianaExecutor(
+                executor_type(
                     private / authority,
                     envelope,
                     materializer=adapter.materializer,
                     agent=artifact["agent"],
                     entrypoint=artifact["entrypoint"],
+                    **math_options,
                 )
             )
         target = artifact["agent"]
@@ -1181,7 +1222,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                         is None
                     ):
                         raise RuntimeError("AFlow evaluation dispatch is unresolved")
-    feedback = TrainingFeedback(collectors[0], executors[0])
+    if "solution_rounds" in config:
+        from alphahebe.integrations.diana.optimization.math_evolution import MathEvolutionFeedback
+
+        feedback = MathEvolutionFeedback(collectors[0], executors[0])
+    else:
+        feedback = TrainingFeedback(collectors[0], executors[0])
     search_config = envelopes[0].configuration
     if (
         config["method"] == "meta_harness"
@@ -1389,6 +1435,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         "reason": result.reason,
         "trial_count": result.trial_count,
     }
+    if "solution_rounds" in config:
+        from alphahebe.integrations.diana.optimization.math_evolution import math_report
+
+        summary["math_evolution"] = math_report(executors[0], collectors[0].evidence, output)
+        summary["math_evolution"]["solution_start"] = config.get("solution_start", "original")
     if run_budget is not None:
         summary["run_budget"] = run_budget.snapshot()
     write_json(output / "summary.json", summary)

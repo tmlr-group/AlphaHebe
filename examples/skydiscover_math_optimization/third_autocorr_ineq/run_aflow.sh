@@ -5,6 +5,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   cat <<'HELP'
 Usage: bash examples/skydiscover_math_optimization/third_autocorr_ineq/run_aflow.sh [validate|run] [--set PATH=VALUE] [--resume]
 All experiment parameters are embedded below. No --config file is needed.
+Evolution accepts SOLUTION_START=best|original and --set measurement.solution_rounds=N.
 Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENAI_API_KEY, PI_BIN, WORK_ROOT.
 SkyDiscover: set SKYDISCOVER_ROOT to the clean pinned upstream checkout.
 AFLOW_ROOT must name the pinned AFlow checkout.
@@ -32,6 +33,8 @@ mkdir -p -m 700 "$work_root" "$work_root/processes"
 model="${MODEL:-qwen3.8-27b-fp8}"
 api_base="${OPENAI_BASE_URL:-http://127.0.0.1:18952/v1}"
 pi_bin="${PI_BIN:-$(command -v pi || printf '%s' pi)}"
+solution_start="${SOLUTION_START:-original}"
+solution_rounds="${SOLUTION_ROUNDS:-1}"
 iterations="${ITERATIONS:-2}"
 max_trials="${MAX_TRIALS:-12}"
 max_tokens="${MAX_TOKENS:-8192}"
@@ -39,6 +42,7 @@ solver_timeout="${SOLVER_TIMEOUT:-600}"
 max_turns="${MAX_TURNS:-18}"
 max_tool_calls="${MAX_TOOL_CALLS:-16}"
 args=("$command" --output "$output"
+  --set "measurement.solution_start=$solution_start" --set "measurement.solution_rounds=$solution_rounds"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
   --set "target.config.pi_bin=$pi_bin" --set "target.config.process_root=$work_root/processes"
   --set "target.config.max_tokens=$max_tokens" --set "target.config.timeout=$solver_timeout"
@@ -89,6 +93,8 @@ search:
   iterations: 2
   max_trials: 12
 measurement:
+  solution_rounds: 1
+  solution_start: original
   benchmark:
     name: evox_problems
     config: {}
