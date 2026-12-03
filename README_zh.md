@@ -56,10 +56,6 @@ AlphaHebe 在限定预算内诊断任务反馈、提出 Harness 修改或模型�
 
 ![AlphaApollo + Pi 结果。Fixed 取前 3 轮最佳，优化方法取全局最佳。图示 seed 0、1、2 的均值与样本标准差。](docs/assets/apollo-best-bars.png)
 
-### ALE-Bench
-
-![ALE-Bench 公开结果。Fixed Pi 取前 5 轮最佳，GEPA 与 Meta-Harness 取 15 轮全局最佳。单次 seed 0 实验，箭头表示评分方向。](docs/assets/ale-bench-short-chain-bars.png)
-
 ## 安装指南
 
 安装采用 Conda 配合对应的源码检出或源码分发包（sdist）。第一方依赖均固定到精确的发布提交（commit）。需要 Python **3.10+**，下文以 **3.12** 为例。

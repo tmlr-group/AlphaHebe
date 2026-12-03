@@ -56,10 +56,6 @@ Mathematics scores show mean ± sample standard deviation over matched seeds.
 
 ![AlphaApollo + Pi results. Fixed uses its first three rounds; methods use their global best. Mean and sample standard deviation over seeds 0, 1 and 2.](docs/assets/apollo-best-bars.png)
 
-### ALE-Bench
-
-![ALE-Bench public results. Fixed Pi uses its first five rounds; GEPA and Meta-Harness use their global best across fifteen rounds. Single run with seed 0; arrows show the scoring direction.](docs/assets/ale-bench-short-chain-bars.png)
-
 ## Installation
 
 Installation uses Conda and a matching source checkout or sdist. First-party dependencies are pinned to exact release commits. Python **3.10+** is required; **3.12** is shown below.
