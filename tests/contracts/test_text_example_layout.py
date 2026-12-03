@@ -271,7 +271,11 @@ def test_fixed_opencode_math_requires_one_complete_source_block(
     recipe = captured["recipe"]
     assert "exactly one fenced Python code block" in recipe
     assert "no exploratory code blocks" in recipe
+    assert "After the final tool call, stop analysis immediately" in recipe
+    assert "Do not write <think>, prose, or another code block" in recipe
+    assert "do not continue reasoning in the final response" in recipe
     assert "$$\\boxed" not in recipe
+
 
 def test_ale_fixed_opencode_timeout_covers_all_feedback_rounds(
     tmp_path, upstream
