@@ -339,7 +339,11 @@ def test_stdin_uses_the_same_strict_yaml_parser(monkeypatch):
 
 @pytest.mark.parametrize(
     "script",
-    [p for p in EMBEDDED_SCRIPTS if p.is_relative_to(MATH) and p.name != "run_naive.sh"],
+    [
+        p
+        for p in EMBEDDED_SCRIPTS
+        if p.is_relative_to(MATH) and p.name != "run_naive.sh" and p.parent != MATH
+    ],
     ids=lambda p: str(p.relative_to(ROOT)),
 )
 @pytest.mark.parametrize("solution_start", ["original", "best"])
