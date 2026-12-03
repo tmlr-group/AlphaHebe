@@ -590,7 +590,11 @@ def test_real_diana_workers_receive_sequential_public_solutions(tmp_path, model_
 pytest_plugins = ("tests.integration.diana.runtime.test_execution",)
 
 
-def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, monkeypatch):
+@pytest.mark.parametrize("later", [False, True])
+@pytest.mark.parametrize("automatic", [False, True])
+def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(
+    tmp_path, monkeypatch, later, automatic
+):
     from contextlib import contextmanager
     from copy import deepcopy
 
@@ -614,7 +618,11 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
     def execute(executor, payload, material, *, candidate_id, timeout_s=None):
         calls.append(candidate_id)
         artifact = hashlib.sha256(payload.content).hexdigest()
-        if candidate_id.endswith("baseline-solve-3") and interrupted[0]:
+        if (
+            candidate_id.endswith("-solve-3")
+            and ("baseline-solve" not in candidate_id) == later
+            and interrupted[0]
+        ):
             interrupted[0] = False
             return ExecutionEvidence(
                 candidate_id, "failed", artifact_digest=artifact, error="failed"
@@ -653,7 +661,8 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
     monkeypatch.setattr(DianaExecutor, "_run_material", execute)
     with pytest.raises(RuntimeError, match="Math solve 3 failed"):
         run(config, out, proposer=proposer)
-    assert len(calls) == 3 and not proposer.requests
+    assert len(calls) == (8 if later else 3)
+    assert len(proposer.requests) == (1 if later else 0)
     private = out / "private"
     old = json.loads((private / "search-calls.json").read_text())["state"]["identity"]
     implementation = deepcopy(old["search"]["implementation"])
@@ -661,7 +670,11 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
     new = deepcopy(old)
     new["search"]["implementation"] = implementation
     monkeypatch.setattr(execution, "implementation_identity", lambda: implementation)
-    block = next((private / "search").glob("*/rounds.json")).parent
+    block = next(
+        p.parent
+        for p in (private / "search").glob("*/rounds.json")
+        if json.loads(p.read_text())[-1]["evidence"]["status"] == "failed"
+    )
     receipts = json.loads((block / "rounds.json").read_text())
     hashes = {}
     for item in receipts[:-1]:
@@ -677,7 +690,7 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
     repo = RunRepository(
         out / "history", protected_access_token=(private / "history-access").read_text()
     )
-    original = repo.list_executions("meta_harness")[0]
+    original = next(e for e in repo.list_executions("meta_harness") if e.status == "failed")
     wrapper = tmp_path / "podman"
     wrapper.write_text("fixture")
     wrapper.chmod(0o755)
@@ -692,7 +705,7 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
         "comparability": "fixture resource delta",
     }
     binding = {
-        "schema": "alphahebe.math-recovery.v1",
+        "schema": "alphahebe.math-recovery.v2" if later else "alphahebe.math-recovery.v1",
         "original_execution_id": original.execution_id,
         "block_id": block.name,
         "partial": partial,
@@ -703,11 +716,12 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
             "new_identity_digest": digest(new),
         },
     }
-    result = run(config, out, resume=True, proposer=proposer, recovery_binding=binding)
+    recovery = {"recover": True} if automatic else {"recovery_binding": binding}
+    result = run(config, out, resume=True, proposer=proposer, **recovery)
     assert len(calls) == 10 and len(proposer.requests) == 1
     assert [int(x.rsplit("-", 1)[-1]) for x in calls[:5]] == [1, 2, 3, 4, 5]
     assert result["math_evolution"]["solves"] == 10
-    assert result["math_evolution"]["curve"][2]["status"] == "failed"
+    assert result["math_evolution"]["curve"][7 if later else 2]["status"] == "failed"
     assert repo.get_execution(original.execution_id).status == "failed"
     linked = [
         e
@@ -715,5 +729,5 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(tmp_path, 
         if e.replay_of_execution_id == original.execution_id
     ]
     assert len(linked) == 1 and linked[0].status == "complete"
-    assert run(config, out, resume=True, proposer=proposer, recovery_binding=binding) == result
+    assert run(config, out, resume=True, proposer=proposer, **recovery) == result
     assert len(calls) == 10 and len(proposer.requests) == 1

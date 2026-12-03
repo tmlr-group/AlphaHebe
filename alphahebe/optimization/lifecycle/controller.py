@@ -227,7 +227,19 @@ class _MeteredSearchTrials:
             batch=batch,
             artifact_candidate_id=artifact_candidate_id,
         )
-        if batch is None:
+        if batch is None and self._allow_failed_candidates:
+            # A returned terminal failure can consume a public candidate slot.
+            # A thrown dispatch/evidence error has no returned receipt and must
+            # still stop recovery, never become a synthetic no-submission.
+            evidence = self._search_collector.collect(version, execution_id, **deadline.kwargs())
+            if not isinstance(evidence, ExecutionEvidence):
+                raise TypeError("Public collector must return ExecutionEvidence")
+            if (
+                evidence.artifact_digest != version.artifact_digest
+                or evidence.candidate_id != execution_id
+            ):
+                raise ValueError("Public evidence identity mismatch")
+        elif batch is None:
             evidence = _collect_evidence(
                 self._search_collector, version, execution_id, deadline=deadline
             )
@@ -242,7 +254,11 @@ class _MeteredSearchTrials:
                 or evidence.candidate_id != execution_id
             ):
                 raise ValueError("Batch evidence identity mismatch")
-        if self._allow_unscored_baseline and evidence.status == "failed":
+        if (
+            self._allow_unscored_baseline
+            and candidate_id == "baseline"
+            and evidence.status == "failed"
+        ):
             if "execution failed (SearchNoSubmission)" not in (evidence.error or ""):
                 raise RuntimeError(evidence.error)
             if candidate_id == "baseline":

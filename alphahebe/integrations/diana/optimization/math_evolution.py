@@ -42,9 +42,10 @@ def validate_math_evolution(config):
 
 
 class MathEvolutionExecutor(HarnessSourceDianaExecutor):
-    def __init__(self, *args, rounds, **kwargs):
+    def __init__(self, *args, rounds, recover_failures=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.rounds = rounds
+        self.recover_failures = recover_failures
         self.identity.update(math_evolution={"rounds": rounds, "restart": "upstream_seed"})
         self.evaluator_digest = digest(self.identity)
 
@@ -88,6 +89,11 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             receipts.append({"round": index + 1, "evidence": asdict(evidence)})
             write_json(block_root / "rounds.json", receipts)
             if evidence.status != "complete" or result is None:
+                if self.recover_failures and evidence.status == "failed":
+                    # Keep this failed slot and its cost. The next independent
+                    # slot starts from the last valid program, never this failed
+                    # attempt and never a refilled allowance.
+                    continue
                 # Preserve completed receipts. Never turn an infrastructure failure
                 # into a low score, refill its solve slot, or silently replay it.
                 raise RuntimeError(f"Math solve {index + 1} failed; receipts: {block_root}")
@@ -106,6 +112,8 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 "score": float(best["score"] if best else row["score"]),
                 "correct": best is not None,
             }
+        if not records:
+            raise SearchNoSubmission("All math solve slots failed; no official score")
         selected = best or records[-1]
         result = {
             "runtime": self.runtime,
@@ -113,6 +121,9 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
             "math_rounds": records,
             "has_valid_solution": best is not None,
             "round_receipts": receipts,
+            "math_round_slots": [
+                r["round"] for r in receipts if r["evidence"]["status"] == "complete"
+            ],
         }
         write_json(block_root / "result.json", result)
         return ExecutionEvidence(
@@ -209,6 +220,7 @@ class MathEvolutionExecutor(HarnessSourceDianaExecutor):
                 on_progress=lambda progress: write_continuation_progress(
                     resumed_root / "rounds.json", progress
                 ),
+                recover_failures=self.recover_failures,
             )
         selected = resumed["best"] or resumed["rows"][-1]
         result = {
