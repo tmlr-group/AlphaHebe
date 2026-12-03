@@ -23,6 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
 LAUNCHER = ROOT / "examples/skydiscover_math_optimization/circle_packing/run_naive.sh"
+TASKS = ("circle_packing", "third_autocorr_ineq", "sums_diffs_finite_sets")
 
 
 def _fixture_main():
@@ -96,13 +97,14 @@ def _fixture_main():
 @pytest.fixture
 def launcher(tmp_path):
     upstream = tmp_path / "upstream"
-    problem = upstream / "benchmarks/math/circle_packing"
-    container = problem / "evaluator"
-    container.mkdir(parents=True)
-    (problem / "initial_program.py").write_text("seed = 0\n")
-    (problem / "evaluator.py").write_text("# Native verifier is not selected.\n")
-    (container / "Dockerfile").write_text("FROM scratch\n")
-    (container / "evaluate.sh").write_text("exit 97\n")
+    for task in TASKS:
+        problem = upstream / "benchmarks/math" / task
+        container = problem / "evaluator"
+        container.mkdir(parents=True)
+        (problem / "initial_program.py").write_text("seed = 0\n")
+        (problem / "evaluator.py").write_text("# Native verifier is not selected.\n")
+        (container / "Dockerfile").write_text("FROM scratch\n")
+        (container / "evaluate.sh").write_text("exit 97\n")
     for args in (
         ["init", "-q"],
         ["add", "."],
@@ -164,7 +166,9 @@ def launcher(tmp_path):
         "no_proxy": "127.0.0.1,localhost",
     }
 
-    def invoke(*, podman, command="run", method="naive", resume=False, legacy=False):
+    def invoke(
+        *, podman, command="run", method="naive", resume=False, legacy=False, task="circle_packing"
+    ):
         if podman:
             binary = tmp_path / "bin/podman"
             binary.parent.mkdir(exist_ok=True)
@@ -209,7 +213,8 @@ def launcher(tmp_path):
                 str(output),
             ]
         else:
-            argv = ["/bin/bash", str(LAUNCHER.with_name(f"run_{method}.sh")), command]
+            script = LAUNCHER.parent.parent / task / f"run_{method}.sh"
+            argv = ["/bin/bash", str(script), command]
         if resume:
             argv.append("--resume")
         return subprocess.run(
@@ -287,14 +292,15 @@ def test_cli_legacy_fresh_output_is_owned_before_receipt(launcher, podman):
     assert (output / "resolved-plan.json").is_file()
 
 
-def test_official_gepa_refused_resume_preserves_every_byte(launcher):
+@pytest.mark.parametrize("task", TASKS)
+def test_official_gepa_refused_resume_preserves_every_byte(launcher, task):
     invoke, output, requests = launcher
     output.mkdir()
     (output / "scorer-preflight.json").write_bytes(b'{"saved": "keep me"}\n')
     (output / "nested").mkdir()
     (output / "nested/marker.bin").write_bytes(b"\x00\xffunchanged\n")
     before = {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()}
-    result = invoke(podman=True, method="gepa", resume=True)
+    result = invoke(podman=True, method="gepa", resume=True, task=task)
     assert result.returncode != 0
     assert "Resume requires the original resolved plan" in result.stderr
     assert "scorer_preflight" in result.stderr
@@ -312,20 +318,25 @@ def test_official_gepa_refused_resume_preserves_every_byte(launcher):
 
 
 @pytest.mark.parametrize("command", ["validate", "run"])
-def test_official_gepa_missing_podman_starts_no_model(launcher, command):
+@pytest.mark.parametrize("task", TASKS)
+def test_official_gepa_missing_podman_starts_no_model(launcher, command, task):
     invoke, output, requests = launcher
-    result = invoke(podman=False, method="gepa", command=command)
+    result = invoke(podman=False, method="gepa", command=command, task=task)
     assert result.returncode == 2 and "selects Podman" in result.stderr
+    assert f"benchmarks/math/{task}/evaluator" in result.stderr
     assert requests == [] and not output.exists()
 
 
-def test_official_gepa_validate_retains_preflight(launcher):
+@pytest.mark.parametrize("task", TASKS)
+def test_official_gepa_validate_retains_preflight(launcher, task):
     invoke, output, requests = launcher
-    result = invoke(podman=True, method="gepa", command="validate")
+    result = invoke(podman=True, method="gepa", command="validate", task=task)
     assert result.returncode == 0, result.stderr
     assert requests == []
     assert (output / "resolved-plan.json").is_file()
-    assert json.loads((output / "scorer-preflight.json").read_text())[0]["backend"] == "podman"
+    receipt = json.loads((output / "scorer-preflight.json").read_text())[0]
+    assert receipt["backend"] == "podman"
+    assert receipt["evaluator"].endswith(f"benchmarks/math/{task}/evaluator")
 
 
 if __name__ == "__main__":
