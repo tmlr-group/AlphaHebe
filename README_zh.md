@@ -44,17 +44,21 @@ AlphaHebe 在限定预算内诊断任务反馈、提出 Harness 修改或模型�
 
 ## 实验结果
 
-报告分数包含第 0 轮已验证的初始解；均值 ± 样本标准差均基于全部三次运行计算。
+数学任务分数为共同有效种子的均值 ± 样本标准差。
 
 ### 使用 AlphaHebe 优化 Pi 智能体
 
-![仅 Pi 运行的最终历史最优结果：基于随机种子 0、1 与 2 的均值和样本标准差（含已验证初始解）。固定 Pi 基线为灰色，Hebe 方法为绿色系；纵轴断点表示截断坐标轴。](docs/assets/pi-only-final-best-bars.png)
+![Pi-only 结果。Fixed Pi 取前 3 轮最佳，优化方法取全局最佳。图示均值与样本标准差，C₆ 使用共同有效的 seed 0、1，其余使用三个种子。](docs/assets/pi-only-final-best-bars.png)
 
 ### 使用 AlphaHebe 优化 AlphaApollo
 
 ![AlphaApollo 负责运行智能体，AlphaDiana 负责评测性能，AlphaHebe 负责优化 Harness 或模型。三者共享 AlphaCore。](docs/assets/agent-ecosystem.svg)
 
-![Apollo 记录的最优结果：截至 2026 年 11 月 28 日 00:40 HKT 快照的三个随机种子均值与样本标准差（含未完成运行）。固定基线为灰色，Hebe 方法为绿色系；纵轴断点表示截断坐标轴。](docs/assets/apollo-best-bars.png)
+![AlphaApollo + Pi 结果。Fixed 取前 3 轮最佳，优化方法取全局最佳。图示 seed 0、1、2 的均值与样本标准差。](docs/assets/apollo-best-bars.png)
+
+### ALE-Bench
+
+![ALE-Bench 公开结果。Fixed Pi 取前 5 轮最佳，GEPA 与 Meta-Harness 取 15 轮全局最佳。单次 seed 0 实验，箭头表示评分方向。](docs/assets/ale-bench-short-chain-bars.png)
 
 ## 安装指南
 
