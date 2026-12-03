@@ -44,17 +44,21 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 
 ## Results
 
-Reported scores include the verified initial solution at round 0; mean ± sample standard deviation is over all three runs.
+Mathematics scores show mean ± sample standard deviation over matched seeds.
 
 ### Improve Pi agent with AlphaHebe
 
-![Pi-only final best-so-far results: mean and sample standard deviation over seeds 0, 1 and 2, including the verified initial solution. Fixed Pi is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/pi-only-final-best-bars.png)
+![Pi-only results. Fixed Pi uses its first three rounds; methods use their global best. Mean and sample standard deviation over three seeds, with paired seeds 0 and 1 for C6.](docs/assets/pi-only-final-best-bars.png)
 
 ### Improve AlphaApollo with AlphaHebe
 
 ![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
 
-![Apollo recorded best results: mean and sample standard deviation over three seeds from the 28 November 2026, 00:40 HKT snapshot, including unfinished runs. The fixed baseline is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/apollo-best-bars.png)
+![AlphaApollo + Pi results. Fixed uses its first three rounds; methods use their global best. Mean and sample standard deviation over seeds 0, 1 and 2.](docs/assets/apollo-best-bars.png)
+
+### ALE-Bench
+
+![ALE-Bench public results. Fixed Pi uses its first five rounds; GEPA and Meta-Harness use their global best across fifteen rounds. Single run with seed 0; arrows show the scoring direction.](docs/assets/ale-bench-short-chain-bars.png)
 
 ## Installation
 
