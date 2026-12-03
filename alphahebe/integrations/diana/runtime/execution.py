@@ -156,6 +156,8 @@ _WORKER_ENV_KEYS = {
     "HF_DATASETS_CACHE",
     "HF_HUB_CACHE",
     "CONTAINERS_REGISTRIES_CONF",
+    # Select Diana's foreground Podman transport for long OpenCode rollouts.
+    "ALPHADIANA_OPENCODE_DIRECT_RUN",
 }
 
 _IDENTITY_PROBE_TIMEOUT_S = 300.0

@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -1025,6 +1026,18 @@ def test_container_registry_override_reaches_execution_worker(monkeypatch, tmp_p
     from alphahebe.integrations.diana.runtime.execution import _WORKER_ENV_KEYS
 
     assert "CONTAINERS_REGISTRIES_CONF" in _WORKER_ENV_KEYS
+
+
+def test_opencode_direct_podman_switch_reaches_execution_worker(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("ALPHADIANA_OPENCODE_DIRECT_RUN", "1")
+    executor = DianaExecutor(
+        tmp_path / "opencode",
+        replace(envelope(), provenance_mode="source_snapshot"),
+    )
+    env = executor._launch_environment(for_execution=True)
+    assert env["ALPHADIANA_OPENCODE_DIRECT_RUN"] == "1"
 
 
 @pytest.mark.parametrize("benchmark", ["ale_bench", "unused"])
