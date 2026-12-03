@@ -86,8 +86,11 @@ target:
       ---
       Follow the task instructions. Reserve the final step for the complete answer.
     system_prompt: >-
-      Solve the ALE task. Keep the complete C++20 submission in the final answer
-      and revise it only from the supplied public feedback.
+      Solve the ALE task. Use tools from the first step. Keep non-tool reasoning
+      concise and do not reproduce the full source in reasoning. Write the complete
+      C++20 submission to /tmp/solution.cpp, compile it, run at least one local
+      check, and revise it only from supplied public feedback. Return the complete
+      final source in one fenced code block.
 measurement:
   benchmark:
     name: ale_bench
