@@ -259,6 +259,20 @@ def test_fixed_opencode_second_model_does_not_inherit_qwen_sampling(
         assert key not in plan.target["config"]
 
 
+def test_fixed_opencode_math_requires_one_complete_source_block(
+    tmp_path, upstream
+):
+    captured = capture(
+        MATH / "run_fixed_opencode.sh",
+        tmp_path,
+        upstream,
+        "validate",
+    )
+    recipe = captured["recipe"]
+    assert "exactly one fenced Python code block" in recipe
+    assert "no exploratory code blocks" in recipe
+    assert "$$\\boxed" not in recipe
+
 @pytest.mark.parametrize("script", [p for p in SCRIPTS if p.name == "run_naive.sh"])
 def test_naive_can_select_fixed_apollo_pi(script, tmp_path, upstream):
     captured = capture(
