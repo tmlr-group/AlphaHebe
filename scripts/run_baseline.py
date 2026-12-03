@@ -98,10 +98,34 @@ def _compile(args: argparse.Namespace):
         else:
             measurement = dict(raw.get("measurement") or {})
             if "search" in measurement or "promotion" in measurement:
-                raise UnifiedSpecificationError(
-                    "--skydiscover-task requires a benchmark-based recipe"
-                )
-            measurement["benchmark"] = benchmark
+                if not measurement.get("search_only") or "promotion" in measurement:
+                    raise UnifiedSpecificationError(
+                        "--skydiscover-task requires a benchmark recipe or search-only envelope"
+                    )
+                envelope = measurement.get("search")
+                if not isinstance(envelope, dict) or not isinstance(
+                    envelope.get("configuration"), dict
+                ):
+                    raise UnifiedSpecificationError("Search-only requires a configuration mapping")
+                configuration = envelope["configuration"]
+                if (
+                    configuration.get("benchmark_name") != benchmark["name"]
+                    or configuration.get("scorer_name") != benchmark["name"]
+                ):
+                    raise UnifiedSpecificationError(
+                        "SkyDiscover task assets must match the search benchmark and scorer"
+                    )
+                settings = configuration.setdefault("benchmark_config", {})
+                if not isinstance(settings, dict):
+                    raise UnifiedSpecificationError("Search benchmark_config must be a mapping")
+                for key, value in benchmark["config"].items():
+                    if key in settings and settings[key] != value:
+                        raise UnifiedSpecificationError(
+                            f"SkyDiscover task assets conflict with search benchmark_config.{key}"
+                        )
+                    settings[key] = value
+            else:
+                measurement["benchmark"] = benchmark
             raw["measurement"] = measurement
     elif args.skydiscover_root is not None:
         raise UnifiedSpecificationError("--skydiscover-root requires --skydiscover-task")

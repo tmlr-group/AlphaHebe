@@ -95,6 +95,14 @@ def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
     assert len(files) == 33
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
+    for path in files:
+        text = path.read_text()
+        assert "scripts/run_baseline.py" in text
+        assert "schema: alphahebe.baseline-unified.v1" in text
+        assert "_config.py" not in text
+    assert not (ROOT / "scripts/meta_harness_config.py").exists()
+    assert not (ROOT / "scripts/engineering_config.py").exists()
+    assert not (ROOT / "scripts/proposer_config.py").exists()
     assert {p.name for p in (ROOT / "examples").iterdir()} == {
         "ale_bench",
         "skydiscover_math_optimization",

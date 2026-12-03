@@ -57,15 +57,11 @@ def test_formal_launchers_resolve_complete_budget(
 ):
     proxy = tmp_path / "python-proxy"
     proxy.write_text(
-        f"#!{sys.executable}\nimport json,os,runpy,sys\n"
-        "if sys.argv[1].endswith('meta_harness_config.py'):\n"
-        f"    sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
-        "    import skydiscover_catalog\n"
-        "    skydiscover_catalog.REVISION=os.environ['FIXTURE_REVISION']\n"
-        "    sys.argv=sys.argv[1:]\n"
-        "    runpy.run_path(sys.argv[0],run_name='__main__')\n"
-        "else:\n"
+        f"#!{sys.executable}\nimport json,os,sys\n"
+        "if len(sys.argv) > 2 and sys.argv[2].endswith('/scripts/run_baseline.py'):\n"
         "    print(json.dumps({'argv':sys.argv[1:],'recipe':sys.stdin.read()}))\n"
+        "else:\n"
+        f"    os.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n"
     )
     proxy.chmod(0o755)
     descriptor = tmp_path / "bridge.json"
@@ -117,6 +113,9 @@ def test_formal_launchers_resolve_complete_budget(
     assert captured["argv"][:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
     cli = load_cli()
+    catalog = cli._task_catalog()
+    catalog.REVISION = env["FIXTURE_REVISION"]
+    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
     plan = cli._compile(
         SimpleNamespace(
             config=Path("-"),
@@ -124,9 +123,20 @@ def test_formal_launchers_resolve_complete_budget(
             model=None,
             algorithm=None,
             benchmark=None,
-            skydiscover_task=None,
-            skydiscover_root=None,
-            set_values=[],
+            skydiscover_task=(
+                None
+                if script.parent.name == "ale_bench"
+                else "math/"
+                + script.parent.relative_to(
+                    ROOT / "examples/skydiscover_math_optimization"
+                ).as_posix()
+            ),
+            skydiscover_root=None if script.parent.name == "ale_bench" else sky,
+            set_values=[
+                captured["argv"][i + 1]
+                for i, item in enumerate(captured["argv"])
+                if item == "--set"
+            ],
         )
     )
     route, config = prepare_plan(plan)
@@ -155,6 +165,11 @@ def test_formal_launchers_resolve_complete_budget(
     else:
         assert config["solution_rounds"] == 10 and solver["max_tool_calls"] == 16
         assert cfg["scorer_name"] == "evox_problems"
+        assert cfg["task_retries"] == 0 and cfg["max_concurrent"] == 1
+        assert cfg["benchmark_config"]["problems"][0]["mode"] == "train"
+        assert cfg["benchmark_config"]["hebe_evaluator_timeout"] == (
+            600 if script.parent.name == "third_autocorr_ineq" else 360
+        )
     assert not (tmp_path / "output").exists()
 
 
@@ -181,3 +196,52 @@ def test_formal_example_does_not_infer_candidate_ts_from_legacy_scope(script, tm
     assert "HARNESS_EDIT_ROUTE conflicts with HARNESS_EDIT_SCOPE" in result.stderr
     assert not (tmp_path / "seed").exists()
     assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize(
+    "mutation,message",
+    [
+        ("scorer", "match the search benchmark and scorer"),
+        ("promotion", "benchmark recipe or search-only envelope"),
+        ("revision", "conflict with search benchmark_config.revision"),
+        ("configuration", "configuration mapping"),
+        ("benchmark_config", "benchmark_config must be a mapping"),
+    ],
+)
+def test_catalog_binding_preserves_explicit_search_authority(sky, monkeypatch, mutation, message):
+    cli = load_cli()
+    catalog = cli._task_catalog()
+    catalog.REVISION = subprocess.check_output(
+        ["git", "-C", str(sky), "rev-parse", "HEAD"], text=True
+    ).strip()
+    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
+    configuration = {
+        "benchmark_name": "evox_problems",
+        "scorer_name": "evox_problems",
+        "benchmark_config": {},
+    }
+    raw = {"measurement": {"search_only": True, "search": {"configuration": configuration}}}
+    if mutation == "scorer":
+        configuration["scorer_name"] = "another-scorer"
+    elif mutation == "promotion":
+        raw["measurement"]["promotion"] = {}
+    elif mutation == "revision":
+        configuration["benchmark_config"]["revision"] = "wrong-revision"
+    elif mutation == "configuration":
+        raw["measurement"]["search"] = []
+    else:
+        configuration["benchmark_config"] = []
+    monkeypatch.setattr(cli, "_load", lambda _: raw)
+    with pytest.raises(ValueError, match=message):
+        cli._compile(
+            SimpleNamespace(
+                config=Path("-"),
+                harness=None,
+                model=None,
+                algorithm=None,
+                benchmark=None,
+                skydiscover_task="math/circle_packing",
+                skydiscover_root=sky,
+                set_values=[],
+            )
+        )
