@@ -55,8 +55,10 @@ def prepare_engineering(plan):
             f"Engineering optimizer accepts {', '.join(sorted(optimizer_fields))}"
         )
     if (
-        plan.artifact.get("kind") != "prompt"
-        or set(plan.artifact) - {"kind", "prompt", "constraints", "immutable"}
+        plan.artifact.get("kind") != ("skill" if plan.method == "skillopt" else "prompt")
+        or set(plan.artifact)
+        - {"kind", "prompt", "skill", "constraints", "immutable", "edit_scope", "edit_route"}
+        or plan.artifact.get("edit_route", "vanilla") != "vanilla"
         or plan.artifact.get("constraints")
         or plan.artifact.get("immutable")
     ):
@@ -144,13 +146,15 @@ def prepare_engineering(plan):
             if dest in agent["config"] and agent["config"][dest] != model[source]:
                 raise UnifiedSpecificationError(f"Conflicting target model {dest}")
             agent["config"][dest] = model[source]
-    if "prompt" in plan.artifact:
-        if (
-            "system_prompt" in agent["config"]
-            and agent["config"]["system_prompt"] != plan.artifact["prompt"]
-        ):
+    prompt = (
+        plan.artifact["skill"]["instructions"]
+        if plan.method == "skillopt"
+        else plan.artifact.get("prompt")
+    )
+    if prompt is not None:
+        if "system_prompt" in agent["config"] and agent["config"]["system_prompt"] != prompt:
             raise UnifiedSpecificationError("Conflicting starting prompt")
-        agent["config"]["system_prompt"] = plan.artifact["prompt"]
+        agent["config"]["system_prompt"] = prompt
     DianaAgentConfigCodec().validate(agent)
     for split in ("train", "validation", "test"):
         refs = spec[split].setdefault("credential_env", {})
@@ -448,7 +452,7 @@ def run_engineering(
                     selected = name
                 if score > best_score:
                     best_score, best = score, name
-                if config["method"] in {"gepa", "meta_harness"}:
+                if config["method"] != "tthe_frozen":
                     selected = best
                     incumbent = candidates[best]
         selected = best

@@ -64,6 +64,8 @@ target:
     api_base: http://127.0.0.1:19400/v1
     api_key_env: OPENAI_API_KEY
   config:
+    token_budget_notice: true
+    context_window: 131072
     opencode_version: "2.4.1"
     controller_image: alphadiana-opencode-podman:2.4.1
     controller_network: host

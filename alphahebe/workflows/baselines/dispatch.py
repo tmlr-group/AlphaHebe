@@ -136,7 +136,10 @@ def _legacy_from_unified(plan):
     for key in ("image", "image_env", "source"):
         if key in target:
             harness[key] = target[key]
-    if plan.artifact.get("prompt") is not None:
+    if (
+        plan.artifact.get("prompt") is not None
+        and plan.artifact.get("edit_route") != "candidate_ts"
+    ):
         if "system_prompt" in harness["config"]:
             raise UnifiedSpecificationError(
                 "artifact.prompt conflicts with target.config.system_prompt"
@@ -369,10 +372,44 @@ def _native_composition(plan):
             "agent": agent,
             "workspace": source["workspace"],
             "entrypoint": source["entrypoint"],
-            "revision": _source_revision(Path(source["workspace"]), source["entrypoint"]),
+            "revision": _source_revision(
+                Path(source["workspace"]),
+                source["entrypoint"],
+                full_harness=source.get("edit_scope") == "full_harness",
+            ),
         }
+        if source.get("edit_scope") == "full_harness":
+            material["edit_scope"] = "full_harness"
     else:
         material = {"kind": "configuration", "agent": agent}
+        if plan.method in {"gepa", "textgrad"} and artifact.get("edit_route") == "candidate_ts":
+            from alphahebe.integrations.diana.harnesses.prompt_harness import package_prompt_slot
+
+            material["agent"] = package_prompt_slot(agent, artifact.get("prompt", ""))
+            for envelope in (search, promotion):
+                envelope["imports"] = list(
+                    dict.fromkeys(
+                        [
+                            *envelope.get("imports", []),
+                            "alphahebe.integrations.diana.harnesses.prompt_harness",
+                        ]
+                    )
+                )
+        if plan.method == "skillopt" and artifact["kind"] == "skill":
+            from alphahebe.integrations.diana.harnesses.skill_harness import package_skill
+
+            material["agent"] = package_skill(
+                agent, artifact["skill"], edit_route=artifact.get("edit_route", "vanilla")
+            )
+            for envelope in (search, promotion):
+                envelope["imports"] = list(
+                    dict.fromkeys(
+                        [
+                            *envelope.get("imports", []),
+                            "alphahebe.integrations.diana.harnesses.skill_harness",
+                        ]
+                    )
+                )
     if workflow is not None:
         material["agent"] = {
             **agent,
@@ -588,7 +625,9 @@ def effective_plan(route, config):
     return {"route": route, "configuration": value}
 
 
-def run_plan(plan, output, *, context=None, resume=False):
+def run_plan(plan, output, *, context=None, resume=False, recovery_binding=None):
+    if recovery_binding is not None and (not resume or plan.legacy is not None):
+        raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if context:
         raise UnifiedSpecificationError("Runtime callback injection is not a public baseline route")
     if plan.resume.get("enabled") and not resume:
@@ -609,6 +648,8 @@ def run_plan(plan, output, *, context=None, resume=False):
     root = Path(output).resolve()
     if resume and not (root / "resolved-plan.json").is_file():
         raise FileNotFoundError("Resume requires the original resolved plan")
+    if recovery_binding is not None and route != "native":
+        raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if route == "dpo":
         from alphahebe.workflows.baselines.offline import validate_dpo_launch, validate_dpo_runtime
 
@@ -627,7 +668,7 @@ def run_plan(plan, output, *, context=None, resume=False):
     elif route == "native":
         from alphahebe.integrations.diana.optimization.optimize import run
 
-        result = run(config, root / "native", resume=resume)
+        result = run(config, root / "native", resume=resume, recovery_binding=recovery_binding)
     elif route == "agent":
         from alphahebe.workflows.fixed.runtime import run_pipeline
 

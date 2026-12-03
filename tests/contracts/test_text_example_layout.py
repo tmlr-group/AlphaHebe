@@ -95,6 +95,14 @@ def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
     assert len(files) == 45
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
+    for path in files:
+        text = path.read_text()
+        assert "scripts/run_baseline.py" in text
+        assert "schema: alphahebe.baseline-unified.v1" in text
+        assert "_config.py" not in text
+    assert not (ROOT / "scripts/meta_harness_config.py").exists()
+    assert not (ROOT / "scripts/engineering_config.py").exists()
+    assert not (ROOT / "scripts/proposer_config.py").exists()
     assert {p.name for p in (ROOT / "examples").iterdir()} == {
         "ale_bench",
         "skydiscover_math_optimization",
@@ -172,22 +180,39 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
     method = script.stem.removeprefix("run_")
     planned_method = "none" if method in {"naive", "fixed_opencode"} else method
     assert plan.method == planned_method
-    assert plan.target["config"]["max_tokens"] == 4096
+    if method == "fixed_opencode":
+        assert plan.target["config"]["output_budget"] == "remaining_context"
+        assert "max_tokens" not in plan.target["config"]
+    else:
+        assert plan.target["config"]["max_tokens"] == 4096
     if method == "fixed_opencode":
         assert plan.target["config"]["top_k"] == 20
         assert plan.target["config"]["temperature"] == 1.0
         assert plan.target["config"]["top_p"] == 0.95
         assert plan.target["config"]["enable_thinking"] is True
+    assert plan.target["config"]["token_budget_notice"] is True
+    assert plan.target["config"]["context_window"] == 131072
     benchmark = plan.measurement["benchmark"]
     assert benchmark["num_samples"] == 2
     if math_task:
         assert benchmark["config"]["problems"][0]["path"] == "benchmarks/" + math_task
     else:
         assert benchmark["config"]["problem_ids"] == ["ahc027"]
+    if method == "aflow":
+        assert plan.optimizer["mutable_paths"] == [["config", "pi_workflow"]]
+        assert set(plan.artifact["workflow"]) == {"draft_guidance", "steps"}
     if method == "meta_harness":
         workspace = Path(plan.artifact["source"]["workspace"])
-        assert (workspace / "candidate.ts").is_file()
+        assert plan.artifact["edit_route"] == "vanilla"
+        assert plan.artifact["source"]["entrypoint"] == "harness.json"
+        assert plan.artifact["source"]["edit_scope"] == "full_harness"
+        assert {"harness.json", "system.md", "extension.ts"} <= {
+            p.name for p in workspace.iterdir()
+        }
+        assert not (workspace / "candidate.ts").exists()
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=workspace) == b""
+    elif method not in {"naive", "fixed_opencode"}:
+        assert plan.artifact["edit_route"] == "vanilla"
     if method == "naive":
         assert argv[argv.index("--solution-rounds") + 1] == "18"
         assert not plan.optimizer and not plan.internal_models and not plan.budgets.as_dict()
@@ -249,6 +274,26 @@ def test_naive_can_select_fixed_apollo_pi(script, tmp_path, upstream):
     assert args[args.index("--apollo-python") + 1] == "/operator/apollo/bin/python"
     assert args[args.index("--apollo-package-sha256") + 1] == "a" * 64
     assert args[args.index("--solution-rounds") + 1] == "5"
+
+
+def test_meta_example_refuses_to_rewrite_a_legacy_candidate_workspace(tmp_path, upstream):
+    workspace = tmp_path / "existing-run"
+    workspace.mkdir()
+    source = workspace / "candidate.ts"
+    source.write_text("// Existing experiment source, preserve exactly.\n")
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        capture(
+            MATH / "sums_diffs_finite_sets/run_meta_harness.sh",
+            tmp_path,
+            upstream,
+            "validate",
+            HARNESS_WORKSPACE=str(workspace),
+        )
+    assert error.value.returncode == 2
+    assert "fresh vanilla harness workspace" in error.value.stderr
+    assert source.read_text() == "// Existing experiment source, preserve exactly.\n"
+    assert list(workspace.iterdir()) == [source]
+    assert not (tmp_path / "output").exists()
 
 
 def test_stdin_uses_the_same_strict_yaml_parser(monkeypatch):

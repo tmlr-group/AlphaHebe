@@ -198,6 +198,11 @@ def test_calls_official_reflact_trainer_with_metered_gold_free_adapter(
         run_identity=RUN_IDENTITY,
     )
 
+    from alphahebe.optimization.lifecycle.run_identity import _MANIFEST_NAME, _digest
+
+    manifest = json.loads((tmp_path / "skillopt-run" / _MANIFEST_NAME).read_text())
+    # Default reference runs must retain the historical empty-options identity.
+    assert manifest["optimizer_options_sha256"] == _digest({})
     assert captured["trainer_init"] is True
     assert captured["train_called"] is True
     assert best == "improved system prompt"

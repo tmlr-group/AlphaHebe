@@ -35,6 +35,8 @@ def test_real_mount_namespace_hides_host_and_freezes_inputs(proposer, tmp_path):
     (inputs / "request.json").write_text("training")
     command = proposer.command(inputs, outputs)
     assert 'model_providers.hebe.wire_api="responses"' in command
+    assert "/runtime/tools/bwrap" in command
+    assert "/runtime/tools:/runtime/node/bin:/usr/bin:/bin" in command
     index = command.index("exec") - 1
     host_home = os.path.expanduser("~")
     hidden_home = host_home if host_home != "/home/proposer" else "/nonexistent"

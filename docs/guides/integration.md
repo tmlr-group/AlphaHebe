@@ -51,13 +51,15 @@ See [fixed solution settings](quickstart.md#fixed-harness-solution-evolution).
 
 ## Local Codex login and server handoff
 
-`codex_remote` uses the existing ChatGPT login on the Mac while Hebe and Diana
+`codex_remote` uses the existing ChatGPT login on a macOS or Linux/WSL proposer host while Hebe and Diana
 remain on the solver host. Only the existing public `ProposalRequest` projection
 and candidate files cross the bridge. Login files and private judge evidence
 stay with their owners. No separate model API key is required; the tunnel uses
 an independent random capability. Install the candidate's Hebe package on both
-machines. The Mac needs Codex with its matching Code Mode host, Node, Seatbelt
-and the `codex-local` extra (`psutil>=7,<8`).
+machines. The proposer host needs Codex with its matching Code Mode host, Node,
+and the `codex-local` extra (`psutil>=7,<8`). macOS uses Seatbelt; Linux/WSL needs
+Bubblewrap on `PATH`, enabled user/network/mount namespaces, and
+`/usr/bin/python3` for the stdlib-only sandbox bootstrap.
 
 ### Codex-specific settings
 
@@ -67,7 +69,7 @@ They do not change the solver's task-level configuration.
 
 | Setting | Effective value | Owner and meaning |
 | --- | --- | --- |
-| Provider selection | `kind: codex_remote` | Hebe client; the Mac runs native `codex app-server` |
+| Provider selection | `kind: codex_remote` | Hebe client; the proposer host runs native `codex app-server` |
 | Proposer model / effort | `gpt-6.1-terra` / `medium` | Formal study profile; checked against the live descriptor |
 | Context window | Native Codex/model default | No `model_context_window` override; identity `context_window: null` means inherited, not unlimited |
 | Automatic compaction | Native Codex default | No threshold override; identity `compact_at: null` does not disable compaction |
@@ -80,9 +82,9 @@ They do not change the solver's task-level configuration.
 | Provider wire / streaming | `responses`; `supports_websockets: false` | Local HTTP gateway measures terminal usage before forwarding a response |
 | Subagents | `features.multi_agent: false`, `features.multi_agent_v2: false` | Adapter disables extra agents for bounded proposal accounting |
 | Approvals / interaction | `approval_policy: never` | Native interactive requests are refused; no host credentials or user input are supplied to tools |
-| Sandbox | Outer Mac Seatbelt; native `externalSandbox` with restricted network | One enforced boundary for app-server, Code Mode and tools; required because Seatbelt cannot be nested |
+| Sandbox | macOS Seatbelt or Linux Bubblewrap; native `externalSandbox` | One enforced boundary for app-server, Code Mode and tools; Linux unshares the host network and exposes only the Unix budget broker |
 | Native home and temporary files | Fresh job-local `HOME`, `CODEX_HOME`, `TMPDIR` | Tools receive staged public inputs and writable job directories, not the real Codex home |
-| Authentication | Existing owner-only Mac `auth.json` | Trusted broker uses ChatGPT login; native tools receive only a disposable local-gateway credential |
+| Authentication | Existing owner-only proposer-host `auth.json` | Trusted broker uses ChatGPT login; native tools receive only a disposable local-gateway credential |
 
 The 20-call allowance counts upstream model requests, not the solver's tool
 calls. Delivery attempts only continue work that has not produced a valid
@@ -101,7 +103,7 @@ proposals are accepted. See the [configuration fields](../reference/configuratio
 
 ### Start and bind the local service
 
-On the Mac, start the service, which remains idle until a proposal arrives:
+On the proposer host, start the service, which remains idle until a proposal arrives:
 
 ```bash
 native_root=/absolute/private/codex-proposer
@@ -112,14 +114,49 @@ python -I scripts/serve_codex_proposer.py \
   --calls 20 --output-tokens 32768 --timeout 300
 ```
 
+For concurrent experiments, run one bridge with its own workspace, descriptor,
+capability and port per task. Give every bridge on the proposer host the same
+private `--slots-directory` and `--max-active-proposals 4`. Cross-process kernel
+leases admit at most four proposal scopes, including grouped reflection calls.
+Other scopes wait before opening their model allowance. The descriptor's
+`queue_timeout_seconds` (default 3,600 seconds) bounds admission separately from
+the unchanged 300-second proposal deadline, 20 requests and 32,768 output tokens.
+The pool records its limit and refuses conflicting limits. Restarting a bridge
+does not authorize replay of a request with unknown effects. Supervise all bridge
+processes and tunnels on their hosts; preserve each task's receipt directory.
+
+On Linux/WSL, select the **native ELF executable**, not a shell wrapper that
+sets host proxy variables. Keep its matching `codex-package.json`, Code Mode
+host and resources in their shipped directory structure:
+
+```bash
+native_root=/absolute/private/codex-proposer
+native_codex=/absolute/path/to/native/package/bin/codex
+python -I scripts/serve_codex_proposer.py \
+  --workspace "$native_root" --token-file "$native_root/bridge-token" \
+  --descriptor-file "$native_root/bridge-local.json" --port 48137 \
+  --codex-executable "$native_codex" \
+  --model gpt-6.1-terra --reasoning-effort medium \
+  --calls 20 --output-tokens 32768 --timeout 300
+```
+
+`--codex-executable` is a local service option, not a remote-client field.
+When `codex` on `PATH` is already the native executable, the option is unnecessary.
+If the trusted broker needs an upstream proxy, export `HTTPS_PROXY` before
+starting the service. The sandbox does not inherit that proxy or its credentials;
+it can reach only its budget gateway. Do not install a sandbox-disabling shim or
+change host namespace restrictions to make a failed startup appear successful.
+
 The service reads `~/.codex/auth.json`; `--auth-file` selects another owner-only
 native login file. `--check` validates setup and exits without generation. The
 trusted broker alone uses the login; Codex tools receive a proposal-scoped dummy
-credential. The native auth manager refreshes an expiring login. Context and
+credential. The native auth manager refreshes an expiring login; a still-expired token after
+its acknowledgement is rejected. A revoked login needs interactive sign-in on
+the proposer host; never copy another machine's login to work around it. Context and
 compaction defaults are unoverridden, and CLI/helper/Node/provider identities
 are frozen in the descriptor. Changed runtime files require a new descriptor.
 
-In another Mac terminal, install the **bridge capability and descriptor only**
+In another proposer-host terminal, install the **bridge capability and descriptor only**
 on the server and maintain the SSH reverse tunnel:
 
 ```bash
@@ -133,7 +170,7 @@ python -I scripts/connect_codex_proposer.py --host gpu-host \
 Reconnects reuse identical bindings and refuse conflicting files. Both ends bind
 loopback, authenticate requests and reject redirects. Before dispatch, the client
 checks the descriptor's identity, model, effort and budgets. For unattended runs,
-use a host-owned supervisor for both processes and keep the Mac available; these
+use a host-owned supervisor for both processes and keep the proposer host available; these
 foreground commands establish a manual session only.
 
 On the solver host, load the prepared solver/judge environment and select the
@@ -152,22 +189,24 @@ setup never falls back to it automatically.
 
 | Binding | Where it is used | Meaning |
 | --- | --- | --- |
-| `--auth-file` | Mac service | Defaults to `~/.codex/auth.json`; existing ChatGPT login, regular owner-only file named `auth.json` |
-| `--token-file` | Mac service and connector | Independent random bridge capability; created owner-only by the service |
-| `--descriptor-file` | Mac service and connector | Service writes the frozen profile and identity digest; connector installs a server copy with the remote loopback URL |
+| `--auth-file` | Proposer service | Defaults to `~/.codex/auth.json`; existing ChatGPT login, regular owner-only file named `auth.json` |
+| `--token-file` | Proposer service and connector | Independent random bridge capability; created owner-only by the service |
+| `--descriptor-file` | Proposer service and connector | Service writes the frozen profile and identity digest; connector installs a server copy with the remote loopback URL |
 | `--remote-root` | Connector | Private absolute server directory containing `bridge.json` and `bridge-token`; identical reconnects reuse them |
-| `--port` / `--remote-port` | Mac service / connector | Explicit local / server loopback ports; they may differ; service port `0` selects an available local port |
+| `--port` / `--remote-port` | Proposer service / connector | Explicit local / server loopback ports; they may differ; service port `0` selects an available local port |
 | `CODEX_BRIDGE_CONFIG_JSON` | Server task launcher | Path to the server descriptor; required even for offline plan validation |
 | `CODEX_BRIDGE_TOKEN` | Server client | Bridge capability, required for execution; this is not a model API key |
 | `HEBE_LOCAL_GATEWAY_TOKEN` | Isolated native child only | Generated per proposal scope by the broker; never set it manually or send the Mac login as its value |
-| `HTTPS_PROXY` or `https_proxy` | Trusted Mac broker, if needed | Optional upstream proxy; bridge RPC itself bypasses proxies |
+| `HTTPS_PROXY` or `https_proxy` | Trusted proposer broker, if needed | Optional upstream proxy; bridge RPC itself bypasses proxies |
 
 Both machines need the same selected Hebe candidate installed. Run these scripts
 from that candidate's repository root; `python -I` resolves Hebe from the selected
 Python environment. Check `codex --version` and the script `--help` outputs before
 binding. `serve_codex_proposer.py --check` with the same required path arguments
 checks login/configuration and writes a descriptor without model generation;
-it exits and leaves no listening service. Start the actual service afterward
+it exits and leaves no listening service. This checks configuration and login,
+not a native sandbox/tool execution; perform the relevant bounded acceptance
+before a long campaign. Start the actual service afterward
 and transfer its newly written descriptor, especially when using port `0`.
 
 ### Budget, isolation and recovery
@@ -181,12 +220,24 @@ already exists, recording the actual excess. It cannot truncate the last respons
 at exactly 32,768. Unknown usage conservatively closes the allowance and remains
 unverified; it never refills. See the [official limitation](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
-One concrete Mac Seatbelt policy covers app-server, Code Mode and tool processes.
-Codex's supported `externalSandbox` turn policy delegates enforcement to this
-boundary because macOS cannot nest Seatbelt. Tools read only explicit inputs and
-software, write only their job directories, and reach only their local model
-broker. Real login files and other experiments stay unreadable. Mandatory managed
-Codex policy remains loaded; no OS policy is patched or suppressed.
+Codex's supported `externalSandbox` turn policy delegates enforcement to the
+adapter's concrete OS boundary. macOS applies one Seatbelt profile because
+Seatbelt cannot be nested. Linux/WSL uses Bubblewrap with separate user, mount,
+PID and network namespaces, a minimal read-only software/input view, and writable
+job directories. A stdlib-only relay inside the network namespace forwards
+loopback HTTP to one mounted Unix socket owned by the outside budget broker.
+The relay cannot reach host TCP listeners, the Internet, login files, SSH keys,
+proxy subscriptions or another experiment's files. The Unix and host TCP broker
+listeners share the same lock, request counter, token counter and deadline.
+Namespace failures terminate the proposal without unisolated fallback.
+Mandatory managed policy remains readable; no host policy is patched or suppressed.
+
+The runtime identity includes the Linux bootstrap implementation, native CLI and
+Code Mode host, Node, Bubblewrap and system bootstrap Python. Changing platform
+or runtime requires a new descriptor and frozen client binding; a Mac descriptor
+cannot silently continue a WSL run. Interactive WSL Codex used to control SSH is
+separate from this isolated experimental proposer. Its existence or successful
+login alone does not establish bounded-proposer acceptance.
 
 Scopes and request IDs have durable intent/result receipts. Completed requests
 return saved candidates without generation. Changed input, tampered receipts and
@@ -195,14 +246,14 @@ request ID before recovery; the local owner retains the original deadline and
 allowance instead of silently replacing work.
 
 On the server, `iteration-*/intent.json` retains the request ID and scope; the
-matching `receipt.json` retains the validated outcome. On the Mac, the bridge's
+matching `receipt.json` retains the validated outcome. On the proposer host, the bridge's
 `requests/<request-id>/` directory contains the corresponding intent/receipt and
 private native job evidence. Inspect `status.json` for allowance usage and
 provider usage, and the receipt for admission or rejection. Unknown output
 usage is marked unverified rather than treated as measured tokens. Do not delete
 these records to force a retry or reuse a conflicted binding directory. A
 completed request can be reread; an unresolved request needs reconciliation
-before any replacement work. Mac sleep or a lost tunnel is an interruption,
+before any replacement work. Proposer-host sleep or a lost tunnel is an interruption,
 not permission to reset a proposal's allowance.
 
 ## Errors and evidence

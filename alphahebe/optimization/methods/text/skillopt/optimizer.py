@@ -634,21 +634,22 @@ def optimize_text(
             budget=budget,
             batch_size=batch_size,
             optimizer_options={
-                "execution_mode": execution_mode,
-                "component_identity": component,
-                "num_epochs": num_epochs,
-                "use_slow_update": use_slow_update,
-                "slow_update_samples": slow_update_samples,
-                "slow_update_gate_with_selection": slow_update_gate_with_selection,
-                "use_meta_skill": use_meta_skill,
-            }
-            if execution_mode != "reference"
-            else {
-                "num_epochs": num_epochs,
-                "use_slow_update": use_slow_update,
-                "slow_update_samples": slow_update_samples,
-                "slow_update_gate_with_selection": slow_update_gate_with_selection,
-                "use_meta_skill": use_meta_skill,
+                **(
+                    {"execution_mode": execution_mode, "component_identity": component}
+                    if execution_mode != "reference"
+                    else {}
+                ),
+                **{
+                    key: value
+                    for key, value, default in (
+                        ("num_epochs", num_epochs, 1),
+                        ("use_slow_update", use_slow_update, False),
+                        ("slow_update_samples", slow_update_samples, 1),
+                        ("slow_update_gate_with_selection", slow_update_gate_with_selection, False),
+                        ("use_meta_skill", use_meta_skill, False),
+                    )
+                    if value != default
+                },
             },
             run_identity=run_identity,
         )

@@ -28,7 +28,11 @@ def configuration(method="meta_harness"):
         "method": method,
         "mode": "optimization",
         "target": {"harness": "terminus2", "runtime": "diana", "version": "2", "config": {}},
-        "artifact": {"kind": "prompt", "prompt": "start"},
+        "artifact": (
+            {"kind": "skill", "skill": {"name": "engineering-solver", "instructions": "start"}}
+            if method == "skillopt"
+            else {"kind": "prompt", "prompt": "start"}
+        ),
         "internal_models": {
             "proposer": {
                 "kind": "codex",
@@ -172,7 +176,10 @@ def test_additional_engineering_method_policies(tmp_path, method):
 
     proposer = SimpleNamespace(
         propose=lambda request: CodeProposal(
-            "baseline", {"candidate.txt": f"edit-{request.iteration}"}, "change", {}
+            next(iter(request.population)),
+            {"candidate.txt": f"edit-{request.iteration}"},
+            "change",
+            {},
         )
     )
     result = run_engineering(
@@ -187,6 +194,9 @@ def test_additional_engineering_method_policies(tmp_path, method):
     assert len(reruns) == expected_reruns
     assert result["new_candidates"] == 6
     assert executions[-1][2] == "frozen-test"
+    # The second batch must use the validation winner from the first batch.
+    train = [prompt for prompt, _, label in executions if label.endswith("-train")]
+    assert train[:2] == ["start", "edit-1"]
 
 
 def test_full_skillopt_prepares_reviews_and_gated_memory():

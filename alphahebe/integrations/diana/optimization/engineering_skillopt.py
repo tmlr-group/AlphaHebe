@@ -221,6 +221,10 @@ def run_skillopt_engineering(config, root, *, evaluate, optimizer=None, reflecti
 
     selected = deepcopy(config["agent"])
     selected["config"]["system_prompt"] = best_text
+    write_json(
+        Path(root) / "frozen.json",
+        {"selected": "skillopt", "agent": selected, "digest": digest(selected)},
+    )
     final = evaluate(selected, schedule["test"], test_ids, "frozen-test")
     if final["status"] != "complete":
         raise RuntimeError("Incomplete frozen engineering Test")

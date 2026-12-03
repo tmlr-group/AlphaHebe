@@ -1,4 +1,4 @@
-"""Serve a logged-in Mac Codex proposer; never launches solver experiments."""
+"""Serve a logged-in Mac/Linux Codex proposer; never launches solver experiments."""
 
 import argparse
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 from alphahebe._internal.json_file import write_json
 from alphahebe.integrations.providers.codex_local import LocalCodexProposer
 from alphahebe.integrations.providers.codex_remote import CodexBridge
+from alphahebe.integrations.providers.codex_slots import ProposalSlots
 
 
 def main():
@@ -18,12 +19,20 @@ def main():
     parser.add_argument("--token-file", required=True, type=Path)
     parser.add_argument("--descriptor-file", required=True, type=Path)
     parser.add_argument("--auth-file", type=Path, default=Path.home() / ".codex/auth.json")
+    parser.add_argument(
+        "--codex-executable",
+        type=Path,
+        help="Native CLI binary; select ELF instead of a Linux proxy wrapper",
+    )
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--model", default="gpt-6.1-terra")
     parser.add_argument("--reasoning-effort", default="medium")
     parser.add_argument("--calls", type=int, default=20)
     parser.add_argument("--output-tokens", type=int, default=32768)
     parser.add_argument("--timeout", type=float, default=300)
+    parser.add_argument("--slots-directory", type=Path)
+    parser.add_argument("--max-active-proposals", type=int, default=4)
+    parser.add_argument("--queue-timeout", type=float, default=3600)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -48,12 +57,19 @@ def main():
         max_model_calls=args.calls,
         output_tokens=args.output_tokens,
         timeout_seconds=args.timeout,
+        codex_executable=args.codex_executable,
     )
     bridge = CodexBridge(
         proposer,
         workspace=args.workspace / "requests",
         token=args.token_file.read_text().strip(),
         port=args.port,
+        slots=(
+            ProposalSlots(args.slots_directory, args.max_active_proposals)
+            if args.slots_directory
+            else None
+        ),
+        queue_timeout_seconds=args.queue_timeout,
     )
     descriptor = {
         key: proposer.identity[key]
@@ -71,6 +87,7 @@ def main():
         bridge_url=bridge.url,
         bridge_token_env="CODEX_BRIDGE_TOKEN",
         server_identity=bridge.identity_digest,
+        queue_timeout_seconds=args.queue_timeout,
     )
     write_json(args.descriptor_file, descriptor)
     print(
