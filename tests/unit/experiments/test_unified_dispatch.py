@@ -230,6 +230,24 @@ def test_resume_rejected_before_artifacts(tmp_path):
     assert not (tmp_path / "new").exists()
 
 
+def test_inner_resume_refusal_preserves_scorer_receipt(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana.optimization import optimize
+    from alphahebe.workflows.baselines.unified import write_plan
+
+    plan = compile_config(native_config("gepa"))
+    write_plan(plan, tmp_path)
+    receipt = tmp_path / "scorer-preflight.json"
+    receipt.write_bytes(b'{"original": true}\n')
+
+    def refuse(*args, **kwargs):
+        raise ValueError("Resume requires the original call journal")
+
+    monkeypatch.setattr(optimize, "run", refuse)
+    with pytest.raises(ValueError, match="original call journal"):
+        run_plan(plan, tmp_path, resume=True, scorer_preflight=[{"backend": "podman"}])
+    assert receipt.read_bytes() == b'{"original": true}\n'
+
+
 def test_budget_translates_actual_units_and_rejects_duplicate_authorities():
     raw = native_config()
     assert asdict(_budget(compile_config(raw)))["task_calls"] == 3
@@ -348,22 +366,25 @@ def test_target_credentials_reach_both_envelopes_and_conflicts_fail():
         prepare_plan(compile_config(raw))
 
 
-def test_legacy_delegation_preserves_output_and_resume(tmp_path, monkeypatch):
+@pytest.mark.parametrize("receipt", [None, [{"backend": "podman", "task": "fixture"}]])
+def test_legacy_delegation_preserves_output_and_resume(tmp_path, monkeypatch, receipt):
     from alphahebe.workflows.baselines import runner
     from alphahebe.workflows.baselines.config import read_yaml
 
     observed = []
 
-    def run(spec, output, *, resume):
-        observed.append((output, resume))
+    def run(spec, output, *, resume, scorer_preflight):
+        observed.append((output, resume, scorer_preflight))
         output.mkdir(exist_ok=True)
         return {"result": {}, "spec_digest": "legacy"}
 
     monkeypatch.setattr(runner, "run_baseline", run)
     raw = read_yaml("tests/fixtures/legacy_examples/comparison_recipes/pi_qwen_gepa_ale.yaml")
     plan = compile_config(raw)
-    assert run_plan(plan, tmp_path, resume=True)["spec_digest"] == "legacy"
-    assert observed == [(tmp_path, True)]
+    assert (
+        run_plan(plan, tmp_path, resume=True, scorer_preflight=receipt)["spec_digest"] == "legacy"
+    )
+    assert observed == [(tmp_path, True, receipt)]
 
 
 @pytest.mark.parametrize("config_override", [{"model": "different"}, {"api_base": "http://other"}])

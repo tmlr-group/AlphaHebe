@@ -291,6 +291,8 @@ def run(
     reflection=None,
     proposer=None,
     recovery_binding=None,
+    recover=False,
+    recovery_preflight=False,
 ):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials", "acceptance"}
@@ -321,9 +323,15 @@ def run(
         validate_math_evolution(config)
     if acceptance["promotion"] == "disabled":
         return _run_public(
-            config, output, resume=resume, proposer=proposer, recovery_binding=recovery_binding
+            config,
+            output,
+            resume=resume,
+            proposer=proposer,
+            recovery_binding=recovery_binding,
+            recover=recover,
+            recovery_preflight=recovery_preflight,
         )
-    if recovery_binding is not None:
+    if recovery_binding is not None or recover or recovery_preflight:
         raise ValueError("Recovery transition requires public-only execution")
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
         raise ValueError("Optional run_id must be a non-empty string")
@@ -544,10 +552,21 @@ def validate_public_search(config):
 
 
 def _run_public(
-    config: dict, output: Path, *, resume: bool = False, proposer=None, recovery_binding=None
+    config: dict,
+    output: Path,
+    *,
+    resume: bool = False,
+    proposer=None,
+    recovery_binding=None,
+    recover=False,
+    recovery_preflight=False,
 ):
     """Run same-task Meta-Harness without an independent promotion search."""
     envelope, math_evolution, revision_search, public_seed_count = validate_public_search(config)
+    if recovery_preflight and (not recover or not resume):
+        raise ValueError("Recovery preflight requires an existing explicit recovery")
+    if recover and not resume:
+        raise ValueError("Automatic recovery requires an existing resumed run")
     if recovery_binding is not None and (not resume or not (revision_search or math_evolution)):
         raise ValueError("Recovery transition requires resumed ALE or math search")
     if recovery_binding is not None and not isinstance(recovery_binding, dict):
@@ -619,6 +638,9 @@ def _run_public(
             executor_type = MathEvolutionExecutor
             executor_options["rounds"] = config["solution_rounds"]
             executor_options["solution_start"] = config.get("solution_start", "original")
+
+            if recover:
+                executor_options["recover_failures"] = True
         executor = executor_type(
             private / "search",
             envelope,
@@ -664,13 +686,49 @@ def _run_public(
             except UnknownRecordError as exc:
                 raise ValueError(f"Resume target run {run_id!r} not found") from exc
             old_identity = _plain_mapping(saved_run.manifest)
+            if recovery_preflight:
+                if not recover:
+                    raise ValueError("Recovery preflight requires explicit recovery")
+                from alphahebe.integrations.diana.optimization.identity_transition import (
+                    validate_code_transition,
+                )
+
+                if digest(old_identity) != digest(identity):
+                    validate_code_transition(
+                        old_identity,
+                        identity,
+                        {
+                            "schema": "alphahebe.diana.code-transition.v1",
+                            "old_identity_digest": digest(old_identity),
+                            "new_identity_digest": digest(identity),
+                        },
+                    )
+                return {
+                    "status": "recovery_validated",
+                    "run_id": run_id,
+                    "original_identity": digest(old_identity),
+                    "recovery_identity": digest(identity),
+                    "runtime": executor.runtime,
+                    "scientific_dispatch": False,
+                }
+            if recover and recovery_binding is None and old_identity != identity:
+                recovery_binding = {
+                    "schema": "alphahebe.diana.code-transition.v1",
+                    "old_identity_digest": digest(old_identity),
+                    "new_identity_digest": digest(identity),
+                }
             if recovery_binding is not None:
                 if math_evolution:
                     from alphahebe.integrations.diana.optimization.identity_transition import (
                         validate_code_transition,
                     )
 
-                    validate_code_transition(old_identity, identity, recovery_binding["transition"])
+                    if recover and "transition" not in recovery_binding:
+                        validate_code_transition(old_identity, identity, recovery_binding)
+                    else:
+                        validate_code_transition(
+                            old_identity, identity, recovery_binding["transition"]
+                        )
                     recovery_new_identity = identity
                 else:
                     from alphahebe.integrations.diana.optimization.identity_transition import (
@@ -698,6 +756,33 @@ def _run_public(
             raise ValueError("Persisted public evaluation envelope changed")
         write_json(envelope_path, asdict(envelope))
         journal = SearchJournal(private / "search-calls.json", identity, resume=resume)
+        if recover and math_evolution:
+            from alphahebe.integrations.diana.optimization.automatic_recovery import (
+                math_recovery_binding,
+            )
+
+            recovery_new_identity = {
+                **identity,
+                "search": executor.identity,
+            }
+            recovery_binding = math_recovery_binding(
+                private, repository, run_id, executor, old_identity, recovery_new_identity
+            )
+            if recovery_binding is None and old_identity != recovery_new_identity:
+                from alphahebe.integrations.diana.optimization.identity_transition import (
+                    bind_public_recovery,
+                )
+
+                bind_public_recovery(
+                    private,
+                    old_identity,
+                    recovery_new_identity,
+                    {
+                        "schema": "alphahebe.diana.code-transition.v1",
+                        "old_identity_digest": digest(old_identity),
+                        "new_identity_digest": digest(recovery_new_identity),
+                    },
+                )
         linked_recovery = None
         if math_evolution and recovery_binding is not None:
             from alphahebe.integrations.diana.optimization.math_continuation import (
@@ -714,6 +799,14 @@ def _run_public(
                 old_identity=old_identity,
                 new_identity=recovery_new_identity,
                 binding=recovery_binding,
+            )
+        if recover and math_evolution:
+            from alphahebe.integrations.diana.optimization.automatic_recovery import (
+                registered_recoveries,
+            )
+
+            linked_recovery = registered_recoveries(
+                private, old_identity, repository=repository, run_id=run_id
             )
         collector = JournalEvidenceCollector(
             RepositoryEvidenceCollector(
@@ -764,6 +857,7 @@ def _run_public(
             else options["objective"],
             iterations=options.get("iterations", 1),
             journal=method_journal,
+            reconcile_proposal=getattr(proposer, "reconcile", None) if resume else None,
             feedback=feedback,
             candidate_check=executor.candidate_effect if revision_search else None,
             reconcile_candidate_effect=(

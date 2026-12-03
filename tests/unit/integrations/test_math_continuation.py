@@ -8,12 +8,12 @@ from alphahebe.integrations.diana.optimization.math_continuation import read_par
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 
 
-def fixture_block(path, artifact="a" * 64):
+def fixture_block(path, artifact="a" * 64, candidate_id="baseline"):
     receipts = []
     result_digests = {}
     for index in range(1, 4):
         evidence = {
-            "candidate_id": f"baseline-solve-{index}",
+            "candidate_id": f"{candidate_id}-solve-{index}",
             "artifact_digest": artifact,
             "status": "failed" if index == 3 else "complete",
             "trajectory_refs": [],
@@ -207,8 +207,9 @@ def test_math_report_keeps_failed_slot_without_a_score(tmp_path):
     assert report["curve"][2]["solve"] == 3
 
 
-def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, monkeypatch):
-    from alphahebe import ExecutionEvidence, RunRepository
+@pytest.mark.parametrize("later", [False, True])
+def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, monkeypatch, later):
+    from alphahebe import ArtifactPayload, ExecutionEvidence, RunRepository
     from alphahebe.integrations.diana.optimization.math_continuation import (
         recover_failed_math_block,
     )
@@ -222,8 +223,28 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     block = root / ("1" * 32)
     block.mkdir(parents=True)
     repository = RunRepository(tmp_path / "history")
-    version = _seed(repository)
-    partial, artifact = fixture_block(block, version.artifact_digest)
+    baseline = _seed(repository)
+    version = baseline
+    if later:
+        attempt = repository.record_attempt(
+            run_id="run-1", method_id="proposal", status="materialized", idempotency_key="trial"
+        )
+        version = repository.commit_artifact(
+            run_id="run-1",
+            attempt_id=attempt.attempt_id,
+            payload=ArtifactPayload(
+                content=b"trial",
+                artifact_kind="prompt",
+                provider="fixture",
+                media_type="text/plain",
+                schema_version="fixture.v1",
+                codec="utf8",
+                codec_version="1",
+            ),
+            idempotency_key="trial-version",
+        )
+    candidate_id = "candidate-2" if later else "baseline"
+    partial, artifact = fixture_block(block, version.artifact_digest, candidate_id)
     old = {"search": {"implementation": {"code_digest": "a" * 64}}}
     new = {"search": {"implementation": {"code_digest": "b" * 64}}}
     transition = {
@@ -247,18 +268,22 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     request = {
         "version": version.version_id,
         "digest": version.artifact_digest,
-        "candidate_id": "baseline",
+        "candidate_id": candidate_id,
         "authority": "search",
     }
     journal_path = private / "search-calls.json"
     journal = SearchJournal(journal_path, old)
+    if later:
+        journal.call({"kind": "prior-search"}, lambda: {"saved": True})
     with pytest.raises(RuntimeError, match="interrupted"):
         journal.call(request, lambda: (_ for _ in ()).throw(RuntimeError("interrupted")))
-    SearchJournal(private / "method-calls.json", old)
+    method = SearchJournal(private / "method-calls.json", old)
+    if later:
+        method.call({"kind": "proposal"}, lambda: {"saved": True})
     original = repository.reserve_execution(
         run_id="run-1",
         artifact_version_id=version.version_id,
-        envelope={**old["search"], "authority": "search", "candidate_id": "baseline"},
+        envelope={**old["search"], "authority": "search", "candidate_id": candidate_id},
         idempotency_key="original",
     ).execution
     repository.finish_execution(
@@ -267,7 +292,7 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
         error=f"RuntimeError: Math solve 3 failed; receipts: {block}",
     )
     binding = {
-        "schema": "alphahebe.math-recovery.v1",
+        "schema": "alphahebe.math-recovery.v2" if later else "alphahebe.math-recovery.v1",
         "transition": transition,
         "original_execution_id": original.execution_id,
         "block_id": block.name,
@@ -285,7 +310,7 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
 
         def continue_block(self, payload, **kwargs):
             calls.append("new-rounds")
-            return ExecutionEvidence("baseline", "complete", artifact_digest=artifact, score=1)
+            return ExecutionEvidence(candidate_id, "complete", artifact_digest=artifact, score=1)
 
     executor = Executor()
     journal = SearchJournal(journal_path, old, resume=True)
@@ -293,7 +318,7 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
         private=private,
         repository=repository,
         run_id="run-1",
-        version=version,
+        version=baseline,
         executor=executor,
         journal=journal,
         old_identity=old,
@@ -304,7 +329,11 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     collector = JournalEvidenceCollector(
         None, journal, repository, "run-1", "search", linked_recovery=linked
     )
-    assert collector.collect(version, "baseline").status == "complete"
+    if later:
+        assert journal.call({"kind": "prior-search"}, lambda: pytest.fail("replayed")) == {
+            "saved": True
+        }
+    assert collector.collect(version, candidate_id).status == "complete"
     assert repository.get_execution(original.execution_id).status == "failed"
     assert calls == ["new-rounds"]
     again = recover_failed_math_block(**kwargs)
@@ -534,3 +563,42 @@ def test_best_solution_measurements_are_serialized():
             release_first.set()
         assert first.result(timeout=5) == "first"
         assert next_block.result(timeout=5) == "second"
+
+
+def test_later_math_recovery_identifies_only_final_pending_search():
+    from alphahebe.integrations.diana.optimization.math_continuation import pending_search_request
+
+    baseline = {"candidate_id": "baseline", "authority": "search"}
+    trial = {"candidate_id": "candidate-2", "authority": "search"}
+    calls = [
+        {"status": "complete", "request": baseline, "result": {}},
+        {"status": "pending", "request": trial},
+    ]
+    assert pending_search_request(calls) == trial
+    with pytest.raises(ValueError):
+        pending_search_request([calls[1], calls[0]])
+    with pytest.raises(ValueError):
+        pending_search_request([calls[1], calls[1]])
+    with pytest.raises(ValueError):
+        pending_search_request([calls[0]])
+
+
+def test_later_math_method_history_rejects_unknown_effects(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import (
+        validate_replayable_method_history,
+    )
+    from alphahebe.runs.search_journal import SearchJournal
+
+    path = tmp_path / "method.json"
+    identity = {"run": "original"}
+    journal = SearchJournal(path, identity)
+    journal.call({"kind": "proposal"}, lambda: {"candidate": "saved"})
+    validate_replayable_method_history(path, identity)
+    with pytest.raises(ValueError, match="not replayable"):
+        validate_replayable_method_history(path, {"run": "different"})
+    with pytest.raises(RuntimeError, match="interrupted"):
+        journal.call(
+            {"kind": "proposal-2"}, lambda: (_ for _ in ()).throw(RuntimeError("interrupted"))
+        )
+    with pytest.raises(ValueError, match="not replayable"):
+        validate_replayable_method_history(path, identity)

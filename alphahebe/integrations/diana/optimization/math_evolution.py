@@ -55,11 +55,12 @@ def validate_math_evolution(config):
 class MathEvolution:
     """Shared block execution for source, configuration and compiled workflow targets."""
 
-    def __init__(self, *args, rounds, solution_start="original", **kwargs):
+    def __init__(self, *args, rounds, solution_start="original", recover_failures=False, **kwargs):
         if solution_start not in ("original", "best"):
             raise ValueError("Math solution_start must be original or best")
         super().__init__(*args, **kwargs)
         self.rounds = rounds
+        self.recover_failures = recover_failures
         self.solution_start = solution_start
         self._solution_lock = threading.Lock()
         self.identity.update(
@@ -171,6 +172,11 @@ class MathEvolution:
                 receipts[-1]["initial_continuation_digest"] = digest(prior)
             write_json(block_root / "rounds.json", receipts)
             if evidence.status != "complete" or result is None:
+                if self.recover_failures and evidence.status == "failed":
+                    # Keep this failed slot and its cost. The next independent
+                    # slot starts from the last valid program, never this failed
+                    # attempt and never a refilled allowance.
+                    continue
                 # Preserve completed receipts. Never turn an infrastructure failure
                 # into a low score, refill its solve slot, or silently replay it.
                 raise RuntimeError(f"Math solve {index + 1} failed; receipts: {block_root}")
@@ -191,6 +197,8 @@ class MathEvolution:
             }
             if prior is not None and (best is None or prior["score"] >= float(best["score"])):
                 continuation = prior
+        if not records:
+            raise SearchNoSubmission("All math solve slots failed; no official score")
         selected = best or records[-1]
         result = {
             "runtime": self.runtime,
@@ -198,6 +206,9 @@ class MathEvolution:
             "math_rounds": records,
             "has_valid_solution": best is not None,
             "round_receipts": receipts,
+            "math_round_slots": [
+                r["round"] for r in receipts if r["evidence"]["status"] == "complete"
+            ],
         }
         write_json(block_root / "result.json", result)
         self._save_best(block_id, result, best, prior)
@@ -301,6 +312,7 @@ class MathEvolution:
                     resumed_root / "rounds.json", progress
                 ),
                 initial_continuation=prior,
+                recover_failures=self.recover_failures,
             )
         selected = resumed["best"] or resumed["rows"][-1]
         result = {

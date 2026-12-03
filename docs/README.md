@@ -5,7 +5,7 @@ Public dependency qualification is [pending](reference/compatibility.md).
 
 | Topic | Guides |
 | --- | --- |
-| Experiments | [Unified runner](guides/baselines.md), [configuration](reference/configuration.md), [benchmarks](guides/benchmarks.md) |
+| Experiments | [Unified runner](guides/baselines.md), [configuration](reference/configuration.md), [benchmarks](guides/benchmarks.md), [SkyDiscover scoring](guides/skydiscover-scoring.md) |
 | Text and source | [Methods](guides/text-optimization.md), [parameters](reference/methods.md) |
 | Agent optimization | [Decisions and diagnosis](guides/agent-driven-optimization.md), [strategy features](guides/strategy-features.md), [edit policy](guides/text-edit-policy.md), [training rationale](guides/training-rationale.md) |
 | Model learning | [Algorithms and checkpoints](guides/model_learning.md), [verl setup](guides/verl-installation.md) |

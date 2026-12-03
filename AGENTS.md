@@ -44,6 +44,9 @@
 
 ## Development workflow
 
+Create and merge development PRs against `main`, including fixes first prepared
+on a release branch.
+
 Use [SKILLS.md](SKILLS.md) and the local skill bundle under `.agents/skills/`
 (also exposed to Claude Code via `.claude/skills`). Apply Hebe's policy,
 templates and existing task authorization; shared guidance does not adopt

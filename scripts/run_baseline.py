@@ -142,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--set", dest="set_values", action="append", default=[])
         command.add_argument("--resume", action="store_true")
         command.add_argument("--recovery-binding", type=Path)
+        command.add_argument("--recover", action="store_true")
         command.add_argument("--solution-rounds", type=int)
         command.add_argument("--apollo-python", type=Path)
         command.add_argument("--apollo-package-sha256")
@@ -171,7 +172,40 @@ def main(argv: list[str] | None = None) -> int:
                 raise UnifiedSpecificationError(f"missing report: {report_path}")
             print(json.dumps(json.loads(report_path.read_text()), indent=2, sort_keys=True))
             return 0
+        if args.recover:
+            if not args.resume or args.recovery_binding is not None:
+                raise UnifiedSpecificationError("--recover requires --resume without a binding")
+            from alphahebe.integrations.diana.optimization.automatic_recovery import (
+                run_recovery,
+            )
+
+            print(
+                "Recovering the frozen execution plan; current recipe overrides are not applied",
+                file=sys.stderr,
+            )
+            print(
+                json.dumps(
+                    run_recovery(args.output, preflight=args.command == "validate"),
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
         plan = _compile(args)
+        receipts = None
+        if args.skydiscover_task is not None:
+            if plan.legacy is not None:
+                benchmark = plan.legacy["benchmark"]
+            elif "benchmark" in plan.measurement:
+                benchmark = plan.measurement["benchmark"]
+            else:
+                configuration = plan.measurement["search"]["configuration"]
+                benchmark = {
+                    "name": configuration["benchmark_name"],
+                    "config": configuration["benchmark_config"],
+                    "scorer_config": configuration.get("scorer_config", {}),
+                }
+            receipts = _task_catalog().preflight_scorer(benchmark)
         if args.solution_rounds is not None:
             from alphahebe.integrations.diana.optimization.solution import (
                 prepare_solution,
@@ -193,13 +227,18 @@ def main(argv: list[str] | None = None) -> int:
                 from alphahebe._internal.json_file import write_json
 
                 write_json(args.output / "execution-plan.json", settings)
+                if receipts is not None:
+                    write_json(args.output / "scorer-preflight.json", receipts)
                 print(
                     json.dumps(
                         {"status": "validated", "route": "fixed_solution", "plan": plan.identity}
                     )
                 )
             else:
-                print(json.dumps(run_solution(plan, spec, settings, tools, args.output), indent=2))
+                result = run_solution(
+                    plan, spec, settings, tools, args.output, scorer_preflight=receipts
+                )
+                print(json.dumps(result, indent=2))
             return 0
         if args.apollo_python is not None or args.apollo_package_sha256 is not None:
             raise UnifiedSpecificationError("Apollo flags apply only to --solution-rounds")
@@ -211,10 +250,18 @@ def main(argv: list[str] | None = None) -> int:
             from alphahebe._internal.json_file import write_json
 
             write_json(args.output / "execution-plan.json", effective_plan(route, execution))
+            if receipts is not None:
+                write_json(args.output / "scorer-preflight.json", receipts)
             print(json.dumps({"status": "validated", "plan": str(path), "digest": plan.identity}))
             return 0
         binding = json.loads(args.recovery_binding.read_text()) if args.recovery_binding else None
-        result = run_plan(plan, args.output, resume=args.resume, recovery_binding=binding)
+        result = run_plan(
+            plan,
+            args.output,
+            resume=args.resume,
+            recovery_binding=binding,
+            scorer_preflight=receipts,
+        )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (ValueError, TypeError) as exc:

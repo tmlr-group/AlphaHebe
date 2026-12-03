@@ -83,6 +83,7 @@ def continue_math_rounds(
     run_round,
     on_progress=None,
     initial_continuation=None,
+    recover_failures=False,
 ):
     """Execute only unconsumed slots; a pending external round is never repeated.
 
@@ -94,7 +95,7 @@ def continue_math_rounds(
     import math
 
     consumed = len(prior_receipts)
-    if type(total_rounds) is not int or not consumed < total_rounds:
+    if type(total_rounds) is not int or not consumed <= total_rounds:
         raise ValueError("Math continuation has no remaining rounds")
     if len(prior_rows) != sum(r["evidence"]["status"] == "complete" for r in prior_receipts):
         raise ValueError("Math continuation rows differ from completed receipts")
@@ -156,6 +157,8 @@ def continue_math_rounds(
         if evidence["status"] != "complete":
             if on_progress is not None:
                 on_progress(copy.deepcopy(receipts[consumed:]))
+            if recover_failures and evidence["status"] == "failed":
+                continue
             raise RuntimeError(f"Math continuation solve {index} failed; slot remains consumed")
         if result is None:
             raise ValueError("Completed math continuation has no result")
@@ -209,6 +212,38 @@ def write_continuation_progress(path: Path, receipts: list) -> None:
     write_json(path, receipts)
 
 
+def pending_search_request(calls: list) -> dict:
+    """Identify a final unresolved search while retaining all completed history."""
+    if (
+        not calls
+        or any(call.get("status") != "complete" for call in calls[:-1])
+        or calls[-1].get("status") != "pending"
+    ):
+        raise ValueError("Math recovery requires one final pending original search")
+    request = calls[-1].get("request")
+    if (
+        not isinstance(request, dict)
+        or request.get("authority") != "search"
+        or not isinstance(request.get("candidate_id"), str)
+    ):
+        raise ValueError("Math recovery search request changed")
+    return request
+
+
+def validate_replayable_method_history(path: Path, identity: dict) -> None:
+    """Require an intact, nonterminal method history with no unknown dispatches."""
+    saved = json.loads(path.read_text())
+    state = saved["state"]
+    if (
+        saved["digest"] != digest(state)
+        or digest(state["identity"]) != digest(identity)
+        or "terminal" in state
+        or not isinstance(state["calls"], list)
+        or any(call.get("status") != "complete" for call in state["calls"])
+    ):
+        raise ValueError("Math recovery method history is not replayable")
+
+
 def recover_failed_math_block(
     *, private, repository, run_id, version, executor, journal, old_identity, new_identity, binding
 ):
@@ -222,7 +257,7 @@ def recover_failed_math_block(
 
     from alphahebe._internal.json_file import write_json
     from alphahebe.integrations.diana.optimization.identity_transition import (
-        validate_code_transition,
+        validate_continuation_identity,
     )
     from alphahebe.integrations.diana.optimization.optimize import _plain_mapping
     from alphahebe.runs.search_journal import SearchJournal
@@ -230,11 +265,14 @@ def recover_failed_math_block(
     expected = {"schema", "transition", "original_execution_id", "block_id", "partial", "resource"}
     if not isinstance(binding, dict) or set(binding) != expected:
         raise ValueError("Invalid math recovery binding")
-    if binding["schema"] != "alphahebe.math-recovery.v1":
+    schema = binding["schema"]
+    if schema not in {"alphahebe.math-recovery.v1", "alphahebe.math-recovery.v2"}:
         raise ValueError("Unsupported math recovery binding")
-    validate_code_transition(old_identity, new_identity, binding["transition"])
+    validate_continuation_identity(old_identity, new_identity, binding["transition"])
     resource = binding["resource"]
-    if not isinstance(resource, dict) or set(resource) != {
+    if resource is None and schema.endswith("v2"):
+        pass  # No resource change: the original Podman settings stay authoritative.
+    elif not isinstance(resource, dict) or set(resource) != {
         "schema",
         "old_pids_limit",
         "old_limit_evidence",
@@ -244,7 +282,7 @@ def recover_failed_math_block(
         "comparability",
     }:
         raise ValueError("Invalid math recovery resource binding")
-    if (
+    elif (
         resource["schema"] != "alphahebe.math-podman-safety.v1"
         or resource["old_pids_limit"] is not None
         or not isinstance(resource["old_limit_evidence"], str)
@@ -255,12 +293,13 @@ def recover_failed_math_block(
         or not resource["comparability"].strip()
     ):
         raise ValueError("Unsupported math recovery resource change")
-    binary = shutil.which("podman")
-    if (
-        binary is None
-        or hashlib.sha256(Path(binary).read_bytes()).hexdigest() != resource["wrapper_sha256"]
-    ):
-        raise ValueError("Math recovery resource wrapper changed")
+    if resource is not None:
+        binary = shutil.which("podman")
+        if (
+            binary is None
+            or hashlib.sha256(Path(binary).read_bytes()).hexdigest() != resource["wrapper_sha256"]
+        ):
+            raise ValueError("Math recovery resource wrapper changed")
     block_id = binding["block_id"]
     if not isinstance(block_id, str) or not re.fullmatch(r"[0-9a-f]{32}", block_id):
         raise ValueError("Invalid math recovery block identity")
@@ -272,16 +311,40 @@ def recover_failed_math_block(
     ):
         raise ValueError("Math recovery block is not the original owned directory")
     calls = journal.state["calls"]
-    if not calls or calls[0]["status"] not in {"pending", "complete"}:
-        raise ValueError("Math recovery requires the original search call")
-    request = calls[0]["request"]
+    record_path = private / (
+        f"math-recovery-v2-{block_id}.json" if schema.endswith("v2") else "math-recovery-v1.json"
+    )
+    record = {"binding": binding, "old_identity": old_identity, "new_identity": new_identity}
+    if schema.endswith("v2"):
+        if record_path.exists():
+            saved = json.loads(record_path.read_text())
+            if any(digest(saved.get(key)) != digest(value) for key, value in record.items()):
+                raise ValueError("Math recovery record changed")
+            index = saved.get("search_index")
+            if type(index) is not int or index < 0 or index >= len(calls):
+                raise ValueError("Math recovery search history changed")
+            if any(call.get("status") != "complete" for call in calls[:index]):
+                raise ValueError("Math recovery search history changed")
+            if calls[index].get("status") not in {"pending", "complete"}:
+                raise ValueError("Math recovery search history changed")
+            request = calls[index]["request"]
+            if digest(request) != saved.get("request_digest"):
+                raise ValueError("Math recovery search request changed")
+            record = saved
+        else:
+            request = pending_search_request(calls)
+            validate_replayable_method_history(private / "method-calls.json", old_identity)
+            record.update(search_index=len(calls) - 1, request_digest=digest(request))
+    else:
+        if not calls or calls[0]["status"] not in {"pending", "complete"}:
+            raise ValueError("Math recovery requires the original search call")
+        request = calls[0]["request"]
     candidate_id = request.get("candidate_id")
     if request.get("authority") != "search" or not isinstance(candidate_id, str):
         raise ValueError("Math recovery search request changed")
     trial_version = repository.get_version(request["version"])
-    if (
-        request.get("digest") != trial_version.artifact_digest
-        or trial_version.artifact_digest != version.artifact_digest
+    if request.get("digest") != trial_version.artifact_digest or (
+        schema.endswith("v1") and trial_version.artifact_digest != version.artifact_digest
     ):
         raise ValueError("Math recovery search artifact changed")
     version = trial_version
@@ -305,35 +368,39 @@ def recover_failed_math_block(
         candidate_id=candidate_id,
         artifact_digest=version.artifact_digest,
     )
-    if binding["partial"]["consumed"] >= executor.rounds:
+    if binding["partial"]["consumed"] > executor.rounds:
         raise ValueError("Math recovery has no remaining solve slots")
-    record_path = private / "math-recovery-v1.json"
-    record = {"binding": binding, "old_identity": old_identity, "new_identity": new_identity}
     if record_path.exists():
         if digest(json.loads(record_path.read_text())) != digest(record):
             raise ValueError("Math recovery record changed")
     else:
-        if len(calls) != 1 or calls[0]["status"] != "pending":
-            raise ValueError("Math recovery requires one pending original search")
-        method = json.loads((private / "method-calls.json").read_text())
-        if (
-            method["digest"] != digest(method["state"])
-            or digest(method["state"]["identity"]) != digest(old_identity)
-            or method["state"]["calls"]
-        ):
-            raise ValueError("Math recovery requires an undispatched method journal")
+        if schema.endswith("v1"):
+            if len(calls) != 1 or calls[0]["status"] != "pending":
+                raise ValueError("Math recovery requires one pending original search")
+            method = json.loads((private / "method-calls.json").read_text())
+            if (
+                method["digest"] != digest(method["state"])
+                or digest(method["state"]["identity"]) != digest(old_identity)
+                or method["state"]["calls"]
+            ):
+                raise ValueError("Math recovery requires an undispatched method journal")
         write_json(record_path, record)
     envelope = {**executor.identity, "authority": "search", "candidate_id": candidate_id}
     reservation = repository.reserve_execution(
         run_id=run_id,
         artifact_version_id=version.version_id,
         envelope=envelope,
-        idempotency_key="math-recovery-v1:" + digest(binding),
+        idempotency_key=("math-recovery-v2:" if schema.endswith("v2") else "math-recovery-v1:")
+        + digest(binding),
         replay_of_execution_id=original.execution_id,
     )
     linked = reservation.execution
     if linked.status == "pending":
-        continuation_path = private / "math-continuation-v1.json"
+        continuation_path = private / (
+            f"math-continuation-v2-{block_id}.json"
+            if schema.endswith("v2")
+            else "math-continuation-v1.json"
+        )
         continuation_identity = {
             "binding": binding,
             "old_identity_digest": digest(old_identity),
@@ -380,8 +447,20 @@ def recover_failed_math_block(
             raise ValueError("Math recovery receipt changed")
     else:
         write_json(receipt_path, receipt)
-    return {
+    result = {
         "candidate_id": candidate_id,
         "original_execution_id": original.execution_id,
         "linked_execution_id": linked.execution_id,
     }
+    linked_path = private / "linked-recoveries" / (digest(binding) + ".json")
+    saved_link = {
+        "binding_record": record_path.name,
+        "binding_digest": digest(record),
+        "result": result,
+    }
+    if linked_path.exists():
+        if digest(json.loads(linked_path.read_text())) != digest(saved_link):
+            raise ValueError("Linked recovery registration changed")
+    else:
+        write_json(linked_path, saved_link)
+    return result

@@ -295,6 +295,30 @@ def test_remote_receipt_replay_never_generates_another_candidate(rpc):
     assert "private-token" not in json.dumps(intent)
 
 
+def test_terminal_provider_failure_is_consumed_without_new_allowance(rpc, monkeypatch):
+    proposer, _, client, _ = rpc
+
+    def fail(request, *, timeout_s):
+        proposer.calls += 1
+        proposer.active.usage.update(model_calls=2, output_tokens=6)
+        raise RuntimeError("constructed provider HTTP 502")
+
+    monkeypatch.setattr(proposer, "propose_with_timeout", fail)
+    with pytest.raises(ProposalRejected, match="proposer_failed") as error:
+        client.propose(request())
+    assert error.value.interaction["budget_usage"] == {"model_calls": 2, "output_tokens": 6}
+    reconciled = client.reconcile({"kind": "proposal", "input": asdict(request())})
+    assert reconciled["result"]["proposal_failure"]["kind"] == "proposer_failed"
+    assert proposer.calls == 1
+
+
+def test_unknown_proposal_reconciliation_never_creates_intent_or_dispatch(rpc):
+    proposer, _, client, _ = rpc
+    assert client.reconcile({"kind": "proposal", "input": asdict(request())}) is None
+    assert proposer.calls == 0
+    assert not client.workspace.exists()
+
+
 def test_shared_reflection_scope_has_one_allowance_across_operations(rpc):
     proposer, _, client, _ = rpc
     with client.proposal_scope():

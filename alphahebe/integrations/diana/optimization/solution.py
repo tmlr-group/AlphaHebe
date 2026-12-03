@@ -153,7 +153,7 @@ def _evolve(task, benchmark, scorer, solver, *, rounds, output, tools=None):
     return best, best_feedback
 
 
-def run_solution(plan, spec, settings, tools, output):
+def run_solution(plan, spec, settings, tools, output, *, scorer_preflight=None):
     """Create a fresh frozen run and use only public scores for solution selection."""
     from alphadiana.benchmarks.registry import BenchmarkRegistry
     from alphadiana.scorer.registry import ScorerRegistry
@@ -192,6 +192,9 @@ def run_solution(plan, spec, settings, tools, output):
         raise ValueError("Set the model credential environment variable before execution")
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    # A preflight receipt must not pre-create or overwrite the fresh run directory.
+    if scorer_preflight is not None:
+        write_json(output / "scorer-preflight.json", scorer_preflight)
     write_plan(plan, output)
     write_json(
         output / "execution-plan.json",

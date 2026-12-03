@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -75,3 +76,108 @@ def test_arc_catalog_resolves_support_without_rewriting_split_label(tmp_path):
     assert result["mode_bindings"]["final_held_out"]["evaluator_env"]["ARC_TASK_FILE"] == str(
         tmp_path / "legacy.json"
     )
+
+
+@pytest.mark.parametrize("command", ["validate", "run"])
+@pytest.mark.parametrize("measurement_kind", ["benchmark", "search"])
+def test_missing_selected_scorer_stops_before_execution(
+    tmp_path, monkeypatch, capsys, command, measurement_kind
+):
+    # Both a Python verifier and the upstream container wrapper exist. Diana's
+    # actual selection, rather than the presence of evaluator.py, decides the prerequisite.
+    root = tmp_path / "sky"
+    problem = root / "benchmarks/math/circle_packing"
+    container = problem / "evaluator"
+    container.mkdir(parents=True)
+    (problem / "initial_program.py").write_text("def run_packing(): pass\n")
+    (problem / "evaluator.py").write_text("# Native verifier\n")
+    (container / "Dockerfile").write_text("FROM scratch\n")
+    (container / "evaluate.sh").write_text("#!/bin/sh\nexit 0\n")
+    for args in (
+        ["init", "-q"],
+        ["add", "."],
+        [
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "user.name=Test",
+            "commit",
+            "-qm",
+            "Scorer fixture",
+        ],
+    ):
+        subprocess.run(["git", *args], cwd=root, check=True)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    benchmark = {
+        "name": "evox_problems",
+        "config": {
+            "repository_path": str(root),
+            "revision": revision,
+            "problems": [{"path": "benchmarks/math/circle_packing"}],
+        },
+    }
+    monkeypatch.setattr(skydiscover_tasks.shutil, "which", lambda _: None)
+    cli_spec = spec_from_file_location(
+        "hebe_test_scorer_cli", Path(__file__).resolve().parents[3] / "scripts/run_baseline.py"
+    )
+    cli = module_from_spec(cli_spec)
+    cli_spec.loader.exec_module(cli)
+    monkeypatch.setattr(
+        cli,
+        "_compile",
+        lambda _: SimpleNamespace(
+            legacy=None,
+            measurement=(
+                {"benchmark": benchmark}
+                if measurement_kind == "benchmark"
+                else {
+                    "search": {
+                        "configuration": {
+                            "benchmark_name": "evox_problems",
+                            "benchmark_config": benchmark["config"],
+                        }
+                    }
+                }
+            ),
+        ),
+    )
+    monkeypatch.setattr(cli, "_task_catalog", lambda: skydiscover_tasks)
+    monkeypatch.setattr(cli, "prepare_plan", lambda *_: pytest.fail("Model setup must not start"))
+    monkeypatch.setattr(cli, "run_plan", lambda *_, **__: pytest.fail("No model requests allowed"))
+    assert (
+        cli.main(
+            [
+                command,
+                "--config",
+                "unused",
+                "--output",
+                str(tmp_path / "out"),
+                "--skydiscover-task",
+                "math/circle_packing",
+            ]
+        )
+        == 2
+    )
+    error = capsys.readouterr().err
+    assert '"backend": "podman"' in error
+    assert "podman machine start" in error
+
+
+def test_podman_service_failure_has_actionable_diagnostic(monkeypatch):
+    from alphadiana.benchmarks.skydiscover.problems import EvoXProblemsBenchmark
+
+    monkeypatch.setattr(
+        EvoXProblemsBenchmark,
+        "load_tasks",
+        lambda *_: [
+            SimpleNamespace(task_id="circle", metadata={"repository_path": "/", "evaluator": "tmp"})
+        ],
+    )
+    monkeypatch.setattr(skydiscover_tasks.shutil, "which", lambda _: "/usr/bin/podman")
+    monkeypatch.setattr(
+        skydiscover_tasks.subprocess,
+        "run",
+        lambda *_, **__: SimpleNamespace(returncode=125, stderr="Cannot connect to Podman"),
+    )
+    with pytest.raises(ValueError, match="installed but unavailable"):
+        skydiscover_tasks.preflight_scorer({"name": "evox_problems", "config": {}})

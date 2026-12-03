@@ -227,12 +227,15 @@ class JournalEvidenceCollector:
             raise ValueError("Cached evidence differs from durable execution")
 
     def _execution(self, candidate_id):
-        if (
-            self.linked_recovery is not None
-            and candidate_id == self.linked_recovery["candidate_id"]
-        ):
-            original = self.repository.get_execution(self.linked_recovery["original_execution_id"])
-            linked = self.repository.get_execution(self.linked_recovery["linked_execution_id"])
+        linked_recovery = self.linked_recovery
+        if isinstance(linked_recovery, list):
+            matches = [item for item in linked_recovery if item["candidate_id"] == candidate_id]
+            if len(matches) > 1:
+                raise ValueError("Multiple linked recoveries for one candidate")
+            linked_recovery = matches[0] if matches else None
+        if linked_recovery is not None and candidate_id == linked_recovery["candidate_id"]:
+            original = self.repository.get_execution(linked_recovery["original_execution_id"])
+            linked = self.repository.get_execution(linked_recovery["linked_execution_id"])
             originals = [
                 execution
                 for execution in self.repository.list_executions(self.run_id)
