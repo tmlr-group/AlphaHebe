@@ -138,6 +138,71 @@ def _controller(optimizer, adapter: _Adapter, *, max_trials: int = 1):  # noqa: 
     )
 
 
+@pytest.mark.parametrize("throws", [False, True])
+def test_public_terminal_failure_consumes_slot_but_unresolved_dispatch_stops(
+    tmp_path, monkeypatch, throws
+):
+    from alphahebe.optimization.evidence.search import SearchNoSubmission
+
+    adapter = _Adapter(_config(tmp_path), {})
+    observed = []
+
+    def collect(version, candidate_id, **kwargs):
+        observed.append(candidate_id)
+        if candidate_id.endswith("failed"):
+            if throws:
+                raise RuntimeError("dispatch has no returned terminal receipt")
+            return ExecutionEvidence(
+                candidate_id,
+                "failed",
+                artifact_digest=version.artifact_digest,
+                error="Native runtime failed; retained terminal evidence",
+            )
+        return ExecutionEvidence(
+            candidate_id, "complete", artifact_digest=version.artifact_digest, score=1
+        )
+
+    monkeypatch.setattr(adapter, "collect", collect)
+
+    class Method:
+        method_id = "public-recovery-fixture"
+
+        def optimize(self, incumbent, *, budget, run_trial):
+            run_trial.run(incumbent, candidate_id="baseline")
+            failed = _rename(incumbent, "failed")
+            with pytest.raises(SearchNoSubmission, match="no official score"):
+                run_trial.run(failed, candidate_id="failed", parent_id="baseline")
+            healthy = _rename(incumbent, "healthy")
+            run_trial.run(healthy, candidate_id="healthy", parent_id="baseline")
+            assert run_trial.trials_used == 3
+            return WorkflowCandidateProposal(
+                self.method_id,
+                config_digest(incumbent),
+                healthy,
+                search_record={"best": "healthy"},
+            )
+
+    controller = WorkflowOptimizationController(
+        Method(),
+        adapter,
+        budget=TrialBudget(3),
+        mutation_policy=StructuredMutationPolicy(
+            frozenset({ConfigSelector(("config", "workflow_name"))})
+        ),
+        search_collector=adapter,
+        public_only=True,
+        allow_unscored_baseline=True,
+    )
+    if throws:
+        with pytest.raises(RuntimeError, match="no returned terminal receipt"):
+            controller.run(adapter.seed)
+        assert len(observed) == 2
+    else:
+        result = controller.run(adapter.seed)
+        assert result.trial_count == 3
+        assert len(observed) == 3
+
+
 @pytest.mark.parametrize("optimizer", [_OneShotOptimizer(), _IterativeOptimizer()])
 def test_different_optimizers_use_the_same_controller_and_gate(tmp_path: Path, optimizer) -> None:
     adapter = _Adapter(

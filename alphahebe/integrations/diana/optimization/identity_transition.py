@@ -50,9 +50,20 @@ def bind_public_recovery(private: Path, old: dict, new: dict, binding: dict) -> 
     record_path = private / "code-transition-v1.json"
     record = {"binding": binding, "old_identity": old, "new_identity": new}
     if record_path.exists():
-        if digest(json.loads(record_path.read_text())) != digest(record):
-            raise ValueError("Recovery transition record changed")
-        return
+        previous = json.loads(record_path.read_text())
+        if digest(previous) == digest(record):
+            return
+        # A later repaired implementation must not overwrite the first epoch.
+        validate_code_transition(
+            previous["old_identity"], previous["new_identity"], previous["binding"]
+        )
+        if digest(previous["old_identity"]) != digest(old):
+            raise ValueError("Recovery transition history changed")
+        record_path = private / ("code-transition-v1-" + digest(binding) + ".json")
+        if record_path.exists():
+            if digest(json.loads(record_path.read_text())) != digest(record):
+                raise ValueError("Recovery transition record changed")
+            return
     for name in ("search-calls.json", "method-calls.json"):
         saved = json.loads((private / name).read_text())
         state = saved["state"]
@@ -61,10 +72,28 @@ def bind_public_recovery(private: Path, old: dict, new: dict, binding: dict) -> 
         pending = [i for i, call in enumerate(state["calls"]) if call["status"] != "complete"]
         if name == "search-calls.json" and pending:
             raise ValueError("Recovery search effect is unresolved")
-        if name == "method-calls.json" and (
-            pending != [len(state["calls"]) - 1]
-            or state["calls"][-1]["status"] != "pending"
-            or state["calls"][-1]["request"].get("kind") != "candidate_effect"
+        if (
+            name == "method-calls.json"
+            and pending
+            and (
+                pending != [len(state["calls"]) - 1]
+                or state["calls"][-1]["status"] != "pending"
+                or state["calls"][-1]["request"].get("kind") not in {"candidate_effect", "proposal"}
+            )
         ):
-            raise ValueError("Recovery requires exactly one pending mock effect")
+            raise ValueError("Recovery requires a replayable method history")
     write_json(record_path, record)
+
+
+def validate_continuation_identity(old: dict, new: dict, binding: dict) -> None:
+    """An unchanged runtime may continue known consumed slots without an upgrade."""
+    if binding.get("schema") != "alphahebe.diana.same-identity-continuation.v1":
+        validate_code_transition(old, new, binding)
+        return
+    if (
+        set(binding) != {"schema", "old_identity_digest", "new_identity_digest"}
+        or digest(old) != digest(new)
+        or binding["old_identity_digest"] != digest(old)
+        or binding["new_identity_digest"] != digest(new)
+    ):
+        raise ValueError("Unchanged-runtime continuation identity differs")

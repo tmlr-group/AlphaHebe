@@ -34,6 +34,7 @@ include docs/reference/public-api.md
 include docs/reference/validation.md
 include docs/release-notes.md
 include scripts/run_baseline.py
+include scripts/supervise_baseline.py
 include scripts/serve_codex_proposer.py
 include scripts/connect_codex_proposer.py
 include scripts/skydiscover_catalog.py

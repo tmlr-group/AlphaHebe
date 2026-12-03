@@ -521,8 +521,35 @@ class RemoteCodexProposer:
         write_json(directory / "receipt.json", receipt)
         if receipt["status"] == "rejected":
             raise ProposalRejected(receipt["kind"], receipt["interaction"])
+        if receipt["status"] == "failed":
+            usage = receipt.get("budget_usage", {})
+            if not isinstance(usage, dict) or any(
+                type(usage.get(k)) is not int or usage[k] < 0
+                for k in ("model_calls", "output_tokens")
+            ):
+                raise ValueError("Terminal proposer receipt has invalid measured usage")
+            if (
+                usage["output_tokens"] == 0
+                and usage["model_calls"] < self.identity["server"]["max_model_calls"]
+            ):
+                raise RuntimeError(
+                    "Local proposer failed before generating output; "
+                    "repair the provider using its retained receipt"
+                )
+            # A verified terminal failure consumed this proposal. Reopening its
+            # allowance would duplicate work; the method must retain a rejected
+            # slot and proceed with its original remaining iterations instead.
+            raise ProposalRejected(
+                "proposer_failed",
+                {
+                    "failure_type": receipt.get("failure_type"),
+                    "budget_usage": usage,
+                    "bridge_request_id": intent["id"],
+                    "bridge_receipt_digest": receipt["receipt_digest"],
+                },
+            )
         if receipt["status"] != "complete":
-            raise RuntimeError("Local proposer failed; inspect the retained bridge receipt")
+            raise RuntimeError("Local proposer outcome is unresolved; inspect its receipt")
         proposal = CodeProposal(**receipt["proposal"])
         return CodeProposal(
             proposal.parent,
@@ -534,3 +561,18 @@ class RemoteCodexProposer:
                 "bridge_identity": self.server_identity,
             },
         )
+
+    def reconcile(self, request):
+        """Read a previously dispatched proposal; never open a new allowance."""
+        if not isinstance(request, dict) or request.get("kind") != "proposal":
+            raise ValueError("Proposal reconciliation requires a recorded proposal")
+        public = _request(json.loads(json.dumps(request["input"])))
+        directory = self.workspace / f"iteration-{public.iteration:06d}"
+        if not (directory / "intent.json").is_file():
+            return None
+        try:
+            # The existing-intent branch only GETs the original request receipt.
+            result = asdict(self.propose_with_timeout(public, timeout_s=self.timeout))
+        except ProposalRejected as error:
+            result = {"proposal_failure": {"kind": error.kind, "interaction": error.interaction}}
+        return {"request": request, "result": result}

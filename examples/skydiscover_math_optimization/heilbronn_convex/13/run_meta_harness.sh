@@ -10,6 +10,7 @@ Default proposer: local Codex login, CODEX_BRIDGE_CONFIG_JSON and CODEX_BRIDGE_T
 PROPOSER_KIND=codex selects PROPOSER_BASE_URL and PROPOSER_API_KEY instead.
 MODEL defaults to qwen3.8-27b-fp8; other models require SOLVER_CONFIG_JSON.
 HARNESS_EDIT_ROUTE defaults to vanilla. Use a fresh HARNESS_WORKSPACE for another route.
+Recovery: OUTPUT=/original/run bash this-script run --recover preserves its frozen plan.
 Set PYTHON, SEED, OUTPUT and WORK_ROOT as needed. Default mode: validate.
 HELP
   exit 0
@@ -25,6 +26,14 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 token_budget_notice=true
 context_window=131072
 python="${PYTHON:-python}"
+for arg in "$@"; do
+  if [[ "$arg" == --recover ]]; then
+    : "${OUTPUT:?Set OUTPUT to the original experiment directory}"
+    # Recovery reads the frozen plan before requiring today's deployment defaults.
+    exec "$python" -I "$repo_root/scripts/run_baseline.py" "$mode" --config - \
+      --output "$OUTPUT" --resume --recover <<<'{}'
+  fi
+done
 : "${PI_IMAGE:?Set the installed Pi 1.5.0 image digest}"
 : "${OPENAI_BASE_URL:?Set the solver endpoint}"
 model="${MODEL:-qwen3.8-27b-fp8}"

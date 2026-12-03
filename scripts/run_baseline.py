@@ -142,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--set", dest="set_values", action="append", default=[])
         command.add_argument("--resume", action="store_true")
         command.add_argument("--recovery-binding", type=Path)
+        command.add_argument("--recover", action="store_true")
         command.add_argument("--solution-rounds", type=int)
         command.add_argument("--apollo-python", type=Path)
         command.add_argument("--apollo-package-sha256")
@@ -170,6 +171,25 @@ def main(argv: list[str] | None = None) -> int:
             if not report_path.is_file():
                 raise UnifiedSpecificationError(f"missing report: {report_path}")
             print(json.dumps(json.loads(report_path.read_text()), indent=2, sort_keys=True))
+            return 0
+        if args.recover:
+            if not args.resume or args.recovery_binding is not None:
+                raise UnifiedSpecificationError("--recover requires --resume without a binding")
+            from alphahebe.integrations.diana.optimization.automatic_recovery import (
+                run_recovery,
+            )
+
+            print(
+                "Recovering the frozen execution plan; current recipe overrides are not applied",
+                file=sys.stderr,
+            )
+            print(
+                json.dumps(
+                    run_recovery(args.output, preflight=args.command == "validate"),
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
             return 0
         plan = _compile(args)
         if args.solution_rounds is not None:
