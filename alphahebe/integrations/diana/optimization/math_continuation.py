@@ -82,6 +82,7 @@ def continue_math_rounds(
     prior_receipts: list,
     run_round,
     on_progress=None,
+    initial_continuation=None,
     recover_failures=False,
 ):
     """Execute only unconsumed slots; a pending external round is never repeated.
@@ -128,6 +129,10 @@ def continue_math_rounds(
             if rows
             else None
         )
+        if initial_continuation is not None and (
+            best is None or initial_continuation["score"] >= float(best["score"])
+        ):
+            continuation = copy.deepcopy(initial_continuation)
         request = {
             "kind": "math_round",
             "round": index,

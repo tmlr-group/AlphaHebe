@@ -120,6 +120,10 @@ SEED=0 OUTPUT=/absolute/fresh-output \
 
 `measurement.search_only: true` selects this public same-task path. Math also
 sets `measurement.solution_rounds: 10`; independent `num_samples` remains 1.
+Set `measurement.solution_start: best` to carry the best valid program across
+harness measurements, or `original` to restart each harness from the upstream
+program. Math launchers expose this through `SOLUTION_START=best|original`.
+Both policies continue from the best valid program within each measurement.
 ALE uses the explicit search envelope's `ale_feedback.rounds: 3`. `--resume`
 reuses completed call journals and rejects unresolved effects; it does not
 refill consumed slots. OpenCode/DeepSeek feedback adaptations remain separate

@@ -717,3 +717,36 @@ def test_pi_proposer_delivery_policy_fails_before_sdk(
             {"kind": "pi", "runtime": {**runtime, **change}, "delivery_retries": delivery_retries},
             base_dir=tmp_path,
         )
+
+
+@pytest.mark.parametrize("solution_start", ["original", "best"])
+@pytest.mark.parametrize("method", ["gepa", "textgrad", "skillopt"])
+def test_math_block_budget_counts_each_inner_solve(solution_start, method):
+    from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
+
+    raw = native_config(method)
+    if method == "skillopt":
+        raw["artifact"] = {
+            "kind": "skill",
+            "skill": {"name": "guidance", "instructions": "Solve carefully."},
+        }
+    for authority, mode in (("search", "train"), ("promotion", "test")):
+        raw["measurement"][authority]["configuration"].update(
+            benchmark_name="evox_problems",
+            scorer_name="evox_problems",
+            task_retries=0,
+            benchmark_config={
+                "repository_path": "/fixture/skydiscover",
+                "revision": "a" * 40,
+                "problems": [{"id": "fixture", "path": "benchmarks/math/fixture", "mode": mode}],
+            },
+        )
+    raw["measurement"].update(solution_rounds=3, solution_start=solution_start)
+    raw["run_budget"] = {"search_measurements": 6, "promotion_measurements": 6}
+    _, config = prepare_plan(compile_config(raw))
+    assert config["solution_start"] == solution_start
+    assert config["solution_rounds"] == 3
+    assert validate_run_budget(config)[1] == [3, 3]
+    raw["run_budget"]["promotion_measurements"] = 5
+    with pytest.raises(ValueError, match="promotion_measurements cannot cover required capacity"):
+        prepare_plan(compile_config(raw))

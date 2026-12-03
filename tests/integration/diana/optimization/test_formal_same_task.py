@@ -159,8 +159,12 @@ class Proposer:
 
 
 @pytest.mark.parametrize("bundle_scope", [False, True])
-def test_ten_by_ten_through_real_controller_and_codex_factory(tmp_path, monkeypatch, bundle_scope):
+@pytest.mark.parametrize("solution_start", ["original", "best"])
+def test_ten_by_ten_through_real_controller_and_codex_factory(
+    tmp_path, monkeypatch, bundle_scope, solution_start
+):
     config = configuration(tmp_path)
+    config["solution_start"] = solution_start
     if bundle_scope:
         full_bundle(config)
     proposer = Proposer()
@@ -175,8 +179,11 @@ def test_ten_by_ten_through_real_controller_and_codex_factory(tmp_path, monkeypa
         assert cfg["scorer_name"] == "evox_problems"
         previous = cfg["benchmark_config"].get("hebe_continuation")
         position = len(calls) % 10
-        if position == 0:
-            assert previous is None  # Every harness restarts from the same seed.
+        if solution_start == "best" and len(calls) >= 10:
+            assert previous["source"] == "score = 10"
+            assert set(previous) == {"task_id", "source", "score", "correct"}
+        elif position == 0:
+            assert previous is None
         else:
             assert previous["source"] == f"score = {1 if position <= 2 else position}"
             assert set(previous) == {"task_id", "source", "score", "correct"}
@@ -731,3 +738,110 @@ def test_math_recovery_accounts_failed_slot_and_reuses_linked_history(
     assert len(linked) == 1 and linked[0].status == "complete"
     assert run(config, out, resume=True, proposer=proposer, **recovery) == result
     assert len(calls) == 10 and len(proposer.requests) == 1
+
+
+@pytest.mark.parametrize("solution_start", ["original", "best"])
+@pytest.mark.parametrize("workflow", [False, True])
+def test_configuration_math_blocks_inherit_only_verified_search_best(
+    tmp_path, monkeypatch, solution_start, workflow
+):
+    from alphahebe.integrations.diana.optimization.math_evolution import (
+        MathConfigurationEvolutionExecutor,
+    )
+    from alphahebe.integrations.diana.runtime.execution import EvaluationEnvelope
+
+    config = configuration(tmp_path, rounds=3)
+    envelope = EvaluationEnvelope(**config["search"])
+    agent = config["artifact"]["agent"]
+    executor_type = MathConfigurationEvolutionExecutor
+    executor_options = {}
+    if workflow:
+        from alphahebe.integrations.diana.harnesses.pi_workflow import (
+            INITIAL_PI_WORKFLOW,
+            PI_WORKFLOW_KEY,
+            PiWorkflowCodec,
+        )
+        from alphahebe.integrations.diana.optimization.math_evolution import (
+            MathWorkflowEvolutionExecutor,
+        )
+
+        agent["config"].update(max_turns=18, **{PI_WORKFLOW_KEY: INITIAL_PI_WORKFLOW})
+        executor_type = MathWorkflowEvolutionExecutor
+        executor_options["agent"] = agent
+        payload = PiWorkflowCodec().dump(agent)
+    else:
+        payload = DianaAgentConfigCodec().dump(agent)
+    supplied = []
+    outcomes = iter(
+        [
+            (5, True),
+            (99, False),
+            (4, True),
+            (1, True),
+            (6, True),
+            (2, True),
+            (0, False),
+            (0, False),
+            (0, False),
+        ]
+    )
+
+    def execute(executor, payload, material, *, candidate_id, timeout_s=None):
+        supplied.append(
+            executor.envelope.configuration["benchmark_config"].get("hebe_continuation")
+        )
+        score, valid = next(outcomes)
+        row = {
+            "task_id": "evox_fixture",
+            "sample_index": 0,
+            "problem": "Q",
+            "predicted": f"score = {score}",
+            "score": score,
+            "correct": valid,
+            "trajectory": [],
+        }
+        return ExecutionEvidence(
+            candidate_id,
+            "complete",
+            artifact_digest=hashlib.sha256(payload.content).hexdigest(),
+            score=score,
+            cost=ExecutionCost(),
+        ), {"records": [row]}
+
+    monkeypatch.setattr(DianaExecutor, "_run_material", execute)
+    root = tmp_path / "measurements"
+    executor = executor_type(
+        root, envelope, rounds=3, solution_start=solution_start, **executor_options
+    )
+    first = executor.execute(payload, candidate_id="first")
+    assert first.score == 5 and first.successes == (True,)
+    # A fresh executor must restore the same state from disk.
+    executor = executor_type(
+        root, envelope, rounds=3, solution_start=solution_start, **executor_options
+    )
+    second = executor.execute(payload, candidate_id="second")
+    assert second.score == 6
+    third = executor.execute(payload, candidate_id="invalid")
+    assert third.successes == (False,)
+    sources = [x["source"] if x else None for x in supplied]
+    assert sources[:3] == [None, "score = 5", "score = 5"]
+    assert sources[3:6] == (
+        ["score = 5", "score = 5", "score = 6"]
+        if solution_start == "best"
+        else [None, "score = 1", "score = 6"]
+    )
+    assert sources[6:] == (["score = 6"] * 3 if solution_start == "best" else [None] * 3)
+    if solution_start == "best":
+        assert executor._prior_solution()["score"] == 6
+        state = json.loads((root / "best-solution.json").read_text())
+        result_path = root / state["block"] / "result.json"
+        forged = json.loads(result_path.read_text())
+        forged["math_rounds"][0]["score"] = 9999
+        result_path.write_text(json.dumps(forged))
+        with pytest.raises(ValueError, match="recorded result"):
+            executor.execute(payload, candidate_id="tampered")
+        assert len(supplied) == 9
+        (root / "best-solution.json").unlink()
+        with pytest.raises(ValueError, match="state is missing"):
+            executor.execute(payload, candidate_id="missing-state")
+        assert len(supplied) == 9

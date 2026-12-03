@@ -375,6 +375,7 @@ def test_math_continuation_refuses_unowned_output_directory(tmp_path, monkeypatc
             },
         ),
         root=tmp_path,
+        solution_start="original",
     )
     payload = SimpleNamespace(content=b"fixture")
     with pytest.raises(ValueError, match="output is not owned"):
@@ -472,6 +473,96 @@ def test_first_failed_round_continues_from_original_seed_and_replays(tmp_path):
     calls.clear()
     assert continue_math_rounds(SearchJournal(path, {}, resume=True), **kwargs) == first
     assert calls == []
+
+
+def test_recovery_keeps_inherited_best_without_counting_it_as_a_new_solve(tmp_path):
+    from alphahebe.integrations.diana.optimization.math_continuation import continue_math_rounds
+    from alphahebe.runs.search_journal import SearchJournal
+
+    parent = {"task_id": "evox_fixture", "source": "best program", "score": 9.0, "correct": True}
+    journal = SearchJournal(tmp_path / "calls.json", {"fixture": "inherited-best"}, resume=False)
+    seen = []
+
+    def run_round(index, continuation):
+        seen.append(continuation)
+        return {
+            "evidence": {
+                "candidate_id": f"child-solve-{index}",
+                "artifact_digest": "artifact",
+                "status": "complete",
+            },
+            "result": {
+                "records": [
+                    {
+                        "task_id": "evox_fixture",
+                        "sample_index": 0,
+                        "predicted": f"program {index}",
+                        "correct": True,
+                        "score": float(index),
+                    }
+                ]
+            },
+        }
+
+    kwargs = dict(
+        candidate_id="child",
+        task_id="evox_fixture",
+        artifact_digest="artifact",
+        total_rounds=3,
+        prior_rows=[],
+        prior_receipts=[{"round": 1, "evidence": {"status": "failed"}}],
+        run_round=run_round,
+        initial_continuation=parent,
+    )
+    result = continue_math_rounds(journal, **kwargs)
+    assert seen == [parent, parent]
+    assert result["best"]["score"] == 3.0
+    assert len(result["receipts"]) == 3 and len(result["rows"]) == 2
+    resumed = SearchJournal(tmp_path / "calls.json", {"fixture": "inherited-best"}, resume=True)
+    assert continue_math_rounds(resumed, **kwargs) == result
+    assert len(seen) == 2
+
+
+def test_best_solution_measurements_are_serialized():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from alphahebe.integrations.diana.optimization.math_evolution import MathEvolution
+
+    first_entered, release_first, second_started, second_entered = [
+        threading.Event() for _ in range(4)
+    ]
+
+    def measure(payload, material, *, candidate_id, **kwargs):
+        if candidate_id == "first":
+            first_entered.set()
+            assert release_first.wait(5)
+        else:
+            second_entered.set()
+        return candidate_id
+
+    executor = SimpleNamespace(
+        solution_start="best", _solution_lock=threading.Lock(), _measure_block=measure
+    )
+
+    def second():
+        second_started.set()
+        return MathEvolution._execute_material(executor, None, None, candidate_id="second")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(
+            MathEvolution._execute_material, executor, None, None, candidate_id="first"
+        )
+        assert first_entered.wait(5)
+        next_block = pool.submit(second)
+        try:
+            assert second_started.wait(5)
+            assert not second_entered.wait(0.1)
+        finally:
+            release_first.set()
+        assert first.result(timeout=5) == "first"
+        assert next_block.result(timeout=5) == "second"
 
 
 def test_later_math_recovery_identifies_only_final_pending_search():

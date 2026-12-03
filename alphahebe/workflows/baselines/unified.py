@@ -803,6 +803,7 @@ def compile_config(
             "engineering",
             "search_only",
             "solution_rounds",
+            "solution_start",
             "benchmark",
             "search",
             "promotion",
@@ -812,10 +813,20 @@ def compile_config(
     if "search_only" in measurement and type(measurement["search_only"]) is not bool:
         raise UnifiedSpecificationError("measurement.search_only must be boolean")
     if "solution_rounds" in measurement:
-        value = measurement["solution_rounds"]
-        if type(value) is not int or value < 1 or not measurement.get("search_only"):
+        if method not in OPTIMIZATION_METHODS:
             raise UnifiedSpecificationError(
-                "solution_rounds requires positive rounds and search_only"
+                "solution_rounds requires a harness optimization method"
+            )
+        value = measurement["solution_rounds"]
+        if type(value) is not int or value < 1:
+            raise UnifiedSpecificationError("solution_rounds requires a positive integer")
+    if "solution_start" in measurement:
+        if (
+            measurement["solution_start"] not in ("original", "best")
+            or "solution_rounds" not in measurement
+        ):
+            raise UnifiedSpecificationError(
+                "solution_start requires solution_rounds and original or best"
             )
     if measurement.get("search_only") and (method != "meta_harness" or "promotion" in measurement):
         raise UnifiedSpecificationError(
@@ -1208,6 +1219,18 @@ def option_ledger() -> list[dict[str, Any]]:
                 None,
                 "Diana OpenCode public validate_config / OpenCodeAgent.setup",
                 "OpenCode Podman prepared receipt; excludes another image authority",
+            ),
+            (
+                "measurement.solution_rounds",
+                "disabled unless configured",
+                "Diana MathEvolution block driver",
+                "sequential solves per math harness measurement",
+            ),
+            (
+                "measurement.solution_start",
+                "original",
+                "Diana MathEvolution best-solution state",
+                "original upstream seed or best valid prior search solution",
             ),
             (
                 "measurement.concurrency",

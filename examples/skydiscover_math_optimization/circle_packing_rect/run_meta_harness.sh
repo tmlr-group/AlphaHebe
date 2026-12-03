@@ -43,7 +43,8 @@ assistant_turns_per_solve=18
 tool_timeout_seconds=600
 work_root="${WORK_ROOT:-${TMPDIR:-/tmp}/alphahebe-examples}"
 output="${OUTPUT:-$work_root/circle_packing_rect-meta-$(date +%Y%m%d-%H%M%S)-$$}"
-args=("$mode" --output "$output" --set "target.image=$PI_IMAGE"
+solution_start="${SOLUTION_START:-original}"
+args=("$mode" --set "measurement.solution_start=$solution_start" --output "$output" --set "target.image=$PI_IMAGE"
   --set "target.model.name=$model" --set "target.model.api_base=$OPENAI_BASE_URL")
 # Optional deployment profile; solver controls below still bind the experiment budget.
 if [[ -n "${SOLVER_CONFIG_JSON:-}" ]]; then
@@ -203,6 +204,7 @@ search:
 measurement:
   search_only: true
   solution_rounds: 10
+  solution_start: original
   search:
     timeout_seconds: null
     configuration:
