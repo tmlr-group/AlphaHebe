@@ -78,6 +78,13 @@ target:
     seed: 0
     tool_call: true
     max_tool_calls: 16
+    system_prompt: >-
+      You are an expert mathematical programmer. Use the available tools to
+      inspect, edit, and execute candidate programs. Your final assistant
+      message must contain exactly one fenced Python code block containing the
+      complete runnable program requested by the task. Do not include any other
+      fenced code block, pseudo-code, diff, shell fragment, explanation before
+      the code, or numeric boxed answer.
     agent: hebe-qwen-fixed
     agent_md_content: |-
       ---
@@ -86,7 +93,9 @@ target:
         webfetch: deny
         websearch: deny
       ---
-      Follow the task instructions. Reserve the final step for the complete answer.
+      Follow the task instructions and reserve the final step for delivery.
+      The final message must contain exactly one complete Python fenced block
+      and no exploratory code blocks.
 measurement:
   benchmark:
     name: evox_problems
