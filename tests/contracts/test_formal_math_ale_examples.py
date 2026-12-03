@@ -71,8 +71,8 @@ def test_formal_launchers_resolve_complete_budget(
                 "kind": "codex_remote",
                 "model": "gpt-6.1-terra",
                 "reasoning_effort": "medium",
-                "max_model_calls": 20,
-                "output_tokens": 32768,
+                "max_model_calls": 32,
+                "output_tokens": 65536,
                 "output_budget_policy": "observe_then_reject",
                 "bridge_url": "http://127.0.0.1:48999",
                 "bridge_token_env": "CODEX_BRIDGE_TOKEN",
@@ -145,10 +145,11 @@ def test_formal_launchers_resolve_complete_budget(
     assert plan.artifact["source"]["edit_scope"] == "full_harness"
     assert route == "native" and config["acceptance"] == {"promotion": "disabled"}
     assert "promotion" not in config and "run_budget" not in config
+    assert config["solution_start"] == "best"
     assert config["max_trials"] == 10 and config["optimizer"]["iterations"] == 9
     proposer = config["optimizer"]["proposer"]
-    assert proposer["kind"] == proposer_kind and proposer["max_model_calls"] == 20
-    assert proposer["output_tokens"] == 32768
+    assert proposer["kind"] == proposer_kind and proposer["max_model_calls"] == 32
+    assert proposer["output_tokens"] == 65536
     assert "context_window" not in proposer and "compact_at" not in proposer
     solver = config["artifact"]["agent"]["config"]
     assert solver["timeout"] is None and solver["context_window"] == 131072

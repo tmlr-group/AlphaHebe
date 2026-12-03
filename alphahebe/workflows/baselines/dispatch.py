@@ -434,9 +434,15 @@ def _native_composition(plan):
         from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
 
         config["solution_rounds"] = measurement["solution_rounds"]
-        if "solution_start" in measurement:
-            config["solution_start"] = measurement["solution_start"]
         validate_math_evolution(config)
+    if "solution_start" in measurement:
+        config["solution_start"] = measurement["solution_start"]
+        if "solution_rounds" not in measurement:
+            from alphahebe.integrations.diana.optimization.ale_evolution import (
+                validate_ale_evolution,
+            )
+
+            validate_ale_evolution(config)
     if search_only:
         if plan.run_budget:
             raise UnifiedSpecificationError(

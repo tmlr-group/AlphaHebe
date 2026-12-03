@@ -43,7 +43,7 @@ assistant_turns_per_solve=18
 tool_timeout_seconds=600
 work_root="${WORK_ROOT:-${TMPDIR:-/tmp}/alphahebe-examples}"
 output="${OUTPUT:-$work_root/circle_packing-meta-$(date +%Y%m%d-%H%M%S)-$$}"
-solution_start="${SOLUTION_START:-original}"
+solution_start="${SOLUTION_START:-best}"
 args=("$mode" --set "measurement.solution_start=$solution_start" --output "$output" --set "target.image=$PI_IMAGE"
   --set "target.model.name=$model" --set "target.model.api_base=$OPENAI_BASE_URL")
 # Optional deployment profile; solver controls below still bind the experiment budget.
@@ -112,8 +112,8 @@ args+=(--set "artifact.edit_route=$edit_route" --set "artifact.source.edit_scope
 proposer_kind="${PROPOSER_KIND:-codex_remote}"
 proposer_model=gpt-6.1-terra
 proposer_effort=medium
-proposer_calls=20
-proposer_output_tokens=32768
+proposer_calls=32
+proposer_output_tokens=65536
 case "$proposer_kind" in
   codex_remote)
     : "${CODEX_BRIDGE_CONFIG_JSON:?Set the frozen local Codex bridge descriptor}"
@@ -204,7 +204,7 @@ search:
 measurement:
   search_only: true
   solution_rounds: 10
-  solution_start: original
+  solution_start: best
   search:
     timeout_seconds: null
     configuration:
