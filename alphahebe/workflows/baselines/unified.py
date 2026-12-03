@@ -823,10 +823,18 @@ def compile_config(
     if "solution_start" in measurement:
         if (
             measurement["solution_start"] not in ("original", "best")
-            or "solution_rounds" not in measurement
+            or method not in OPTIMIZATION_METHODS
         ):
             raise UnifiedSpecificationError(
-                "solution_start requires solution_rounds and original or best"
+                "solution_start requires a harness optimization method and original or best"
+            )
+        configuration = measurement.get("search", {}).get("configuration", {})
+        if "solution_rounds" not in measurement and not (
+            configuration.get("benchmark_name") == "ale_bench"
+            and configuration.get("ale_feedback") is not None
+        ):
+            raise UnifiedSpecificationError(
+                "solution_start requires solution_rounds or native ALE feedback"
             )
     if measurement.get("search_only") and (method != "meta_harness" or "promotion" in measurement):
         raise UnifiedSpecificationError(
@@ -1229,7 +1237,7 @@ def option_ledger() -> list[dict[str, Any]]:
             (
                 "measurement.solution_start",
                 "original",
-                "Diana MathEvolution best-solution state",
+                "Diana math/ALE best-solution state",
                 "original upstream seed or best valid prior search solution",
             ),
             (

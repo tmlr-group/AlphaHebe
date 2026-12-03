@@ -48,7 +48,7 @@ args=("$command" --output "$output"
   --set "target.config.max_turns=$max_turns" --set "target.config.max_tool_calls=$max_tool_calls")
 # Leave independent-sample recipes intact unless sequential evolution is selected.
 if [[ -n "$solution_start" || -n "$solution_rounds" ]]; then
-  args+=(--set "measurement.solution_start=${solution_start:-original}"
+  args+=(--set "measurement.solution_start=${solution_start:-best}"
     --set "measurement.solution_rounds=${solution_rounds:-1}")
 fi
 sky_root="${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned SkyDiscover checkout}"

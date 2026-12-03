@@ -48,8 +48,8 @@ def test_engineering_task_launcher_reaches_compiler(
                 "kind": "codex_remote",
                 "model": "gpt-6.1-terra",
                 "reasoning_effort": "medium",
-                "max_model_calls": 20,
-                "output_tokens": 32768,
+                "max_model_calls": 32,
+                "output_tokens": 65536,
                 "output_budget_policy": "observe_then_reject",
                 "bridge_url": "http://127.0.0.1:48999",
                 "bridge_token_env": "CODEX_BRIDGE_TOKEN",
@@ -144,8 +144,8 @@ def test_engineering_task_launcher_reaches_compiler(
     assert not (tmp_path / "output").exists()
     if method != "none":
         assert config["proposer"]["kind"] == proposer_kind
-        assert config["proposer"]["max_model_calls"] == 20
-        assert config["proposer"]["output_tokens"] == 32768
+        assert config["proposer"]["max_model_calls"] == 32
+        assert config["proposer"]["output_tokens"] == 65536
         assert "context_window" not in config["proposer"]
         assert "compact_at" not in config["proposer"]
 
@@ -195,8 +195,8 @@ def test_existing_task_launcher_selects_codex_proposer(
     assert prepared["kind"] == "codex"
     assert prepared["model"] == "gpt-6.1-terra"
     assert prepared["reasoning_effort"] == "medium"
-    assert prepared["max_model_calls"] == 20
-    assert prepared["output_tokens"] == 32768
+    assert prepared["max_model_calls"] == 32
+    assert prepared["output_tokens"] == 65536
     assert "context_window" not in prepared
     assert "compact_at" not in prepared
     assert Path(plan.artifact["source"]["workspace"]).is_dir()

@@ -50,7 +50,7 @@ trial/block limits and reject an incompatible outer `run_budget`.
 `internal_models.proposer.kind: codex_remote` selects an authenticated loopback
 SSH handoff. Bind `model`, `reasoning_effort`, `bridge_url`, `bridge_token_env`
 (an environment-variable name), and `server_identity` (the frozen SHA-256).
-The descriptor also binds `max_model_calls=20`, `output_tokens=32768`,
+The descriptor also binds `max_model_calls=32`, `output_tokens=65536`,
 `output_budget_policy: observe_then_reject`, and `timeout_seconds`. Validation
 checks these fields without connecting; execution verifies the live identity.
 It accepts no model API key, login file, context override or compaction override.
@@ -64,7 +64,7 @@ The formal profile uses `model: gpt-6.1-terra`, `reasoning_effort: medium` and
 not a remote-client setting or a service CLI flag. Native context/compaction
 identity values are `null` to record inheritance, not to disable those controls.
 Do not add `compact_at=98304`, `model_context_window=131072`, or a per-response
-32,768-token generation limit to reproduce this profile. The 32,768 value is the
+65,536-token generation limit to reproduce this profile. The 65,536 value is the
 proposal's cumulative output allowance with the selected post-response stop rule.
 
 The adapter also disables native request/stream retries and subagents, sets

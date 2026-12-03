@@ -61,8 +61,8 @@ done
 proposer_kind="${PROPOSER_KIND:-codex_remote}"
 proposer_model=gpt-6.1-terra
 proposer_effort=medium
-proposer_calls=20
-proposer_output_tokens=32768
+proposer_calls=32
+proposer_output_tokens=65536
 case "$proposer_kind" in
   codex_remote)
     : "${CODEX_BRIDGE_CONFIG_JSON:?Set the frozen local Codex bridge descriptor}"

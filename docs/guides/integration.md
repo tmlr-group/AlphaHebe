@@ -11,7 +11,7 @@ Install providers for the selected route using the
 Search and promotion have separate visibility and budgets.
 
 Verify the installed Diana wheel against Hebe's
-[selected approval](../../alphahebe/integrations/diana/approval-20261129-9ff99826.json)
+[selected approval](../../alphahebe/integrations/diana/approval-20261203-0d1082d.json)
 outside source trees. The parent and isolated worker must resolve the same
 approval, measured provider and Hebe implementation. `DianaTrainingSampler`
 captures native tokens; model sampling also
@@ -74,8 +74,8 @@ They do not change the solver's task-level configuration.
 | Context window | Native Codex/model default | No `model_context_window` override; identity `context_window: null` means inherited, not unlimited |
 | Automatic compaction | Native Codex default | No threshold override; identity `compact_at: null` does not disable compaction |
 | Temperature / top-p | No study override | Do not copy the solver's sampling settings to the proposer |
-| Model requests / proposal | Hard maximum 20 | Gateway checks before dispatch; compaction, continuation and any retries use the same allowance |
-| Generated output / proposal | 32,768 tokens, including reasoning | `output_budget_policy: observe_then_reject`; count the full response, reject above the limit and record excess |
+| Model requests / proposal | Hard maximum 32 | Gateway checks before dispatch; compaction, continuation and any retries use the same allowance |
+| Generated output / proposal | 65,536 tokens, including reasoning | `output_budget_policy: observe_then_reject`; count the full response, reject above the limit and record excess |
 | Proposal timeout | `timeout_seconds: 300` | Adapter default, shared by grouped reflection and delivery attempts; a caller may supply a shorter deadline |
 | Delivery attempts | `max_attempts: 3` | Adapter default; no separate per-attempt timeout and no fresh budget |
 | Native provider retries | `request_max_retries: 0`, `stream_max_retries: 0` | Adapter disables automatic transport retries; unknown effects require receipt reconciliation |
@@ -86,7 +86,7 @@ They do not change the solver's task-level configuration.
 | Native home and temporary files | Fresh job-local `HOME`, `CODEX_HOME`, `TMPDIR` | Tools receive staged public inputs and writable job directories, not the real Codex home |
 | Authentication | Existing owner-only proposer-host `auth.json` | Trusted broker uses ChatGPT login; native tools receive only a disposable local-gateway credential |
 
-The 20-call allowance counts upstream model requests, not the solver's tool
+The 32-call allowance counts upstream model requests, not the solver's tool
 calls. Delivery attempts only continue work that has not produced a valid
 proposal file: each starts a fresh native thread with the same staged files,
 allowance and deadline. They do not reuse an unlimited conversation or refill a
@@ -111,7 +111,7 @@ python -I scripts/serve_codex_proposer.py \
   --workspace "$native_root" --token-file "$native_root/bridge-token" \
   --descriptor-file "$native_root/bridge-local.json" --port 48137 \
   --model gpt-6.1-terra --reasoning-effort medium \
-  --calls 20 --output-tokens 32768 --timeout 300
+  --calls 32 --output-tokens 65536 --timeout 300
 ```
 
 For concurrent experiments, run one bridge with its own workspace, descriptor,
@@ -120,7 +120,7 @@ private `--slots-directory` and `--max-active-proposals 4`. Cross-process kernel
 leases admit at most four proposal scopes, including grouped reflection calls.
 Other scopes wait before opening their model allowance. The descriptor's
 `queue_timeout_seconds` (default 3,600 seconds) bounds admission separately from
-the unchanged 300-second proposal deadline, 20 requests and 32,768 output tokens.
+the unchanged 300-second proposal deadline, 32 requests and 65,536 output tokens.
 The pool records its limit and refuses conflicting limits. Restarting a bridge
 does not authorize replay of a request with unknown effects. Supervise all bridge
 processes and tunnels on their hosts; preserve each task's receipt directory.
@@ -137,7 +137,7 @@ python -I scripts/serve_codex_proposer.py \
   --descriptor-file "$native_root/bridge-local.json" --port 48137 \
   --codex-executable "$native_codex" \
   --model gpt-6.1-terra --reasoning-effort medium \
-  --calls 20 --output-tokens 32768 --timeout 300
+  --calls 32 --output-tokens 65536 --timeout 300
 ```
 
 `--codex-executable` is a local service option, not a remote-client field.
@@ -211,13 +211,13 @@ and transfer its newly written descriptor, especially when using port `0`.
 
 ### Budget, isolation and recovery
 
-Each proposal has a hard **20 upstream model-request** limit, shared by retries,
+Each proposal has a hard **32 upstream model-request** limit, shared by retries,
 delivery and compaction. ChatGPT plan inference does not support
 `max_output_tokens`. The selected `output_budget_policy=observe_then_reject`
 therefore counts generated tokens, including reasoning, after each response.
-Exceeding **32,768** stops the proposal and rejects its candidate even when a file
+Exceeding **65,536** stops the proposal and rejects its candidate even when a file
 already exists, recording the actual excess. It cannot truncate the last response
-at exactly 32,768. Unknown usage conservatively closes the allowance and remains
+at exactly 65,536. Unknown usage conservatively closes the allowance and remains
 unverified; it never refills. See the [official limitation](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
 Codex's supported `externalSandbox` turn policy delegates enforcement to the

@@ -50,7 +50,7 @@ args=("$command" --output "$output"
   --set "target.config.max_turns=$max_turns" --set "target.config.max_tool_calls=$max_tool_calls")
 # Leave independent-sample recipes intact unless sequential evolution is selected.
 if [[ -n "$solution_start" || -n "$solution_rounds" ]]; then
-  args+=(--set "measurement.solution_start=${solution_start:-original}"
+  args+=(--set "measurement.solution_start=${solution_start:-best}"
     --set "measurement.solution_rounds=${solution_rounds:-1}")
 fi
 sky_root="${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned SkyDiscover checkout}"
@@ -69,8 +69,8 @@ case "$proposer_kind" in
       --set "internal_models.proposer.base_url=$PROPOSER_BASE_URL"
       --set internal_models.proposer.api_key_env=PROPOSER_API_KEY
       --set internal_models.proposer.reasoning_effort=medium
-      --set internal_models.proposer.max_model_calls=20
-      --set internal_models.proposer.output_tokens=32768)
+      --set internal_models.proposer.max_model_calls=32
+      --set internal_models.proposer.output_tokens=65536)
     ;;
   *) echo 'PROPOSER_KIND must be structured_chat or codex' >&2; exit 2 ;;
 esac

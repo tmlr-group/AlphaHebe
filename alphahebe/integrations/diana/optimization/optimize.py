@@ -317,7 +317,9 @@ def run(
     ):
         raise ValueError("acceptance must contain promotion=enabled or promotion=disabled")
     if "solution_start" in config and "solution_rounds" not in config:
-        raise ValueError("solution_start requires solution_rounds")
+        from alphahebe.integrations.diana.optimization.ale_evolution import validate_ale_evolution
+
+        validate_ale_evolution(config)
     if "solution_rounds" in config:
         from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
 
@@ -631,6 +633,13 @@ def _run_public(
         )
         executor_type = HarnessSourceDianaExecutor
         executor_options = {}
+        if revision_search and "solution_start" in config:
+            from alphahebe.integrations.diana.optimization.ale_evolution import (
+                ALESourceEvolutionExecutor,
+            )
+
+            executor_type = ALESourceEvolutionExecutor
+            executor_options["solution_start"] = config["solution_start"]
         if math_evolution:
             from alphahebe.integrations.diana.optimization.math_evolution import (
                 MathEvolutionExecutor,
@@ -1053,6 +1062,21 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executor_type = PiWorkflowDianaExecutor if pi_workflow else DianaExecutor
             math_options = {}
+            if "solution_start" in config and "solution_rounds" not in config:
+                from alphahebe.integrations.diana.optimization.ale_evolution import (
+                    ALEConfigurationEvolutionExecutor,
+                    ALEWorkflowEvolutionExecutor,
+                )
+
+                executor_type = (
+                    ALEWorkflowEvolutionExecutor
+                    if pi_workflow
+                    else ALEConfigurationEvolutionExecutor
+                )
+                math_options = {
+                    "solution_start": config["solution_start"],
+                    "inherit_solution": authority == "search",
+                }
             if "solution_rounds" in config:
                 from alphahebe.integrations.diana.optimization.math_evolution import (
                     MathConfigurationEvolutionExecutor,
@@ -1145,6 +1169,16 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
             executor_type = HarnessSourceDianaExecutor
             math_options = {}
+            if "solution_start" in config and "solution_rounds" not in config:
+                from alphahebe.integrations.diana.optimization.ale_evolution import (
+                    ALESourceEvolutionExecutor,
+                )
+
+                executor_type = ALESourceEvolutionExecutor
+                math_options = {
+                    "solution_start": config["solution_start"],
+                    "inherit_solution": authority == "search",
+                }
             if "solution_rounds" in config:
                 from alphahebe.integrations.diana.optimization.math_evolution import (
                     MathEvolutionExecutor,

@@ -28,8 +28,8 @@ OPENAI_BASE_URL=https://solver.example/v1 CODEX_BRIDGE_CONFIG_JSON=/absolute/bri
 ```
 
 The local Codex bridge uses the existing Mac login and a separate tunnel
-capability (`CODEX_BRIDGE_TOKEN`). It enforces 20 upstream requests; generated
-output above 32,768 tokens is measured and rejected after the response, including
+capability (`CODEX_BRIDGE_TOKEN`). It enforces 32 upstream requests; generated
+output above 65,536 tokens is measured and rejected after the response, including
 reasoning, delivery and retries. Context and compaction keep native defaults.
 See [local setup](integration.md#local-codex-login-and-server-handoff).
 The legacy structured-chat example can use `PROPOSER_MODEL`
