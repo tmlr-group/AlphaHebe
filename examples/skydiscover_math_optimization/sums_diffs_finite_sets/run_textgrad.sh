@@ -32,8 +32,8 @@ mkdir -p -m 700 "$work_root" "$work_root/processes"
 model="${MODEL:-qwen3.8-27b-fp8}"
 api_base="${OPENAI_BASE_URL:-http://127.0.0.1:18952/v1}"
 pi_bin="${PI_BIN:-$(command -v pi || printf '%s' pi)}"
-solution_start="${SOLUTION_START:-original}"
-solution_rounds="${SOLUTION_ROUNDS:-1}"
+solution_start="${SOLUTION_START:-}"
+solution_rounds="${SOLUTION_ROUNDS:-}"
 iterations="${ITERATIONS:-2}"
 max_trials="${MAX_TRIALS:-12}"
 max_tokens="${MAX_TOKENS:-8192}"
@@ -41,11 +41,15 @@ solver_timeout="${SOLVER_TIMEOUT:-600}"
 max_turns="${MAX_TURNS:-18}"
 max_tool_calls="${MAX_TOOL_CALLS:-16}"
 args=("$command" --output "$output"
-  --set "measurement.solution_start=$solution_start" --set "measurement.solution_rounds=$solution_rounds"
   --set "target.model.name=$model" --set "target.model.api_base=$api_base"
   --set "target.config.pi_bin=$pi_bin" --set "target.config.process_root=$work_root/processes"
   --set "target.config.max_tokens=$max_tokens" --set "target.config.timeout=$solver_timeout"
   --set "target.config.max_turns=$max_turns" --set "target.config.max_tool_calls=$max_tool_calls")
+# Leave independent-sample recipes intact unless sequential evolution is selected.
+if [[ -n "$solution_start" || -n "$solution_rounds" ]]; then
+  args+=(--set "measurement.solution_start=${solution_start:-original}"
+    --set "measurement.solution_rounds=${solution_rounds:-1}")
+fi
 sky_root="${SKYDISCOVER_ROOT:?Set SKYDISCOVER_ROOT to the clean pinned SkyDiscover checkout}"
 args+=(--skydiscover-root "$sky_root" --skydiscover-task "math/sums_diffs_finite_sets")
 args+=(--set "search.iterations=$iterations" --set "search.max_trials=$max_trials")
@@ -88,8 +92,6 @@ search:
   iterations: 2
   max_trials: 12
 measurement:
-  solution_rounds: 1
-  solution_start: original
   benchmark:
     name: evox_problems
     config: {}
