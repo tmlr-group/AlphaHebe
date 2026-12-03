@@ -67,7 +67,7 @@ def main():
                     status.append(
                         {
                             "id": identity,
-                            "status": "complete",
+                            "status": result["status"],
                             "valid_solves": result["valid_solves"],
                             "solves_used": result["solves_used"],
                             "best_raw": result["best"]["verdict"]["feedback"]["raw_metric"]
@@ -141,13 +141,21 @@ def main():
                 "total": 148,
                 "counts": {
                     s: sum(r["status"] == s for r in status)
-                    for s in ["running", "complete", "retry_wait", "needs_attention"]
+                    for s in [
+                        "running",
+                        "complete",
+                        "finished_unscored",
+                        "retry_wait",
+                        "needs_attention",
+                    ]
                 },
                 "cells": status,
             }
             save(root / "status.json", report)
-            if report["counts"]["complete"] == 148:
-                save(root / "complete.json", report)
+            if report["counts"]["complete"] + report["counts"]["finished_unscored"] == 148:
+                save(root / "finished.json", report)
+                if report["counts"]["complete"] == 148:
+                    save(root / "complete.json", report)
                 return
             time.sleep(30)
 

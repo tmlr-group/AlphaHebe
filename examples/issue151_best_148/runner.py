@@ -436,6 +436,7 @@ class Measurements:
                             "finish_reason": response.get("finish_reason"),
                             "token_usage": response.get("token_usage", {}),
                             "trajectory": response.get("trajectory", []),
+                            "tool_budget": response.get("response_json", {}).get("tool_budget"),
                             "wall_time_sec": response.get("wall_time_sec", 0),
                         }
                     )
@@ -503,6 +504,9 @@ def run_cell(row, settings, key, output):
     else:
         final = measurement.judge(best["source"]) if best else None
     result = {
+        "status": "complete"
+        if best and final and final["reward"] is not None
+        else "finished_unscored",
         "cell": row,
         "solves_used": len(rows),
         "valid_solves": sum(r["reward"] is not None for r in rows),
