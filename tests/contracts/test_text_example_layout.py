@@ -164,7 +164,11 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         None,
     )
     if script.is_relative_to(MATH) and math_task is None:
-        math_task = "math/" + script.parent.name
+        math_task = (
+            "math/circle_packing"
+            if script.parent == MATH
+            else "math/" + script.parent.name
+        )
     plan = cli._compile(
         SimpleNamespace(
             config=Path("-"),
@@ -270,7 +274,8 @@ def test_fixed_opencode_math_requires_one_complete_source_block(
     recipe = captured["recipe"]
     assert "exactly one fenced Python code block" in recipe
     assert "no exploratory code blocks" in recipe
-    assert "After the final tool call, stop analysis immediately" in recipe
+    assert "After the final tool call, stop analysis" in recipe
+    assert "immediately and emit that code block" in recipe
     assert "Do not write <think>, prose, or another code block" in recipe
     assert "do not continue reasoning in the final response" in recipe
     assert "$$\\boxed" not in recipe
@@ -361,7 +366,11 @@ def test_math_launchers_forward_the_selected_solution_start(
             model=None,
             algorithm=None,
             benchmark=None,
-            skydiscover_task="math/" + script.parent.name,
+            skydiscover_task=(
+                "math/circle_packing"
+                if script.parent == MATH
+                else "math/" + script.parent.name
+            ),
             skydiscover_root=upstream,
             set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
         )
