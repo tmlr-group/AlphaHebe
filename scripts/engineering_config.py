@@ -61,6 +61,7 @@ config = {
     "measurement": {"engineering": measurement},
 }
 if method != "none":
+    config["artifact"]["edit_route"] = "vanilla"
     config.update(
         search={"iterations": 6},
         optimizer={"objective": "Improve reusable solver guidance from training traces."},

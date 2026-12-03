@@ -178,8 +178,16 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         assert set(plan.artifact["workflow"]) == {"draft_guidance", "steps"}
     if method == "meta_harness":
         workspace = Path(plan.artifact["source"]["workspace"])
-        assert (workspace / "candidate.ts").is_file()
+        assert plan.artifact["edit_route"] == "vanilla"
+        assert plan.artifact["source"]["entrypoint"] == "harness.json"
+        assert plan.artifact["source"]["edit_scope"] == "full_harness"
+        assert {"harness.json", "system.md", "extension.ts"} <= {
+            p.name for p in workspace.iterdir()
+        }
+        assert not (workspace / "candidate.ts").exists()
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=workspace) == b""
+    elif method != "naive":
+        assert plan.artifact["edit_route"] == "vanilla"
     if method == "naive":
         assert argv[argv.index("--solution-rounds") + 1] == "18"
         assert not plan.optimizer and not plan.internal_models and not plan.budgets.as_dict()
@@ -200,6 +208,26 @@ def test_naive_can_select_fixed_apollo_pi(script, tmp_path, upstream):
     assert args[args.index("--apollo-python") + 1] == "/operator/apollo/bin/python"
     assert args[args.index("--apollo-package-sha256") + 1] == "a" * 64
     assert args[args.index("--solution-rounds") + 1] == "5"
+
+
+def test_meta_example_refuses_to_rewrite_a_legacy_candidate_workspace(tmp_path, upstream):
+    workspace = tmp_path / "existing-run"
+    workspace.mkdir()
+    source = workspace / "candidate.ts"
+    source.write_text("// Existing experiment source, preserve exactly.\n")
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        capture(
+            MATH / "sums_diffs_finite_sets/run_meta_harness.sh",
+            tmp_path,
+            upstream,
+            "validate",
+            HARNESS_WORKSPACE=str(workspace),
+        )
+    assert error.value.returncode == 2
+    assert "fresh vanilla harness workspace" in error.value.stderr
+    assert source.read_text() == "// Existing experiment source, preserve exactly.\n"
+    assert list(workspace.iterdir()) == [source]
+    assert not (tmp_path / "output").exists()
 
 
 def test_stdin_uses_the_same_strict_yaml_parser(monkeypatch):

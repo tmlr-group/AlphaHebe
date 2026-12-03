@@ -130,6 +130,9 @@ def test_formal_launchers_resolve_complete_budget(
         )
     )
     route, config = prepare_plan(plan)
+    assert plan.artifact["edit_route"] == "vanilla"
+    assert plan.artifact["source"]["entrypoint"] == "harness.json"
+    assert plan.artifact["source"]["edit_scope"] == "full_harness"
     assert route == "native" and config["acceptance"] == {"promotion": "disabled"}
     assert "promotion" not in config and "run_budget" not in config
     assert config["max_trials"] == 10 and config["optimizer"]["iterations"] == 9
@@ -152,4 +155,29 @@ def test_formal_launchers_resolve_complete_budget(
     else:
         assert config["solution_rounds"] == 10 and solver["max_tool_calls"] == 16
         assert cfg["scorer_name"] == "evox_problems"
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("script", FORMAL_SCRIPTS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_formal_example_does_not_infer_candidate_ts_from_legacy_scope(script, tmp_path):
+    env = {
+        **os.environ,
+        "PYTHON": sys.executable,
+        "PI_IMAGE": "sha256:" + "a" * 64,
+        "OPENAI_BASE_URL": "https://solver.example/v1",
+        "HARNESS_EDIT_SCOPE": "entrypoint",
+        "HARNESS_WORKSPACE": str(tmp_path / "seed"),
+        "OUTPUT": str(tmp_path / "output"),
+    }
+    env.pop("HARNESS_EDIT_ROUTE", None)
+    result = subprocess.run(
+        ["bash", str(script), "validate"],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=20,
+    )
+    assert result.returncode != 0
+    assert "HARNESS_EDIT_ROUTE conflicts with HARNESS_EDIT_SCOPE" in result.stderr
+    assert not (tmp_path / "seed").exists()
     assert not (tmp_path / "output").exists()

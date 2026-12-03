@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from tests.contracts.test_text_example_layout import EMBEDDED_SCRIPTS, MATH, capture, load_cli
 
@@ -104,6 +105,8 @@ def test_engineering_task_launcher_reaches_compiler(
         timeout=20,
     )
     captured = json.loads(result.stdout)
+    if method != "none":
+        assert yaml.safe_load(captured["recipe"])["artifact"]["edit_route"] == "vanilla"
     assert captured["argv"][:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
     cli = load_cli()
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
