@@ -198,6 +198,11 @@ def test_calls_official_reflact_trainer_with_metered_gold_free_adapter(
         run_identity=RUN_IDENTITY,
     )
 
+    from alphahebe.optimization.lifecycle.run_identity import _MANIFEST_NAME, _digest
+
+    manifest = json.loads((tmp_path / "skillopt-run" / _MANIFEST_NAME).read_text())
+    # Default reference runs must retain the historical empty-options identity.
+    assert manifest["optimizer_options_sha256"] == _digest({})
     assert captured["trainer_init"] is True
     assert captured["train_called"] is True
     assert best == "improved system prompt"
@@ -241,6 +246,47 @@ def test_restores_skillopt_model_bridge_after_training(monkeypatch, tmp_path) ->
     assert sys.modules["skillopt.gradient.aggregate"].chat_optimizer is original_aggregate
     assert sys.modules["skillopt.gradient.reflect"].load_prompt is original_reflect_prompt
     assert sys.modules["skillopt.gradient.aggregate"].load_prompt is original_aggregate_prompt
+
+
+def test_full_engineering_schedule_is_forwarded_to_reference_trainer(monkeypatch, tmp_path) -> None:
+    captured = _install_fake_skillopt(monkeypatch)
+
+    from alphahebe.optimization.methods.text.skillopt.optimizer import optimize_text
+
+    _, extras = optimize_text(
+        seed_text="seed",
+        trainset=[{"problem": "train"}],
+        valset=[{"problem": "validation"}],
+        task_llm=RecordingLLM("completion"),
+        reflection_llm=RecordingLLM(
+            json.dumps({"patch": {"skill_candidates": [{"new_skill": "candidate"}]}})
+        ),
+        score_fn=lambda inst, completion: (0.0, "feedback"),
+        steps=2,
+        batch_size=1,
+        optimizer_config={
+            "run_dir": str(tmp_path / "full-run"),
+            "num_epochs": 3,
+            "use_slow_update": True,
+            "slow_update_samples": 6,
+            "slow_update_gate_with_selection": True,
+            "use_meta_skill": True,
+        },
+        run_identity=RUN_IDENTITY,
+    )
+
+    assert captured["cfg"]["num_epochs"] == 3
+    assert captured["cfg"]["use_slow_update"] is True
+    assert captured["cfg"]["slow_update_samples"] == 6
+    assert captured["cfg"]["slow_update_gate_with_selection"] is True
+    assert captured["cfg"]["use_meta_skill"] is True
+    assert extras["num_epochs"] == 3
+    assert extras["slow_update"] == {
+        "enabled": True,
+        "samples": 6,
+        "gated_with_selection": True,
+    }
+    assert extras["optimizer_memory"] is True
 
 
 def test_rejects_scores_outside_skillopt_normalized_contract(

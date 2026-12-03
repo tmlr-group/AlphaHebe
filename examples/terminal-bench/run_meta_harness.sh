@@ -53,6 +53,10 @@ args=("$mode" --output "$OUTPUT"
   --set "target.model.api_base=$SOLVER_BASE_URL" --set "target.version=\"${SOLVER_VERSION:-2}\""
   --set "target.config=$(read_json "$SOLVER_CONFIG_JSON")"
   --set "artifact.prompt=$prompt" --set "measurement.engineering.seed=${SEED:-0}")
+# Explicit Qwen experiment seeds also reach solver sampling.
+if [[ -n "${SEED:-}" && "${SOLVER_MODEL:-qwen3.8-27b-fp8}" == qwen3.8-27b-fp8 ]]; then
+  args+=(--set "target.config.seed=$SEED")
+fi
 for split in train validation test; do
   args+=(--set "measurement.engineering.$split.configuration.benchmark_config=$benchmark_config"
     --set "measurement.engineering.$split.configuration.benchmark_config.task_ids=$(read_json "$SPLITS_JSON" "$split")")
@@ -100,7 +104,7 @@ schema: alphahebe.baseline-unified.v1
 method: meta_harness
 mode: optimization
 target:
-  harness: terminus2
+  harness: terminus2_native
   runtime: diana
   version: '2'
   model:

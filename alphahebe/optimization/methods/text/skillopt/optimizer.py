@@ -273,6 +273,12 @@ def _run(
     steps: int,
     batch_size: int,
     execution_mode: str = "reference",
+    num_epochs: int = 1,
+    use_slow_update: bool = False,
+    slow_update_samples: int = 1,
+    slow_update_gate_with_selection: bool = False,
+    use_meta_skill: bool = False,
+    proposal_scope_lifecycle=None,
 ) -> tuple[str, dict[str, Any], ComputeMeter, str]:
     try:
         from skillopt.datasets.base import BaseDataLoader, BatchSpec
@@ -381,6 +387,8 @@ def _run(
             **kwargs: Any,
         ) -> list[dict[str, Any]]:
             del kwargs
+            if proposal_scope_lifecycle is not None:
+                proposal_scope_lifecycle.before_rollout(out_dir)
             results: list[dict[str, Any]] = []
             for split, index, inst in env_manager:
                 meter.check("verify")
@@ -435,7 +443,14 @@ def _run(
                         "target_user_prompt": str(inst["problem"]),
                     }
                 )
+            if proposal_scope_lifecycle is not None:
+                proposal_scope_lifecycle.after_rollout(out_dir)
             return results
+
+        def reflect(self, results, skill_content, out_dir, **kwargs):
+            if proposal_scope_lifecycle is not None:
+                proposal_scope_lifecycle.begin_pending()
+            return EnvAdapter.reflect(self, results, skill_content, out_dir, **kwargs)
 
         def get_task_types(self) -> list[str]:
             return ["text_qa"]
@@ -455,7 +470,7 @@ def _run(
         "reasoning_effort": "",
         "rewrite_reasoning_effort": "",
         "rewrite_max_completion_tokens": budget.max_tokens,
-        "num_epochs": 1 if steps else 0,
+        "num_epochs": num_epochs if steps else 0,
         "train_size": virtual_train_size,
         "batch_size": batch_size,
         "accumulation": 1,
@@ -470,11 +485,11 @@ def _run(
         "lr_scheduler": "constant",
         "lr_control_mode": "none",
         "skill_update_mode": "full_rewrite_minibatch",
-        "use_slow_update": False,
-        "slow_update_samples": 0,
-        "slow_update_gate_with_selection": False,
+        "use_slow_update": use_slow_update,
+        "slow_update_samples": slow_update_samples,
+        "slow_update_gate_with_selection": slow_update_gate_with_selection,
         "longitudinal_pair_policy": "mixed",
-        "use_meta_skill": False,
+        "use_meta_skill": use_meta_skill,
         "use_skill_aware_reflection": False,
         "skill_aware_appendix_source": "failure_only",
         "skill_aware_consolidate_threshold": 0,
@@ -527,6 +542,7 @@ def optimize_text(
     batch_size: int = 3,
     optimizer_config: dict[str, Any] | None = None,
     run_identity: Mapping[str, Any] | None = None,
+    proposal_scope_lifecycle=None,
 ) -> tuple[str, dict[str, Any]]:
     """Optimize one skill/system prompt with official SkillOpt ReflACT."""
     if isinstance(steps, bool) or not isinstance(steps, int):
@@ -543,7 +559,16 @@ def optimize_text(
     if optimizer_config is not None and not isinstance(optimizer_config, Mapping):
         raise TypeError("SkillOpt optimizer_config must be a mapping")
     options = dict(optimizer_config or {})
-    unknown = set(options) - {"resume", "run_dir", "execution_mode"}
+    unknown = set(options) - {
+        "resume",
+        "run_dir",
+        "execution_mode",
+        "num_epochs",
+        "use_slow_update",
+        "slow_update_samples",
+        "slow_update_gate_with_selection",
+        "use_meta_skill",
+    }
     if unknown:
         raise ValueError(f"unknown SkillOpt optimizer_config fields: {sorted(unknown)}")
     if "resume" in options and not isinstance(options["resume"], bool):
@@ -553,6 +578,29 @@ def optimize_text(
     execution_mode = options.get("execution_mode", "reference")
     if execution_mode not in {"reference", "steps"}:
         raise ValueError("SkillOpt execution_mode must be reference or steps")
+    num_epochs = options.get("num_epochs", 1)
+    if type(num_epochs) is not int or num_epochs < 1:
+        raise ValueError("SkillOpt num_epochs must be a positive integer")
+    for name in (
+        "use_slow_update",
+        "slow_update_gate_with_selection",
+        "use_meta_skill",
+    ):
+        if type(options.get(name, False)) is not bool:
+            raise ValueError(f"SkillOpt {name} must be a boolean")
+    use_slow_update = options.get("use_slow_update", False)
+    slow_update_samples = options.get("slow_update_samples", 1)
+    if type(slow_update_samples) is not int or slow_update_samples < 1:
+        raise ValueError("SkillOpt slow_update_samples must be a positive integer")
+    slow_update_gate_with_selection = options.get("slow_update_gate_with_selection", False)
+    use_meta_skill = options.get("use_meta_skill", False)
+    if execution_mode == "steps" and (
+        num_epochs != 1 or use_slow_update or slow_update_gate_with_selection or use_meta_skill
+    ):
+        raise ValueError(
+            "SkillOpt multi-epoch, slow-review and optimizer-memory settings "
+            "require reference execution_mode"
+        )
     if execution_mode == "steps" and (options.get("resume", False) or not valset):
         raise ValueError(
             "SkillOpt component steps require nonempty selection data and do not support resume"
@@ -585,9 +633,24 @@ def optimize_text(
             score_fn=score_fn,
             budget=budget,
             batch_size=batch_size,
-            optimizer_options={"execution_mode": execution_mode, "component_identity": component}
-            if execution_mode != "reference"
-            else {},
+            optimizer_options={
+                **(
+                    {"execution_mode": execution_mode, "component_identity": component}
+                    if execution_mode != "reference"
+                    else {}
+                ),
+                **{
+                    key: value
+                    for key, value, default in (
+                        ("num_epochs", num_epochs, 1),
+                        ("use_slow_update", use_slow_update, False),
+                        ("slow_update_samples", slow_update_samples, 1),
+                        ("slow_update_gate_with_selection", slow_update_gate_with_selection, False),
+                        ("use_meta_skill", use_meta_skill, False),
+                    )
+                    if value != default
+                },
+            },
             run_identity=run_identity,
         )
         if component is not None:
@@ -613,6 +676,12 @@ def optimize_text(
             steps=steps,
             batch_size=batch_size,
             execution_mode=execution_mode,
+            num_epochs=num_epochs,
+            use_slow_update=use_slow_update,
+            slow_update_samples=slow_update_samples,
+            slow_update_gate_with_selection=slow_update_gate_with_selection,
+            use_meta_skill=use_meta_skill,
+            proposal_scope_lifecycle=proposal_scope_lifecycle,
         )
     else:
         with tempfile.TemporaryDirectory(prefix="alphahebe-skillopt-") as tmp:
@@ -628,6 +697,12 @@ def optimize_text(
                 steps=steps,
                 batch_size=batch_size,
                 execution_mode=execution_mode,
+                num_epochs=num_epochs,
+                use_slow_update=use_slow_update,
+                slow_update_samples=slow_update_samples,
+                slow_update_gate_with_selection=slow_update_gate_with_selection,
+                use_meta_skill=use_meta_skill,
+                proposal_scope_lifecycle=proposal_scope_lifecycle,
             )
 
     baseline = summary.get("baseline_selection_hard")
@@ -643,6 +718,13 @@ def optimize_text(
         "val_history": history,
         "best_val": best_val,
         "batch_size": batch_size,
+        "num_epochs": num_epochs,
+        "slow_update": {
+            "enabled": use_slow_update,
+            "samples": slow_update_samples,
+            "gated_with_selection": slow_update_gate_with_selection,
+        },
+        "optimizer_memory": use_meta_skill,
         "stop_reason": stop_reason,
         "calls": dict(meter.counts),
         "call_accounting": meter.audit(),
