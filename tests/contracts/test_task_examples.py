@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from tests.contracts.test_text_example_layout import EMBEDDED_SCRIPTS, MATH, capture, load_cli
 
@@ -57,15 +58,16 @@ def test_engineering_task_launcher_reaches_compiler(
         )
     )
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("Initial solver instructions")
-    # Execute the generator with Python; record the shared CLI instead of
-    # launching a provider. The resulting recipe goes through its real compiler.
+    prompt.write_text('Initial solver instructions\nPreserve "quotes", colon: and $dollars.\n')
+    # Execute inline asset reads, recording only the final common CLI invocation.
+    # Compile that actual Bash recipe without launching a provider.
     proxy = tmp_path / "python-proxy"
     proxy.write_text(
         f"#!{sys.executable}\nimport json,os,sys\n"
-        "if sys.argv[1].endswith('engineering_config.py'):\n"
+        "if len(sys.argv) > 2 and sys.argv[2].endswith('/scripts/run_baseline.py'):\n"
+        "    print(json.dumps({'argv': sys.argv[1:], 'recipe': sys.stdin.read()}))\n"
+        "else:\n"
         f"    os.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n"
-        "print(json.dumps({'argv': sys.argv[1:], 'recipe': sys.stdin.read()}))\n"
     )
     proxy.chmod(0o755)
     result = subprocess.run(
@@ -104,6 +106,8 @@ def test_engineering_task_launcher_reaches_compiler(
         timeout=20,
     )
     captured = json.loads(result.stdout)
+    if method != "none":
+        assert yaml.safe_load(captured["recipe"])["artifact"]["edit_route"] == "vanilla"
     assert captured["argv"][:3] == ["-I", str(ROOT / "scripts/run_baseline.py"), command]
     cli = load_cli()
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
@@ -116,7 +120,11 @@ def test_engineering_task_launcher_reaches_compiler(
             benchmark=None,
             skydiscover_task=None,
             skydiscover_root=None,
-            set_values=[],
+            set_values=[
+                captured["argv"][i + 1]
+                for i, item in enumerate(captured["argv"])
+                if item == "--set"
+            ],
         )
     )
     from alphahebe.workflows.baselines.dispatch import prepare_plan
@@ -131,6 +139,8 @@ def test_engineering_task_launcher_reaches_compiler(
     assert config["schedule"]["batch_size"] == batch
     assert config["schedule"]["epochs"] == 3
     assert config["agent"]["config"]["system_prompt"] == prompt.read_text()
+    assert config["agent"]["config"]["token_budget_notice"] is True
+    assert config["agent"]["config"]["context_window"] == 131072
     assert not (tmp_path / "output").exists()
     if method != "none":
         assert config["proposer"]["kind"] == proposer_kind

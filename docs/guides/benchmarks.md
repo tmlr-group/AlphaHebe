@@ -35,6 +35,36 @@ See [local setup](integration.md#local-codex-login-and-server-handoff).
 The legacy structured-chat example can use `PROPOSER_MODEL`
 and `PROPOSER_BASE_URL`; otherwise it retains the solver model and endpoint.
 
+## Solver budget notices
+
+All 33 task/method Bash recipes set `target.config.token_budget_notice: true`
+and `target.config.context_window: 131072`. These settings are visible beside
+the other experiment parameters in each script, and are applied after any
+external `SOLVER_CONFIG_JSON`. Explicit `--set` overrides remain available.
+
+Diana counts the provider-rendered input through the selected endpoint's
+`/tokenize` route and adds a request-local notice with the context window,
+pre-notice input and remaining tokens, and the requested response cap.
+It recounts the input including the notice before enforcing the actual cap.
+The notice refreshes after tool results and compaction; it is not accumulated
+in the solver's saved conversation. Existing fixed response caps stay fixed;
+the formal Qwen remaining-context profile retains its original output rule.
+Solve, tool and proposer allowances are unchanged.
+
+The selected endpoint must implement the compatible tokenizer contract.
+Failures stop generation rather than supplying an estimated remaining budget.
+Explicit `false` disables this policy, including the earlier Pi runtime's
+trailing budget notice; omission in older configurations preserves their
+original behavior. Content-free counts and effective response caps are saved
+in Diana's `solver-token-budget.jsonl`.
+
+Installing a new provider does not modify frozen workers. Owned queues must
+bind the qualified source/wheel and applicable Pi image in a separate version,
+then apply the prompt change at a recorded safe boundary. Retain original
+attempts and consumed solve/proposal slots. Completed historical results keep
+their original prompt identity and must not be relabelled or rerun merely to
+claim deployment coverage.
+
 ## Formal same-task evolution
 
 | Track | Harness blocks | Sequential solves / block | Maximum solves | Tools / solve |

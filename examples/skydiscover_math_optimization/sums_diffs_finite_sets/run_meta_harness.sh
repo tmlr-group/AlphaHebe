@@ -8,6 +8,7 @@ All experiment parameters are embedded below. No --config file is needed.
 Deployment: PYTHON, MODEL, OPENAI_BASE_URL, OPENAI_API_KEY, PI_BIN, WORK_ROOT.
 Proposer: PROPOSER_KIND=structured_chat|codex, PROPOSER_MODEL, PROPOSER_BASE_URL.
 Codex uses PROPOSER_API_KEY and defaults to GPT-6.1-Terra medium.
+Edit route: vanilla; Meta-Harness edits the complete Pi harness source bundle.
 SkyDiscover: set SKYDISCOVER_ROOT to the clean pinned upstream checkout.
 HELP
   exit 0
@@ -21,6 +22,10 @@ for arg in "$@"; do
   fi
 done
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
+
+# Solver budget notices apply to every method; generation/tool caps stay below.
+token_budget_notice=true
+context_window=131072
 method=meta_harness
 task="sums_diffs_finite_sets"
 work_root="${WORK_ROOT:-${TMPDIR:-/tmp}/alphahebe-examples}"
@@ -65,18 +70,25 @@ workspace="${HARNESS_WORKSPACE:-$output-seed}"
 if [[ ! -e "$workspace" ]]; then
   mkdir -p "$workspace"
   git -C "$workspace" init -q
-  cat > "$workspace/candidate.ts" <<'SEED'
-// Initial fixed Pi extension; Meta-Harness may evolve this file.
-export default function (pi) {
-  pi.on("session_start", async () => {});
-}
+  cat > "$workspace/harness.json" <<'MANIFEST'
+{"schema":"diana.pi-harness-bundle.v1","extension":"extension.ts","system_prompt":"system.md","system_prompt_mode":"append","pi_overrides":{}}
+MANIFEST
+  : > "$workspace/system.md"
+  cat > "$workspace/extension.ts" <<'SEED'
+export default function (pi) {}
 SEED
-  git -C "$workspace" add candidate.ts
+  git -C "$workspace" add harness.json system.md extension.ts
   git -C "$workspace" -c user.name=Hebe -c user.email=hebe@example.invalid commit -qm 'Initial Pi harness'
 fi
+[[ -f "$workspace/harness.json" ]] || {
+  echo 'Prepare a fresh vanilla harness workspace containing harness.json; do not migrate a live candidate.ts run' >&2
+  exit 2
+}
 workspace="$(cd -- "$workspace" && pwd)"
 args+=(--set "artifact.source.workspace=$workspace")
 # The quoted here-document is the complete recipe; overrides carry deployment values.
+args+=(--set "target.config.token_budget_notice=$token_budget_notice"
+  --set "target.config.context_window=$context_window")
 exec "${PYTHON:-python}" -I "$repo_root/scripts/run_baseline.py" "${args[@]}" "$@" \
   --config - --set "method=meta_harness" <<'CONFIG'
 schema: alphahebe.baseline-unified.v1
@@ -90,6 +102,8 @@ target:
     api_base: http://127.0.0.1:18952/v1
     api_key_env: OPENAI_API_KEY
   config:
+    token_budget_notice: true
+    context_window: 131072
     pi_bin: /absolute/path/to/pi
     process_root: /absolute/private/process-root
     max_tokens: 8192
@@ -98,9 +112,12 @@ target:
     max_tool_calls: 16
 artifact:
   kind: source
+  edit_route: vanilla
+  edit_scope: harness
   source:
     workspace: /absolute/clean/source
-    entrypoint: candidate.ts
+    entrypoint: harness.json
+    edit_scope: full_harness
 internal_models:
   proposer:
     kind: structured_chat

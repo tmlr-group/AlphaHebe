@@ -53,6 +53,21 @@ def test_credentials_are_rejected_from_durable_config():
         compile_config(config)
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_solver_budget_notice_is_a_boolean_policy_not_a_credential(enabled):
+    config = textgrad_config()
+    config["target"]["config"] = {"token_budget_notice": enabled}
+    assert compile_config(config).target["config"]["token_budget_notice"] is enabled
+
+
+@pytest.mark.parametrize("value", [0, 1, "true", "secret-value", {"token": "secret-value"}])
+def test_solver_budget_notice_never_accepts_a_secret_or_untyped_value(value):
+    config = textgrad_config()
+    config["target"]["config"] = {"token_budget_notice": value}
+    with pytest.raises(UnifiedSpecificationError, match="token_budget_notice must be boolean"):
+        compile_config(config)
+
+
 def test_budget_unknown_outcome_is_not_released(tmp_path: Path):
     plan = compile_config(textgrad_config())
     ledger = BudgetLedger(plan.budgets, path=tmp_path / "budget.json")
