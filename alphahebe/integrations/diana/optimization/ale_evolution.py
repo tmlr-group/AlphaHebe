@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Mapping
 from dataclasses import replace
 
 from alphahebe._internal.deadline import Deadline
@@ -44,7 +45,11 @@ def validate_ale_evolution(config):
         if (
             cfg.get("benchmark_name") != "ale_bench"
             or cfg.get("scorer_name") != "ale_bench"
+            or not isinstance(problems, (list, tuple))
             or len(problems) != 1
+            or not isinstance(problems[0], str)
+            or not problems[0]
+            or not isinstance(feedback, Mapping)
             or type(feedback.get("rounds")) is not int
             or feedback["rounds"] < 1
             or cfg.get("num_samples", 1) != 1
@@ -58,10 +63,18 @@ def validate_ale_evolution(config):
 class ALEEvolution:
     """Use the native solver/judge loop; persist only eligible public continuation."""
 
-    def __init__(self, *args, solution_start="best", inherit_solution=True, **kwargs):
-        if solution_start not in ("original", "best"):
-            raise ValueError("ALE solution_start must be original or best")
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self, output_root, envelope, *, solution_start="best", inherit_solution=True, **kwargs
+    ):
+        validate_ale_evolution(
+            {
+                "solution_start": solution_start,
+                "search": {"configuration": envelope.configuration},
+            }
+        )
+        if type(inherit_solution) is not bool:
+            raise ValueError("ALE inherit_solution must be boolean")
+        super().__init__(output_root, envelope, **kwargs)
         self.solution_start = solution_start
         self.inherit_solution = inherit_solution and solution_start == "best"
         self._solution_lock = threading.Lock()
