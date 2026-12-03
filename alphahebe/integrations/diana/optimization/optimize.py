@@ -271,6 +271,7 @@ def validate_run_budget(config, envelopes=None):
         if type(retries) is not int or retries < 0:
             raise ValueError("Outer run accounting requires explicit nonnegative task_retries")
         count = len(tasks) * evaluation.get("num_samples", 1) * (retries + 1)
+        count *= config.get("solution_rounds", 1)
         counts.append(count)
         limit = getattr(budget, authority + "_measurements")
         minimum = count * (2 if authority == "promotion" else 1)
@@ -1295,7 +1296,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 access_token=access_token if authority == "promotion" else None,
                 run_budget=run_budget,
                 measurement_count=measurement_count,
-                attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
+                attempts_per_sample=(envelope.configuration.get("task_retries", 0) + 1)
+                * config.get("solution_rounds", 1),
             )
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
