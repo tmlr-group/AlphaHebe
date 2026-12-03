@@ -21,6 +21,7 @@ include docs/guides/installation.md
 include docs/guides/integration.md
 include docs/guides/model_learning.md
 include docs/guides/quickstart.md
+include docs/guides/skydiscover-scoring.md
 include docs/guides/strategy-features.md
 include docs/guides/text-edit-policy.md
 include docs/guides/text-optimization.md

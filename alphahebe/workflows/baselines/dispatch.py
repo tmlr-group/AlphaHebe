@@ -622,7 +622,9 @@ def effective_plan(route, config):
     return {"route": route, "configuration": value}
 
 
-def run_plan(plan, output, *, context=None, resume=False, recovery_binding=None):
+def run_plan(
+    plan, output, *, context=None, resume=False, recovery_binding=None, scorer_preflight=None
+):
     if recovery_binding is not None and (not resume or plan.legacy is not None):
         raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if context:
@@ -637,7 +639,7 @@ def run_plan(plan, output, *, context=None, resume=False, recovery_binding=None)
 
         if (root / "resolved-plan.json").exists():
             write_plan(plan, root)
-        result = run_baseline(config, root, resume=resume)
+        result = run_baseline(config, root, resume=resume, scorer_preflight=scorer_preflight)
         write_plan(plan, root)
         return result
     if resume and (route != "native" or plan.method not in {"gepa", "meta_harness", "aflow"}):
@@ -654,6 +656,8 @@ def run_plan(plan, output, *, context=None, resume=False, recovery_binding=None)
         validate_dpo_launch(config)
     write_plan(plan, root)
     write_json(root / "execution-plan.json", effective_plan(route, config))
+    if scorer_preflight is not None and not resume:
+        write_json(root / "scorer-preflight.json", scorer_preflight)
     if route == "dpo":
         from alphahebe.workflows.baselines.offline import run_dpo
 
@@ -685,4 +689,7 @@ def run_plan(plan, output, *, context=None, resume=False, recovery_binding=None)
         "result": result,
     }
     write_json(root / "experiment.json", report)
+    # Retain saved evidence until inner recovery admission and execution succeed.
+    if scorer_preflight is not None and resume:
+        write_json(root / "scorer-preflight.json", scorer_preflight)
     return report

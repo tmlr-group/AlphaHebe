@@ -1,6 +1,5 @@
 """Frozen configuration and scientific-budget guards for automatic recovery."""
 
-
 import pytest
 
 from alphahebe._internal.json_file import digest, write_json
