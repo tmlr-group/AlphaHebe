@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import alphahebe
 from alphahebe.artifacts import (
     ArtifactPayload,
     PromptCandidateProposal,
@@ -944,6 +945,9 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
     assert evidence.status == "failed"
     assert captured["argv"][0] == sys.executable
     assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "5"
+    assert captured["env"]["PYTHONPATH"].split(os.pathsep)[0] == str(
+        Path(alphahebe.__file__).resolve().parents[1]
+    )
     assert "LD_LIBRARY_PATH" not in captured["env"]
     assert captured["request_mode"] == 0o600
     assert not list(executor.root.rglob("request.json"))
