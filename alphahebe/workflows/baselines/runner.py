@@ -266,7 +266,7 @@ def _git(workspace: Path, *args: str) -> str:
     ).strip()
 
 
-def _source_revision(workspace: Path, entrypoint: str) -> str:
+def _source_revision(workspace: Path, entrypoint: str, *, full_harness: bool = False) -> str:
     """Validate the meta-harness workspace against its own pinned git repository."""
     try:
         toplevel = _git(workspace, "rev-parse", "--show-toplevel")
@@ -283,7 +283,9 @@ def _source_revision(workspace: Path, entrypoint: str) -> str:
             f"harness.source.workspace {str(workspace)!r} is tracked by the enclosing "
             f"repository {toplevel!r}; prepare a standalone single-file git workspace"
         )
-    if tracked != [entrypoint]:
+    if (not full_harness and tracked != [entrypoint]) or (
+        full_harness and entrypoint not in tracked
+    ):
         raise SpecificationError(
             f"meta_harness requires one tracked source file; tracked files: {tracked or ['<none>']}"
         )

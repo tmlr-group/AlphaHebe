@@ -40,7 +40,9 @@ def prepare_engineering(plan):
         raise UnifiedSpecificationError("Engineering optimizer accepts objective only")
     if (
         plan.artifact.get("kind") != "prompt"
-        or set(plan.artifact) - {"kind", "prompt", "constraints", "immutable"}
+        or set(plan.artifact)
+        - {"kind", "prompt", "constraints", "immutable", "edit_scope", "edit_route"}
+        or plan.artifact.get("edit_route", "vanilla") != "vanilla"
         or plan.artifact.get("constraints")
         or plan.artifact.get("immutable")
     ):

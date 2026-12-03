@@ -16,8 +16,9 @@ from alphacore.identity import measure_package
 from alphahebe.runs.provenance import core_identity as _core_identity
 from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
 
-ACTIVE_APPROVAL = "approval-20261130-9eaeaf63.json"
+ACTIVE_APPROVAL = "approval-20261203-fd241522.json"
 _DIANA_REPOSITORY = "https://github.com/tmlr-group/AlphaDiana.git"
+_DIANA_REPOSITORIES = {_DIANA_REPOSITORY, "https://example.invalid/private-reference"}
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:
@@ -62,7 +63,7 @@ def _approved_runtime() -> tuple[dict, dict]:
     if (
         not isinstance(pin, dict)
         or set(pin) != {"repository", "commit"}
-        or pin["repository"] != _DIANA_REPOSITORY
+        or pin["repository"] not in _DIANA_REPOSITORIES
         or not isinstance(pin["commit"], str)
         or re.fullmatch(r"[0-9a-f]{40}", pin["commit"]) is None
         or not isinstance(anchor, dict)

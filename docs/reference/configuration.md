@@ -8,7 +8,7 @@ generic CLI's `--config`. The compiler and selected provider validators own vali
 | --- | --- | --- |
 | Identity | `schema`, `mode`, `method`, `output` | A resolved plan has a content-derived identity; changing settings can invalidate continuation |
 | Target | `harness`, `runtime`, `image`, `model`, `config` | Explicit executable/container and solver binding; only fields admitted by that harness |
-| Artifact | `kind`, `prompt`, `source`, `workflow` | Complete material of the selected kind; source workspace/entrypoint must be explicitly bound |
+| Artifact | `kind`, `prompt`, `skill`, `source`, `workflow`, `edit_route`, `edit_scope` | Complete method-owned material; the route does not grant another method's edit scope |
 | Internal models | `reflection`, `proposer` | Method-selected model transport; authentication belongs to environment/configuration bindings, not raw evidence |
 | Optimizer | `objective`, `engine`, method-specific options | Validated by the concrete method; no arbitrary replacement of scoring or mutable scope |
 | Search | `iterations`, `max_trials` | Requested search work, subject to actual admission and termination |

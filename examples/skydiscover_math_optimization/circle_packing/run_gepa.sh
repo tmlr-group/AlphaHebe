@@ -64,6 +64,8 @@ target:
     max_tool_calls: 16
 artifact:
   kind: prompt
+  edit_route: vanilla
+  edit_scope: prompt
   prompt: Solve the task.
 internal_models:
   reflection:

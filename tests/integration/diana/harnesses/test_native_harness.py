@@ -82,14 +82,16 @@ def test_source_binding_validates_the_selected_process_harness(tmp_path, name, e
     assert executor.agent["config"][executable] == sys.executable
 
 
-def test_deepseek_source_binding_rejects_pi_only_configuration(tmp_path):
+def test_deepseek_source_binding_requires_its_context_window_api_route(tmp_path):
     materializer = SourceWorkspaceMaterializer(
         "a" * 40, SourceMutationPolicy(frozenset({SourceSelector("entry.ts", "replace_file")}))
     )
     material = agent()
     material["name"] = "deepseek_harness"
     material["config"]["context_window"] = 49152
-    with pytest.raises(ValueError, match="context_window is supported only by Pi"):
+    with pytest.raises(
+        ValueError, match="DeepSeek context_window requires the openai-completions route"
+    ):
         HarnessSourceDianaExecutor(
             tmp_path,
             envelope(),

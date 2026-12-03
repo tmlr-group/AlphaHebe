@@ -173,6 +173,9 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         assert benchmark["config"]["problems"][0]["path"] == "benchmarks/" + math_task
     else:
         assert benchmark["config"]["problem_ids"] == ["ahc027"]
+    if method == "aflow":
+        assert plan.optimizer["mutable_paths"] == [["config", "pi_workflow"]]
+        assert set(plan.artifact["workflow"]) == {"draft_guidance", "steps"}
     if method == "meta_harness":
         workspace = Path(plan.artifact["source"]["workspace"])
         assert (workspace / "candidate.ts").is_file()

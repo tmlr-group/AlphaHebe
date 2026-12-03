@@ -43,12 +43,15 @@ def test_core_and_cli_use_the_same_immutable_release():
 
 
 def test_diana_installation_matches_the_active_runtime_approval():
-    commit = source(selected("alphadiana", "diana"), "AlphaDiana")
+    requirement = selected("alphadiana", "diana")
     approval = json.loads(
         files("alphahebe.integrations.diana").joinpath(ACTIVE_APPROVAL).read_text()
     )
-    assert approval["pin"]["repository"] == "https://github.com/tmlr-group/AlphaDiana.git"
-    assert approval["pin"]["commit"] == approval["anchor"]["commit"] == commit
+    assert approval["pin"]["repository"] == "https://example.invalid/private-reference"
+    commit = approval["pin"]["commit"]
+    assert commit == approval["anchor"]["commit"]
+    assert re.fullmatch(r"[0-9a-f]{40}", commit)
+    assert requirement.url == f"git+{approval['pin']['repository']}@{commit}"
 
 
 def test_apollo_release_is_explicitly_optional():

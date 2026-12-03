@@ -43,6 +43,7 @@ export default (pi) => pi.on("before_agent_start", async (event) => ({
 def test_executor_returns_corrective_reason_without_starting_runtime():
     executor = object.__new__(HarnessSourceDianaExecutor)
     executor.prompt_mutation = None
+    executor.bundle_scope = False
     executor.agent = {"name": "pi"}
     executor.entrypoint = "candidate.ts"
     candidate = SourceTree(
