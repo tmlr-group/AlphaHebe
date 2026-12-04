@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", required=True, help="Existing SSH alias, e.g. gpu-host")
+    parser.add_argument("--host", required=True, help="Existing SSH alias, e.g. model-host")
     parser.add_argument("--descriptor-file", required=True, type=Path)
     parser.add_argument("--token-file", required=True, type=Path)
     parser.add_argument("--remote-root", required=True, type=Path)

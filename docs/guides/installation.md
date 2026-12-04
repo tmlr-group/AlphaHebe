@@ -63,7 +63,7 @@ python -I -c 'from alphahebe.integrations.diana.runtime.provenance import verify
 ```
 
 The Diana wheel must match the pin and trusted file maps in the packaged
-[selected approval](../../alphahebe/integrations/diana/approval-20261129-9ff99826.json).
+[selected approval](../../alphahebe/integrations/diana/approval-20261203-0d1082d.json).
 Version ranges, a provider's own claimed commit, or a consistent RECORD alone do
 not establish trust. Missing or invalid approval data never falls back to an
 older record. Preserve the original environment for historical replay.
