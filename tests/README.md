@@ -36,3 +36,11 @@ Keep original receipts and selectors intact. Report interpreter, dependency
 inventory, provider identities, exact commands, counts and every skip reason.
 Constructed fixtures do not establish real optimization, native isolation or
 changed model weights.
+
+Historical provider provenance tests use the private distribution's immutable
+approval/pin/anchor originals and run in the internal installed profile. That
+source-only historical module is excluded from public source cuts. Current
+approval, drift/tamper and missing historical-selector refusal tests remain in
+the public runtime profile. Public distributions contain only the independently
+mapped active approval; executing historical runs requires their recorded
+original environment.
