@@ -1,6 +1,6 @@
 # Compatibility
 
-AlphaHebe pins its first-party dependencies to the published source commits
+AlphaHebe pins its first-party dependencies to the selected source commits
 listed below. Installation and runtime qualification apply only to the tested
 artifacts and profiles. See [installation](../guides/installation.md).
 
@@ -27,13 +27,13 @@ validation. Registry publication and full history/privacy review are separate ga
 
 The current Diana approval is selected explicitly by `ACTIVE_APPROVAL` in
 `integrations.diana.runtime.provenance`. It binds the selected Diana development
-content (`approval-20261204-13f1f5c0.json`, published AlphaDiana commit
+content (`approval-20261204-13f1f5c0.json`, selected commit
 `13f1f5c09617a0ea6fc8892f40995fbe6b970fe9`) to independently checked source and
 wheel file maps. A missing, malformed or mismatched approval fails closed.
 Development history preserves the original `pin.json`, provenance anchor and
-earlier approvals. Public cuts replace private repository locations in those
-records and update their bound digests; they are a new publication identity,
-not a claim that historical environments used the public location. Earlier
+earlier approvals. A public cut requires independently checked source and wheel maps for the new
+public commit and a separately reviewed approval. Repository URL substitution
+alone does not publish or approve a source identity. Earlier
 records never provide an automatic runtime fallback.
 Changing the approval also changes Hebe's implementation identity. Historical
 records remain readable, but continuation or replay requires the recorded
@@ -49,6 +49,6 @@ The full Pi harness-bundle route requires the new Diana runtime resources in its
 container image. An older image is not upgraded by installing the Python wheel.
 Existing campaign attempts retain their frozen packages and images. Adoption
 requires an explicit prompt-settings phase with the qualified image, preserving
-old evidence and consumed budgets; a provider pin alone is not deployment. The development source is published at
-[AlphaDiana](https://example.invalid/private-reference), not a public
-AlphaDiana release. The dependency and approval select that exact same origin.
+old evidence and consumed budgets; a provider pin alone is not deployment. The dependency and selected approval bind the exact same origin. Credentials
+may be required for the selected development source until its reviewed public
+combination is published.

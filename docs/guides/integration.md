@@ -161,7 +161,7 @@ on the server and maintain the SSH reverse tunnel:
 
 ```bash
 native_root=/absolute/private/codex-proposer
-python -I scripts/connect_codex_proposer.py --host gpu-host \
+python -I scripts/connect_codex_proposer.py --host model-host \
   --descriptor-file "$native_root/bridge-local.json" \
   --token-file "$native_root/bridge-token" \
   --remote-root /absolute/private/server-bridge --remote-port 48137

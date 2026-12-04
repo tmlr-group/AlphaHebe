@@ -79,3 +79,20 @@ providers, tasks, model, skills, budgets or implementation may require a new run
 Read JSON histories through the supported schema. Pickles and resumable
 checkpoints require their recorded implementation and environment; launchers do
 not convert checkpoints between incompatible run formats.
+
+
+## Historical provider environments
+
+Public distributions carry only the selected, independently mapped Diana approval.
+Internal historical approval files, pin and anchor originals stay unchanged in
+the private source and original runtime distributions; their repository URLs and
+commits are never relabeled for public release.
+
+To resume or replay a historical run, restore its recorded Hebe and Diana source
+or wheel versions, original approval files, dependency lock, private permissions
+and model/tool configuration in the original environment. Use its matching
+launcher and output directory. The recovery selector chooses only an approval
+already present in that original environment; it does not install or authorize
+a missing provider. A missing historical record in a public wheel is a refusal,
+not permission to copy trust records or use the current default. Reading/exporting
+supported history remains separate from executing or continuing that run.
