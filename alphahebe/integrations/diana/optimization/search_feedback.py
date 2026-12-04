@@ -229,3 +229,149 @@ class ScoredTrainingFeedback(TrainingFeedback):
             "examples": examples,
             "evidence_ids": evidence_ids,
         }
+
+
+def _extract_public_runtime_signals(row):
+    """Extract solver-visible runtime status without exposing host paths or private metadata."""
+    meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    raw_exit = meta.get("exit_code")
+    exit_code = raw_exit if type(raw_exit) is int else None
+    raw_wall = row.get("wall_time_sec")
+    wall_time_sec = (
+        round(float(raw_wall), 1)
+        if isinstance(raw_wall, (int, float))
+        and not isinstance(raw_wall, bool)
+        and math.isfinite(raw_wall)
+        else None
+    )
+    predicted = row.get("predicted") if isinstance(row.get("predicted"), str) else ""
+    empty_patch = not predicted.strip()
+    timed_out = exit_code == 124
+    return {
+        "wall_time_sec": wall_time_sec,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "empty_patch": empty_patch,
+    }
+
+
+def _project_full_trajectory(value, *, max_messages: int, max_value_chars: int):
+    if not isinstance(value, list):
+        raise ValueError("Training feedback requires a Diana message list")
+    selected = value
+    omitted_middle = 0
+    if len(value) > max_messages:
+        head_count = max(1, max_messages // 4)
+        tail_count = max_messages - head_count
+        omitted_middle = len(value) - max_messages
+        selected = [*value[:head_count], *value[-tail_count:]]
+    projected = []
+    for index, item in enumerate(selected):
+        if omitted_middle and index == max(1, max_messages // 4):
+            projected.append({"omitted_middle_items": omitted_middle})
+        if not isinstance(item, dict):
+            raise ValueError("Training feedback requires Diana message objects")
+        entry = {
+            key: _clip_text(_public_value(key, item_value), max_value_chars)
+            for key in _TRAJECTORY_FIELDS
+            if (item_value := item.get(key)) is not None
+        }
+        if isinstance(item.get("is_error"), bool):
+            entry["is_error"] = item["is_error"]
+        projected.append(entry)
+    return projected
+
+
+class CausalTraceFeedback(TrainingFeedback):
+    """Opt-in training-only projection preserving multi-step trajectories and runtime signals.
+
+    Unlike the narrow default TrainingFeedback (2 trajectory items), this projector keeps the
+    opening and terminal steps of failed training executions plus solver runtime status
+    (timeout/empty-patch/wall-time) so causal diagnosis and Self-Harness proposers can observe
+    late tool failures. Ground truth, credentials, host paths, and private scorer metadata
+    remain strictly excluded.
+    """
+
+    def __init__(
+        self,
+        collector,
+        executor,
+        *,
+        max_trajectory_messages: int = 80,
+        max_message_chars: int = 1800,
+        max_problem_chars: int = 2400,
+        max_prediction_chars: int = 1600,
+        as_batch_item: bool = False,
+    ):
+        super().__init__(collector, executor)
+        for name, val in (
+            ("max_trajectory_messages", max_trajectory_messages),
+            ("max_message_chars", max_message_chars),
+            ("max_problem_chars", max_problem_chars),
+            ("max_prediction_chars", max_prediction_chars),
+        ):
+            if type(val) is not int or val < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if type(as_batch_item) is not bool:
+            raise TypeError("as_batch_item must be a boolean")
+        self.max_trajectory_messages = max_trajectory_messages
+        self.max_message_chars = max_message_chars
+        self.max_problem_chars = max_problem_chars
+        self.max_prediction_chars = max_prediction_chars
+        self.as_batch_item = as_batch_item
+
+    @property
+    def identity(self):
+        return {
+            "schema": "alphahebe.causal-trace-feedback.v1",
+            "authority": "search",
+            "max_trajectory_messages": self.max_trajectory_messages,
+            "max_message_chars": self.max_message_chars,
+            "max_problem_chars": self.max_problem_chars,
+            "max_prediction_chars": self.max_prediction_chars,
+            "ground_truth": "excluded",
+            "private_scorer_metadata": "excluded",
+        }
+
+    def __call__(self, feedback):
+        result = self._result(feedback)
+        records = result["records"]
+        if self.as_batch_item:
+            if len(records) != 1:
+                raise ValueError("as_batch_item requires a single-task training execution")
+            return self._project_record(records[0], include_batch_identity=False)
+        tasks = defaultdict(list)
+        traces = []
+        for row in records:
+            tasks[row["task_id"]].append(float(row["score"]))
+            traces.append(self._project_record(row, include_batch_identity=True))
+        return {
+            "per_task": {task: sum(scores) / len(scores) for task, scores in tasks.items()},
+            "traces": traces,
+        }
+
+    def _project_record(self, row, *, include_batch_identity: bool):
+        score = float(row["score"])
+        runtime = _extract_public_runtime_signals(row)
+        projected = {
+            "status": "passed" if score == 1.0 else "failed",
+            "sample_index": row.get("sample_index", 0),
+            **runtime,
+        }
+        if include_batch_identity:
+            projected["task_id"] = row.get("task_id")
+            projected["score"] = score
+        if score < 1.0:
+            projected["problem"] = _clip_text(row.get("problem"), self.max_problem_chars)
+            projected["predicted"] = _clip_text(row.get("predicted"), self.max_prediction_chars)
+            projected["trajectory"] = _project_full_trajectory(
+                row.get("trajectory"),
+                max_messages=self.max_trajectory_messages,
+                max_value_chars=self.max_message_chars,
+            )
+            score_meta = row.get("score_metadata")
+            if isinstance(score_meta, dict) and isinstance(score_meta.get("candidate_error"), str):
+                projected["candidate_error"] = _clip_text(
+                    score_meta["candidate_error"], self.max_message_chars
+                )
+        return projected

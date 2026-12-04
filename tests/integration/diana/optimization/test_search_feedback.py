@@ -293,3 +293,54 @@ def test_scored_feedback_checks_authority_and_record_identity(projected_feedback
     projector = ScoredTrainingFeedback(base.collector, base.executor)
     with pytest.raises(ValueError, match="recorded training execution"):
         projector(SimpleNamespace(candidate_id="candidate", artifact_digest="wrong", score=0))
+
+
+def test_causal_trace_feedback_preserves_late_steps_and_runtime_without_private_leaks(
+    projected_feedback,
+):
+    from alphahebe.integrations.diana.optimization.search_feedback import CausalTraceFeedback
+
+    base, evidence, rows = projected_feedback
+    row = rows[0]
+    row["wall_time_sec"] = 901.4
+    row["metadata"] = {"exit_code": 124, "private_host_path": "/secret/path"}
+    row["score_metadata"] = {
+        "candidate_error": "AssertionError: expected 2 got 1",
+        "private_key": "PRIVATE_SCORER_SECRET",
+    }
+    row["trajectory"] = [
+        {"role": "user", "type": "message", "content": "Issue prompt"},
+        {
+            "role": "assistant",
+            "type": "tool_use",
+            "content": "grep",
+            "tool_calls": [{"id": "c1", "tool": "grep", "input": {"q": "foo"}}],
+        },
+        {
+            "role": "tool",
+            "type": "tool_result",
+            "name": "grep",
+            "content": "hit",
+            "is_error": False,
+        },
+        {"role": "assistant", "type": "message", "content": "LATE_FAILURE_STEP_VISIBLE"},
+    ]
+    evidence.rewards = (0,)
+    result_path = base.executor.root / ("a" * 32) / "result.json"
+    result_path.write_text(json.dumps({"runtime": base.executor.runtime, "records": [row]}))
+
+    projector = CausalTraceFeedback(base.collector, base.executor, as_batch_item=True)
+    projected = projector(evidence)
+    assert not (set(projected) & {"task_id", "score", "evidence_id"})
+    assert projected["status"] == "failed"
+    assert projected["exit_code"] == 124
+    assert projected["timed_out"] is True
+    assert projected["wall_time_sec"] == 901.4
+    assert projected["candidate_error"] == "AssertionError: expected 2 got 1"
+    serialized = json.dumps(projected)
+    assert "LATE_FAILURE_STEP_VISIBLE" in serialized
+    for private in ("PRIVATE_GOLD", "/secret/path", "PRIVATE_SCORER_SECRET"):
+        assert private not in serialized
+
+    with pytest.raises(ValueError, match="Only search"):
+        CausalTraceFeedback(SimpleNamespace(authority="promotion"), base.executor)
