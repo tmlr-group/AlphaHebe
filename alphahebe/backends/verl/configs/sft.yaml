@@ -1,0 +1,29 @@
+# Native SFT requires explicit caller-owned model and training-data paths.
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+defaults:
+  - sft_trainer_engine
+  - _self_
+
+data:
+  train_files: null
+  val_files: null
+  messages_key: messages
+  train_batch_size: 256
+  micro_batch_size_per_gpu: 4
+  max_length: 2048
+  truncation: error
+
+model:
+  path: null
+
+trainer:
+  project_name: alphahebe-sft
+  experiment_name: sft
+  total_epochs: 1
+  logger: [console]
+  default_hdfs_dir: null
+  save_freq: -1
+  test_freq: -1

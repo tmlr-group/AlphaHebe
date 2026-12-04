@@ -1,0 +1,112 @@
+<p align="center">
+  <img src="docs/assets/alphahebe-logo.png" alt="AlphaHebe logo" width="240">
+</p>
+
+<h1 align="center">AlphaHebe</h1>
+
+<p align="center">
+  <strong>Agent harness and model optimization from task feedback.</strong>
+</p>
+
+<p align="center">
+  English | <a href="README_zh.md">中文</a>
+</p>
+
+<p align="center">
+  <a href="#quick-feature-summary">Features</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#run-examples">Run examples</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
+
+AlphaHebe diagnoses feedback, proposes harness edits or model updates, evaluates candidates and selects the next version within a defined budget. Run history preserves artifact versions, scores and lineage.
+
+## Quick Feature Summary
+
+| Category | Capabilities |
+| --- | --- |
+| Optimization targets | Prompts, skills, workflows, source code and model checkpoints |
+| Harness optimization methods | GEPA/ComBEE, TextGrad, SkillOpt, Meta-Harness and AFlow |
+| Model optimization methods | SFT, DPO, GRPO, CoDaPO, RewardFlow and OPD ([training profiles](docs/guides/model_learning.md)) |
+| Distributed training | Multi-node SFT and GRPO through verl ([setup](docs/guides/verl-installation.md#multi-node-sft-and-grpo)) |
+| Search control | Budgeted proposals, candidate evaluation and selection |
+| History | Versioned artifacts, scores and lineage; recovery on supported routes |
+| Example tasks | ALE-Bench and three SkyDiscover mathematics tasks |
+
+## Lifecycle
+
+The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
+
+![Model/agent Run produces trajectories and feedback. Hebe diagnoses, proposes, evaluates and selects; the selected version returns to Run within budget, with run history retained throughout.](docs/assets/improvement-lifecycle.svg)
+
+[Architecture](docs/architecture/ownership.md) · [Methods](docs/reference/methods.md) · [History and recovery](docs/guides/history-and-recovery.md)
+
+## Results
+
+Mathematics scores show mean ± sample standard deviation over matched seeds.
+
+### Improve Pi agent with AlphaHebe
+
+![Pi-only results. Fixed Pi uses its first three rounds; methods use their global best. Mean and sample standard deviation over three seeds, with paired seeds 0 and 1 for C6.](docs/assets/pi-only-final-best-bars.png)
+
+### Improve AlphaApollo with AlphaHebe
+
+![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
+
+![AlphaApollo + Pi results. Fixed uses its first three rounds; methods use their global best. Mean and sample standard deviation over seeds 0, 1 and 2.](docs/assets/apollo-best-bars.png)
+
+## Installation
+
+Installation uses Conda and a matching source checkout or sdist. First-party dependencies are pinned to exact release commits. Python **3.10+** is required; **3.12** is shown below.
+
+```bash
+conda create -n alphahebe python=3.12 pip -y
+conda activate alphahebe
+python -m pip install ".[cli,diana,gepa]"
+python -m pip check
+```
+
+[Installation profiles](docs/guides/installation.md) list the pinned commits and the candidate wheel route. Apollo trajectory access uses the optional `apollo` extra. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
+
+## Run Examples
+
+The commands run GEPA against an existing model endpoint. Deployment values are configured once; `SKYDISCOVER_ROOT` is used by the three mathematics tasks.
+
+```bash
+export MODEL="served-model-name"
+export OPENAI_BASE_URL="http://127.0.0.1:8000/v1"
+export OPENAI_API_KEY="endpoint-api-key"
+export PI_BIN="/path/to/pinned/pi"
+export SKYDISCOVER_ROOT="/path/to/pinned/skydiscover"
+```
+
+### ALE-Bench
+
+```bash
+ALE_TASK=ahc027 bash examples/ale_bench/run_gepa.sh
+```
+
+### Circle Packing
+
+```bash
+bash examples/skydiscover_math_optimization/circle_packing/run_gepa.sh
+```
+
+### Autocorrelation C₃
+
+```bash
+bash examples/skydiscover_math_optimization/third_autocorr_ineq/run_gepa.sh
+```
+
+### Finite Sets C₆
+
+```bash
+bash examples/skydiscover_math_optimization/sums_diffs_finite_sets/run_gepa.sh
+```
+
+Recipes are embedded in each script. `--help` lists options; `validate` compiles the configuration without model or evaluator dispatch. Each task also has `run_naive.sh` for a fixed Pi harness. [Other methods, parameters and resume](docs/guides/quickstart.md).
+
+[API](docs/reference/public-api.md) · [Development](docs/development/README.md) · [Validation scope](docs/reference/validation.md) · [Release notes](docs/release-notes.md)
+
+[Apache 2.0](LICENSE) · [Third-party notices](third_party/NOTICE.txt)

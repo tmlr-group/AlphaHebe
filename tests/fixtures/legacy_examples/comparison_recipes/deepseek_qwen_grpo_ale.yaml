@@ -1,0 +1,78 @@
+# GRPO arm: on-policy group sampling around the frozen baseline, followed by
+# policy updates and fresh sampling each round. Sampling runs through the
+# trainer's native token client through Diana's DeepSeek harness. Training feedback uses
+# ALE-Bench public seeds on the training problems, promotion uses private seeds
+# on the disjoint held-out problems.
+#
+# No model-endpoint environment variables are read by this arm: sampling and
+# evaluation run from the local checkpoint inside the trainer environment.
+#
+# Required before running:
+#   - model.checkpoint_path, training.python and two selected GPUs: see deepseek_qwen_sft_ale.
+#   - Build the pinned Diana DeepSeek image and replace the image digest below.
+#   - Freeze train/heldout problem ids during preflight; they must be disjoint.
+#   - train problem count x group_size must divide into micro_batch_size.
+#   - Training sampling is text-only: prefer ALE problems without statement
+#     images.
+#
+# python scripts/run_baseline.py --harness deepseek_harness --model Qwen/Qwen3.6-35B-A3B \
+#   --algorithm grpo --benchmark ale_bench \
+#   --config tests/fixtures/legacy_examples/comparison_recipes/deepseek_qwen_grpo_ale.yaml --output runs/deepseek_qwen_grpo_ale
+
+schema: alphahebe.baseline-experiment.v1
+run_id: deepseek-qwen-grpo-ale
+
+harness:
+  name: deepseek_harness
+
+model:
+  name: Qwen/Qwen3.6-35B-A3B
+  checkpoint_path: /models/Qwen3.6-35B-A3B
+
+benchmark:
+  name: ale_bench
+  config:
+    lite_version: true
+    # Placeholder split; freeze real ids from list_problem_ids(lite_version=true).
+    problem_ids: [ahc027, ahc026]
+    code_language: cpp20
+    judge_version: "202301"
+  timeout_seconds: 7200
+  train_problem_ids: [ahc027]
+  heldout_problem_ids: [ahc026]
+
+algorithm:
+  name: grpo
+
+training:
+  python: /opt/apollo-venv/bin/python
+  gpu: "0,1"
+  harness: hebe_deepseek
+  harness_config:
+    image: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    inference_python: /opt/apollo-venv/bin/python
+    vllm_version: "0.19.1"
+    tool_call_parser: qwen3_coder
+    gdn_prefill_backend: triton
+    tensor_parallel_size: 2
+    max_model_len: 49152
+    max_model_calls: 16
+    # TP=2 BF16 weights alone use about 33 GiB per A800; 0.35 cannot fit.
+    gpu_memory_utilization: 0.65
+    system_prompt: >-
+      Solve the competitive programming task. Return a complete contest
+      submission as a single fenced code block.
+  timeout_seconds: 604800
+  total_steps: 4
+  learning_rate: 1.0e-6
+  micro_batch_size: 8
+  max_prompt_tokens: 32768
+  max_rollout_logprob_error: 1.0
+  max_new_tokens: 16384
+  temperature: 1.0
+  seed: 23
+  group_size: 8
+  device: cuda
+  lora:
+    rank: 8
+    alpha: 16
