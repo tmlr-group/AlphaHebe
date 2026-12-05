@@ -41,6 +41,7 @@ Historical provider provenance tests use the private distribution's immutable
 approval/pin/anchor originals and run in the internal installed profile. That
 source-only historical module is excluded from public source cuts. Current
 approval, drift/tamper and missing historical-selector refusal tests remain in
-the public runtime profile. Public distributions contain only the independently
-mapped active approval; executing historical runs requires their recorded
-original environment.
+the public runtime profile. Public distributions retain independently mapped public approvals; ACTIVE_APPROVAL
+selects the current provider, and recovery requires an explicit record selection.
+Private historical originals stay excluded. Executing historical runs requires
+their recorded original environment.

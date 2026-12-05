@@ -21,7 +21,7 @@ bounded-chat = ["transformers==5.10.2", "tokenizers==0.22.2", "jsonschema==4.26.
 apple-metal-sft = ["torch==2.15.0", "transformers==5.10.2", "peft==0.19.1"]
 adamast = ["adamast==0.2.2.2"]
 dev = ["pytest>=8.2,<10", "ruff==0.15.6", "build>=1,<2", "alphacore-cli @ git+https://github.com/tmlr-group/AlphaCore.git@e4b9ce67597fd406916d511461cc19659455d855#subdirectory=alphacore/interfaces/cli"]
-diana = ["alphadiana @ git+https://github.com/tmlr-group/AlphaDiana.git@fd8d9c965aece5b9b465c31299bc78737e9e9557", "datasets>=2,<6", "httpx>=0.24,<1", "requests>=2.28,<3", "openai>=1,<4", "scipy>=1.14,<2", "psutil>=7,<8"]
+diana = ["alphadiana @ git+https://github.com/tmlr-group/AlphaDiana.git@1ae085fc2bbf0303608b7130ca55af0d48493d34", "datasets>=2,<6", "httpx>=0.24,<1", "requests>=2.28,<3", "openai>=1,<4", "scipy>=1.14,<2", "psutil>=7,<8"]
 ale-bench = ["ale_bench @ git+https://github.com/SakanaAI/ALE-Bench.git@f7d927906dc1dcd860ee086e4560d576438b1354"]
 evox-problems = ["skydiscover @ git+https://github.com/skydiscover-ai/skydiscover.git@700711ec4c37d0be677456f66d38461310c0bcf8"]
 evox-native = ["psutil>=7,<8", "packaging>=24,<27", "numpy>=2,<3", "scipy>=1.14,<2"]
