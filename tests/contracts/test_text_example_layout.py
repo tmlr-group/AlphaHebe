@@ -93,7 +93,7 @@ def capture(script, tmp_path, upstream, *arguments, **settings):
 
 def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 33
+    assert len(files) == 45
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
     for path in files:
         text = path.read_text()
@@ -159,7 +159,12 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
     monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
     monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
     monkeypatch.chdir(tmp_path)
-    math_task = "math/" + script.parent.name if script.is_relative_to(MATH) else None
+    math_task = next(
+        (argv[index + 1] for index, value in enumerate(argv) if value == "--skydiscover-task"),
+        None,
+    )
+    if script.is_relative_to(MATH) and math_task is None:
+        math_task = "math/circle_packing" if script.parent == MATH else "math/" + script.parent.name
     plan = cli._compile(
         SimpleNamespace(
             config=Path("-"),
@@ -173,8 +178,17 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         )
     )
     method = script.stem.removeprefix("run_")
-    assert plan.method == ("none" if method == "naive" else method)
-    assert plan.target["config"]["max_tokens"] == 4096
+    planned_method = "none" if method in {"naive", "fixed_opencode"} else method
+    assert plan.method == planned_method
+    if method == "fixed_opencode":
+        assert plan.target["config"]["output_budget"] == "remaining_context"
+        assert "max_tokens" not in plan.target["config"]
+        assert plan.target["config"]["top_k"] == 20
+        assert plan.target["config"]["temperature"] == 1.0
+        assert plan.target["config"]["top_p"] == 0.95
+        assert plan.target["config"]["enable_thinking"] is True
+    else:
+        assert plan.target["config"]["max_tokens"] == 4096
     assert plan.target["config"]["token_budget_notice"] is True
     assert plan.target["config"]["context_window"] == 131072
     benchmark = plan.measurement["benchmark"]
@@ -196,11 +210,80 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         }
         assert not (workspace / "candidate.ts").exists()
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=workspace) == b""
-    elif method != "naive":
+    elif method not in {"naive", "fixed_opencode"}:
         assert plan.artifact["edit_route"] == "vanilla"
     if method == "naive":
         assert argv[argv.index("--solution-rounds") + 1] == "18"
         assert not plan.optimizer and not plan.internal_models and not plan.budgets.as_dict()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        ROOT / "examples/ale_bench/run_fixed_opencode.sh",
+        ROOT / "examples/skydiscover_math_optimization/run_fixed_opencode.sh",
+    ],
+)
+def test_fixed_opencode_second_model_does_not_inherit_qwen_sampling(
+    script, tmp_path, upstream, monkeypatch
+):
+    captured = capture(script, tmp_path, upstream, "validate", MODEL="gpt-6-luna")
+    argv = captured["argv"]
+    cli = load_cli()
+    catalog = cli._task_catalog()
+    catalog.REVISION = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=upstream, text=True
+    ).strip()
+    monkeypatch.setattr(cli, "_task_catalog", lambda: catalog)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(captured["recipe"]))
+    monkeypatch.chdir(tmp_path)
+    math_task = next(
+        (argv[index + 1] for index, value in enumerate(argv) if value == "--skydiscover-task"),
+        None,
+    )
+    plan = cli._compile(
+        SimpleNamespace(
+            config=Path("-"),
+            harness=None,
+            model=None,
+            algorithm=None,
+            benchmark=None,
+            skydiscover_task=math_task,
+            skydiscover_root=upstream if math_task else None,
+            set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
+        )
+    )
+    assert plan.target["model"]["name"] == "gpt-6-luna"
+    for key in ("temperature", "top_p", "top_k", "enable_thinking"):
+        assert key not in plan.target["config"]
+
+
+def test_fixed_opencode_math_requires_one_complete_source_block(tmp_path, upstream):
+    captured = capture(
+        MATH / "run_fixed_opencode.sh",
+        tmp_path,
+        upstream,
+        "validate",
+    )
+    recipe = captured["recipe"]
+    assert "exactly one fenced Python code block" in recipe
+    assert "no exploratory code blocks" in recipe
+    assert "After the final tool call, stop analysis" in recipe
+    assert "immediately and emit that code block" in recipe
+    assert "Do not write <think>, prose, or another code block" in recipe
+    assert "do not continue reasoning in the final response" in recipe
+    assert "$$\\boxed" not in recipe
+
+
+def test_ale_fixed_opencode_timeout_covers_all_feedback_rounds(tmp_path, upstream):
+    captured = capture(
+        ROOT / "examples/ale_bench/run_fixed_opencode.sh",
+        tmp_path,
+        upstream,
+        "validate",
+        SOLVER_TIMEOUT="900",
+    )
+    assert "measurement.timeout_seconds=6300" in captured["argv"]
 
 
 @pytest.mark.parametrize("script", [p for p in SCRIPTS if p.name == "run_naive.sh"])
@@ -249,7 +332,11 @@ def test_stdin_uses_the_same_strict_yaml_parser(monkeypatch):
 
 @pytest.mark.parametrize(
     "script",
-    [p for p in EMBEDDED_SCRIPTS if p.is_relative_to(MATH) and p.name != "run_naive.sh"],
+    [
+        p
+        for p in EMBEDDED_SCRIPTS
+        if p.is_relative_to(MATH) and p.name != "run_naive.sh" and p.parent != MATH
+    ],
     ids=lambda p: str(p.relative_to(ROOT)),
 )
 @pytest.mark.parametrize("solution_start", ["original", "best"])
@@ -276,7 +363,9 @@ def test_math_launchers_forward_the_selected_solution_start(
             model=None,
             algorithm=None,
             benchmark=None,
-            skydiscover_task="math/" + script.parent.name,
+            skydiscover_task=(
+                "math/circle_packing" if script.parent == MATH else "math/" + script.parent.name
+            ),
             skydiscover_root=upstream,
             set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
         )
