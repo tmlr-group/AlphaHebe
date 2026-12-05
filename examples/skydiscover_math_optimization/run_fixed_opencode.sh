@@ -102,7 +102,7 @@ target:
 measurement:
   benchmark:
     name: evox_problems
-    provenance_mode: source_snapshot
+    provenance_mode: verified
     config: {}
   concurrency: 1
 acceptance:

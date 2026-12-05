@@ -98,7 +98,7 @@ target:
 measurement:
   benchmark:
     name: ale_bench
-    provenance_mode: source_snapshot
+    provenance_mode: verified
     config:
       problem_ids:
         - ahc027
