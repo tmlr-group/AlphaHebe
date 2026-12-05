@@ -449,3 +449,45 @@ def test_proposer_adapter_unwraps_nested_hook_and_forwards_observations():
     assert proposals[0]["hooks"]["build_execution_instruction"] == "Edit fast."
     assert proposals[0]["system_prompt"] == "BASE\n\nEdit fast."
     assert SearchTrialFeedback.__name__ == "SearchTrialFeedback"
+
+
+def test_h0_preserves_exact_prompt_bytes():
+    prompt = "  Preserve exact whitespace.  "
+    assert compile_hook_state(initial_hook_state(prompt)) == prompt
+
+
+def test_proposer_internal_typeerror_is_not_replayed():
+    calls = []
+
+    class BrokenProposer:
+        def propose(self, **kwargs):
+            calls.append(kwargs)
+            raise TypeError("failure after external dispatch")
+
+    optimizer = object.__new__(SelfHarnessOptimizer)
+    optimizer.proposer = BrokenProposer()
+    optimizer.journal = None
+    request = dict(iteration=1, system_prompt="baseline", training=[], candidate_count=1, hooks={})
+    with pytest.raises(TypeError, match="after external dispatch"):
+        optimizer._call_proposer(request)
+    assert calls == [request]
+
+
+def test_legacy_proposer_is_selected_before_invocation():
+    calls = []
+
+    class LegacyProposer:
+        def propose(self, *, iteration, system_prompt, training, candidate_count):
+            calls.append((iteration, system_prompt, training, candidate_count))
+            return []
+
+    optimizer = object.__new__(SelfHarnessOptimizer)
+    optimizer.proposer = LegacyProposer()
+    optimizer.journal = None
+    assert (
+        optimizer._call_proposer(
+            dict(iteration=1, system_prompt="baseline", training=[], candidate_count=1, hooks={})
+        )
+        == []
+    )
+    assert calls == [(1, "baseline", [], 1)]

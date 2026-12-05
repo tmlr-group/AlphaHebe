@@ -40,7 +40,7 @@ def initial_hook_state(baseline_system_prompt: str) -> dict[str, str]:
     if not isinstance(baseline_system_prompt, str) or not baseline_system_prompt.strip():
         raise ValueError("baseline_system_prompt must be nonempty text")
     state = {hook: "" for hook in PROMPT_HOOKS}
-    state["build_system_prompt"] = baseline_system_prompt.strip()
+    state["build_system_prompt"] = baseline_system_prompt
     return state
 
 
@@ -50,8 +50,8 @@ def compile_hook_state(hooks: Mapping[str, str]) -> str:
     For baseline H0 (where only build_system_prompt is non-empty), the compiled output is
     byte-for-byte identical to the baseline prompt text.
     """
-    parts = [str(hooks.get(hook, "") or "").strip() for hook in PROMPT_HOOKS]
-    compiled = "\n\n".join(part for part in parts if part)
+    parts = [str(hooks.get(hook, "") or "") for hook in PROMPT_HOOKS]
+    compiled = "\n\n".join(part for part in parts if part.strip())
     if not compiled:
         raise ValueError("Compiled prompt hooks cannot be empty")
     return compiled

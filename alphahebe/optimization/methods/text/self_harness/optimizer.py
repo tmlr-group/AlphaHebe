@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from inspect import signature
 from typing import Any
 
 from alphahebe.artifacts import WorkflowCandidateProposal
@@ -174,7 +175,7 @@ class SelfHarnessOptimizer:
     def _call_proposer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
         def _invoke() -> list[dict[str, Any]]:
             try:
-                return self.proposer.propose(**request)
+                signature(self.proposer.propose).bind(**request)
             except TypeError:
                 # Backward compatibility for minimal proposers without hook/observation kwargs.
                 legacy = {
@@ -182,6 +183,7 @@ class SelfHarnessOptimizer:
                     for key in ("iteration", "system_prompt", "training", "candidate_count")
                 }
                 return self.proposer.propose(**legacy)
+            return self.proposer.propose(**request)
 
         return self.journal.call(request, _invoke) if self.journal else _invoke()
 

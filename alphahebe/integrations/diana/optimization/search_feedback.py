@@ -264,7 +264,7 @@ def _project_full_trajectory(value, *, max_messages: int, max_value_chars: int):
         head_count = max(1, max_messages // 4)
         tail_count = max_messages - head_count
         omitted_middle = len(value) - max_messages
-        selected = [*value[:head_count], *value[-tail_count:]]
+        selected = [*value[:head_count], *(value[-tail_count:] if tail_count else [])]
     projected = []
     for index, item in enumerate(selected):
         if omitted_middle and index == max(1, max_messages // 4):
@@ -279,6 +279,8 @@ def _project_full_trajectory(value, *, max_messages: int, max_value_chars: int):
         if isinstance(item.get("is_error"), bool):
             entry["is_error"] = item["is_error"]
         projected.append(entry)
+    if omitted_middle and tail_count == 0:
+        projected.append({"omitted_middle_items": omitted_middle})
     return projected
 
 
@@ -324,6 +326,7 @@ class CausalTraceFeedback(TrainingFeedback):
     def identity(self):
         return {
             "schema": "alphahebe.causal-trace-feedback.v1",
+            "as_batch_item": self.as_batch_item,
             "authority": "search",
             "max_trajectory_messages": self.max_trajectory_messages,
             "max_message_chars": self.max_message_chars,

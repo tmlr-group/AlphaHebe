@@ -344,3 +344,24 @@ def test_causal_trace_feedback_preserves_late_steps_and_runtime_without_private_
 
     with pytest.raises(ValueError, match="Only search"):
         CausalTraceFeedback(SimpleNamespace(authority="promotion"), base.executor)
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 4])
+def test_causal_trace_projection_enforces_small_message_limits(limit):
+    from alphahebe.integrations.diana.optimization.search_feedback import _project_full_trajectory
+
+    messages = [{"role": "assistant", "content": str(index)} for index in range(9)]
+    projected = _project_full_trajectory(messages, max_messages=limit, max_value_chars=100)
+    retained = [row for row in projected if "role" in row]
+    assert len(retained) == limit
+    assert retained[0]["content"] == "0"
+    assert sum(row.get("omitted_middle_items", 0) for row in projected) == 9 - limit
+
+
+def test_causal_trace_identity_distinguishes_batch_projection(projected_feedback):
+    from alphahebe.integrations.diana.optimization.search_feedback import CausalTraceFeedback
+
+    base, _, _ = projected_feedback
+    full = CausalTraceFeedback(base.collector, base.executor)
+    batch = CausalTraceFeedback(base.collector, base.executor, as_batch_item=True)
+    assert full.identity != batch.identity
