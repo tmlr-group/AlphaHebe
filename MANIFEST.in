@@ -44,6 +44,6 @@ prune tests
 include AGENTS.md
 include CLAUDE.md
 include SKILLS.md
-recursive-include .agents *.md
+recursive-include .agents *.md LICENSE
 include tests/README.md
 include tests/profiles/README.md

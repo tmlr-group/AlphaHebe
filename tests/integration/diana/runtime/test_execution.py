@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import alphahebe
 from alphahebe.artifacts import (
     ArtifactPayload,
     PromptCandidateProposal,
@@ -944,6 +945,9 @@ def test_executor_launch_defaults_keep_parent_confinement(tmp_path, monkeypatch)
     assert evidence.status == "failed"
     assert captured["argv"][0] == sys.executable
     assert captured["env"]["CUDA_VISIBLE_DEVICES"] == "5"
+    assert captured["env"]["PYTHONPATH"].split(os.pathsep)[0] == str(
+        Path(alphahebe.__file__).resolve().parents[1]
+    )
     assert "LD_LIBRARY_PATH" not in captured["env"]
     assert captured["request_mode"] == 0o600
     assert not list(executor.root.rglob("request.json"))
@@ -996,6 +1000,44 @@ def test_hle_dataset_token_reaches_only_hle_execution_worker(monkeypatch, tmp_pa
     assert hle._launch_environment(for_execution=True)["HF_TOKEN"] == "private-dataset-token"
     other = DianaExecutor(tmp_path / "other", envelope())
     assert "HF_TOKEN" not in other._launch_environment(for_execution=True)
+
+
+def test_public_hf_cache_and_mirror_reach_worker_without_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
+    monkeypatch.setenv("HF_ENDPOINT", "https://hf-mirror.example")
+    monkeypatch.setenv("HF_DATASETS_CACHE", str(tmp_path / "datasets"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("HF_TOKEN", "private-dataset-token")
+    executor = DianaExecutor(
+        tmp_path / "swe",
+        EvaluationEnvelope(
+            {"benchmark_name": "swe_bench", "scorer_name": "swe_bench"},
+        ),
+    )
+    env = executor._launch_environment(for_execution=True)
+    assert env["HF_HOME"] == str(tmp_path / "hf")
+    assert env["HF_ENDPOINT"] == "https://hf-mirror.example"
+    assert env["HF_DATASETS_CACHE"] == str(tmp_path / "datasets")
+    assert env["HF_HUB_CACHE"] == str(tmp_path / "hub")
+    assert "HF_TOKEN" not in env
+
+
+def test_container_registry_override_reaches_execution_worker(monkeypatch, tmp_path):
+    registry_config = tmp_path / "registries.conf"
+    monkeypatch.setenv("CONTAINERS_REGISTRIES_CONF", str(registry_config))
+    from alphahebe.integrations.diana.runtime.execution import _WORKER_ENV_KEYS
+
+    assert "CONTAINERS_REGISTRIES_CONF" in _WORKER_ENV_KEYS
+
+
+def test_opencode_direct_podman_switch_reaches_execution_worker(monkeypatch, tmp_path):
+    monkeypatch.setenv("ALPHADIANA_OPENCODE_DIRECT_RUN", "1")
+    executor = DianaExecutor(
+        tmp_path / "opencode",
+        envelope(),
+    )
+    env = executor._launch_environment(for_execution=True)
+    assert env["ALPHADIANA_OPENCODE_DIRECT_RUN"] == "1"
 
 
 @pytest.mark.parametrize("benchmark", ["ale_bench", "unused"])

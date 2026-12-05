@@ -1,5 +1,6 @@
 """Execute declared search examples, preserving ordered minibatch observations."""
 
+import concurrent.futures
 import copy
 from dataclasses import asdict
 
@@ -20,7 +21,9 @@ class TaskBatchCollector:
     durable execution records. Final promotion uses a separate collector.
     """
 
-    def __init__(self, splits, *, identity):
+    def __init__(self, splits, *, identity, max_workers: int = 1):
+        if type(max_workers) is not int or max_workers < 1:
+            raise ValueError("max_workers must be a positive integer")
         if set(splits) != {"train", "selection"} or any(not rows for rows in splits.values()):
             raise ValueError("Declare nonempty train and selection collector mappings")
         for rows in splits.values():
@@ -30,6 +33,7 @@ class TaskBatchCollector:
                 if not callable(getattr(collector, "collect", None)):
                     raise TypeError("Task collector must implement collect")
         self.splits = {split: dict(rows) for split, rows in splits.items()}
+        self._max_workers = max_workers
         self.identity = {
             "schema": "alphahebe.task-batch.v1",
             "provider": copy.deepcopy(identity),
@@ -41,14 +45,55 @@ class TaskBatchCollector:
     def collect_batch(self, version, candidate_id, *, batch, timeout_s=None):
         deadline = Deadline(timeout_s)
         available = self._available(batch)
+        if self._max_workers == 1 or len(set(batch.example_ids)) != len(batch.example_ids):
 
-        def evidence():
-            for index, task_id in enumerate(batch.example_ids):
-                collector, _ = available[task_id]
-                label = f"{candidate_id}-item-{index}"
-                yield collector.collect(version, label, **deadline.kwargs())
+            def evidence():
+                for index, task_id in enumerate(batch.example_ids):
+                    collector, _ = available[task_id]
+                    label = f"{candidate_id}-item-{index}"
+                    yield collector.collect(version, label, **deadline.kwargs())
 
-        return self._assemble(version, candidate_id, batch, evidence(), remember=True)
+            return self._assemble(version, candidate_id, batch, evidence(), remember=True)
+
+        items = [
+            (index, available[task_id][0], f"{candidate_id}-item-{index}")
+            for index, task_id in enumerate(batch.example_ids)
+        ]
+        results = [None] * len(items)
+        first_exc = None
+        next_pos = 0
+        in_flight: dict[concurrent.futures.Future, int] = {}
+
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(self._max_workers, len(items)),
+            thread_name_prefix="alphahebe-batch",
+        ) as pool:
+            while next_pos < len(items) or in_flight:
+                while (
+                    first_exc is None
+                    and next_pos < len(items)
+                    and len(in_flight) < self._max_workers
+                ):
+                    idx, collector, label = items[next_pos]
+                    next_pos += 1
+                    future = pool.submit(collector.collect, version, label, **deadline.kwargs())
+                    in_flight[future] = idx
+                if not in_flight:
+                    break
+                done, _ = concurrent.futures.wait(
+                    in_flight.keys(), return_when=concurrent.futures.FIRST_COMPLETED
+                )
+                for future in done:
+                    idx = in_flight.pop(future)
+                    try:
+                        results[idx] = future.result()
+                    except BaseException as exc:
+                        if first_exc is None:
+                            first_exc = exc
+
+        if first_exc is not None:
+            raise first_exc
+        return self._assemble(version, candidate_id, batch, results, remember=True)
 
     def _available(self, batch):
         available = self.splits[batch.split]

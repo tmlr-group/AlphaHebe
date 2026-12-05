@@ -7,6 +7,7 @@ import hmac
 import json
 import sqlite3
 import tempfile
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import asdict, replace
@@ -200,6 +201,7 @@ class RunRepository:
         self._read_only = read_only
         self._read_connection: sqlite3.Connection | None = None
         self._protected_access_digest: bytes | None = None
+        self._io_lock = threading.RLock()
         self._blobs = ContentAddressedBlobStore(self.blob_root, create=not read_only)
 
     def create_run(
@@ -857,26 +859,27 @@ class RunRepository:
         Read access remains disabled unless the repository was created with a
         protected credential; writing does not silently enable protected reads.
         """
-        self._require_writable()
-        execution = self.get_execution(execution_id)
-        if execution.status != "pending":
-            raise IdempotencyConflict("evidence may only be stored for a pending execution")
-        authority = execution.envelope.get("authority")
-        if authority not in {"search", "promotion"}:
-            raise ValueError("execution must declare search or promotion authority")
-        content = _canonical_json(dict(evidence)).encode()
-        digest = hashlib.sha256(content).hexdigest()
-        if authority == "promotion":
-            private = self.root / "protected"
-            private.mkdir(exist_ok=True, mode=0o700)
-            private.chmod(0o700)
-            store = ContentAddressedBlobStore(private / "sha256")
-            prefix = "protected-evidence"
-        else:
-            store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
-            prefix = "evidence"
-        store.write(digest, content)
-        return f"{prefix}://sha256/{digest}"
+        with self._io_lock:
+            self._require_writable()
+            execution = self.get_execution(execution_id)
+            if execution.status != "pending":
+                raise IdempotencyConflict("evidence may only be stored for a pending execution")
+            authority = execution.envelope.get("authority")
+            if authority not in {"search", "promotion"}:
+                raise ValueError("execution must declare search or promotion authority")
+            content = _canonical_json(dict(evidence)).encode()
+            digest = hashlib.sha256(content).hexdigest()
+            if authority == "promotion":
+                private = self.root / "protected"
+                private.mkdir(exist_ok=True, mode=0o700)
+                private.chmod(0o700)
+                store = ContentAddressedBlobStore(private / "sha256")
+                prefix = "protected-evidence"
+            else:
+                store = ContentAddressedBlobStore(self.root / "evidence" / "sha256")
+                prefix = "evidence"
+            store.write(digest, content)
+            return f"{prefix}://sha256/{digest}"
 
     def load_execution_evidence(
         self, execution_id: str, *, access_token: str | None = None
@@ -1476,21 +1479,22 @@ class RunRepository:
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
-        if self._read_only:
-            if self._read_connection is None:
-                raise RepositoryError("protected inspection is closed")
-            yield self._read_connection
-            return
-        connection = sqlite3.connect(self.database_path, timeout=30)
-        try:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA foreign_keys = ON")
-            connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute("PRAGMA synchronous = FULL")
-            connection.execute("PRAGMA busy_timeout = 30000")
-            yield connection
-        finally:
-            connection.close()
+        with self._io_lock:
+            if self._read_only:
+                if self._read_connection is None:
+                    raise RepositoryError("protected inspection is closed")
+                yield self._read_connection
+                return
+            connection = sqlite3.connect(self.database_path, timeout=30)
+            try:
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys = ON")
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.execute("PRAGMA synchronous = FULL")
+                connection.execute("PRAGMA busy_timeout = 30000")
+                yield connection
+            finally:
+                connection.close()
 
     def _require_writable(self) -> None:
         if self._read_only:

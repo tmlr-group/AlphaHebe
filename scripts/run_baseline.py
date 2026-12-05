@@ -16,6 +16,7 @@ never starts a model, container, evaluator, trainer, or optimizer.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from importlib.util import find_spec
@@ -125,7 +126,17 @@ def _compile(args: argparse.Namespace):
                         )
                     settings[key] = value
             else:
-                measurement["benchmark"] = benchmark
+                existing = measurement.get("benchmark")
+                if existing is not None and not isinstance(existing, dict):
+                    raise UnifiedSpecificationError(
+                        "measurement.benchmark must be a mapping before task injection"
+                    )
+                merged = dict(benchmark)
+                if existing:
+                    for key, value in existing.items():
+                        if key not in {"name", "config"}:
+                            merged[key] = copy.deepcopy(value)
+                measurement["benchmark"] = merged
             raw["measurement"] = measurement
     elif args.skydiscover_root is not None:
         raise UnifiedSpecificationError("--skydiscover-root requires --skydiscover-task")
