@@ -7,7 +7,7 @@ Hebe requires Python 3.10 or newer. The shell examples use Bash.
 | --- | --- | --- |
 | Core 0.1.5 | `e4b9ce67597fd406916d511461cc19659455d855` | Required |
 | Core CLI 0.2.3 | Same Core commit, `alphacore/interfaces/cli` | `cli` extra |
-| Diana 0.2.4 | Internal development pin `004fe4e9e18f404e3aec682ae2906980069191db` | `diana` extra; source access required |
+| Diana 0.2.4 | Internal development pin `fd8d9c965aece5b9b465c31299bc78737e9e9557` | `diana` extra; source access required |
 | Apollo 0.3.0 | `d5e4bb99817afab1b0de147576865818925734c6` | `apollo` extra |
 
 These are immutable selections in [package metadata](../../pyproject.toml),
@@ -98,7 +98,7 @@ python -I -c 'from alphahebe.integrations.diana.runtime.provenance import verify
 ```
 
 The Diana wheel must match the pin and trusted file maps in the packaged
-[selected approval](../../alphahebe/integrations/diana/approval-20261205-004fe4e9.json).
+[selected approval](../../alphahebe/integrations/diana/approval-20261205-public-fd8d9c96.json).
 Version ranges, a provider's own claimed commit, or a consistent RECORD alone do
 not establish trust. Missing or invalid approval data never falls back to an
 older record. Preserve the original environment for historical replay.
