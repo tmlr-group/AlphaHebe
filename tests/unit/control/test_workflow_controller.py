@@ -139,8 +139,16 @@ def _controller(optimizer, adapter: _Adapter, *, max_trials: int = 1):  # noqa: 
 
 
 @pytest.mark.parametrize("throws", [False, True])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "Native runtime failed; retained terminal evidence",
+        "AlphaDiana execution failed (SearchNoSubmission)",
+        "SearchNoSubmission: All math solve slots failed; no official score",
+    ],
+)
 def test_public_terminal_failure_consumes_slot_but_unresolved_dispatch_stops(
-    tmp_path, monkeypatch, throws
+    tmp_path, monkeypatch, throws, failure
 ):
     from alphahebe.optimization.evidence.search import SearchNoSubmission
 
@@ -156,7 +164,7 @@ def test_public_terminal_failure_consumes_slot_but_unresolved_dispatch_stops(
                 candidate_id,
                 "failed",
                 artifact_digest=version.artifact_digest,
-                error="Native runtime failed; retained terminal evidence",
+                error=failure,
             )
         return ExecutionEvidence(
             candidate_id, "complete", artifact_digest=version.artifact_digest, score=1
@@ -170,7 +178,14 @@ def test_public_terminal_failure_consumes_slot_but_unresolved_dispatch_stops(
         def optimize(self, incumbent, *, budget, run_trial):
             run_trial.run(incumbent, candidate_id="baseline")
             failed = _rename(incumbent, "failed")
-            with pytest.raises(SearchNoSubmission, match="no official score"):
+            expected = (
+                "No eligible public round"
+                if "execution failed (SearchNoSubmission)" in failure
+                else "All math solve slots failed; no official score"
+                if failure.startswith("SearchNoSubmission: ")
+                else "no official score"
+            )
+            with pytest.raises(SearchNoSubmission, match=expected):
                 run_trial.run(failed, candidate_id="failed", parent_id="baseline")
             healthy = _rename(incumbent, "healthy")
             run_trial.run(healthy, candidate_id="healthy", parent_id="baseline")
