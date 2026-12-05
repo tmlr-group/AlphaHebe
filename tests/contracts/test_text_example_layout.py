@@ -164,11 +164,7 @@ def test_embedded_recipes_reach_real_compiler(script, tmp_path, upstream, monkey
         None,
     )
     if script.is_relative_to(MATH) and math_task is None:
-        math_task = (
-            "math/circle_packing"
-            if script.parent == MATH
-            else "math/" + script.parent.name
-        )
+        math_task = "math/circle_packing" if script.parent == MATH else "math/" + script.parent.name
     plan = cli._compile(
         SimpleNamespace(
             config=Path("-"),
@@ -262,9 +258,7 @@ def test_fixed_opencode_second_model_does_not_inherit_qwen_sampling(
         assert key not in plan.target["config"]
 
 
-def test_fixed_opencode_math_requires_one_complete_source_block(
-    tmp_path, upstream
-):
+def test_fixed_opencode_math_requires_one_complete_source_block(tmp_path, upstream):
     captured = capture(
         MATH / "run_fixed_opencode.sh",
         tmp_path,
@@ -281,9 +275,7 @@ def test_fixed_opencode_math_requires_one_complete_source_block(
     assert "$$\\boxed" not in recipe
 
 
-def test_ale_fixed_opencode_timeout_covers_all_feedback_rounds(
-    tmp_path, upstream
-):
+def test_ale_fixed_opencode_timeout_covers_all_feedback_rounds(tmp_path, upstream):
     captured = capture(
         ROOT / "examples/ale_bench/run_fixed_opencode.sh",
         tmp_path,
@@ -292,6 +284,7 @@ def test_ale_fixed_opencode_timeout_covers_all_feedback_rounds(
         SOLVER_TIMEOUT="900",
     )
     assert "measurement.timeout_seconds=6300" in captured["argv"]
+
 
 @pytest.mark.parametrize("script", [p for p in SCRIPTS if p.name == "run_naive.sh"])
 def test_naive_can_select_fixed_apollo_pi(script, tmp_path, upstream):
@@ -371,9 +364,7 @@ def test_math_launchers_forward_the_selected_solution_start(
             algorithm=None,
             benchmark=None,
             skydiscover_task=(
-                "math/circle_packing"
-                if script.parent == MATH
-                else "math/" + script.parent.name
+                "math/circle_packing" if script.parent == MATH else "math/" + script.parent.name
             ),
             skydiscover_root=upstream,
             set_values=[argv[i + 1] for i, value in enumerate(argv) if value == "--set"],
