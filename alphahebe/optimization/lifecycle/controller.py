@@ -259,6 +259,9 @@ class _MeteredSearchTrials:
             and candidate_id == "baseline"
             and evidence.status == "failed"
         ):
+            if (evidence.error or "").startswith("SearchNoSubmission: "):
+                self._remember_parent(candidate_id, version)
+                raise SearchNoSubmission(evidence.error.removeprefix("SearchNoSubmission: "))
             if "execution failed (SearchNoSubmission)" not in (evidence.error or ""):
                 raise RuntimeError(evidence.error)
             if candidate_id == "baseline":
@@ -332,8 +335,14 @@ class _MeteredSearchTrials:
             and evidence.status == "failed"
         ):
             error = str(evidence.error or "")
+            if error.startswith("SearchNoSubmission: "):
+                raise SearchNoSubmission(error.removeprefix("SearchNoSubmission: "))
             match = re.search(r"execution failed \(([^)]+)\)", error)
             failure_type = match.group(1) if match else "candidate_execution_failed"
+            if failure_type == "SearchNoSubmission":
+                # Preserve the public no-submission projection used before
+                # terminal infrastructure failures became recoverable slots.
+                raise SearchNoSubmission("No eligible public round")
             raise SearchNoSubmission(
                 f"Diana candidate execution failed ({failure_type}); "
                 f"execution={evidence.candidate_id}; no official score"

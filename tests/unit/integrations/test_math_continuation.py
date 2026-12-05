@@ -207,8 +207,10 @@ def test_math_report_keeps_failed_slot_without_a_score(tmp_path):
     assert report["curve"][2]["solve"] == 3
 
 
-@pytest.mark.parametrize("later", [False, True])
-def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, monkeypatch, later):
+@pytest.mark.parametrize("later,exhausted", [(False, False), (True, False), (True, True)])
+def test_math_recovery_links_original_and_replays_without_dispatch(
+    tmp_path, monkeypatch, later, exhausted
+):
     from alphahebe import ArtifactPayload, ExecutionEvidence, RunRepository
     from alphahebe.integrations.diana.optimization.math_continuation import (
         recover_failed_math_block,
@@ -245,6 +247,12 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
         )
     candidate_id = "candidate-2" if later else "baseline"
     partial, artifact = fixture_block(block, version.artifact_digest, candidate_id)
+    if exhausted:
+        receipts = json.loads((block / "rounds.json").read_text())
+        for receipt in receipts:
+            receipt["evidence"]["status"] = "failed"
+        (block / "rounds.json").write_text(json.dumps(receipts))
+        partial.update(rounds_digest=digest(receipts), result_digests={})
     old = {"search": {"implementation": {"code_digest": "a" * 64}}}
     new = {"search": {"implementation": {"code_digest": "b" * 64}}}
     transition = {
@@ -289,7 +297,11 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     repository.finish_execution(
         original.execution_id,
         status="failed",
-        error=f"RuntimeError: Math solve 3 failed; receipts: {block}",
+        error=(
+            "SearchNoSubmission: All math solve slots failed; no official score"
+            if exhausted
+            else f"RuntimeError: Math solve 3 failed; receipts: {block}"
+        ),
     )
     binding = {
         "schema": "alphahebe.math-recovery.v2" if later else "alphahebe.math-recovery.v1",
@@ -303,14 +315,20 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
 
     class Executor:
         identity = new["search"]
-        rounds = 5
+        rounds = 3 if exhausted else 5
 
         def __init__(self):
             self.root = root
 
         def continue_block(self, payload, **kwargs):
             calls.append("new-rounds")
-            return ExecutionEvidence(candidate_id, "complete", artifact_digest=artifact, score=1)
+            return ExecutionEvidence(
+                candidate_id,
+                "failed" if exhausted else "complete",
+                artifact_digest=artifact,
+                score=None if exhausted else 1,
+                error="Math execution failed (SearchNoSubmission)" if exhausted else None,
+            )
 
     executor = Executor()
     journal = SearchJournal(journal_path, old, resume=True)
@@ -327,13 +345,21 @@ def test_math_recovery_links_original_and_replays_without_dispatch(tmp_path, mon
     )
     linked = recover_failed_math_block(**kwargs)
     collector = JournalEvidenceCollector(
-        None, journal, repository, "run-1", "search", linked_recovery=linked
+        None,
+        journal,
+        repository,
+        "run-1",
+        "search",
+        linked_recovery=linked,
+        reconcile_failed_search=exhausted,
     )
     if later:
         assert journal.call({"kind": "prior-search"}, lambda: pytest.fail("replayed")) == {
             "saved": True
         }
-    assert collector.collect(version, candidate_id).status == "complete"
+    assert collector.collect(version, candidate_id).status == (
+        "failed" if exhausted else "complete"
+    )
     assert repository.get_execution(original.execution_id).status == "failed"
     assert calls == ["new-rounds"]
     again = recover_failed_math_block(**kwargs)
@@ -376,6 +402,7 @@ def test_math_continuation_refuses_unowned_output_directory(tmp_path, monkeypatc
         ),
         root=tmp_path,
         solution_start="original",
+        rounds=10,
     )
     payload = SimpleNamespace(content=b"fixture")
     with pytest.raises(ValueError, match="output is not owned"):
