@@ -72,3 +72,8 @@ requires an explicit prompt-settings phase with the qualified image, preserving
 old evidence and consumed budgets; a provider pin alone is not deployment. The dependency and selected approval bind the exact same origin. Credentials
 are required for the selected internal development source. The separately
 published r2 wheel combination has its own public source identity and approval.
+
+
+## Public release candidate
+
+The selected AlphaDiana 0.2.4 provider is pinned to public commit fd8d9c965aece5b9b465c31299bc78737e9e9557. Its 1,017 source and wheel package files match the previously validated provider byte for byte. The current release acceptance covers GEPA, ComBEE, TextGrad, SkillOpt, Meta-Harness, AFlow, SFT and GRPO minimum execution paths; it does not claim full benchmark coverage. Historical runs retain their original environments and approvals.

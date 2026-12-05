@@ -49,7 +49,7 @@ def test_diana_installation_matches_the_active_runtime_approval():
     )
     assert approval["pin"]["repository"] in {
         "https://github.com/tmlr-group/AlphaDiana.git",
-        "https://example.invalid/private-reference",
+        "https://github.com/tmlr-group/AlphaDiana.git",
     }
     commit = approval["pin"]["commit"]
     assert commit == approval["anchor"]["commit"]

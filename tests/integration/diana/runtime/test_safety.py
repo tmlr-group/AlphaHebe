@@ -64,7 +64,7 @@ def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
 
     approval = json.loads(resources.joinpath(ACTIVE_APPROVAL).read_text())
     pin, anchor = approval["pin"], approval["anchor"]
-    assert pin["repository"] == "https://example.invalid/private-reference"
+    assert pin["repository"] == "https://github.com/tmlr-group/AlphaDiana.git"
     assert len(pin["commit"]) == 40 and int(pin["commit"], 16) > 0
     assert anchor["commit"] == pin["commit"]
     assert anchor["source_files"] and anchor["wheel_files"]
