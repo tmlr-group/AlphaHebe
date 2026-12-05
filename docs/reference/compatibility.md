@@ -9,7 +9,7 @@ artifacts and profiles. See [installation](../guides/installation.md).
 | Hebe | Python >=3.10, package 0.1.0, API v1 | Native backend/platform qualification |
 | Core foundation | Release commit `e4b9ce67597fd406916d511461cc19659455d855` (0.1.5) | Exact compatible identity/storage/generation semantics |
 | Core CLI | The same Core commit, `alphacore/interfaces/cli` (0.2.3); loader targets `alphahebe.api` | Loader/API compatibility and exact wheel identity |
-| Diana | Public commit `fd8d9c965aece5b9b465c31299bc78737e9e9557` and the [selected approval](../../alphahebe/integrations/diana/approval-20261205-public-fd8d9c96.json) | A matching 0.2.x version or same filename is insufficient |
+| Diana | Public commit `1ae085fc2bbf0303608b7130ca55af0d48493d34` and the [selected approval](../../alphahebe/integrations/diana/approval-20261206-public-v2-1ae085fc.json) | A matching 0.2.x version or same filename is insufficient |
 | Apollo | Optional release commit `d5e4bb99817afab1b0de147576865818925734c6`; native-runtime API v1 | Producer/service presence does not validate tokens, policy, authorization or native sandbox execution |
 | verl | External clean Git checkout at `1876b06d0a3e4e71e06230be10af14492ca8a75b` | A copied directory or wheel does not satisfy the selected provenance check |
 | Pi/OpenCode | Selected provider's pinned executable/SDK/image contract | Packaged API documentation does not install or qualify a harness |
@@ -46,9 +46,9 @@ does not make old commits publicly available; new builds require their own
 validation. Registry publication and full history/privacy review are separate gates.
 
 The current Diana approval is selected explicitly by `ACTIVE_APPROVAL` in
-`integrations.diana.runtime.provenance`. It binds the selected Diana development
-content (`approval-20261205-public-fd8d9c96.json`, selected commit
-`fd8d9c965aece5b9b465c31299bc78737e9e9557`) to independently checked source and
+`integrations.diana.runtime.provenance`. It binds the selected public Diana v2
+content (`approval-20261206-public-v2-1ae085fc.json`, selected commit
+`1ae085fc2bbf0303608b7130ca55af0d48493d34`) to independently checked source and
 wheel file maps. A missing, malformed or mismatched approval fails closed.
 The private development repository preserves the original `pin.json`, provenance anchor and
 earlier approvals. This candidate contains only its selected active approval. A public cut requires independently checked source and wheel maps for the new
@@ -58,6 +58,12 @@ records never provide an automatic runtime fallback.
 Changing the approval also changes Hebe's implementation identity. Historical
 records remain readable, but continuation or replay requires the recorded
 environment or an explicit new run, never relabeling old evidence.
+
+## Selected Diana v2 provider
+
+The current source profile selects [Diana v0.2.1](https://github.com/tmlr-group/AlphaDiana/releases/tag/v0.2.1), whose immutable source revision is 1ae085fc2bbf0303608b7130ca55af0d48493d34. The distribution still identifies itself as 0.2.4; the source revision and independently measured 1,017-file approval, rather than the version label, define this provider. Compared with the preceding provider, the executable change adds answered/timed-out report counters; the other changed Python file only removes an operational machine name from a comment. Existing optimization, training and scoring calculations are unchanged.
+
+Earlier approvals and frozen release combinations remain immutable. The v2 source profile has its own qualification evidence; installing a newer source checkout does not update an already frozen environment or republish older release artifacts.
 
 ## Platforms
 
@@ -69,11 +75,5 @@ The full Pi harness-bundle route requires the new Diana runtime resources in its
 container image. An older image is not upgraded by installing the Python wheel.
 Existing campaign attempts retain their frozen packages and images. Adoption
 requires an explicit prompt-settings phase with the qualified image, preserving
-old evidence and consumed budgets; a provider pin alone is not deployment. The dependency and selected approval bind the exact same origin. Credentials
-are required for the selected internal development source. The separately
+old evidence and consumed budgets; a provider pin alone is not deployment. The dependency and selected approval bind the same public release commit. The separately
 published r2 wheel combination has its own public source identity and approval.
-
-
-## Public release candidate
-
-The selected AlphaDiana 0.2.4 provider is pinned to public commit fd8d9c965aece5b9b465c31299bc78737e9e9557. Its 1,017 source and wheel package files match the previously validated provider byte for byte. The current release acceptance covers GEPA, ComBEE, TextGrad, SkillOpt, Meta-Harness, AFlow, SFT and GRPO minimum execution paths; it does not claim full benchmark coverage. Historical runs retain their original environments and approvals.

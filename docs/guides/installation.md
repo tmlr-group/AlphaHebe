@@ -7,7 +7,7 @@ Hebe requires Python 3.10 or newer. The shell examples use Bash.
 | --- | --- | --- |
 | Core 0.1.5 | `e4b9ce67597fd406916d511461cc19659455d855` | Required |
 | Core CLI 0.2.3 | Same Core commit, `alphacore/interfaces/cli` | `cli` extra |
-| Diana 0.2.4 | Internal development pin `fd8d9c965aece5b9b465c31299bc78737e9e9557` | `diana` extra; source access required |
+| Diana v0.2.1 source (distribution 0.2.4) | Public release pin `1ae085fc2bbf0303608b7130ca55af0d48493d34` | `diana` extra; source access required |
 | Apollo 0.3.0 | `d5e4bb99817afab1b0de147576865818925734c6` | `apollo` extra |
 
 These are immutable selections in [package metadata](../../pyproject.toml),
@@ -32,8 +32,7 @@ arm64. Its [manifest](https://github.com/tmlr-group/AlphaHebe/releases/download/
 and [owner publication approval](https://github.com/tmlr-group/AlphaHebe/releases/download/coordinated-macos-arm64-20261205-r2/publication-approval.json)
 identify the approved sources and archive hashes. The published Hebe wheel
 selects `approval-public-48541ff81046.json`, admitting public Diana revision
-`48541ff810467ee356e3c370de295d42e9ec7bc5`. The source checkout's internal
-development selection above remains explicit in its own metadata and approval.
+`48541ff810467ee356e3c370de295d42e9ec7bc5`. The source checkout's selected Diana v2 provider above remains explicit in its own metadata and approval.
 
 From a new directory outside the checkout:
 
@@ -98,7 +97,7 @@ python -I -c 'from alphahebe.integrations.diana.runtime.provenance import verify
 ```
 
 The Diana wheel must match the pin and trusted file maps in the packaged
-[selected approval](../../alphahebe/integrations/diana/approval-20261205-public-fd8d9c96.json).
+[selected approval](../../alphahebe/integrations/diana/approval-20261206-public-v2-1ae085fc.json).
 Version ranges, a provider's own claimed commit, or a consistent RECORD alone do
 not establish trust. Missing or invalid approval data never falls back to an
 older record. Preserve the original environment for historical replay.
