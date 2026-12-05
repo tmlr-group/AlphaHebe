@@ -73,19 +73,24 @@ def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
 def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):
     import alphahebe.integrations.diana.runtime.provenance as provenance
 
-    monkeypatch.setattr(provenance.importlib.util, "find_spec", lambda _: None)
+    real_find_spec = provenance.importlib.util.find_spec
+    monkeypatch.setattr(
+        provenance.importlib.util,
+        "find_spec",
+        lambda name: None if name == "alphadiana" else real_find_spec(name),
+    )
     with pytest.raises(RuntimeError, match="Install the pinned"):
         verify_runtime()
     root = tmp_path / "wrong-runtime"
     root.mkdir()
     (root / ".git").mkdir()
-    monkeypatch.setattr(
-        provenance.importlib.util,
-        "find_spec",
-        lambda _: SimpleNamespace(
-            origin=str(root / "alphadiana/__init__.py"),
-        ),
-    )
+
+    def selected_spec(name, *args, **kwargs):
+        if name == "alphadiana":
+            return SimpleNamespace(origin=str(root / "alphadiana/__init__.py"))
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(provenance.importlib.util, "find_spec", selected_spec)
     monkeypatch.setattr(
         provenance,
         "measure_package",
