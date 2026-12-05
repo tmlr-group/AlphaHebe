@@ -36,12 +36,35 @@ METHODS = (
     "textgrad",
     "skillopt",
     "aflow",
+    "ahe",
+    "autosaddler",
+    "rrsi",
 )
 OPTIMIZATION_METHODS = frozenset(
-    {"gepa", "meta_harness", "tthe_frozen", "textgrad", "skillopt", "aflow"}
+    {
+        "gepa",
+        "meta_harness",
+        "tthe_frozen",
+        "textgrad",
+        "skillopt",
+        "aflow",
+        "ahe",
+        "autosaddler",
+        "rrsi",
+    }
 )
 TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
-TARGETS = frozenset({"pi", "deepseek_harness", "opencode", "custom", "terminus2", "mini_swe_agent"})
+TARGETS = frozenset(
+    {
+        "pi",
+        "deepseek_harness",
+        "opencode",
+        "custom",
+        "terminus2",
+        "terminus2_native",
+        "mini_swe_agent",
+    }
+)
 ARTIFACTS = frozenset({"prompt", "skill", "source", "workflow", "model", "none"})
 METHOD_EDIT_SCOPES = {
     "meta_harness": "harness",
@@ -519,6 +542,9 @@ def _capabilities(
         "textgrad": "alphahebe.optimization.methods.text.textgrad",
         "skillopt": "alphahebe.optimization.methods.text.skillopt",
         "aflow": "alphahebe.optimization.methods.text.aflow",
+        "ahe": "alphahebe.integrations.diana.optimization.engineering",
+        "autosaddler": "alphahebe.integrations.diana.optimization.engineering",
+        "rrsi": "alphahebe.integrations.diana.optimization.engineering",
     }[method]
     return (MethodCapability(method, target_name, artifact_kind, backend, status, owner, reason),)
 
@@ -923,6 +949,7 @@ def compile_config(
         legacy is None
         and method in {"gepa", "aflow", "textgrad", "skillopt"}
         and not (internal_models.get("reflection") or optimizer.get("reflection"))
+        and not (measurement.get("engineering") and internal_models.get("proposer"))
     ):
         raise UnifiedSpecificationError(f"{method} requires internal_models.reflection")
     if method == "meta_harness" and not (

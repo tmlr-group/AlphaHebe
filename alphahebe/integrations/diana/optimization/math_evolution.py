@@ -197,12 +197,10 @@ class MathEvolution:
             }
             if prior is not None and (best is None or prior["score"] >= float(best["score"])):
                 continuation = prior
-        if not records:
-            raise SearchNoSubmission("All math solve slots failed; no official score")
-        selected = best or records[-1]
+        selected = best or (records[-1] if records else None)
         result = {
             "runtime": self.runtime,
-            "records": [selected],
+            "records": [selected] if selected is not None else [],
             "math_rounds": records,
             "has_valid_solution": best is not None,
             "round_receipts": receipts,
@@ -214,12 +212,15 @@ class MathEvolution:
         self._save_best(block_id, result, best, prior)
         return ExecutionEvidence(
             candidate_id,
-            "complete",
+            "complete" if selected is not None else "failed",
             artifact_digest=hashlib.sha256(payload.content).hexdigest(),
             evaluator_digest=self.evaluator_digest,
             execution_digest=digest({"block": block_id, "result": result}),
-            score=float(selected["score"]),
-            rewards=(float(selected["score"]),),
+            score=float(selected["score"]) if selected is not None else None,
+            rewards=(float(selected["score"]),) if selected is not None else (),
+            error=None
+            if selected is not None
+            else "SearchNoSubmission: All math solve slots failed; no official score",
             successes=(best is not None,),
             trajectory_refs=(f"diana://{block_id}",),
             cost=ExecutionCost(
@@ -244,7 +245,11 @@ class MathEvolution:
             raise ValueError("Math recovery cannot reset a persisted block deadline")
         artifact_digest = hashlib.sha256(payload.content).hexdigest()
         rows, receipts = read_partial_block(
-            block, binding, candidate_id=candidate_id, artifact_digest=artifact_digest
+            block,
+            binding,
+            candidate_id=candidate_id,
+            artifact_digest=artifact_digest,
+            total_rounds=self.rounds,
         )
         prior = None
         if self.solution_start == "best":
@@ -314,10 +319,10 @@ class MathEvolution:
                 initial_continuation=prior,
                 recover_failures=self.recover_failures,
             )
-        selected = resumed["best"] or resumed["rows"][-1]
+        selected = resumed["best"] or (resumed["rows"][-1] if resumed["rows"] else None)
         result = {
             "runtime": self.runtime,
-            "records": [selected],
+            "records": [selected] if selected is not None else [],
             "math_rounds": resumed["rows"],
             "has_valid_solution": resumed["best"] is not None,
             "round_receipts": resumed["receipts"],
@@ -337,12 +342,15 @@ class MathEvolution:
         costs = [r["evidence"]["cost"] for r in resumed["receipts"]]
         return ExecutionEvidence(
             candidate_id,
-            "complete",
+            "complete" if selected is not None else "failed",
             artifact_digest=artifact_digest,
             evaluator_digest=self.evaluator_digest,
             execution_digest=digest({"block": block_ref, "result": result}),
-            score=float(selected["score"]),
-            rewards=(float(selected["score"]),),
+            score=float(selected["score"]) if selected is not None else None,
+            rewards=(float(selected["score"]),) if selected is not None else (),
+            error=None
+            if selected is not None
+            else "SearchNoSubmission: All math solve slots failed; no official score",
             successes=(resumed["best"] is not None,),
             trajectory_refs=(f"diana://{block_ref}",),
             cost=ExecutionCost(

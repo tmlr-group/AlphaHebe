@@ -11,7 +11,9 @@ from alphahebe._internal.json_file import digest
 from alphahebe.integrations.diana.runtime.artifacts import canonical_bytes
 
 
-def read_partial_block(block: Path, binding: dict, *, candidate_id: str, artifact_digest: str):
+def read_partial_block(
+    block: Path, binding: dict, *, candidate_id: str, artifact_digest: str, total_rounds=None
+):
     """Validate a frozen block and return its completed rows and consumed receipts.
 
     The operator binds the original receipt and each result file before recovery.
@@ -29,12 +31,15 @@ def read_partial_block(block: Path, binding: dict, *, candidate_id: str, artifac
         raise ValueError("Partial math consumed count changed")
     if [item.get("round") for item in receipts] != list(range(1, consumed + 1)):
         raise ValueError("Partial math rounds are not contiguous")
-    if [item["evidence"]["status"] for item in receipts] != ["complete"] * (consumed - 1) + [
-        "failed"
-    ]:
+    statuses = [item["evidence"]["status"] for item in receipts]
+    exhausted = consumed == total_rounds and statuses == ["failed"] * consumed
+    if not exhausted and statuses != ["complete"] * (consumed - 1) + ["failed"]:
         raise ValueError("Partial math block requires a terminal failed round")
     results = binding["result_digests"]
-    if not isinstance(results, dict) or set(results) != {str(i) for i in range(1, consumed)}:
+    completed = {
+        str(item["round"]) for item in receipts if item["evidence"]["status"] == "complete"
+    }
+    if not isinstance(results, dict) or set(results) != completed:
         raise ValueError("Partial math result bindings are incomplete")
     rows = []
     for item in receipts:
@@ -43,7 +48,7 @@ def read_partial_block(block: Path, binding: dict, *, candidate_id: str, artifac
             raise ValueError("Partial math candidate identity changed")
         if evidence["artifact_digest"] != artifact_digest:
             raise ValueError("Partial math artifact identity changed")
-        if index == consumed:
+        if evidence["status"] == "failed":
             continue
         refs = [ref for ref in evidence["trajectory_refs"] if ref.startswith("diana://")]
         if len(refs) != 1 or not re.fullmatch(r"diana://[0-9a-f]{32}", refs[0]):
@@ -244,6 +249,40 @@ def validate_replayable_method_history(path: Path, identity: dict) -> None:
         raise ValueError("Math recovery method history is not replayable")
 
 
+def _matches_recorded_search_epoch(private, envelope, old_identity, candidate_id):
+    """A later failed block may belong to an already authorized repair epoch."""
+    from alphahebe.integrations.diana.optimization.identity_transition import (
+        validate_continuation_identity,
+    )
+
+    def matches(identity):
+        return digest(envelope) == digest(
+            {
+                **identity["search"],
+                "authority": "search",
+                "candidate_id": candidate_id,
+            }
+        )
+
+    if matches(old_identity):
+        return True
+    paths = sorted(private.glob("math-recovery-v*.json")) + sorted(
+        private.glob("code-transition-v1*.json")
+    )
+    for path in paths:
+        if path.is_symlink():
+            raise ValueError("Recovery epoch record cannot be a symlink")
+        record = json.loads(path.read_text())
+        if digest(record["old_identity"]) != digest(old_identity):
+            raise ValueError("Recorded recovery epoch belongs to another run identity")
+        binding = record["binding"]
+        transition = binding.get("transition", binding)
+        validate_continuation_identity(old_identity, record["new_identity"], transition)
+        if matches(record["new_identity"]):
+            return True
+    return False
+
+
 def recover_failed_math_block(
     *, private, repository, run_id, version, executor, journal, old_identity, new_identity, binding
 ):
@@ -349,17 +388,20 @@ def recover_failed_math_block(
         raise ValueError("Math recovery search artifact changed")
     version = trial_version
     original = repository.get_execution(binding["original_execution_id"])
-    original_envelope = {
-        **old_identity["search"],
-        "authority": "search",
-        "candidate_id": candidate_id,
-    }
     if (
         original.run_id != run_id
         or original.status != "failed"
         or original.artifact_version_id != version.version_id
-        or digest(_plain_mapping(original.envelope)) != digest(original_envelope)
-        or not (original.error or "").endswith("receipts: " + str(block))
+        or not _matches_recorded_search_epoch(
+            private, _plain_mapping(original.envelope), old_identity, candidate_id
+        )
+        or not (
+            (original.error or "").endswith("receipts: " + str(block))
+            or original.error
+            == "SearchNoSubmission: All math solve slots failed; no official score"
+            and binding["partial"]["consumed"] == executor.rounds
+            and not binding["partial"]["result_digests"]
+        )
     ):
         raise ValueError("Math recovery does not match the failed original execution")
     read_partial_block(
@@ -367,6 +409,7 @@ def recover_failed_math_block(
         binding["partial"],
         candidate_id=candidate_id,
         artifact_digest=version.artifact_digest,
+        total_rounds=executor.rounds,
     )
     if binding["partial"]["consumed"] > executor.rounds:
         raise ValueError("Math recovery has no remaining solve slots")
@@ -420,12 +463,18 @@ def recover_failed_math_block(
         ref = repository.store_execution_evidence(linked.execution_id, raw)
         repository.finish_execution(
             linked.execution_id,
-            status="complete",
+            status="complete" if evidence.status == "complete" else "failed",
             evidence_ref=ref,
             trajectory_refs=evidence.trajectory_refs,
             cost=asdict(evidence.cost),
+            error=evidence.error,
         )
-    elif linked.status == "complete":
+    elif linked.status == "complete" or (
+        linked.status == "failed"
+        and binding["partial"]["consumed"] == executor.rounds
+        and not binding["partial"]["result_digests"]
+        and linked.evidence_ref is not None
+    ):
         raw = dict(repository.load_execution_evidence(linked.execution_id))
     else:
         raise RuntimeError("Linked math recovery failed; refusing to repeat it")

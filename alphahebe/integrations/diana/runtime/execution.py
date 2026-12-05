@@ -17,6 +17,7 @@ from typing import Any
 
 from alphacore.execution.owned_process import run_process_group
 
+import alphahebe
 from alphahebe._internal.deadline import Deadline
 from alphahebe._internal.immutable import freeze_mapping
 from alphahebe.artifacts import ArtifactPayload, ArtifactVersion
@@ -152,6 +153,14 @@ _WORKER_ENV_KEYS = {
     *_PROXY_ENV_KEYS,
     "NO_PROXY",
     "no_proxy",
+    "HF_HOME",
+    "HF_ENDPOINT",
+    "HF_DATASETS_CACHE",
+    "HF_HUB_CACHE",
+    "CONTAINERS_REGISTRIES_CONF",
+    # Select Diana's foreground Podman transport for long OpenCode rollouts.
+    "ALPHADIANA_OPENCODE_DIRECT_RUN",
+    "PYTHONPATH",
 }
 
 _IDENTITY_PROBE_TIMEOUT_S = 300.0
@@ -245,6 +254,11 @@ class DianaExecutor:
 
     def _launch_environment(self, *, for_execution: bool = False) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items() if key in _WORKER_ENV_KEYS}
+        source_root = str(Path(alphahebe.__file__).resolve().parents[1])
+        inherited = [part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part]
+        env["PYTHONPATH"] = os.pathsep.join(
+            [source_root, *(part for part in inherited if part != source_root)]
+        )
         if for_execution and self.envelope.configuration.get("benchmark_name") == "ale_bench":
             # Official judging must use the caller's selected engine and local
             # benchmark data, not silently fall back to another Docker socket or

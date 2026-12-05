@@ -112,3 +112,74 @@ def test_batch_repository_and_journal_replay_without_reexecution(tmp_path):
     with pytest.raises(ValueError, match="only to search"):
         protected.collect_batch(version, "protected", batch=batch)
     assert len(repo.list_executions("run-1")) == 1
+
+
+def test_parallel_batch_preserves_identity_ordering_and_repository_safety(tmp_path):
+    import time
+
+    delays = {"a": 0.08, "b": 0.01, "c": 0.06, "d": 0.02}
+
+    class DelayedLeaf:
+        def __init__(self, key):
+            self.key = key
+            self.calls = 0
+
+        def collect(self, version, candidate_id, **_kwargs):
+            self.calls += 1
+            time.sleep(delays[self.key])
+            score = 1.0 if self.key in {"a", "c"} else 0.0
+            return ExecutionEvidence(
+                candidate_id,
+                "complete",
+                artifact_digest=version.artifact_digest,
+                execution_digest=f"exec-{self.key}-{candidate_id}",
+                evaluator_digest=f"eval-{self.key}",
+                score=score,
+                rewards=(score,),
+                trajectory_refs=(f"leaf://{self.key}",),
+            )
+
+    def make_collector(root, max_workers):
+        repo = RunRepository(root / "history")
+        version = _seed(repo)
+        train = {}
+        for key in ("a", "b", "c", "d"):
+            leaf = DelayedLeaf(key)
+            recorded = RepositoryEvidenceCollector(
+                leaf, repo, run_id="run-1", authority="search", envelope={"key": key}
+            )
+            train[key] = (recorded, lambda _ev, k=key: {"tag": k})
+        selection = {"s": (Leaf(), lambda _ev: {})}
+        return (
+            repo,
+            version,
+            TaskBatchCollector(
+                {"train": train, "selection": selection},
+                identity={"dataset": "parallel-fixture"},
+                max_workers=max_workers,
+            ),
+        )
+
+    batch = SearchBatch("train", ("a", "b", "c", "d"))
+    _, ver_serial, serial = make_collector(tmp_path / "serial", 1)
+    repo_par, ver_par, parallel = make_collector(tmp_path / "parallel", 4)
+    assert parallel.identity == serial.identity
+
+    ev_serial = serial.collect_batch(ver_serial, "cand-1", batch=batch)
+    ev_parallel = parallel.collect_batch(ver_par, "cand-1", batch=batch)
+    assert ev_parallel.rewards == ev_serial.rewards == (1.0, 0.0, 1.0, 0.0)
+    assert ev_parallel.score == ev_serial.score == 0.5
+    assert ev_parallel.execution_digest == ev_serial.execution_digest
+    fb_par = parallel.feedback(SearchTrialFeedback.from_execution(ev_parallel))
+    assert [row["tag"] for row in fb_par["examples"]] == ["a", "b", "c", "d"]
+    assert len(repo_par.list_executions("run-1")) == 4
+
+    with pytest.raises(ValueError, match="max_workers"):
+        TaskBatchCollector(
+            {
+                "train": {"a": (Leaf(), lambda _ev: {})},
+                "selection": {"s": (Leaf(), lambda _ev: {})},
+            },
+            identity={},
+            max_workers=0,
+        )

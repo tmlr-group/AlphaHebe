@@ -60,8 +60,10 @@ def test_worker_refuses_changed_implementation_before_native_execution(monkeypat
 
 def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
     resources = files("alphahebe.integrations.diana")
-    pin = json.loads(resources.joinpath("pin.json").read_text())
-    anchor = json.loads(resources.joinpath("provenance-anchor.json").read_text())
+    from alphahebe.integrations.diana.runtime.provenance import ACTIVE_APPROVAL
+
+    approval = json.loads(resources.joinpath(ACTIVE_APPROVAL).read_text())
+    pin, anchor = approval["pin"], approval["anchor"]
     assert pin["repository"] == "https://github.com/tmlr-group/AlphaDiana.git"
     assert len(pin["commit"]) == 40 and int(pin["commit"], 16) > 0
     assert anchor["commit"] == pin["commit"]
@@ -71,19 +73,24 @@ def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
 def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):
     import alphahebe.integrations.diana.runtime.provenance as provenance
 
-    monkeypatch.setattr(provenance.importlib.util, "find_spec", lambda _: None)
+    real_find_spec = provenance.importlib.util.find_spec
+    monkeypatch.setattr(
+        provenance.importlib.util,
+        "find_spec",
+        lambda name: None if name == "alphadiana" else real_find_spec(name),
+    )
     with pytest.raises(RuntimeError, match="Install the pinned"):
         verify_runtime()
     root = tmp_path / "wrong-runtime"
     root.mkdir()
     (root / ".git").mkdir()
-    monkeypatch.setattr(
-        provenance.importlib.util,
-        "find_spec",
-        lambda _: SimpleNamespace(
-            origin=str(root / "alphadiana/__init__.py"),
-        ),
-    )
+
+    def selected_spec(name, *args, **kwargs):
+        if name == "alphadiana":
+            return SimpleNamespace(origin=str(root / "alphadiana/__init__.py"))
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(provenance.importlib.util, "find_spec", selected_spec)
     monkeypatch.setattr(
         provenance,
         "measure_package",

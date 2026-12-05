@@ -153,6 +153,41 @@ def test_opd_composes_native_config_and_shared_pool(tmp_path):
         shared_pool(config, {Role.ActorRollout: "global_pool"})
 
 
+@pytest.mark.parametrize("teacher_context", [8, 16, 128, 5632])
+def test_opd_teacher_scheduler_accepts_short_contexts(tmp_path, teacher_context):
+    from hydra import compose, initialize_config_module
+    from omegaconf import OmegaConf
+    from vllm.config.scheduler import SchedulerConfig
+
+    from alphahebe.artifacts.model import ModelCheckpoint
+    from alphahebe.backends.verl.on_policy.opd import opd_overrides
+
+    for name in ("config.json", "tokenizer.json", "template", "model.safetensors"):
+        (tmp_path / name).write_text(name)
+    checkpoint = ModelCheckpoint.capture(
+        tmp_path,
+        format="huggingface",
+        tokenizer_files=("tokenizer.json",),
+        template_files=("template",),
+    )
+    settings = OPDConfig(checkpoint, 1, teacher_max_model_len=teacher_context)
+    with initialize_config_module(
+        config_module="alphahebe.backends.verl.configs", version_base=None
+    ):
+        config = compose(config_name="grpo")
+    for key, value in opd_overrides(settings, tmp_path, 1, teacher_context - 1, 1).items():
+        OmegaConf.update(config, key, value, force_add=True)
+    inference = config.distillation.teacher_models.teacher_model.inference
+    scheduler = SchedulerConfig(
+        is_encoder_decoder=False,
+        max_model_len=inference.max_model_len,
+        max_num_batched_tokens=inference.max_num_batched_tokens,
+        max_num_seqs=inference.max_num_seqs,
+        enable_chunked_prefill=False,
+    )
+    assert scheduler.max_num_seqs <= settings.max_inflight_requests
+
+
 class Replica:
     def __init__(self, *, wake_error=False, sleep_error=False):
         self.awake = False

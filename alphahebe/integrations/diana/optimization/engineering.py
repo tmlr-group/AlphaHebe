@@ -17,16 +17,29 @@ from alphahebe.optimization.methods.text.meta_harness.contracts import (
     ProposalRejected,
     ProposalRequest,
 )
+from alphahebe.workflows.baselines.config import BENCHMARK_PLUGINS
+from alphahebe.workflows.baselines.runner import _PUBLIC_BENCHMARK_METADATA
 from alphahebe.workflows.baselines.unified import UnifiedSpecificationError
+
+ENGINEERING_METHODS = {
+    "none",
+    "meta_harness",
+    "tthe_frozen",
+    "skillopt",
+    "gepa",
+    "ahe",
+    "autosaddler",
+    "rrsi",
+}
 
 
 def prepare_engineering(plan):
     """Validate frozen split IDs without starting workers or loading private tasks."""
     from alphahebe.workflows.baselines.dispatch import _proposer
 
-    if plan.method not in {"none", "meta_harness", "tthe_frozen"}:
+    if plan.method not in ENGINEERING_METHODS:
         raise UnifiedSpecificationError(
-            "Engineering currently supports none, meta_harness, tthe_frozen"
+            f"Engineering currently supports {', '.join(sorted(ENGINEERING_METHODS))}"
         )
     if plan.declared.get("search", {}).keys() - {"iterations"}:
         raise UnifiedSpecificationError("Engineering owns batch size and candidate capacity")
@@ -36,12 +49,15 @@ def prepare_engineering(plan):
         raise UnifiedSpecificationError("Engineering budgets belong to measurement.engineering")
     if set(plan.declared.get("measurement", {})) != {"engineering"}:
         raise UnifiedSpecificationError("Engineering owns the three evaluation envelopes")
-    if plan.optimizer.keys() - {"objective"}:
-        raise UnifiedSpecificationError("Engineering optimizer accepts objective only")
+    optimizer_fields = {"objective", "engine"} if plan.method == "skillopt" else {"objective"}
+    if plan.optimizer.keys() - optimizer_fields:
+        raise UnifiedSpecificationError(
+            f"Engineering optimizer accepts {', '.join(sorted(optimizer_fields))}"
+        )
     if (
-        plan.artifact.get("kind") != "prompt"
+        plan.artifact.get("kind") != ("skill" if plan.method == "skillopt" else "prompt")
         or set(plan.artifact)
-        - {"kind", "prompt", "constraints", "immutable", "edit_scope", "edit_route"}
+        - {"kind", "prompt", "skill", "constraints", "immutable", "edit_scope", "edit_route"}
         or plan.artifact.get("edit_route", "vanilla") != "vanilla"
         or plan.artifact.get("constraints")
         or plan.artifact.get("immutable")
@@ -55,6 +71,7 @@ def prepare_engineering(plan):
         if type(spec[key]) is not int or spec[key] < (0 if key == "seed" else 1):
             raise UnifiedSpecificationError(f"Invalid engineering {key}")
     inventories = []
+    provenance_modes = set()
     for split in ("train", "validation", "test"):
         envelope = EvaluationEnvelope(**spec[split])
         cfg = envelope.configuration
@@ -75,12 +92,22 @@ def prepare_engineering(plan):
             raise UnifiedSpecificationError(
                 "Engineering uses one rollout per task and no task retries"
             )
-        if envelope.provenance_mode != "verified":
-            raise UnifiedSpecificationError("Engineering requires verified Diana provenance")
+        provenance_modes.add(envelope.provenance_mode)
         inventories.append(set(ids))
+    if len(provenance_modes) != 1:
+        raise UnifiedSpecificationError(
+            "Train, Validation and Test must share one Diana provenance mode"
+        )
     if any(inventories[i] & inventories[j] for i, j in ((0, 1), (0, 2), (1, 2))):
         raise UnifiedSpecificationError("Train, Validation and Test task IDs must be disjoint")
     cfgs = [spec[k]["configuration"] for k in ("train", "validation", "test")]
+    benchmark_name = cfgs[0]["benchmark_name"]
+    for split in ("train", "validation", "test"):
+        spec[split].setdefault("imports", (BENCHMARK_PLUGINS[benchmark_name],))
+        spec[split].setdefault(
+            "public_metadata_keys",
+            _PUBLIC_BENCHMARK_METADATA.get(benchmark_name, ()),
+        )
 
     def shared(cfg):
         value = copy.deepcopy(cfg)
@@ -96,8 +123,11 @@ def prepare_engineering(plan):
     if any(value != execution[0] for value in execution[1:]):
         raise UnifiedSpecificationError("Split envelopes must share execution settings")
     target = plan.target
-    pairs = {"terminal_bench2": "terminus2", "swe_bench": "mini_swe_agent"}
-    if pairs.get(cfgs[0]["benchmark_name"]) != target["harness"]:
+    pairs = {
+        "terminal_bench2": {"terminus2", "terminus2_native"},
+        "swe_bench": {"mini_swe_agent"},
+    }
+    if target["harness"] not in pairs.get(cfgs[0]["benchmark_name"], set()):
         raise UnifiedSpecificationError("Engineering benchmark and native solver must match")
     if set(target) - {"harness", "runtime", "version", "model", "config"}:
         raise UnifiedSpecificationError(
@@ -116,13 +146,15 @@ def prepare_engineering(plan):
             if dest in agent["config"] and agent["config"][dest] != model[source]:
                 raise UnifiedSpecificationError(f"Conflicting target model {dest}")
             agent["config"][dest] = model[source]
-    if "prompt" in plan.artifact:
-        if (
-            "system_prompt" in agent["config"]
-            and agent["config"]["system_prompt"] != plan.artifact["prompt"]
-        ):
+    prompt = (
+        plan.artifact["skill"]["instructions"]
+        if plan.method == "skillopt"
+        else plan.artifact.get("prompt")
+    )
+    if prompt is not None:
+        if "system_prompt" in agent["config"] and agent["config"]["system_prompt"] != prompt:
             raise UnifiedSpecificationError("Conflicting starting prompt")
-        agent["config"]["system_prompt"] = plan.artifact["prompt"]
+        agent["config"]["system_prompt"] = prompt
     DianaAgentConfigCodec().validate(agent)
     for split in ("train", "validation", "test"):
         refs = spec[split].setdefault("credential_env", {})
@@ -132,6 +164,7 @@ def prepare_engineering(plan):
                 raise UnifiedSpecificationError("Conflicting credential reference")
             refs["api_key"] = key
     proposer = None
+    skillopt_engine = None
     if plan.method != "none":
         if set(plan.internal_models) != {"proposer"}:
             raise UnifiedSpecificationError("Engineering requires one explicit proposer binding")
@@ -140,6 +173,56 @@ def prepare_engineering(plan):
             raise UnifiedSpecificationError("Engineering requires Codex or structured_chat")
         if not plan.optimizer.get("objective", "").strip():
             raise UnifiedSpecificationError("Engineering optimizer requires objective")
+        if plan.method == "skillopt":
+            if proposer["kind"] not in {"codex", "codex_remote"}:
+                raise UnifiedSpecificationError("Full SkillOpt engineering requires Codex")
+            skillopt_engine = copy.deepcopy(plan.optimizer.get("engine", {}))
+            allowed_engine = {
+                "execution_mode",
+                "num_epochs",
+                "use_slow_update",
+                "slow_update_samples",
+                "slow_update_gate_with_selection",
+                "use_meta_skill",
+            }
+            missing_engine = allowed_engine - set(skillopt_engine)
+            if missing_engine:
+                raise UnifiedSpecificationError(
+                    f"Full SkillOpt requires engine settings: {sorted(missing_engine)}"
+                )
+            if set(skillopt_engine) - allowed_engine:
+                raise UnifiedSpecificationError(
+                    f"Unsupported SkillOpt engine settings: "
+                    f"{sorted(set(skillopt_engine) - allowed_engine)}"
+                )
+            if skillopt_engine["execution_mode"] != "reference":
+                raise UnifiedSpecificationError(
+                    "Full SkillOpt engineering requires execution_mode=reference"
+                )
+            if skillopt_engine["num_epochs"] != spec["epochs"]:
+                raise UnifiedSpecificationError(
+                    "SkillOpt num_epochs must match measurement.engineering.epochs"
+                )
+            for key in (
+                "use_slow_update",
+                "slow_update_gate_with_selection",
+                "use_meta_skill",
+            ):
+                if type(skillopt_engine[key]) is not bool:
+                    raise UnifiedSpecificationError(f"SkillOpt {key} must be a boolean")
+            slow_samples = skillopt_engine["slow_update_samples"]
+            if type(slow_samples) is not int or slow_samples <= 0:
+                raise UnifiedSpecificationError(
+                    "SkillOpt slow_update_samples must be a positive integer"
+                )
+            if not skillopt_engine["use_slow_update"]:
+                raise UnifiedSpecificationError("Full SkillOpt requires the epoch-end slow review")
+            if not skillopt_engine["slow_update_gate_with_selection"]:
+                raise UnifiedSpecificationError(
+                    "Full SkillOpt slow reviews require validation gating"
+                )
+            if not skillopt_engine["use_meta_skill"]:
+                raise UnifiedSpecificationError("Full SkillOpt requires optimizer memory")
     elif plan.internal_models or plan.optimizer:
         raise UnifiedSpecificationError("Fixed engineering baseline has no proposer")
     slots = spec["epochs"] * ((len(inventories[0]) + spec["batch_size"] - 1) // spec["batch_size"])
@@ -154,16 +237,37 @@ def prepare_engineering(plan):
         "proposer": proposer,
         "objective": plan.optimizer.get("objective"),
         "candidate_slots": slots,
+        "skillopt_engine": skillopt_engine,
     }
 
 
-def run_engineering(config, output, *, evaluate=None, proposer=None):
+def run_engineering(
+    config,
+    output,
+    *,
+    evaluate=None,
+    proposer=None,
+    skillopt_optimizer=None,
+    skillopt_reflection=None,
+):
     """Run one fresh experiment, stopping on incomplete effects instead of replaying them."""
     root = Path(output)
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     write_json(root / "configuration.json", config)
     if evaluate is None:
         evaluate = DianaMeasurement(root / "measurements")
+    if config["method"] == "skillopt":
+        from alphahebe.integrations.diana.optimization.engineering_skillopt import (
+            run_skillopt_engineering,
+        )
+
+        return run_skillopt_engineering(
+            config,
+            root,
+            evaluate=evaluate,
+            optimizer=skillopt_optimizer,
+            reflection=skillopt_reflection,
+        )
     if config["method"] != "none" and proposer is None:
         from alphahebe.integrations.providers.codex import CodexProposer
         from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
@@ -186,6 +290,28 @@ def run_engineering(config, output, *, evaluate=None, proposer=None):
     selected = best = "baseline"
     observations, ledger = [], []
     seen = {digest(incumbent)}
+
+    method_objective = {
+        "ahe": (
+            "Diagnose each task trajectory, synthesize a cross-task diagnosis, then "
+            "propose exactly one attributed prompt edit."
+        ),
+        "autosaddler": (
+            "Diagnose failed trajectories and propose one minimal prompt patch that "
+            "can be matched on the same Train batch."
+        ),
+        "gepa": (
+            "Reflect on successful and failed trajectories and propose one diverse "
+            "prompt improvement."
+        ),
+        "rrsi": (
+            "Screen the current behavior for the largest reusable failure mode and "
+            "propose one conservative prompt revision for matched reruns."
+        ),
+    }.get(config["method"], "")
+    objective = config["objective"]
+    if method_objective:
+        objective = f"{objective}\n\n{method_objective}"
 
     def measure(agent, split, ids, label):
         entry = {
@@ -225,11 +351,13 @@ def run_engineering(config, output, *, evaluate=None, proposer=None):
                     {"candidate": selected, "epoch": epoch + 1, "feedback": feedback}
                 )
                 population = (
-                    candidates if config["method"] == "meta_harness" else {selected: incumbent}
+                    candidates
+                    if config["method"] in {"gepa", "meta_harness"}
+                    else {selected: incumbent}
                 )
                 request = ProposalRequest(
                     iteration,
-                    config["objective"],
+                    objective,
                     {
                         key: {"candidate.txt": value["config"].get("system_prompt", "")}
                         for key, value in population.items()
@@ -246,7 +374,12 @@ def run_engineering(config, output, *, evaluate=None, proposer=None):
                         iteration, config["objective"], selected, incumbent, observations
                     )
                 try:
-                    proposal = proposer.propose(request)
+                    scope = getattr(proposer, "proposal_scope", None)
+                    if callable(scope):
+                        with scope():
+                            proposal = proposer.propose(request)
+                    else:
+                        proposal = proposer.propose(request)
                     if proposal.parent not in population or set(proposal.files) != {
                         "candidate.txt"
                     }:
@@ -269,6 +402,45 @@ def run_engineering(config, output, *, evaluate=None, proposer=None):
                     root / (name + ".json"),
                     {"proposal": asdict(proposal), "status": "awaiting_validation"},
                 )
+                if config["method"] == "autosaddler":
+                    rerun = measure(child, "train", batch, name + "-train-rerun")
+                    write_json(
+                        root / (name + ".json"),
+                        {
+                            "proposal": asdict(proposal),
+                            "matched_train_rerun": {
+                                "score": rerun["score"],
+                                "cost": rerun["cost"],
+                            },
+                            "status": "awaiting_validation",
+                        },
+                    )
+                elif config["method"] == "rrsi":
+                    reruns = [
+                        measure(child, "train", batch, name + f"-train-rerun-{index}")
+                        for index in (1, 2)
+                    ]
+                    means = [float(result["score"]) for result in reruns]
+                    screening = {
+                        "baseline_score": train["score"],
+                        "rerun_scores": means,
+                        "mean_score": sum(means) / len(means),
+                        "accepted_for_validation": sum(means) / len(means) > float(train["score"]),
+                    }
+                    write_json(
+                        root / (name + ".json"),
+                        {
+                            "proposal": asdict(proposal),
+                            "rrsi_screening": screening,
+                            "status": (
+                                "awaiting_validation"
+                                if screening["accepted_for_validation"]
+                                else "screened_out"
+                            ),
+                        },
+                    )
+                    if not screening["accepted_for_validation"]:
+                        continue
                 score = measure(child, "validation", val_ids, name + "-val")["score"]
                 write_json(
                     root / (name + ".json"),
@@ -280,7 +452,7 @@ def run_engineering(config, output, *, evaluate=None, proposer=None):
                     selected = name
                 if score > best_score:
                     best_score, best = score, name
-                if config["method"] == "meta_harness":
+                if config["method"] != "tthe_frozen":
                     selected = best
                     incumbent = candidates[best]
         selected = best

@@ -41,6 +41,8 @@ def opd_overrides(settings, teacher_path, gpu_count, sequence_length, rollout_tp
         f"{teacher}.inference.tensor_model_parallel_size": settings.teacher_tensor_parallel_size,
         f"{teacher}.inference.max_model_len": teacher_context,
         f"{teacher}.inference.max_num_batched_tokens": teacher_context,
+        # vLLM requires at least one batched token per concurrent sequence.
+        f"{teacher}.inference.max_num_seqs": min(settings.max_inflight_requests, teacher_context),
         f"{teacher}.inference.gpu_memory_utilization": settings.teacher_gpu_memory_utilization,
         f"{teacher}.inference.free_cache_engine": True,
         f"{teacher}.inference.load_format": "safetensors",
