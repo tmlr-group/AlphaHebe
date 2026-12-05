@@ -19,7 +19,9 @@ class ProposalRejected(RuntimeError):
             "truncated",
             "no_submission",
             "call_limit",
+            "token_limit",
             "context_limit",
+            "proposer_failed",
         }:
             raise ValueError("Unknown proposal rejection kind")
         super().__init__(kind)

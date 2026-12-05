@@ -6,6 +6,7 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import os
 import re
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
@@ -16,8 +17,10 @@ from alphacore.identity import measure_package
 from alphahebe.runs.provenance import core_identity as _core_identity
 from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
 
-ACTIVE_APPROVAL = "approval-20261129-9ff99826.json"
+ACTIVE_APPROVAL = "approval-public-48541ff81046.json"
+RECOVERY_APPROVAL_ENV = "HEBE_DIANA_RECOVERY_APPROVAL"
 _DIANA_REPOSITORY = "https://github.com/tmlr-group/AlphaDiana.git"
+_DIANA_REPOSITORIES = {_DIANA_REPOSITORY, "https://github.com/tmlr-group/AlphaDiana.git"}
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:
@@ -45,9 +48,12 @@ def _file_map(value: object) -> bool:
 
 def _approved_runtime() -> tuple[dict, dict]:
     """Load one reviewed record; a missing record never selects historical trust."""
+    selected = os.environ.get(RECOVERY_APPROVAL_ENV, ACTIVE_APPROVAL)
+    if not re.fullmatch(r"approval-[0-9a-z-]+\.json", selected):
+        raise RuntimeError("Invalid explicit Diana recovery approval")
     try:
         approval = json.loads(
-            files("alphahebe.integrations.diana").joinpath(ACTIVE_APPROVAL).read_text(),
+            files("alphahebe.integrations.diana").joinpath(selected).read_text(),
             object_pairs_hook=_unique_object,
         )
     except (OSError, ValueError) as error:
@@ -62,7 +68,7 @@ def _approved_runtime() -> tuple[dict, dict]:
     if (
         not isinstance(pin, dict)
         or set(pin) != {"repository", "commit"}
-        or pin["repository"] != _DIANA_REPOSITORY
+        or pin["repository"] not in _DIANA_REPOSITORIES
         or not isinstance(pin["commit"], str)
         or re.fullmatch(r"[0-9a-f]{40}", pin["commit"]) is None
         or not isinstance(anchor, dict)

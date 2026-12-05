@@ -44,17 +44,17 @@ The model/agent runtime performs **Run**; Hebe handles steps **1–4**.
 
 ## Results
 
-Reported scores include the verified initial solution at round 0; mean ± sample standard deviation is over all three runs.
+Mathematics scores show mean ± sample standard deviation over matched seeds.
 
 ### Improve Pi agent with AlphaHebe
 
-![Pi-only final best-so-far results: mean and sample standard deviation over seeds 0, 1 and 2, including the verified initial solution. Fixed Pi is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/pi-only-final-best-bars.png)
+![Pi-only results. Fixed Pi uses its first three rounds; methods use their global best. Mean and sample standard deviation over three seeds, with paired seeds 0 and 1 for C6.](docs/assets/pi-only-final-best-bars.png)
 
 ### Improve AlphaApollo with AlphaHebe
 
 ![AlphaApollo runs the agent, AlphaDiana measures its performance, and AlphaHebe optimizes the harness or model. All three share AlphaCore.](docs/assets/agent-ecosystem.svg)
 
-![Apollo recorded best results: mean and sample standard deviation over three seeds. The fixed baseline is gray and Hebe methods use green shades; axis breaks mark truncated y-axes.](docs/assets/apollo-best-bars.png)
+![AlphaApollo + Pi results. Fixed uses its first three rounds; methods use their global best. Mean and sample standard deviation over seeds 0, 1 and 2.](docs/assets/apollo-best-bars.png)
 
 ## Installation
 
@@ -67,7 +67,7 @@ python -m pip install ".[cli,diana,gepa]"
 python -m pip check
 ```
 
-[Installation profiles](docs/guides/installation.md) list the pinned commits and the candidate wheel route. Apollo trajectory access uses the optional `apollo` extra. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
+[Installation profiles](docs/guides/installation.md) list the source pins and the published macOS arm64 wheel combination with its exact hash lock. Apollo trajectory access uses the optional `apollo` extra. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
 
 ## Run Examples
 

@@ -42,7 +42,9 @@ from alphahebe.workflows.baselines.config import (
 _IMAGE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-def run_baseline(spec: BaselineSpec, output: str | Path, *, resume: bool = False) -> dict:
+def run_baseline(
+    spec: BaselineSpec, output: str | Path, *, resume: bool = False, scorer_preflight=None
+) -> dict:
     """Execute one arm end to end and persist its report under ``output``."""
     output = Path(output).resolve()
     if resume and not output.is_dir():
@@ -54,13 +56,16 @@ def run_baseline(spec: BaselineSpec, output: str | Path, *, resume: bool = False
             "must be explicit linked replays instead"
         )
     if algorithm == "none":
-        result = _run_evaluation_arm(spec, output)
+        result = _run_evaluation_arm(spec, output, scorer_preflight=scorer_preflight)
     elif algorithm in MODEL_ALGORITHMS:
-        result = _run_model_arm(spec, output)
+        result = _run_model_arm(spec, output, scorer_preflight=scorer_preflight)
     else:
         from alphahebe.integrations.diana.optimization.optimize import run as run_optimization
 
         result = run_optimization(_optimize_config(spec), output, resume=resume)
+        # The optimizer owns output creation and all recovery admission checks.
+        if scorer_preflight is not None:
+            write_json(output / "scorer-preflight.json", scorer_preflight)
     experiment = {
         "schema": SCHEMA,
         "spec_digest": spec_digest(spec),
@@ -266,7 +271,7 @@ def _git(workspace: Path, *args: str) -> str:
     ).strip()
 
 
-def _source_revision(workspace: Path, entrypoint: str) -> str:
+def _source_revision(workspace: Path, entrypoint: str, *, full_harness: bool = False) -> str:
     """Validate the meta-harness workspace against its own pinned git repository."""
     try:
         toplevel = _git(workspace, "rev-parse", "--show-toplevel")
@@ -283,7 +288,9 @@ def _source_revision(workspace: Path, entrypoint: str) -> str:
             f"harness.source.workspace {str(workspace)!r} is tracked by the enclosing "
             f"repository {toplevel!r}; prepare a standalone single-file git workspace"
         )
-    if tracked != [entrypoint]:
+    if (not full_harness and tracked != [entrypoint]) or (
+        full_harness and entrypoint not in tracked
+    ):
         raise SpecificationError(
             f"meta_harness requires one tracked source file; tracked files: {tracked or ['<none>']}"
         )
@@ -331,7 +338,8 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     pi_proposer = (
         algorithm == "meta_harness" and isinstance(override, dict) and override.get("kind") == "pi"
     )
-    base_url = "" if auth_login or pi_proposer else _proposer_base_url(spec)
+    remote_proposer = isinstance(override, dict) and override.get("kind") == "codex_remote"
+    base_url = "" if auth_login or pi_proposer or remote_proposer else _proposer_base_url(spec)
     if algorithm == "gepa":
         reflection = {
             "base_url": base_url,
@@ -349,7 +357,7 @@ def _optimize_config(spec: BaselineSpec) -> dict:
     else:
         if pi_proposer:
             proposer_config = {}
-        elif auth_login:
+        elif auth_login or remote_proposer:
             proposer_config = {
                 "model": proposer.model,
                 "timeout_seconds": proposer.timeout_seconds,
@@ -417,10 +425,12 @@ def _execution_cost(repository: RunRepository, execution_id: str) -> dict | None
     return dict(cost) if isinstance(cost, Mapping) and cost else None
 
 
-def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
+def _run_evaluation_arm(spec: BaselineSpec, output: Path, *, scorer_preflight=None) -> dict:
     material = _agent_material(spec)
     envelope = EvaluationEnvelope(**_envelope_kwargs(spec, "promotion", credentials=True))
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    if scorer_preflight is not None:
+        write_json(output / "scorer-preflight.json", scorer_preflight)
     repository = _new_repository(output)
     run_id = spec.run_id or spec.default_run_id
     executor = DianaExecutor(output / "private" / "promotion", envelope)
@@ -496,7 +506,7 @@ def _run_evaluation_arm(spec: BaselineSpec, output: Path) -> dict:
     return summary
 
 
-def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
+def _run_model_arm(spec: BaselineSpec, output: Path, *, scorer_preflight=None) -> dict:
     from alphahebe.backends.verl.runtime.distributed import DistributedTraining
     from alphahebe.backends.verl.runtime.jobs import VerlTrainingBackend
     from alphahebe.integrations.bindings.huggingface import capture_checkpoint
@@ -539,6 +549,8 @@ def _run_model_arm(spec: BaselineSpec, output: Path) -> dict:
         codapo=training.codapo,
     )
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    if scorer_preflight is not None:
+        write_json(output / "scorer-preflight.json", scorer_preflight)
     repository = _new_repository(output)
     run_id = spec.run_id or spec.default_run_id
     evaluator = DianaModelEvaluator(

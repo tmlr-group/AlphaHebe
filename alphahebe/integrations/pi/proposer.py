@@ -55,6 +55,13 @@ def _instructions(reference):
     if reference is None:
         return _INSTRUCTIONS + _PI_EXTENSION_GUIDANCE
     prompt = _INSTRUCTIONS
+    if reference.target == "pi_harness":
+        prompt = prompt.replace(
+            "Preserve model, tools, task bindings and the exact\nparent file set.",
+            "Preserve the fixed model, task bindings and external accounting. "
+            "The complete harness bundle, tools and control flow are editable; "
+            "candidate-local helper files may be added or removed.",
+        )
     if reference.target == "pi":
         prompt += _PI_EXTENSION_GUIDANCE
     return (
@@ -274,7 +281,12 @@ class PiCodeProposer:
                     ),
                 }
             if any(
-                f"source:{parent}:{filename}" not in read_sources for filename in value["files"]
+                f"source:{parent}:{filename}" not in read_sources
+                for filename in (
+                    request.population[parent]
+                    if request.frontier.get("edit_scope") == "full_harness"
+                    else value["files"]
+                )
             ):
                 return {
                     "accepted": False,
@@ -352,7 +364,12 @@ class PiCodeProposer:
             if api_reference_gate(self.api_reference, value["files"], read_sources):
                 raise PiSessionError("Saved proposal bypassed required API reference read")
             if any(
-                f"source:{value['parent']}:{name}" not in read_sources for name in value["files"]
+                f"source:{value['parent']}:{name}" not in read_sources
+                for name in (
+                    request.population[value["parent"]]
+                    if request.frontier.get("edit_scope") == "full_harness"
+                    else value["files"]
+                )
             ):
                 raise PiSessionError("Saved proposal bypassed required source reads")
             if accepted:

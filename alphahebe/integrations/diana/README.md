@@ -20,7 +20,7 @@ implementations are grouped by their responsibility.
 | Task | Entry points |
 | --- | --- |
 | Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261129-9ff99826.json) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-public-48541ff81046.json) |
 | Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
@@ -34,8 +34,10 @@ implementations are grouped by their responsibility.
 | Diagnose public search feedback | [optimization/diagnosis.py](optimization/diagnosis.py), [optimization/search_feedback.py](optimization/search_feedback.py) |
 
 The selected approval contains the reviewed pin and source/wheel file maps.
-Historical [pin](pin.json) and [anchor](provenance-anchor.json) records remain
-unchanged and are not fallback providers for the current runtime. A new approval
+Internal historical records remain unchanged in their original distribution.
+Public distributions carry only the independently mapped active approval.
+Use the [original environment for historical recovery](../../../docs/guides/history-and-recovery.md#historical-provider-environments);
+copying or relabeling a historical record into a newer wheel is unsupported. A new approval
 is a new execution identity; use the recorded original environment to continue
 old executions.
 
@@ -67,7 +69,7 @@ its recorded implementation and environment.
 Command parsing belongs to Core CLI. Call its improvement and replay commands;
 Hebe exposes the backend operations through `alphahebe.api`.
 
-The current approval selects Diana release commit `9ff99826ad9c9c8b304d4df6582007a1e9e0e54d`.
+The current approval selects Diana commit `48541ff810467ee356e3c370de295d42e9ec7bc5`.
 Benchmark plugins use its canonical ALE, HLE, SkyDiscover and Harbor modules;
 benchmark/scorer names and registry identity checks are unchanged. Earlier
 approvals remain immutable historical records, not alternative providers for

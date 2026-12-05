@@ -18,6 +18,13 @@ from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
 
 
+def _mock_provider_host(settings):
+    """Address the mock from the process that actually opens the model connection."""
+    if settings.get("runtime") == "process" or settings.get("network_isolation"):
+        return "127.0.0.1"
+    return "10.0.2.2"
+
+
 class HarnessSourceDianaExecutor(DianaExecutor):
     """Load one allowlisted extension/plugin from CAS in a disposable container.
 
@@ -43,6 +50,9 @@ class HarnessSourceDianaExecutor(DianaExecutor):
 
         fixed = DianaAgentConfigCodec().load(agent)
         self.entrypoint = native.relative_file(entrypoint)
+        self.bundle_scope = self.entrypoint.endswith(".json")
+        if self.bundle_scope and fixed["name"] != "pi":
+            raise ValueError("Full harness bundles require Pi")
         self.prompt_mutation = (
             PromptSourceMutation(materializer) if self.entrypoint.endswith(".txt") else None
         )
@@ -71,12 +81,14 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 envelope, imports=tuple(dict.fromkeys((*envelope.imports, prompt_harness.__name__)))
             )
         else:
-            if not self.entrypoint.endswith((".ts", ".js", ".mjs")):
+            if not self.bundle_scope and not self.entrypoint.endswith((".ts", ".js", ".mjs")):
                 raise ValueError("Harness candidate entry must be a TypeScript/JavaScript module")
             for selector in materializer.policy.allowed_selectors:
                 if (
                     selector.operation != "replace_file"
-                    or not selector.path.endswith((".ts", ".js", ".mjs"))
+                    or (
+                        not self.bundle_scope and not selector.path.endswith((".ts", ".js", ".mjs"))
+                    )
                     or "node_modules" in Path(selector.path).parts
                 ):
                     raise ValueError(
@@ -103,6 +115,8 @@ class HarnessSourceDianaExecutor(DianaExecutor):
             source_agent=self.agent,
             source_entrypoint=self.entrypoint,
         )
+        if self.bundle_scope:
+            self.identity["edit_scope"] = "full_harness"
         self.identity = json.loads(canonical_bytes(self.identity))
         self.evaluator_digest = hashlib.sha256(canonical_bytes(self.identity)).hexdigest()
 
@@ -149,7 +163,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         """Exercise the bound runtime with a synthetic task and local provider."""
         from alphahebe.integrations.diana._internal.harness_hooks import invalid_pi_extension_api
 
-        if not self.prompt_mutation and self.agent["name"] == "pi":
+        if not self.prompt_mutation and not self.bundle_scope and self.agent["name"] == "pi":
             source = candidate.files[self.entrypoint].decode("utf-8")
             if reason := invalid_pi_extension_api(source):
                 return reason
@@ -187,7 +201,7 @@ class HarnessSourceDianaExecutor(DianaExecutor):
                 if target == "opencode":
                     settings.update(api_base=f"http://127.0.0.1:{port}/v1", capture_logprobs=False)
                 else:
-                    host = "127.0.0.1" if settings.get("runtime") == "process" else "10.0.2.2"
+                    host = _mock_provider_host(settings)
                     settings.update(api_base=f"http://{host}:{port}/v1", max_turns=4)
                     for field in ("training", "tool_session"):
                         settings.pop(field, None)
@@ -223,8 +237,8 @@ class HarnessSourceDianaExecutor(DianaExecutor):
         if self.envelope.configuration.get("ale_feedback"):
             from alphahebe._internal.json_file import write_json
 
-            candidate_hash = hashlib.sha256(candidate.files[self.entrypoint]).hexdigest()
-            parent_hash = hashlib.sha256(parent.files[self.entrypoint]).hexdigest()
+            candidate_hash = hashlib.sha256(self.materializer.dump(candidate).content).hexdigest()
+            parent_hash = hashlib.sha256(self.materializer.dump(parent).content).hexdigest()
             write_json(
                 self.root / f"effect-{parent_hash}-{candidate_hash}.json",
                 {

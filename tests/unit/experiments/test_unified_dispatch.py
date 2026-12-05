@@ -115,6 +115,36 @@ def test_native_target_and_reflection_reach_separate_consumers(target_preflight)
     )
 
 
+@pytest.mark.parametrize("method", ["gepa", "textgrad"])
+def test_candidate_ts_prompt_route_uses_only_a_text_configuration_slot(method):
+    raw = native_config(method)
+    raw["artifact"].update(edit_route="candidate_ts", edit_scope="prompt")
+    raw["target"]["config"]["system_prompt"] = "Immutable base."
+    _, config = prepare_plan(compile_config(raw))
+    material = config["artifact"]["agent"]
+    assert material["name"] == "hebe_prompt_harness"
+    assert material["config"]["prompt"] == "Solve carefully."
+    assert material["config"]["settings"]["system_prompt"] == "Immutable base."
+    assert material["config"]["settings"]["max_tokens"] == 123
+    assert "alphahebe.integrations.diana.harnesses.prompt_harness" in config["search"]["imports"]
+
+
+def test_skillopt_edits_a_skill_and_keeps_the_solver_base_prompt():
+    raw = native_config("skillopt")
+    raw["artifact"] = {
+        "kind": "skill",
+        "edit_route": "vanilla",
+        "edit_scope": "skill",
+        "skill": {"name": "solver-guidance", "instructions": "Review tool evidence."},
+    }
+    raw["target"]["config"]["system_prompt"] = "Immutable base."
+    _, config = prepare_plan(compile_config(raw))
+    material = config["artifact"]["agent"]
+    assert material["name"] == "hebe_skill_harness"
+    assert material["config"]["skill"]["instructions"] == "Review tool evidence."
+    assert material["config"]["settings"]["system_prompt"] == "Immutable base."
+
+
 def test_native_benchmark_sample_count_is_used_without_unified_override():
     raw = native_config("gepa")
     raw["measurement"] = {
@@ -198,6 +228,24 @@ def test_resume_rejected_before_artifacts(tmp_path):
     with pytest.raises(ValueError, match="resume"):
         run_plan(compile_config(native_config()), tmp_path / "new", resume=True)
     assert not (tmp_path / "new").exists()
+
+
+def test_inner_resume_refusal_preserves_scorer_receipt(tmp_path, monkeypatch):
+    from alphahebe.integrations.diana.optimization import optimize
+    from alphahebe.workflows.baselines.unified import write_plan
+
+    plan = compile_config(native_config("gepa"))
+    write_plan(plan, tmp_path)
+    receipt = tmp_path / "scorer-preflight.json"
+    receipt.write_bytes(b'{"original": true}\n')
+
+    def refuse(*args, **kwargs):
+        raise ValueError("Resume requires the original call journal")
+
+    monkeypatch.setattr(optimize, "run", refuse)
+    with pytest.raises(ValueError, match="original call journal"):
+        run_plan(plan, tmp_path, resume=True, scorer_preflight=[{"backend": "podman"}])
+    assert receipt.read_bytes() == b'{"original": true}\n'
 
 
 def test_budget_translates_actual_units_and_rejects_duplicate_authorities():
@@ -318,22 +366,25 @@ def test_target_credentials_reach_both_envelopes_and_conflicts_fail():
         prepare_plan(compile_config(raw))
 
 
-def test_legacy_delegation_preserves_output_and_resume(tmp_path, monkeypatch):
+@pytest.mark.parametrize("receipt", [None, [{"backend": "podman", "task": "fixture"}]])
+def test_legacy_delegation_preserves_output_and_resume(tmp_path, monkeypatch, receipt):
     from alphahebe.workflows.baselines import runner
     from alphahebe.workflows.baselines.config import read_yaml
 
     observed = []
 
-    def run(spec, output, *, resume):
-        observed.append((output, resume))
+    def run(spec, output, *, resume, scorer_preflight):
+        observed.append((output, resume, scorer_preflight))
         output.mkdir(exist_ok=True)
         return {"result": {}, "spec_digest": "legacy"}
 
     monkeypatch.setattr(runner, "run_baseline", run)
     raw = read_yaml("tests/fixtures/legacy_examples/comparison_recipes/pi_qwen_gepa_ale.yaml")
     plan = compile_config(raw)
-    assert run_plan(plan, tmp_path, resume=True)["spec_digest"] == "legacy"
-    assert observed == [(tmp_path, True)]
+    assert (
+        run_plan(plan, tmp_path, resume=True, scorer_preflight=receipt)["spec_digest"] == "legacy"
+    )
+    assert observed == [(tmp_path, True, receipt)]
 
 
 @pytest.mark.parametrize("config_override", [{"model": "different"}, {"api_base": "http://other"}])
@@ -362,6 +413,11 @@ def test_budgeted_prompt_adapters_use_the_explicit_task_inventory(
     from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
 
     raw = native_config(method)
+    if method == "skillopt":
+        raw["artifact"] = {
+            "kind": "skill",
+            "skill": {"name": "solver-guidance", "instructions": "Solve carefully."},
+        }
     for authority, tasks in (("search", search_tasks), ("promotion", promotion_tasks)):
         raw["measurement"][authority]["configuration"].update(
             benchmark_name=benchmark, scorer_name=benchmark, benchmark_config=tasks
@@ -661,3 +717,36 @@ def test_pi_proposer_delivery_policy_fails_before_sdk(
             {"kind": "pi", "runtime": {**runtime, **change}, "delivery_retries": delivery_retries},
             base_dir=tmp_path,
         )
+
+
+@pytest.mark.parametrize("solution_start", ["original", "best"])
+@pytest.mark.parametrize("method", ["gepa", "textgrad", "skillopt"])
+def test_math_block_budget_counts_each_inner_solve(solution_start, method):
+    from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
+
+    raw = native_config(method)
+    if method == "skillopt":
+        raw["artifact"] = {
+            "kind": "skill",
+            "skill": {"name": "guidance", "instructions": "Solve carefully."},
+        }
+    for authority, mode in (("search", "train"), ("promotion", "test")):
+        raw["measurement"][authority]["configuration"].update(
+            benchmark_name="evox_problems",
+            scorer_name="evox_problems",
+            task_retries=0,
+            benchmark_config={
+                "repository_path": "/fixture/skydiscover",
+                "revision": "a" * 40,
+                "problems": [{"id": "fixture", "path": "benchmarks/math/fixture", "mode": mode}],
+            },
+        )
+    raw["measurement"].update(solution_rounds=3, solution_start=solution_start)
+    raw["run_budget"] = {"search_measurements": 6, "promotion_measurements": 6}
+    _, config = prepare_plan(compile_config(raw))
+    assert config["solution_start"] == solution_start
+    assert config["solution_rounds"] == 3
+    assert validate_run_budget(config)[1] == [3, 3]
+    raw["run_budget"]["promotion_measurements"] = 5
+    with pytest.raises(ValueError, match="promotion_measurements cannot cover required capacity"):
+        prepare_plan(compile_config(raw))

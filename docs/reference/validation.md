@@ -1,6 +1,7 @@
 # Validation scope
 
-This page describes AlphaHebe interfaces and the scope of each validation method.
+This manual documents interfaces, not a new benchmark result or qualified public
+package combination.
 
 | Check | What it can establish | What it cannot establish |
 | --- | --- | --- |

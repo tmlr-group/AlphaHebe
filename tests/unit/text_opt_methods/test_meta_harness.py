@@ -424,3 +424,75 @@ def test_revision_search_uses_unscored_baseline_as_edit_origin(second_scores):
     assert set(proposer.requests[1]["population"]) == {"baseline"}
     assert proposal.search_record["best"] == ("iteration-000002" if second_scores else None)
     assert "score" not in proposal.search_record["observations"][0]
+
+
+def test_pending_candidate_effect_requires_explicit_reconciler(tmp_path):
+    path = tmp_path / "effect.json"
+    port = adapter()
+    parent = SourceTree("a" * 40, {"candidate.ts": b"seed"})
+    candidate = port.rebuild(parent, {"candidate.ts": "changed"})
+
+    def failed(parent, candidate):
+        raise RuntimeError("mock interrupted")
+
+    def optimizer(journal, check, reconcile=None):
+        return MetaHarnessOptimizer(
+            artifact_adapter=port,
+            proposer=Proposer(),
+            objective="improve",
+            journal=journal,
+            candidate_check=check,
+            reconcile_candidate_effect=reconcile,
+        )
+
+    with pytest.raises(RuntimeError, match="mock interrupted"):
+        optimizer(SearchJournal(path, {}), failed)._check_candidate_effect(parent, candidate)
+    with pytest.raises(RuntimeError, match="unresolved"):
+        optimizer(SearchJournal(path, {}, resume=True), failed)._check_candidate_effect(
+            parent, candidate
+        )
+
+    calls = []
+
+    def recover(saved_parent, saved_candidate):
+        calls.append((saved_parent, saved_candidate))
+        return None
+
+    optimizer(SearchJournal(path, {}, resume=True), failed, recover)._check_candidate_effect(
+        parent, candidate
+    )
+    assert calls == [(parent, candidate)]
+    replay = SearchJournal(path, {}, resume=True)
+    optimizer(replay, failed, failed)._check_candidate_effect(parent, candidate)
+    assert len(calls) == 1
+
+
+def test_pending_candidate_effect_checks_source_identity_before_reconciliation(tmp_path):
+    path = tmp_path / "effect.json"
+    port = adapter()
+    parent = SourceTree("a" * 40, {"candidate.ts": b"seed"})
+    candidate = port.rebuild(parent, {"candidate.ts": "changed"})
+    other = port.rebuild(parent, {"candidate.ts": "different"})
+
+    def failed(*args):
+        raise RuntimeError("mock interrupted")
+
+    first = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=Proposer(),
+        objective="improve",
+        journal=SearchJournal(path, {}),
+        candidate_check=failed,
+    )
+    with pytest.raises(RuntimeError, match="mock interrupted"):
+        first._check_candidate_effect(parent, candidate)
+    resumed = MetaHarnessOptimizer(
+        artifact_adapter=port,
+        proposer=Proposer(),
+        objective="improve",
+        journal=SearchJournal(path, {}, resume=True),
+        candidate_check=failed,
+        reconcile_candidate_effect=failed,
+    )
+    with pytest.raises(ValueError, match="recorded identity"):
+        resumed._check_candidate_effect(parent, other)
