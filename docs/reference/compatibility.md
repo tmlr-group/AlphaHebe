@@ -16,6 +16,26 @@ artifacts and profiles. See [installation](../guides/installation.md).
 
 ## Release requirements
 
+The owner-approved [2026-12-05 r2 public macOS arm64 combination](https://github.com/tmlr-group/AlphaHebe/releases/tag/coordinated-macos-arm64-20261205-r2)
+has a [downloadable installation profile](../guides/installation.md#published-macos-arm64-combination).
+Its frozen public sources are Core `e4b9ce67597fd406916d511461cc19659455d855`,
+Diana `48541ff810467ee356e3c370de295d42e9ec7bc5`, Apollo
+`d5e4bb99817afab1b0de147576865818925734c6`, and Hebe
+`141d8505b46a383f7a727a54a5ea1b865aceb682`. The new public Diana source and
+wheel maps contain 1,010 files and equal the selected internal 13f1f5c0 content;
+the public wheel ships its independently mapped approval. All 15 internal
+trust resources remain unchanged in their original environment.
+
+The release manifest SHA256 is
+`5884aa24a2e0fdbfc8fac5b4a9f3c84939c8b6a8880a6f8e41a616d6e9e9cf01`.
+Its [source/wheel mapping](https://github.com/tmlr-group/AlphaHebe/releases/download/coordinated-macos-arm64-20261205-r2/source-wheel-mapping.json)
+and [final acceptance](https://github.com/tmlr-group/AlphaHebe/releases/download/coordinated-macos-arm64-20261205-r2/final-acceptance.json)
+bind the actual downloaded artifacts to this profile. Final-URL verification
+covers normal and hash-locked installation, real local Qwen scoring and
+consistent-RECORD tamper refusal in the parent and isolated worker. Podman
+launcher controls use an info-only substitute; real containers and other
+platforms remain outside the profile. No release-20261129 backport was made.
+
 Publish resolvable source revisions, hashed wheels/source manifests, complete
 dependency locks and tested platform profiles. Verify CLI/GUI loading through
 `alphahebe.api`, Diana's pin/anchor and installed worker/resource identities
@@ -50,5 +70,5 @@ container image. An older image is not upgraded by installing the Python wheel.
 Existing campaign attempts retain their frozen packages and images. Adoption
 requires an explicit prompt-settings phase with the qualified image, preserving
 old evidence and consumed budgets; a provider pin alone is not deployment. The dependency and selected approval bind the exact same origin. Credentials
-may be required for the selected development source until its reviewed public
-combination is published.
+are required for the selected internal development source. The separately
+published r2 wheel combination has its own public source identity and approval.

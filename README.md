@@ -67,7 +67,7 @@ python -m pip install ".[cli,diana,gepa]"
 python -m pip check
 ```
 
-[Installation profiles](docs/guides/installation.md) list the pinned commits and the candidate wheel route. Apollo trajectory access uses the optional `apollo` extra. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
+[Installation profiles](docs/guides/installation.md) list the source pins and the published macOS arm64 wheel combination with its exact hash lock. Apollo trajectory access uses the optional `apollo` extra. [Benchmark setup](docs/guides/benchmarks.md#task-assets-and-scoring) covers the pinned Pi runtime, task assets and native judge prerequisites.
 
 ## Run Examples
 
