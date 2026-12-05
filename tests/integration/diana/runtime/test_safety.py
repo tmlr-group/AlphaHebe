@@ -60,8 +60,10 @@ def test_worker_refuses_changed_implementation_before_native_execution(monkeypat
 
 def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
     resources = files("alphahebe.integrations.diana")
-    pin = json.loads(resources.joinpath("pin.json").read_text())
-    anchor = json.loads(resources.joinpath("provenance-anchor.json").read_text())
+    from alphahebe.integrations.diana.runtime.provenance import ACTIVE_APPROVAL
+
+    approval = json.loads(resources.joinpath(ACTIVE_APPROVAL).read_text())
+    pin, anchor = approval["pin"], approval["anchor"]
     assert pin["repository"] == "https://example.invalid/private-reference"
     assert len(pin["commit"]) == 40 and int(pin["commit"], 16) > 0
     assert anchor["commit"] == pin["commit"]
