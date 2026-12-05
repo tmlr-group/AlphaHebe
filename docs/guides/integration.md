@@ -11,7 +11,7 @@ Install providers for the selected route using the
 Search and promotion have separate visibility and budgets.
 
 Verify the installed Diana wheel against Hebe's
-[selected approval](../../alphahebe/integrations/diana/approval-20261203-0d1082d.json)
+[selected approval](../../alphahebe/integrations/diana/approval-20261205-15435575.json)
 outside source trees. The parent and isolated worker must resolve the same
 approval, measured provider and Hebe implementation. `DianaTrainingSampler`
 captures native tokens; model sampling also
@@ -161,7 +161,7 @@ on the server and maintain the SSH reverse tunnel:
 
 ```bash
 native_root=/absolute/private/codex-proposer
-python -I scripts/connect_codex_proposer.py --host gpu-host \
+python -I scripts/connect_codex_proposer.py --host model-host \
   --descriptor-file "$native_root/bridge-local.json" \
   --token-file "$native_root/bridge-token" \
   --remote-root /absolute/private/server-bridge --remote-port 48137

@@ -332,3 +332,24 @@ def test_linked_recovery_rejects_competing_originals(tmp_path):
     )
     with pytest.raises(ValueError, match="does not match"):
         collector.execution_id_for("candidate")
+
+
+@pytest.mark.parametrize("authority", ["search", "promotion"])
+def test_opt_in_failed_search_receipt_advances_without_dispatch_or_score(
+    tmp_path, monkeypatch, authority
+):
+    repository, version, calls, collector = _interrupted_receipt(
+        tmp_path, monkeypatch, authority, failed=True
+    )
+    resumed = collector(True)
+    resumed.reconcile_failed_search = True
+    if authority == "promotion":
+        assert resumed.reconcile(version, "candidate") is None
+        assert resumed.journal.cursor == 0
+    else:
+        evidence = resumed.reconcile(version, "candidate")
+        assert evidence.status == "failed" and evidence.score is None
+        assert evidence.cost.model_calls == 1
+        assert resumed.journal.cursor == 1
+        assert repository.get_execution(resumed.execution_id_for("candidate")).status == "failed"
+    assert calls == ["candidate"]

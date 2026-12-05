@@ -833,6 +833,7 @@ def _run_public(
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
             linked_recovery=linked_recovery,
+            reconcile_failed_search=recover and math_evolution,
         )
         from alphahebe.integrations.bindings.source_search import SourceFileAdapter
         from alphahebe.integrations.diana.benchmarks.ale_bench import (
