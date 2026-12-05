@@ -50,8 +50,8 @@ The current Diana approval is selected explicitly by `ACTIVE_APPROVAL` in
 content (`approval-20261205-004fe4e9.json`, selected commit
 `004fe4e9e18f404e3aec682ae2906980069191db`) to independently checked source and
 wheel file maps. A missing, malformed or mismatched approval fails closed.
-Development history preserves the original `pin.json`, provenance anchor and
-earlier approvals. A public cut requires independently checked source and wheel maps for the new
+The private development repository preserves the original `pin.json`, provenance anchor and
+earlier approvals. This candidate contains only its selected active approval. A public cut requires independently checked source and wheel maps for the new
 public commit and a separately reviewed approval. Repository URL substitution
 alone does not publish or approve a source identity. Earlier
 records never provide an automatic runtime fallback.

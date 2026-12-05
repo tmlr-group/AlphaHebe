@@ -1,4 +1,3 @@
-# Current manual only. See private docs/_publication/manifest.json for the Git-doc selection.
 include README_zh.md
 include docs/README.md
 include docs/architecture/ownership.md
@@ -48,7 +47,3 @@ include SKILLS.md
 recursive-include .agents *.md
 include tests/README.md
 include tests/profiles/README.md
-prune docs/_publication
-prune docs/reference/package-profiles
-prune docs/validation
-prune docs/archive

@@ -11,7 +11,7 @@ Install providers for the selected route using the
 Search and promotion have separate visibility and budgets.
 
 Verify the installed Diana wheel against Hebe's
-[selected approval](../../alphahebe/integrations/diana/approval-20261205-15435575.json)
+[selected approval](../../alphahebe/integrations/diana/approval-20261205-004fe4e9.json)
 outside source trees. The parent and isolated worker must resolve the same
 approval, measured provider and Hebe implementation. `DianaTrainingSampler`
 captures native tokens; model sampling also
