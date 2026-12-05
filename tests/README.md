@@ -16,7 +16,11 @@ opt-ins. `integration/verl`, `megatron` and `diana` preserve distinct
 training and capture routes. Diana cases follow the product's `runtime/`,
 `models/`, `training/`, `serving/`, `optimization/`, `harnesses/` and
 `benchmarks/` responsibilities. Unified baseline parsing and dispatch cases live
-under `unit/experiments/`. The examples directory now contains only ALE-Bench and SkyDiscover math optimization.
+under `unit/experiments/`. The examples directory contains ALE-Bench, SkyDiscover
+math optimization, `examples/terminal-bench/` and `examples/swe-bench/`.
+Each task directory contains its method launchers. Existing math/ALE Meta-Harness
+launchers default to the local-login `codex_remote` bridge;
+`PROPOSER_KIND=codex` explicitly selects the API route.
 Use the shell launchers for examples and the selected test profile for validation.
 
 A provider directory is not permission to start a
@@ -32,3 +36,11 @@ Keep original receipts and selectors intact. Report interpreter, dependency
 inventory, provider identities, exact commands, counts and every skip reason.
 Constructed fixtures do not establish real optimization, native isolation or
 changed model weights.
+
+Historical provider provenance tests use the private distribution's immutable
+approval/pin/anchor originals and run in the internal installed profile. That
+source-only historical module is excluded from public source cuts. Current
+approval, drift/tamper and missing historical-selector refusal tests remain in
+the public runtime profile. Public distributions contain only the independently
+mapped active approval; executing historical runs requires their recorded
+original environment.

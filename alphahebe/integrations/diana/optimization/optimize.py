@@ -271,6 +271,7 @@ def validate_run_budget(config, envelopes=None):
         if type(retries) is not int or retries < 0:
             raise ValueError("Outer run accounting requires explicit nonnegative task_retries")
         count = len(tasks) * evaluation.get("num_samples", 1) * (retries + 1)
+        count *= config.get("solution_rounds", 1)
         counts.append(count)
         limit = getattr(budget, authority + "_measurements")
         minimum = count * (2 if authority == "promotion" else 1)
@@ -283,10 +284,20 @@ def validate_run_budget(config, envelopes=None):
     return budget, counts
 
 
-def run(config: dict, output: Path, *, resume: bool = False, reflection=None, proposer=None):
+def run(
+    config: dict,
+    output: Path,
+    *,
+    resume: bool = False,
+    reflection=None,
+    proposer=None,
+    recovery_binding=None,
+    recover=False,
+    recovery_preflight=False,
+):
     """Run a frozen composition; injected models support deterministic contract tests."""
     allowed = {"method", "artifact", "search", "promotion", "optimizer", "max_trials", "acceptance"}
-    optional = {"run_id", "run_budget", "runtime_preset"}
+    optional = {"run_id", "run_budget", "runtime_preset", "solution_rounds", "solution_start"}
     required = {"method", "artifact", "search", "optimizer", "max_trials"}
     if set(config) - allowed - optional or not required <= set(config):
         raise ValueError("Expected method, artifact, search, optimizer and max_trials")
@@ -305,8 +316,26 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         or acceptance["promotion"] not in {"enabled", "disabled"}
     ):
         raise ValueError("acceptance must contain promotion=enabled or promotion=disabled")
+    if "solution_start" in config and "solution_rounds" not in config:
+        from alphahebe.integrations.diana.optimization.ale_evolution import validate_ale_evolution
+
+        validate_ale_evolution(config)
+    if "solution_rounds" in config:
+        from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
+
+        validate_math_evolution(config)
     if acceptance["promotion"] == "disabled":
-        return _run_public(config, output, resume=resume, proposer=proposer)
+        return _run_public(
+            config,
+            output,
+            resume=resume,
+            proposer=proposer,
+            recovery_binding=recovery_binding,
+            recover=recover,
+            recovery_preflight=recovery_preflight,
+        )
+    if recovery_binding is not None or recover or recovery_preflight:
+        raise ValueError("Recovery transition requires public-only execution")
     if "run_id" in config and (not isinstance(config["run_id"], str) or config["run_id"] == ""):
         raise ValueError("Optional run_id must be a non-empty string")
     option_fields = OPTIMIZER_OPTION_FIELDS[config["method"]]
@@ -461,8 +490,8 @@ def run(config: dict, output: Path, *, resume: bool = False, reflection=None, pr
         )
 
 
-def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=None):
-    """Run a public-only Meta-Harness arm without constructing promotion state."""
+def validate_public_search(config):
+    """Resolve a same-task search protocol without creating a run or model."""
     if config["method"] != "meta_harness":
         raise ValueError("public-only evaluation supports only meta_harness")
     if config.get("acceptance", {}).get("promotion") != "disabled":
@@ -475,37 +504,78 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         raise ValueError("public-only optimizer settings must be a mapping")
     envelope = EvaluationEnvelope(**config["search"])
     configuration = envelope.configuration
-    if (
-        configuration.get("benchmark_name") != "ale_bench"
-        or configuration.get("scorer_name") != "ale_bench"
-    ):
-        raise ValueError("public-only protocol is fixed to ALE-Bench")
-    benchmark = configuration.get("benchmark_config", {})
-    revision_search = configuration.get("ale_feedback") is not None
-    problem_ids = benchmark.get("problem_ids")
-    if (
-        not isinstance(problem_ids, (list, tuple))
-        or len(problem_ids) != 1
-        or not isinstance(problem_ids[0], str)
-        or not problem_ids[0].strip()
-    ):
-        raise ValueError("public-only protocol requires one explicit ALE problem")
-    if revision_search and benchmark.get("lite_version") is not False:
-        raise ValueError("ALE revision search requires one full-split problem")
-    if benchmark.get("code_language") != "cpp20" or str(benchmark.get("judge_version")) != "202301":
-        raise ValueError("public-only protocol requires C++20 and judge_version 202301")
-    if configuration.get("scorer_config", {}).get("evaluation_mode") != (
-        "private" if revision_search else "public"
-    ):
-        raise ValueError("public-only protocol requires ALE-Bench public scoring")
-    if configuration.get("num_samples", 1) != 1:
-        raise ValueError("public-only protocol requires one sample per public evaluation")
-    public_seed_count = 5 if bool(benchmark.get("lite_version", True)) else 50
+    math_evolution = "solution_rounds" in config
+    if math_evolution:
+        from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
+
+        validate_math_evolution(config)
+        revision_search = False
+        public_seed_count = None
+    else:
+        if (
+            configuration.get("benchmark_name") != "ale_bench"
+            or configuration.get("scorer_name") != "ale_bench"
+        ):
+            raise ValueError("public-only protocol is fixed to ALE-Bench")
+        benchmark = configuration.get("benchmark_config", {})
+        revision_search = configuration.get("ale_feedback") is not None
+        if revision_search and (
+            config.get("artifact", {}).get("agent", {}).get("name") != "pi"
+            or config["artifact"]["agent"]["config"].get("runtime", "podman") != "podman"
+        ):
+            raise ValueError("ALE revision search requires the native Pi Podman target")
+        problem_ids = benchmark.get("problem_ids")
+        if (
+            not isinstance(problem_ids, (list, tuple))
+            or len(problem_ids) != 1
+            or not isinstance(problem_ids[0], str)
+            or not problem_ids[0].strip()
+        ):
+            raise ValueError("public-only protocol requires one explicit ALE problem")
+        if revision_search and benchmark.get("lite_version") is not False:
+            raise ValueError("ALE revision search requires one full-split problem")
+        if (
+            benchmark.get("code_language") != "cpp20"
+            or str(benchmark.get("judge_version")) != "202301"
+        ):
+            raise ValueError("public-only protocol requires C++20 and judge_version 202301")
+        if configuration.get("scorer_config", {}).get("evaluation_mode") != (
+            "private" if revision_search else "public"
+        ):
+            raise ValueError("public-only protocol requires ALE-Bench public scoring")
+        if configuration.get("num_samples", 1) != 1:
+            raise ValueError("public-only protocol requires one sample per public evaluation")
+        public_seed_count = 5 if bool(benchmark.get("lite_version", True)) else 50
     _validate_model_bindings(config, reflection=None)
     options = config["optimizer"]
     proposer_settings = options.get("proposer", {})
-    if proposer_settings.get("kind", "codex") != "pi":
-        raise ValueError("public-only protocol requires the Pi proposer")
+    if proposer_settings.get("kind", "codex") not in {"pi", "codex", "codex_remote"}:
+        raise ValueError("public-only protocol requires a Pi or Codex proposer")
+    return envelope, math_evolution, revision_search, public_seed_count
+
+
+def _run_public(
+    config: dict,
+    output: Path,
+    *,
+    resume: bool = False,
+    proposer=None,
+    recovery_binding=None,
+    recover=False,
+    recovery_preflight=False,
+):
+    """Run same-task Meta-Harness without an independent promotion search."""
+    envelope, math_evolution, revision_search, public_seed_count = validate_public_search(config)
+    if recovery_preflight and (not recover or not resume):
+        raise ValueError("Recovery preflight requires an existing explicit recovery")
+    if recover and not resume:
+        raise ValueError("Automatic recovery requires an existing resumed run")
+    if recovery_binding is not None and (not resume or not (revision_search or math_evolution)):
+        raise ValueError("Recovery transition requires resumed ALE or math search")
+    if recovery_binding is not None and not isinstance(recovery_binding, dict):
+        raise ValueError("Recovery transition binding must be a mapping")
+    options = config["optimizer"]
+    proposer_settings = options.get("proposer", {})
     budget = TrialBudget(config["max_trials"])
     output = Path(output).resolve()
     if resume and not output.is_dir():
@@ -533,7 +603,8 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         run_id = config.get("run_id") or config["method"]
         artifact = config["artifact"]
         if (
-            set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}
+            set(artifact) - {"edit_scope"}
+            != {"kind", "workspace", "revision", "entrypoint", "agent"}
             or artifact["kind"] != "source"
         ):
             raise ValueError("Public Meta-Harness requires a single source artifact")
@@ -543,29 +614,69 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         policy = SourceMutationPolicy(
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
-        adapter = SourceArtifactAdapter(
+        from alphahebe.integrations.diana.harnesses.harness_bundle import (
+            HarnessBundleArtifactAdapter,
+        )
+
+        full_harness = artifact.get("edit_scope") == "full_harness"
+        if artifact.get("edit_scope", "entrypoint") not in {"entrypoint", "full_harness"}:
+            raise ValueError("Unknown Meta-Harness edit scope")
+        if artifact["entrypoint"].endswith(".json") != full_harness:
+            raise ValueError("JSON harness bundles require explicit full_harness edit scope")
+        adapter_type = HarnessBundleArtifactAdapter if full_harness else SourceArtifactAdapter
+        adapter = adapter_type(
             repository,
             run_id,
             revision=artifact["revision"],
             policy=policy,
             method_id=config["method"],
         )
-        executor = HarnessSourceDianaExecutor(
+        executor_type = HarnessSourceDianaExecutor
+        executor_options = {}
+        if revision_search and "solution_start" in config:
+            from alphahebe.integrations.diana.optimization.ale_evolution import (
+                ALESourceEvolutionExecutor,
+            )
+
+            executor_type = ALESourceEvolutionExecutor
+            executor_options["solution_start"] = config["solution_start"]
+        if math_evolution:
+            from alphahebe.integrations.diana.optimization.math_evolution import (
+                MathEvolutionExecutor,
+            )
+
+            executor_type = MathEvolutionExecutor
+            executor_options["rounds"] = config["solution_rounds"]
+            executor_options["solution_start"] = config.get("solution_start", "original")
+
+            if recover:
+                executor_options["recover_failures"] = True
+        executor = executor_type(
             private / "search",
             envelope,
             materializer=adapter.materializer,
             agent=artifact["agent"],
             entrypoint=artifact["entrypoint"],
+            **executor_options,
         )
         if proposer is None:
             from alphahebe.integrations.pi.proposer import PiCodeProposer
+            from alphahebe.integrations.providers.codex import CodexProposer
 
             proposer_options = {
                 key: value for key, value in proposer_settings.items() if key != "kind"
             }
-            if artifact["agent"]["name"] in {"pi", "opencode"}:
+            kind = proposer_settings.get("kind", "codex")
+            if kind == "pi" and artifact["agent"]["name"] in {"pi", "opencode"}:
                 proposer_options["api_reference"] = artifact["agent"]["name"]
-            proposer = PiCodeProposer(
+            from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
+
+            provider = {
+                "pi": PiCodeProposer,
+                "codex": CodexProposer,
+                "codex_remote": RemoteCodexProposer,
+            }[kind]
+            proposer = provider(
                 workspace=private / "proposer",
                 **proposer_options,
             )
@@ -584,7 +695,59 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
                 saved_run = repository.get_run(run_id)
             except UnknownRecordError as exc:
                 raise ValueError(f"Resume target run {run_id!r} not found") from exc
-            if _plain_mapping(saved_run.manifest) != identity:
+            old_identity = _plain_mapping(saved_run.manifest)
+            if recovery_preflight:
+                if not recover:
+                    raise ValueError("Recovery preflight requires explicit recovery")
+                from alphahebe.integrations.diana.optimization.identity_transition import (
+                    validate_code_transition,
+                )
+
+                if digest(old_identity) != digest(identity):
+                    validate_code_transition(
+                        old_identity,
+                        identity,
+                        {
+                            "schema": "alphahebe.diana.code-transition.v1",
+                            "old_identity_digest": digest(old_identity),
+                            "new_identity_digest": digest(identity),
+                        },
+                    )
+                return {
+                    "status": "recovery_validated",
+                    "run_id": run_id,
+                    "original_identity": digest(old_identity),
+                    "recovery_identity": digest(identity),
+                    "runtime": executor.runtime,
+                    "scientific_dispatch": False,
+                }
+            if recover and recovery_binding is None and old_identity != identity:
+                recovery_binding = {
+                    "schema": "alphahebe.diana.code-transition.v1",
+                    "old_identity_digest": digest(old_identity),
+                    "new_identity_digest": digest(identity),
+                }
+            if recovery_binding is not None:
+                if math_evolution:
+                    from alphahebe.integrations.diana.optimization.identity_transition import (
+                        validate_code_transition,
+                    )
+
+                    if recover and "transition" not in recovery_binding:
+                        validate_code_transition(old_identity, identity, recovery_binding)
+                    else:
+                        validate_code_transition(
+                            old_identity, identity, recovery_binding["transition"]
+                        )
+                    recovery_new_identity = identity
+                else:
+                    from alphahebe.integrations.diana.optimization.identity_transition import (
+                        bind_public_recovery,
+                    )
+
+                    bind_public_recovery(private, old_identity, identity, recovery_binding)
+                identity = old_identity
+            elif old_identity != identity:
                 raise ValueError("Public-only resume identity changed")
         repository.create_run(run_id, identity)
         if resume:
@@ -592,7 +755,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             baseline = repository.get_version(baseline_id)
         else:
             source = adapter.materializer.load(artifact["workspace"])
-            if set(source.files) != {artifact["entrypoint"]}:
+            if not full_harness and set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Pi optimization requires a single self-contained extension tree")
             baseline = adapter.seed(artifact["workspace"])
             write_json(private / "baseline.json", {"version": baseline.version_id})
@@ -603,6 +766,58 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             raise ValueError("Persisted public evaluation envelope changed")
         write_json(envelope_path, asdict(envelope))
         journal = SearchJournal(private / "search-calls.json", identity, resume=resume)
+        if recover and math_evolution:
+            from alphahebe.integrations.diana.optimization.automatic_recovery import (
+                math_recovery_binding,
+            )
+
+            recovery_new_identity = {
+                **identity,
+                "search": executor.identity,
+            }
+            recovery_binding = math_recovery_binding(
+                private, repository, run_id, executor, old_identity, recovery_new_identity
+            )
+            if recovery_binding is None and old_identity != recovery_new_identity:
+                from alphahebe.integrations.diana.optimization.identity_transition import (
+                    bind_public_recovery,
+                )
+
+                bind_public_recovery(
+                    private,
+                    old_identity,
+                    recovery_new_identity,
+                    {
+                        "schema": "alphahebe.diana.code-transition.v1",
+                        "old_identity_digest": digest(old_identity),
+                        "new_identity_digest": digest(recovery_new_identity),
+                    },
+                )
+        linked_recovery = None
+        if math_evolution and recovery_binding is not None:
+            from alphahebe.integrations.diana.optimization.math_continuation import (
+                recover_failed_math_block,
+            )
+
+            linked_recovery = recover_failed_math_block(
+                private=private,
+                repository=repository,
+                run_id=run_id,
+                version=baseline,
+                executor=executor,
+                journal=journal,
+                old_identity=old_identity,
+                new_identity=recovery_new_identity,
+                binding=recovery_binding,
+            )
+        if recover and math_evolution:
+            from alphahebe.integrations.diana.optimization.automatic_recovery import (
+                registered_recoveries,
+            )
+
+            linked_recovery = registered_recoveries(
+                private, old_identity, repository=repository, run_id=run_id
+            )
         collector = JournalEvidenceCollector(
             RepositoryEvidenceCollector(
                 DianaEvidenceCollector(repository, executor),
@@ -617,6 +832,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             "search",
             access_token=None,
             attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
+            linked_recovery=linked_recovery,
         )
         from alphahebe.integrations.bindings.source_search import SourceFileAdapter
         from alphahebe.integrations.diana.benchmarks.ale_bench import (
@@ -626,17 +842,40 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
         from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
         feedback_type = RevisionSearchFeedback if revision_search else PiALEMetaHarnessFeedback
+        if math_evolution:
+            from alphahebe.integrations.diana.optimization.math_evolution import (
+                MathEvolutionFeedback,
+            )
+
+            feedback_type = MathEvolutionFeedback
         feedback = feedback_type(collector, executor)
         method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
+        from alphahebe.integrations.diana._internal.harness_hooks import harness_proposal_objective
+        from alphahebe.integrations.diana.harnesses.harness_bundle import HarnessBundleFileAdapter
+
         method = MetaHarnessOptimizer(
-            artifact_adapter=SourceFileAdapter(adapter.materializer),
+            artifact_adapter=(
+                HarnessBundleFileAdapter(adapter)
+                if full_harness
+                else SourceFileAdapter(adapter.materializer)
+            ),
             proposer=proposer,
-            objective=options["objective"],
+            objective=harness_proposal_objective(
+                options["objective"], artifact["agent"]["name"], edit_scope="full_harness"
+            )
+            if full_harness
+            else options["objective"],
             iterations=options.get("iterations", 1),
             journal=method_journal,
+            reconcile_proposal=getattr(proposer, "reconcile", None) if resume else None,
             feedback=feedback,
             candidate_check=executor.candidate_effect if revision_search else None,
-            allow_unscored_baseline=revision_search,
+            reconcile_candidate_effect=(
+                executor.candidate_effect
+                if revision_search and recovery_binding is not None
+                else None
+            ),
+            allow_unscored_baseline=revision_search or math_evolution,
         )
         result = WorkflowOptimizationController(
             method,
@@ -646,7 +885,7 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
             search_collector=collector,
             promotion_collector=None,
             public_only=True,
-            allow_unscored_baseline=revision_search,
+            allow_unscored_baseline=revision_search or math_evolution,
             repository=repository,
             run_id=run_id,
         ).run(baseline)
@@ -732,6 +971,17 @@ def _run_public(config: dict, output: Path, *, resume: bool = False, proposer=No
                 "public_envelope": str(envelope_path),
             },
         }
+        if math_evolution:
+            from alphahebe.integrations.diana.optimization.math_evolution import math_report
+
+            summary["math_evolution"] = math_report(executor, collector.evidence, output)
+            summary["math_evolution"]["solution_start"] = config.get("solution_start", "original")
+            summary["math_evolution"]["solve_limit"] = (options.get("iterations", 1) + 1) * config[
+                "solution_rounds"
+            ]
+            if summary["math_evolution"]["selected_answer_sha256"] is None:
+                summary["best_public_version"] = None
+                summary["selected_execution_status"] = "unscored"
         if revision_search:
             from alphahebe.integrations.diana.benchmarks.ale_bench import revision_report
 
@@ -784,25 +1034,86 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         if set(artifact) != {"kind", "agent"} or artifact["kind"] != "configuration":
             raise ValueError("Configuration search requires a configuration artifact")
         agent = artifact["agent"]
+        skill_scope = config["method"] == "skillopt" and agent["name"] == "hebe_skill_harness"
+        prompt_slot_scope = (
+            agent["name"] == "hebe_prompt_harness"
+            and agent["config"].get("edit_route") == "candidate_ts"
+        )
         pi_workflow = PI_WORKFLOW_KEY in agent["config"]
         policy = (
             _aflow_policy(options.get("mutable_paths"), pi_workflow=pi_workflow)
             if config["method"] == "aflow"
-            else StructuredMutationPolicy(frozenset({ConfigSelector(("config", "system_prompt"))}))
+            else StructuredMutationPolicy(
+                frozenset(
+                    {
+                        ConfigSelector(
+                            ("config", "skill", "instructions")
+                            if skill_scope
+                            else ("config", "prompt")
+                            if prompt_slot_scope
+                            else ("config", "system_prompt")
+                        )
+                    }
+                )
+            )
         )
         adapter_type = PiWorkflowArtifactAdapter if pi_workflow else ConfigurationArtifactAdapter
         adapter = adapter_type(repository, run_id, policy=policy, method_id=config["method"])
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
-            executor = (
-                PiWorkflowDianaExecutor(private / authority, envelope, agent=agent)
-                if pi_workflow
-                else DianaExecutor(private / authority, envelope)
+            executor_type = PiWorkflowDianaExecutor if pi_workflow else DianaExecutor
+            math_options = {}
+            if "solution_start" in config and "solution_rounds" not in config:
+                from alphahebe.integrations.diana.optimization.ale_evolution import (
+                    ALEConfigurationEvolutionExecutor,
+                    ALEWorkflowEvolutionExecutor,
+                )
+
+                executor_type = (
+                    ALEWorkflowEvolutionExecutor
+                    if pi_workflow
+                    else ALEConfigurationEvolutionExecutor
+                )
+                math_options = {
+                    "solution_start": config["solution_start"],
+                    "inherit_solution": authority == "search",
+                }
+            if "solution_rounds" in config:
+                from alphahebe.integrations.diana.optimization.math_evolution import (
+                    MathConfigurationEvolutionExecutor,
+                    MathWorkflowEvolutionExecutor,
+                )
+
+                executor_type = (
+                    MathWorkflowEvolutionExecutor
+                    if pi_workflow
+                    else MathConfigurationEvolutionExecutor
+                )
+                math_options = {
+                    "rounds": config["solution_rounds"],
+                    "solution_start": config.get("solution_start", "original")
+                    if authority == "search"
+                    else "original",
+                }
+            executor = executor_type(
+                private / authority,
+                envelope,
+                **({"agent": agent} if pi_workflow else {}),
+                **math_options,
             )
             executors.append(executor)
         if reflection is None:
             from alphahebe.integrations.providers.openai import OpenAIMessageLLM
 
-            reflection = OpenAIMessageLLM(**options["reflection"])
+            settings = dict(options["reflection"])
+            reflection_kind = settings.pop("kind", None)
+            if reflection_kind in {"codex", "codex_remote"}:
+                from alphahebe.integrations.providers.codex_reflection import CodexReflectionLLM
+
+                reflection = CodexReflectionLLM(
+                    workspace=private / "reflection", kind=reflection_kind, **settings
+                )
+            else:
+                reflection = OpenAIMessageLLM(**settings)
         proposer_identity = reflection.run_identity
         if config["method"] == "gepa":
             from alphahebe.integrations.providers.gepa_provenance import backend_identity
@@ -824,7 +1135,13 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
         from alphahebe.integrations.diana.harnesses.source import SourceArtifactAdapter
 
-        if set(artifact) != {"kind", "workspace", "revision", "entrypoint", "agent"}:
+        if set(artifact) - {"edit_scope"} != {
+            "kind",
+            "workspace",
+            "revision",
+            "entrypoint",
+            "agent",
+        }:
             raise ValueError("Source artifact requires workspace, revision, entrypoint and agent")
         if artifact["kind"] != "source":
             raise ValueError("Meta-Harness CLI requires a source artifact")
@@ -832,7 +1149,17 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         policy = SourceMutationPolicy(
             frozenset({SourceSelector(artifact["entrypoint"], "replace_file")})
         )
-        adapter = SourceArtifactAdapter(
+        from alphahebe.integrations.diana.harnesses.harness_bundle import (
+            HarnessBundleArtifactAdapter,
+        )
+
+        full_harness = artifact.get("edit_scope") == "full_harness"
+        if artifact.get("edit_scope", "entrypoint") not in {"entrypoint", "full_harness"}:
+            raise ValueError("Unknown Meta-Harness edit scope")
+        if artifact["entrypoint"].endswith(".json") != full_harness:
+            raise ValueError("JSON harness bundles require explicit full_harness edit scope")
+        adapter_type = HarnessBundleArtifactAdapter if full_harness else SourceArtifactAdapter
+        adapter = adapter_type(
             repository,
             run_id,
             revision=artifact["revision"],
@@ -840,13 +1167,38 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
             method_id=config["method"],
         )
         for authority, envelope in zip(("search", "promotion"), envelopes, strict=True):
+            executor_type = HarnessSourceDianaExecutor
+            math_options = {}
+            if "solution_start" in config and "solution_rounds" not in config:
+                from alphahebe.integrations.diana.optimization.ale_evolution import (
+                    ALESourceEvolutionExecutor,
+                )
+
+                executor_type = ALESourceEvolutionExecutor
+                math_options = {
+                    "solution_start": config["solution_start"],
+                    "inherit_solution": authority == "search",
+                }
+            if "solution_rounds" in config:
+                from alphahebe.integrations.diana.optimization.math_evolution import (
+                    MathEvolutionExecutor,
+                )
+
+                executor_type = MathEvolutionExecutor
+                math_options = {
+                    "rounds": config["solution_rounds"],
+                    "solution_start": config.get("solution_start", "original")
+                    if authority == "search"
+                    else "original",
+                }
             executors.append(
-                HarnessSourceDianaExecutor(
+                executor_type(
                     private / authority,
                     envelope,
                     materializer=adapter.materializer,
                     agent=artifact["agent"],
                     entrypoint=artifact["entrypoint"],
+                    **math_options,
                 )
             )
         target = artifact["agent"]
@@ -861,7 +1213,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 "guidance. Do not write code: an owned harness hook loads the text."
             )
         else:
-            source_objective = harness_proposal_objective(objective, target["name"])
+            source_objective = harness_proposal_objective(
+                objective,
+                target["name"],
+                edit_scope="full_harness" if full_harness else "entrypoint",
+            )
         search = envelopes[0].configuration
         if prompt_mutation or (
             target["name"] == "pi"
@@ -877,13 +1233,16 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
             settings = dict(options["proposer"])
             provider = settings.pop("kind", "codex")
+            from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
+
             providers = {
                 "codex": CodexProposer,
+                "codex_remote": RemoteCodexProposer,
                 "structured_chat": StructuredChatCodeProposer,
                 "pi": PiCodeProposer,
             }
             if not isinstance(provider, str) or provider not in providers:
-                raise ValueError("Proposer kind must be codex, structured_chat or pi")
+                raise ValueError("Proposer kind must be codex, codex_remote, structured_chat or pi")
             if (
                 provider == "pi"
                 and prompt_mutation is None
@@ -893,7 +1252,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                     "opencode",
                 }
             ):
-                settings["api_reference"] = target["name"]
+                settings["api_reference"] = "pi_harness" if full_harness else target["name"]
             proposer = providers[provider](workspace=private / "proposer", **settings)
         proposer_identity = proposer.identity
     identity = {
@@ -933,7 +1292,7 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
     else:
         if config["method"] == "meta_harness":
             source = adapter.materializer.load(artifact["workspace"])
-            if set(source.files) != {artifact["entrypoint"]}:
+            if not full_harness and set(source.files) != {artifact["entrypoint"]}:
                 raise ValueError("Meta-Harness requires a single-file workspace")
             if prompt_mutation:
                 prompt_mutation.read_prompt(source)
@@ -971,7 +1330,8 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                 access_token=access_token if authority == "promotion" else None,
                 run_budget=run_budget,
                 measurement_count=measurement_count,
-                attempts_per_sample=envelope.configuration.get("task_retries", 0) + 1,
+                attempts_per_sample=(envelope.configuration.get("task_retries", 0) + 1)
+                * config.get("solution_rounds", 1),
             )
         )
     method_journal = SearchJournal(private / "method-calls.json", identity, resume=resume)
@@ -992,7 +1352,12 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
                         is None
                     ):
                         raise RuntimeError("AFlow evaluation dispatch is unresolved")
-    feedback = TrainingFeedback(collectors[0], executors[0])
+    if "solution_rounds" in config:
+        from alphahebe.integrations.diana.optimization.math_evolution import MathEvolutionFeedback
+
+        feedback = MathEvolutionFeedback(collectors[0], executors[0])
+    else:
+        feedback = TrainingFeedback(collectors[0], executors[0])
     search_config = envelopes[0].configuration
     if (
         config["method"] == "meta_harness"
@@ -1033,12 +1398,14 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
         def replace_prompt(parent, prompt):
             child = copy.deepcopy(parent)
-            child["config"]["system_prompt"] = prompt
+            child["config"]["prompt" if prompt_slot_scope else "system_prompt"] = prompt
             adapter.validate_candidate(parent, child, policy)
             return child
 
         method = GEPAWorkflowOptimizer(
-            read_prompt=lambda candidate: candidate["config"]["system_prompt"],
+            read_prompt=lambda candidate: candidate["config"][
+                "prompt" if prompt_slot_scope else "system_prompt"
+            ],
             replace_prompt=replace_prompt,
             candidate_digest=adapter.candidate_digest,
             reflection_llm=reflection,
@@ -1054,13 +1421,20 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
 
         def replace_native_prompt(parent, prompt):
             child = copy.deepcopy(parent)
-            child["config"]["system_prompt"] = prompt
+            if skill_scope:
+                child["config"]["skill"]["instructions"] = prompt
+            else:
+                child["config"]["prompt" if prompt_slot_scope else "system_prompt"] = prompt
             adapter.validate_candidate(parent, child, policy)
             return child
 
         method = DianaPromptOptimizer(
             method=config["method"],
-            read_prompt=lambda candidate: candidate["config"]["system_prompt"],
+            read_prompt=lambda candidate: (
+                candidate["config"]["skill"]["instructions"]
+                if skill_scope
+                else candidate["config"]["prompt" if prompt_slot_scope else "system_prompt"]
+            ),
             replace_prompt=replace_native_prompt,
             candidate_digest=adapter.candidate_digest,
             reflection=reflection,
@@ -1098,10 +1472,15 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         )
     else:
         from alphahebe.integrations.bindings.source_search import SourceFileAdapter
+        from alphahebe.integrations.diana.harnesses.harness_bundle import HarnessBundleFileAdapter
         from alphahebe.optimization.methods.text.meta_harness import MetaHarnessOptimizer
 
         method = MetaHarnessOptimizer(
-            artifact_adapter=prompt_mutation or SourceFileAdapter(adapter.materializer),
+            artifact_adapter=(
+                HarnessBundleFileAdapter(adapter)
+                if full_harness
+                else prompt_mutation or SourceFileAdapter(adapter.materializer)
+            ),
             proposer=proposer,
             objective=source_objective,
             iterations=options.get("iterations", 1),
@@ -1186,6 +1565,11 @@ def _run_locked(config, output, envelopes, budget, resume, reflection, proposer,
         "reason": result.reason,
         "trial_count": result.trial_count,
     }
+    if "solution_rounds" in config:
+        from alphahebe.integrations.diana.optimization.math_evolution import math_report
+
+        summary["math_evolution"] = math_report(executors[0], collectors[0].evidence, output)
+        summary["math_evolution"]["solution_start"] = config.get("solution_start", "original")
     if run_budget is not None:
         summary["run_budget"] = run_budget.snapshot()
     write_json(output / "summary.json", summary)
@@ -1249,7 +1633,7 @@ def _validate_model_bindings(config, *, reflection):
         return
     options = config["optimizer"]
     settings = options.get("reflection", {})
-    if reflection is None:
+    if reflection is None and settings.get("kind") not in {"codex", "codex_remote"}:
         _require_endpoint(settings.get("base_url"), "optimizer.reflection.base_url")
     if config["method"] != "gepa":
         return

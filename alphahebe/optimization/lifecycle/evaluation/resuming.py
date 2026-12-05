@@ -34,6 +34,7 @@ class JournalEvidenceCollector:
         run_budget=None,
         measurement_count=1,
         attempts_per_sample=1,
+        linked_recovery=None,
     ):
         self.collector, self.journal, self.repository = collector, journal, repository
         self.run_id, self.authority = run_id, authority
@@ -41,6 +42,7 @@ class JournalEvidenceCollector:
         self.access_token = access_token
         self.run_budget, self.measurement_count = run_budget, measurement_count
         self.attempts_per_sample = attempts_per_sample
+        self.linked_recovery = linked_recovery
 
     def collect(self, version, candidate_id, *, timeout_s=None):
         return self._collect(version, candidate_id, timeout_s=timeout_s)
@@ -225,6 +227,38 @@ class JournalEvidenceCollector:
             raise ValueError("Cached evidence differs from durable execution")
 
     def _execution(self, candidate_id):
+        linked_recovery = self.linked_recovery
+        if isinstance(linked_recovery, list):
+            matches = [item for item in linked_recovery if item["candidate_id"] == candidate_id]
+            if len(matches) > 1:
+                raise ValueError("Multiple linked recoveries for one candidate")
+            linked_recovery = matches[0] if matches else None
+        if linked_recovery is not None and candidate_id == linked_recovery["candidate_id"]:
+            original = self.repository.get_execution(linked_recovery["original_execution_id"])
+            linked = self.repository.get_execution(linked_recovery["linked_execution_id"])
+            originals = [
+                execution
+                for execution in self.repository.list_executions(self.run_id)
+                if execution.envelope.get("authority") == self.authority
+                and execution.envelope.get("candidate_id") == candidate_id
+                and execution.replay_of_execution_id is None
+            ]
+            if (
+                len(originals) != 1
+                or originals[0].execution_id != original.execution_id
+                or self.authority != "search"
+                or original.run_id != self.run_id
+                or original.status != "failed"
+                or original.envelope.get("candidate_id") != candidate_id
+                or original.envelope.get("authority") != self.authority
+                or linked.run_id != self.run_id
+                or linked.replay_of_execution_id != original.execution_id
+                or linked.artifact_version_id != original.artifact_version_id
+                or linked.envelope.get("candidate_id") != candidate_id
+                or linked.envelope.get("authority") != self.authority
+            ):
+                raise ValueError("Linked recovery execution does not match its failed original")
+            return linked
         matches = [
             e
             for e in self.repository.list_executions(self.run_id)

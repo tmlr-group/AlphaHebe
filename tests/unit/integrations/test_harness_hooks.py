@@ -6,7 +6,10 @@ import pytest
 
 from alphahebe.integrations.bindings.source import SourceTree
 from alphahebe.integrations.diana._internal.harness_hooks import invalid_pi_extension_api
-from alphahebe.integrations.diana.harnesses.harness_source import HarnessSourceDianaExecutor
+from alphahebe.integrations.diana.harnesses.harness_source import (
+    HarnessSourceDianaExecutor,
+    _mock_provider_host,
+)
 
 
 @pytest.mark.parametrize(
@@ -40,6 +43,7 @@ export default (pi) => pi.on("before_agent_start", async (event) => ({
 def test_executor_returns_corrective_reason_without_starting_runtime():
     executor = object.__new__(HarnessSourceDianaExecutor)
     executor.prompt_mutation = None
+    executor.bundle_scope = False
     executor.agent = {"name": "pi"}
     executor.entrypoint = "candidate.ts"
     candidate = SourceTree(
@@ -49,3 +53,16 @@ def test_executor_returns_corrective_reason_without_starting_runtime():
     reason = executor.candidate_effect(SimpleNamespace(), candidate)
     assert "no pi.setSystemPrompt API" in reason
     assert "No ALE trial was run" in reason
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"runtime": "process"}, "127.0.0.1"),
+        ({"runtime": "podman", "network_isolation": True}, "127.0.0.1"),
+        ({"runtime": "podman", "network_isolation": False}, "10.0.2.2"),
+        ({"runtime": "podman"}, "10.0.2.2"),
+    ],
+)
+def test_mock_provider_host_matches_model_connection_namespace(settings, expected):
+    assert _mock_provider_host(settings) == expected

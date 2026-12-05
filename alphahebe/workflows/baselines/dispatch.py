@@ -49,6 +49,8 @@ def _reflection(settings):
     from alphahebe.workflows.baselines.runner import _public_endpoint
 
     value = dict(settings)
+    if value.get("kind") in {"codex", "codex_remote"}:
+        return _proposer(value, base_dir=".")
     if "name" in value:
         if "model" in value:
             raise UnifiedSpecificationError("reflection.name and reflection.model conflict")
@@ -76,6 +78,7 @@ def _proposer(settings, *, base_dir):
     """Validate the selected existing proposer without starting its runtime."""
     from alphahebe.integrations.pi.proposer import PiCodeProposer
     from alphahebe.integrations.providers.codex import CodexProposer
+    from alphahebe.integrations.providers.codex_remote import RemoteCodexProposer
     from alphahebe.integrations.providers.structured_chat import StructuredChatCodeProposer
     from alphahebe.workflows.baselines.runner import _public_endpoint
 
@@ -83,11 +86,14 @@ def _proposer(settings, *, base_dir):
     kind = value.pop("kind", "codex")
     providers = {
         "codex": CodexProposer,
+        "codex_remote": RemoteCodexProposer,
         "pi": PiCodeProposer,
         "structured_chat": StructuredChatCodeProposer,
     }
     if not isinstance(kind, str) or kind not in providers:
-        raise UnifiedSpecificationError("Proposer kind must be codex, pi or structured_chat")
+        raise UnifiedSpecificationError(
+            "Proposer kind must be codex, codex_remote, pi or structured_chat"
+        )
     if "workspace" in value or "client" in value:
         raise UnifiedSpecificationError("Proposer workspace and client belong to execution")
     if "base_url" in value:
@@ -130,7 +136,10 @@ def _legacy_from_unified(plan):
     for key in ("image", "image_env", "source"):
         if key in target:
             harness[key] = target[key]
-    if plan.artifact.get("prompt") is not None:
+    if (
+        plan.artifact.get("prompt") is not None
+        and plan.artifact.get("edit_route") != "candidate_ts"
+    ):
         if "system_prompt" in harness["config"]:
             raise UnifiedSpecificationError(
                 "artifact.prompt conflicts with target.config.system_prompt"
@@ -196,6 +205,9 @@ def _native_composition(plan):
     measurement = plan.measurement
     search, promotion = measurement.get("search"), measurement.get("promotion")
     benchmark = measurement.get("benchmark")
+    search_only = measurement.get("search_only", False)
+    if search_only and search is not None:
+        promotion = copy.deepcopy(search)
     if benchmark and (search is not None or promotion is not None):
         raise UnifiedSpecificationError(
             "Choose either measurement.benchmark or explicit measurement envelopes"
@@ -301,7 +313,10 @@ def _native_composition(plan):
         ):
             cap = options["budget"]["max_tokens"]
             agent["config"]["max_tokens"] = min(agent["config"].get("max_tokens", cap), cap)
-            if "reflection" in options:
+            if "reflection" in options and options["reflection"].get("kind") not in {
+                "codex",
+                "codex_remote",
+            }:
                 options["reflection"]["max_tokens"] = min(
                     options["reflection"].get("max_tokens", cap), cap
                 )
@@ -354,10 +369,44 @@ def _native_composition(plan):
             "agent": agent,
             "workspace": source["workspace"],
             "entrypoint": source["entrypoint"],
-            "revision": _source_revision(Path(source["workspace"]), source["entrypoint"]),
+            "revision": _source_revision(
+                Path(source["workspace"]),
+                source["entrypoint"],
+                full_harness=source.get("edit_scope") == "full_harness",
+            ),
         }
+        if source.get("edit_scope") == "full_harness":
+            material["edit_scope"] = "full_harness"
     else:
         material = {"kind": "configuration", "agent": agent}
+        if plan.method in {"gepa", "textgrad"} and artifact.get("edit_route") == "candidate_ts":
+            from alphahebe.integrations.diana.harnesses.prompt_harness import package_prompt_slot
+
+            material["agent"] = package_prompt_slot(agent, artifact.get("prompt", ""))
+            for envelope in (search, promotion):
+                envelope["imports"] = list(
+                    dict.fromkeys(
+                        [
+                            *envelope.get("imports", []),
+                            "alphahebe.integrations.diana.harnesses.prompt_harness",
+                        ]
+                    )
+                )
+        if plan.method == "skillopt" and artifact["kind"] == "skill":
+            from alphahebe.integrations.diana.harnesses.skill_harness import package_skill
+
+            material["agent"] = package_skill(
+                agent, artifact["skill"], edit_route=artifact.get("edit_route", "vanilla")
+            )
+            for envelope in (search, promotion):
+                envelope["imports"] = list(
+                    dict.fromkeys(
+                        [
+                            *envelope.get("imports", []),
+                            "alphahebe.integrations.diana.harnesses.skill_harness",
+                        ]
+                    )
+                )
     if workflow is not None:
         material["agent"] = {
             **agent,
@@ -378,6 +427,35 @@ def _native_composition(plan):
         config["run_budget"] = plan.run_budget
         for authority in ("search", "promotion"):
             config[authority]["configuration"].setdefault("task_retries", 0)
+    if "solution_rounds" in measurement:
+        from alphahebe.integrations.diana.optimization.math_evolution import validate_math_evolution
+
+        config["solution_rounds"] = measurement["solution_rounds"]
+        validate_math_evolution(config)
+    if "solution_start" in measurement:
+        config["solution_start"] = measurement["solution_start"]
+        if "solution_rounds" not in measurement:
+            from alphahebe.integrations.diana.optimization.ale_evolution import (
+                validate_ale_evolution,
+            )
+
+            validate_ale_evolution(config)
+    if search_only:
+        if plan.run_budget:
+            raise UnifiedSpecificationError(
+                "Search-only search uses its measured block/trial limits"
+            )
+        config.pop("promotion")
+        config["acceptance"] = {"promotion": "disabled"}
+        if "solution_rounds" not in measurement:
+            cfg = config["search"]["configuration"]
+            if cfg["benchmark_name"] != "ale_bench" or cfg.get("ale_feedback") is None:
+                raise UnifiedSpecificationError("Search-only requires math rounds or ALE feedback")
+        from alphahebe.integrations.diana.optimization.optimize import validate_public_search
+
+        validate_public_search(config)
+        validate_target_config(agent)
+        return config
     _envelopes(config)
     if plan.run_budget:
         from alphahebe.integrations.diana.optimization.optimize import validate_run_budget
@@ -446,6 +524,12 @@ def prepare_plan(plan, output=None):
         )
     if (plan.pipeline or plan.campaign) and plan.method != "agent_driven":
         raise UnifiedSpecificationError("pipeline/campaign settings apply only to agent_driven")
+    if plan.measurement.get("engineering"):
+        from alphahebe.integrations.diana.optimization.engineering import prepare_engineering
+
+        return "engineering", prepare_engineering(plan)
+    if plan.method == "tthe_frozen":
+        raise UnifiedSpecificationError("tthe_frozen requires measurement.engineering")
     if plan.method in OPTIMIZATION_METHODS:
         if plan.training:
             raise UnifiedSpecificationError("Harness optimization cannot consume training settings")
@@ -544,7 +628,11 @@ def effective_plan(route, config):
     return {"route": route, "configuration": value}
 
 
-def run_plan(plan, output, *, context=None, resume=False):
+def run_plan(
+    plan, output, *, context=None, resume=False, recovery_binding=None, scorer_preflight=None
+):
+    if recovery_binding is not None and (not resume or plan.legacy is not None):
+        raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if context:
         raise UnifiedSpecificationError("Runtime callback injection is not a public baseline route")
     if plan.resume.get("enabled") and not resume:
@@ -557,7 +645,7 @@ def run_plan(plan, output, *, context=None, resume=False):
 
         if (root / "resolved-plan.json").exists():
             write_plan(plan, root)
-        result = run_baseline(config, root, resume=resume)
+        result = run_baseline(config, root, resume=resume, scorer_preflight=scorer_preflight)
         write_plan(plan, root)
         return result
     if resume and (route != "native" or plan.method not in {"gepa", "meta_harness", "aflow"}):
@@ -565,6 +653,8 @@ def run_plan(plan, output, *, context=None, resume=False):
     root = Path(output).resolve()
     if resume and not (root / "resolved-plan.json").is_file():
         raise FileNotFoundError("Resume requires the original resolved plan")
+    if recovery_binding is not None and route != "native":
+        raise UnifiedSpecificationError("Recovery binding requires a native resume")
     if route == "dpo":
         from alphahebe.workflows.baselines.offline import validate_dpo_launch, validate_dpo_runtime
 
@@ -572,14 +662,20 @@ def run_plan(plan, output, *, context=None, resume=False):
         validate_dpo_launch(config)
     write_plan(plan, root)
     write_json(root / "execution-plan.json", effective_plan(route, config))
+    if scorer_preflight is not None and not resume:
+        write_json(root / "scorer-preflight.json", scorer_preflight)
     if route == "dpo":
         from alphahebe.workflows.baselines.offline import run_dpo
 
         result = run_dpo(config)
+    elif route == "engineering":
+        from alphahebe.integrations.diana.optimization.engineering import run_engineering
+
+        result = run_engineering(config, root / "engineering")
     elif route == "native":
         from alphahebe.integrations.diana.optimization.optimize import run
 
-        result = run(config, root / "native", resume=resume)
+        result = run(config, root / "native", resume=resume, recovery_binding=recovery_binding)
     elif route == "agent":
         from alphahebe.workflows.fixed.runtime import run_pipeline
 
@@ -599,4 +695,7 @@ def run_plan(plan, output, *, context=None, resume=False):
         "result": result,
     }
     write_json(root / "experiment.json", report)
+    # Retain saved evidence until inner recovery admission and execution succeed.
+    if scorer_preflight is not None and resume:
+        write_json(root / "scorer-preflight.json", scorer_preflight)
     return report

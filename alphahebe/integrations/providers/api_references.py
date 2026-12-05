@@ -40,6 +40,11 @@ class APIReference:
 
 
 _REFERENCES = {
+    "pi_harness": (
+        "1.5.0",
+        "pi-harness-1.5.0.md",
+        "Full Pi harness bundle: prompt, context, tools, control and candidate-local Pi modules.",
+    ),
     "pi": (
         "1.5.0",
         "pi-1.5.0.md",

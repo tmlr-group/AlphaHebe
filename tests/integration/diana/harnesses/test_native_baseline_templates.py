@@ -24,6 +24,12 @@ def test_native_template_target_reaches_public_provider_validator(tmp_path, meth
     value = yaml.safe_load(
         (root / "tests/fixtures/legacy_examples/method_templates" / f"{method}.yaml").read_text()
     )
+    # Historical templates retain their original bytes. Bind the current method
+    # artifact while checking the same target/runtime options from that template.
+    if method == "skillopt":
+        value["artifact"] = {"kind": "skill", "skill": {"name": "solver", "instructions": ""}}
+    elif method == "aflow":
+        value["artifact"] = {"kind": "workflow", "workflow": {"draft_guidance": "", "steps": []}}
     process_root = tmp_path / "private-process-root"
     process_root.mkdir(mode=0o700)
     os.chmod(process_root, 0o700)

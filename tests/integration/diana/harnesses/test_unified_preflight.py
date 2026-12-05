@@ -73,7 +73,7 @@ def test_valid_native_target_preflights_final_budget_without_work(harness, no_ru
         ("pi", {"pi_executable": "/tmp/pi"}, "Unsupported.*fields"),
         ("deepseek_harness", {"ignored_typo": True}, "Unsupported.*fields"),
         ("pi", {"max_turns": 0}, "max_turns"),
-        ("deepseek_harness", {"context_window": 4096}, "supported only by Pi"),
+        ("deepseek_harness", {"context_window": 4096}, "requires the openai-completions route"),
     ],
 )
 def test_invalid_native_target_rejects_before_run_effects(

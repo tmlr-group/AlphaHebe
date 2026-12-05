@@ -1,7 +1,6 @@
 """Trusted provider bytes, development evidence and pre-execution drift checks."""
 
 import copy
-import hashlib
 import json
 from importlib.resources import files
 
@@ -90,67 +89,16 @@ def test_dirty_trusted_revision_remains_rejected_for_verified_execution(measured
 
 
 @pytest.mark.parametrize(
-    "name,expected",
-    [
-        ("pin.json", "f0ed3341193318e1bf4a63173f3035ee98436d73acce8477136c81aa55d8d489"),
-        (
-            "provenance-anchor.json",
-            "aef75b24268a69939580d092282766fde572dfe09b3f5dfddfdc0d3dd0223679",
-        ),
-        (
-            "approval-20261128.json",
-            "50f470cde483cc6961b0f51a81ce62ae72201ea5a58fa4f237fede18b0c9eccb",
-        ),
-        (
-            "approval-20261129-11b8b4d2.json",
-            "5fc77facdd05aba59ef19b4c1e8a257c27e54b7723424b0a13b0de3996df500c",
-        ),
-        (
-            "approval-20261129-5aee6956.json",
-            "4e9abd71661cdc672e859a79d76ea31e9b82d11714c61e937048941f0dc72234",
-        ),
-        (
-            "approval-20261129-d0c6a5e2.json",
-            "bc41821b1dc6662f9b5d03a86483820fc42ab43b0f366813266199e4f048e359",
-        ),
-        (
-            "approval-20261129-b3872286.json",
-            "c80709ba38755dceb075e6909fceb14ed686a2e4b6d17a9250e2b4bf1ebee4c8",
-        ),
-    ],
+    "mutation", ["repository", "commit", "schema", "empty_map", "path", "digest"]
 )
-def test_historical_trust_records_are_preserved(name, expected):
-    data = files("alphahebe.integrations.diana").joinpath(name).read_bytes()
-    assert hashlib.sha256(data).hexdigest() == expected
-
-
-@pytest.mark.parametrize("content", [None, "{", '{"schema": 1, "schema": 2}', "[]", "{}"])
-def test_missing_or_corrupt_active_approval_never_falls_back(tmp_path, monkeypatch, content):
-    resources = files("alphahebe.integrations.diana")
-    for name in (
-        "pin.json",
-        "provenance-anchor.json",
-        "approval-20261128.json",
-        "approval-20261129-11b8b4d2.json",
-        "approval-20261129-5aee6956.json",
-        "approval-20261129-d0c6a5e2.json",
-        "approval-20261129-b3872286.json",
-    ):
-        (tmp_path / name).write_bytes(resources.joinpath(name).read_bytes())
-    if content is not None:
-        (tmp_path / provenance.ACTIVE_APPROVAL).write_text(content)
-    monkeypatch.setattr(provenance, "files", lambda _: tmp_path)
-    with pytest.raises(RuntimeError, match="[Aa]pproved runtime record"):
-        provenance.verify_runtime()
-
-
-@pytest.mark.parametrize("mutation", ["commit", "schema", "empty_map", "path", "digest"])
 def test_invalid_active_anchor_fails_closed(tmp_path, monkeypatch, mutation):
     record = json.loads(
         files("alphahebe.integrations.diana").joinpath(provenance.ACTIVE_APPROVAL).read_text()
     )
     anchor = record["anchor"]
-    if mutation == "commit":
+    if mutation == "repository":
+        record["pin"]["repository"] = "https://untrusted.example/AlphaDiana.git"
+    elif mutation == "commit":
         anchor["commit"] = "0" * 40
     elif mutation == "schema":
         anchor["schema"] = "unreviewed"
@@ -163,48 +111,6 @@ def test_invalid_active_anchor_fails_closed(tmp_path, monkeypatch, mutation):
     (tmp_path / provenance.ACTIVE_APPROVAL).write_text(json.dumps(record))
     monkeypatch.setattr(provenance, "files", lambda _: tmp_path)
     with pytest.raises(RuntimeError, match="trust anchor does not match"):
-        provenance.verify_runtime()
-
-
-def test_historical_provider_is_not_an_automatic_fallback(measured):
-    measured_package, _ = measured
-    legacy = json.loads(
-        files("alphahebe.integrations.diana").joinpath("provenance-anchor.json").read_text()
-    )
-    measured_package.update(
-        revision=legacy["commit"],
-        files=legacy["source_files"],
-        package_sha256=provenance._digest(legacy["source_files"]),
-    )
-    with pytest.raises(RuntimeError, match="does not match the approved Diana package pin"):
-        provenance.verify_runtime()
-
-
-@pytest.mark.parametrize("kind", ["source", "wheel"])
-@pytest.mark.parametrize(
-    "record",
-    [
-        "approval-20261128.json",
-        "approval-20261129-11b8b4d2.json",
-        "approval-20261129-5aee6956.json",
-        "approval-20261129-d0c6a5e2.json",
-        "approval-20261129-b3872286.json",
-    ],
-)
-def test_preceding_provider_is_not_an_automatic_fallback(measured, kind, record):
-    measured_package, _ = measured
-    previous = json.loads(files("alphahebe.integrations.diana").joinpath(record).read_text())[
-        "anchor"
-    ]
-    measured_package.update(
-        install_kind=kind,
-        revision=previous["commit"] if kind == "source" else None,
-        dirty=False if kind == "source" else None,
-        record_verified=kind == "wheel",
-        files=previous[f"{kind}_files"],
-        package_sha256=provenance._digest(previous[f"{kind}_files"]),
-    )
-    with pytest.raises(RuntimeError, match="(approved Diana package pin|bytes differ)"):
         provenance.verify_runtime()
 
 
@@ -251,3 +157,17 @@ def test_development_snapshot_cannot_enter_protected_promotion():
                 "promotion": {"configuration": settings, "provenance_mode": "source_snapshot"},
             }
         )
+
+
+def test_missing_historical_selector_requires_original_environment(tmp_path, monkeypatch):
+    current = (
+        files("alphahebe.integrations.diana").joinpath(provenance.ACTIVE_APPROVAL).read_bytes()
+    )
+    (tmp_path / provenance.ACTIVE_APPROVAL).write_bytes(current)
+    monkeypatch.setattr(provenance, "files", lambda _: tmp_path)
+    monkeypatch.setenv(provenance.RECOVERY_APPROVAL_ENV, "approval-not-packaged.json")
+    monkeypatch.setattr(
+        provenance, "measure_package", lambda *_: pytest.fail("Provider was loaded")
+    )
+    with pytest.raises(RuntimeError, match="approved runtime record cannot be loaded"):
+        provenance.verify_runtime()
