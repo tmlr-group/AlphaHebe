@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from importlib.resources import files
 from pathlib import Path
 
@@ -123,9 +124,12 @@ def math_recovery_binding(private, repository, run_id, executor, old_identity, n
         raise ValueError("Math recovery requires a known terminal failed execution")
     original = originals[0]
     prefix = "receipts: "
-    if prefix not in (original.error or ""):
+    if prefix in (original.error or ""):
+        block = Path(original.error.rsplit(prefix, 1)[1])
+    elif original.error == "SearchNoSubmission: All math solve slots failed; no official score":
+        block = _exhausted_math_block(executor, request)
+    else:
         raise ValueError("Failed math execution has no original round receipts")
-    block = Path(original.error.rsplit(prefix, 1)[1])
     if block.resolve().parent != executor.root.resolve() or block.is_symlink():
         raise ValueError("Math receipts are outside the original executor")
     receipts = json.loads((block / "rounds.json").read_text())
@@ -158,6 +162,29 @@ def math_recovery_binding(private, repository, run_id, executor, old_identity, n
         },
         "resource": None,
     }
+
+
+def _exhausted_math_block(executor, request):
+    """Locate one fully spent block left uncommitted by older no-submission code."""
+    matches = []
+    for path in executor.root.glob("*/rounds.json"):
+        block = path.parent
+        if block.is_symlink() or path.is_symlink() or not re.fullmatch(r"[0-9a-f]{32}", block.name):
+            continue
+        receipts = json.loads(path.read_text())
+        if len(receipts) != executor.rounds:
+            continue
+        if all(
+            item.get("round") == index
+            and item["evidence"].get("status") == "failed"
+            and item["evidence"].get("candidate_id") == f"{request['candidate_id']}-solve-{index}"
+            and item["evidence"].get("artifact_digest") == request["digest"]
+            for index, item in enumerate(receipts, 1)
+        ):
+            matches.append(block)
+    if len(matches) != 1:
+        raise ValueError("Exhausted math execution has no unique bound receipt block")
+    return matches[0]
 
 
 def registered_recoveries(

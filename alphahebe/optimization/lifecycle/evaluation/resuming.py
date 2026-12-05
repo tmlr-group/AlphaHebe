@@ -35,6 +35,7 @@ class JournalEvidenceCollector:
         measurement_count=1,
         attempts_per_sample=1,
         linked_recovery=None,
+        reconcile_failed_search=False,
     ):
         self.collector, self.journal, self.repository = collector, journal, repository
         self.run_id, self.authority = run_id, authority
@@ -43,6 +44,7 @@ class JournalEvidenceCollector:
         self.run_budget, self.measurement_count = run_budget, measurement_count
         self.attempts_per_sample = attempts_per_sample
         self.linked_recovery = linked_recovery
+        self.reconcile_failed_search = reconcile_failed_search
 
     def collect(self, version, candidate_id, *, timeout_s=None):
         return self._collect(version, candidate_id, timeout_s=timeout_s)
@@ -191,7 +193,11 @@ class JournalEvidenceCollector:
             raise ValueError("Execution receipt identity mismatch")
         evidence = self._decode_evidence(state["result"])
         self._validate_execution(evidence, version, candidate_id, batch)
-        if evidence.status != "complete":
+        if evidence.status != "complete" and not (
+            self.reconcile_failed_search
+            and self.authority == "search"
+            and evidence.status == "failed"
+        ):
             return None
         return {"request": request, "result": state["result"]}
 
