@@ -17,7 +17,7 @@ from alphacore.identity import measure_package
 from alphahebe.runs.provenance import core_identity as _core_identity
 from alphahebe.runs.provenance import implementation_identity as hebe_implementation_identity
 
-ACTIVE_APPROVAL = "approval-20261206-public-v2-1ae085fc.json"
+ACTIVE_APPROVAL = "approval-public-1ae085fc2bbf.json"
 RECOVERY_APPROVAL_ENV = "HEBE_DIANA_RECOVERY_APPROVAL"
 _DIANA_REPOSITORY = "https://github.com/tmlr-group/AlphaDiana.git"
 _DIANA_REPOSITORIES = {_DIANA_REPOSITORY}

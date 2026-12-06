@@ -13,5 +13,5 @@ State: owned by the existing controller/algorithm, never by this Markdown.
 Binding: `optimizer.diagnosis.BatchDiagnosis` or `text_opt_methods.skillopt.steps.SkillOptSteps.analyze`, selected by the explicit recipe.
 Scope: prompt, source, configuration. Unsupported phase/artifact combinations fail preflight.
 Recovery: verified owner receipts only; uncertain effects block redispatch.
-Sources: microsoft/SkillOpt@e4ea6a6771e797ef820cdd8bfea64c57e0481065, AlphaHebe@d8206ea:optimizer. Original explanatory guidance; no upstream source is copied.
+Sources: microsoft/SkillOpt@1729976294d07511131d391063da5fce22353d60, AlphaHebe@d8206ea:optimizer. Original explanatory guidance; no upstream source is copied.
 Validation: packaged catalog, compatibility and phase tests. Scientific benefit is measured separately.

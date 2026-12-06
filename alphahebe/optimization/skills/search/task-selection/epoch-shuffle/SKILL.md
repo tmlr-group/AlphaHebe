@@ -13,5 +13,5 @@ State: owned by the existing controller/algorithm, never by this Markdown.
 Binding: `optimizer.batched.BatchToolState`.
 Scope: prompt, source, configuration. Unsupported phase/artifact combinations fail preflight.
 Recovery: verified owner receipts only; uncertain effects block redispatch.
-Sources: gepa@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407, AlphaHebe@d8206ea:optimizer. Original explanatory guidance; no upstream source is copied.
+Sources: gepa@ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309, AlphaHebe@d8206ea:optimizer. Original explanatory guidance; no upstream source is copied.
 Validation: packaged catalog, compatibility and phase tests. Scientific benefit is measured separately.

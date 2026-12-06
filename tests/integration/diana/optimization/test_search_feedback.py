@@ -1,4 +1,4 @@
-"""Full public diagnosis traces and bounded reflection never share clipped input."""
+"""Complete public tasks/programs retain the authorized trajectory projection."""
 
 import json
 from types import SimpleNamespace
@@ -124,6 +124,8 @@ def test_public_ale_prompt_feedback_exposes_official_cost_without_private_metada
     result.write_text(json.dumps({"runtime": feedback.executor.runtime, "records": rows}))
     projector = PublicALEPromptFeedback(feedback.collector, feedback.executor)
     outcome = projector(evidence)["outcome_summary"]
+    assert "lower is better" not in outcome["metric"]
+    assert "original task's scoring direction" in outcome["metric"]
     assert outcome["verdicts"] == [
         {
             "task_id": "task-0",
@@ -158,7 +160,8 @@ def test_full_trace_preserves_long_task_tools_and_late_events(projected_feedback
     feedback, evidence, rows = projected_feedback
     reflection = feedback(evidence)
     full = feedback.diagnostic_traces(evidence)
-    assert len(json.dumps(reflection)) < 10000
+    assert reflection["traces"][0]["problem"] == rows[0]["problem"]
+    assert reflection["traces"][0]["predicted"] == rows[0]["predicted"]
     assert reflection["projection"]["truncated"] is True
     assert "[ASSISTANT] result" not in json.dumps(reflection)
     assert full[0].task == rows[0]["problem"]

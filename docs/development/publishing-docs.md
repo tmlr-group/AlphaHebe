@@ -1,5 +1,33 @@
 # Publish the current manual
 
+## Release preparation and publication
+
+Prepare candidates, review changes, run qualification and privacy audits, and keep
+build evidence in the private development repository. Use private branches and
+private PRs for this work. The public repository receives only finalized source,
+immutable release tags and approved release assets; do not use public candidate
+branches or draft preparation PRs.
+
+Before publication, freeze the exact source and dependency pins, inspect every
+reachable source object and the actual distributions, verify installation, and
+record the tested scope. Preserve runtime resources, licenses, attribution and
+historical private approvals. A new public record must identify its own measured
+artifacts; do not relabel historical evidence.
+
+Publish the frozen source through its authorized final publication route and
+create the formal release at the exact tested commit. Read back the release,
+tag target and asset hashes. Verify completed downloads or the hosting
+service's stored-object SHA-256 against the frozen local artifacts. A date-based tag may identify a frozen
+combination while retaining the existing Python distribution versions; document
+those versions and never overwrite an existing release or package asset.
+
+Delete corresponding public preparation branches only after their release
+commits remain reachable through verified permanent tags and the release assets
+are complete. Close superseded public preparation PRs. Keep default branches,
+existing release tags and assets. If a branch has advanced, recheck its new head
+before deletion. Repairs and subsequent release preparation return to a private
+branch and PR; publication failure does not justify preparing changes publicly.
+
 Publish an explicit current-version documentation set rather than copying the
 development repository's entire documentation directory. The public manual owns
 installation, use, interfaces, current architecture and generic contribution

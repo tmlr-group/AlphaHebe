@@ -11,7 +11,7 @@ from pathlib import Path
 from alphahebe.workflows.baselines.config import SpecificationError
 
 # This checkout's evaluator API is the one used by Diana's evox_problems adapter.
-REVISION = "700711ec4c37d0be677456f66d38461310c0bcf8"
+REVISION = "0d932b690670a7e544388ad362e9876c8bd256a0"
 _FAMILIES = ("math", "ADRS", "qnn_circuit_topology", "prompt_optimization", "gpu_mode")
 
 

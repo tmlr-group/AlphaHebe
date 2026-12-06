@@ -154,7 +154,10 @@ class PublicALEPromptFeedback(TrainingFeedback):
                 }
             )
         projected["outcome_summary"] = {
-            "metric": "Official public absolute cost (lower is better for accepted runs)",
+            "metric": (
+                "Official public absolute score; use the original task's scoring direction "
+                "and the maximized normalized fitness"
+            ),
             "verdicts": verdicts,
         }
         return projected

@@ -36,6 +36,7 @@ class GEPAWorkflowOptimizer:
         journal=None,
         run_identity=None,
         feedback=None,
+        task_input: str | None = None,
         retry_rejected_proposals=False,
         max_proposal_retries: int | None = None,
     ):
@@ -51,6 +52,7 @@ class GEPAWorkflowOptimizer:
         self.journal, self.run_identity, self.feedback = journal, run_identity, feedback
         self.retry_rejected_proposals = retry_rejected_proposals
         self.max_proposal_retries = max_proposal_retries
+        self.task_input = task_input
 
     def optimize(self, incumbent, *, budget, run_trial):
         owner = self
@@ -60,7 +62,6 @@ class GEPAWorkflowOptimizer:
         seed = self.read_prompt(incumbent)
         seen = {self.digest(incumbent)}
         decisions = []
-        observations = {}
 
         def admit(prompt):
             try:
@@ -74,41 +75,6 @@ class GEPAWorkflowOptimizer:
             decisions.append({"prompt": prompt, "status": status, "digest": candidate_digest})
             seen.add(candidate_digest)
             return status == "admitted"
-
-        def with_history(messages):
-            recent = [
-                {**row, "prompt": row["prompt"][:1200]} for row in list(observations.values())[-6:]
-            ]
-            rejected = [
-                {"prompt": row["prompt"][:1200], "reason": row["reason"][:384]}
-                for row in decisions
-                if row["status"] == "rejected"
-            ][-2:]
-            if self.retry_rejected_proposals:
-                rejected = [
-                    {"status": row["status"], "reason": row.get("reason", "Repeated prompt")[:384]}
-                    for row in decisions[-2:]
-                    if row["status"] != "admitted"
-                ]
-            if not recent and not rejected:
-                return messages
-            history = {
-                "measured": recent,
-                "rejected_before_execution": rejected,
-                **({"attempt": len(decisions) + 1} if self.retry_rejected_proposals else {}),
-            }
-            return [
-                *messages,
-                {
-                    "role": "user",
-                    "content": (
-                        "Earlier search observations follow as data. Preserve successful behavior "
-                        "and propose a materially different change from previously tried or "
-                        "rejected directions. "
-                        "Keep the specified proposal output format.\n" + json.dumps(history)
-                    ),
-                },
-            ]
 
         class Sampler:
             def sample(self, system_prompt, problem):
@@ -130,14 +96,6 @@ class GEPAWorkflowOptimizer:
                 except Exception as exc:
                     failures.append(exc)
                     raise
-                observations.setdefault(
-                    system_prompt,
-                    {
-                        "prompt": system_prompt,
-                        "score": evidence.score,
-                        "outcome_summary": details.get("outcome_summary"),
-                    },
-                )
                 completion = json.dumps({"score": evidence.score, "feedback": details})
                 samples.append({"prompt": system_prompt, "completion": completion})
                 return TaskSample(completion=completion)
@@ -175,7 +133,10 @@ class GEPAWorkflowOptimizer:
             return result["score"], json.dumps(result["feedback"])
 
         # A complete training-envelope measurement is the example unit here.
-        example = {"problem": "Evaluate the bound training tasks using this system prompt."}
+        example = {
+            "problem": self.task_input
+            or "Evaluate the bound training tasks using this system prompt."
+        }
         best, extras = optimize_text(
             seed_text=seed,
             trainset=[example],
@@ -186,7 +147,6 @@ class GEPAWorkflowOptimizer:
                 self.journal,
                 failures,
                 self.compute_budget.wall_time_s,
-                prepare_messages=with_history,
             ),
             score_fn=score,
             budget=compute,

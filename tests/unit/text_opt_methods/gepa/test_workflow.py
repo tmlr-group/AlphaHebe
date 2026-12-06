@@ -302,8 +302,8 @@ def test_real_gepa_skips_rejected_and_duplicate_mutations_without_scoring(
     assert len(attempted) == 4
     assert "Improve the measured route" in json.dumps(attempted[0])
     assert "Keep passages clear" in json.dumps(attempted[0])
-    assert "Instruction prose required" in json.dumps(attempted[1])
-    assert '"absolute_cost": 60' in attempted[2][-1]["content"]
+    assert "Instruction prose required" not in json.dumps(attempted[1])
+    assert "Earlier search observations" not in json.dumps(attempted)
     assert [entry["status"] for entry in result.search_record["proposal_admission"]] == [
         "rejected",
         "admitted",
@@ -323,3 +323,59 @@ def test_real_gepa_skips_rejected_and_duplicate_mutations_without_scoring(
     assert replay == result
     assert replay_trials.prompts == trials.prompts
     assert len(attempted) == 4
+
+
+def test_reflection_preserves_complete_task_program_without_added_history(tmp_path):
+    problem = "public task " + "p" * 4000 + " TASK_END"
+    source = "program " + "s" * 7000 + " PROGRAM_END"
+    edit = "guidance " + "g" * 2000 + " PROMPT_END"
+    requests = []
+
+    class Model:
+        def propose(self, messages):
+            requests.append(messages)
+            return "```\n" + (edit if len(requests) == 1 else "next edit") + "\n```"
+
+    class Trials:
+        trials_used = 0
+
+        def run(self, candidate, *, candidate_id, timeout_s=None):
+            from alphahebe.optimization.evidence.search import SearchTrialFeedback
+
+            return SearchTrialFeedback(
+                candidate_id,
+                digest(candidate),
+                0 if candidate == "seed" else 1,
+                diagnostics={
+                    "traces": [
+                        {
+                            "problem": problem + "\nSOLVER_INPUT_FOR_" + candidate,
+                            "predicted": source + "\nOUTPUT_FOR_" + candidate,
+                        }
+                    ]
+                },
+            )
+
+    optimizer = GEPAWorkflowOptimizer(
+        read_prompt=lambda candidate: candidate,
+        replace_prompt=lambda _, prompt: prompt,
+        candidate_digest=digest,
+        reflection_llm=Model(),
+        steps=2,
+        task_input=problem,
+        compute_budget=ComputeBudget(task_calls=8, verify_calls=8, reflection_calls=2),
+        feedback=lambda evidence: evidence.diagnostics,
+    )
+    optimizer.optimize("seed", budget=TrialBudget(8), run_trial=Trials())
+    assert len(requests) == 2
+    for request in requests:
+        serialized = json.dumps(request)
+        assert "TASK_END" in serialized and "PROGRAM_END" in serialized
+        assert "## Input\\nEvaluate the bound" not in serialized
+    assert "PROMPT_END" in requests[1][-1]["content"]
+    assert all(len(request) == 1 for request in requests)
+    assert "Earlier search observations" not in json.dumps(requests)
+
+    assert "SOLVER_INPUT_FOR_seed" in json.dumps(requests[0])
+    assert "SOLVER_INPUT_FOR_seed" not in json.dumps(requests[1])
+    assert "OUTPUT_FOR_seed" not in json.dumps(requests[1])

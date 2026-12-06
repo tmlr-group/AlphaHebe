@@ -476,7 +476,8 @@ def _run(
         "accumulation": 1,
         "seed": budget.seed,
         "minibatch_size": batch_size,
-        "merge_batch_size": batch_size,
+        # Native validation also checks this unused full-rewrite merge setting.
+        "merge_batch_size": max(2, batch_size),
         "analyst_workers": 1,
         "max_analyst_rounds": 1,
         "failure_only": False,
@@ -624,7 +625,7 @@ def optimize_text(
         resume = options.get("resume", False)
         manifest = build_run_manifest(
             backend="SkillOpt",
-            backend_version="0.2.0@e4ea6a6771e797ef820cdd8bfea64c57e0481065",
+            backend_version="0.2.0@1729976294d07511131d391063da5fce22353d60",
             seed_text=seed_text,
             trainset=trainset,
             valset=valset,

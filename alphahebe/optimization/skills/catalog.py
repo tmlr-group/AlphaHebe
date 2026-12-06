@@ -15,9 +15,9 @@ class StrategySkill:
 
 
 _HARNESS = ("prompt", "source", "configuration")
-_GEPA = "gepa@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"
+_GEPA = "gepa@ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309"
 _HEBE = "AlphaHebe@d8206ea:optimizer"
-_SKILLOPT = "microsoft/SkillOpt@e4ea6a6771e797ef820cdd8bfea64c57e0481065"
+_SKILLOPT = "microsoft/SkillOpt@1729976294d07511131d391063da5fce22353d60"
 
 
 def _skill(id, phase, owner, *, slot=None, kinds=_HARNESS, evidence=(), sources=(_HEBE,)):

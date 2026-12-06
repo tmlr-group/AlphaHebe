@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 spec = importlib.util.spec_from_file_location(
-    "rsi_math_podman", Path(__file__).resolve().parents[3] / "scripts/rsi_math_podman.py"
+    "rsi_math_podman", Path(__file__).resolve().parents[3] / "scripts/runtime/rsi_math_podman.py"
 )
 wrapper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wrapper)

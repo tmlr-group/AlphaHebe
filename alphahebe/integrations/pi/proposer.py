@@ -143,7 +143,10 @@ class PiCodeProposer:
         runtime: dict,
         delivery_retries: int = 1,
         api_reference: str | None = None,
+        require_parent_observations: bool = False,
     ):
+        if not isinstance(require_parent_observations, bool):
+            raise TypeError("require_parent_observations must be a boolean")
         config = self.validate_options(
             runtime=runtime,
             delivery_retries=delivery_retries,
@@ -154,6 +157,13 @@ class PiCodeProposer:
         self.delivery_retries = delivery_retries
         self.api_reference = optional_api_reference(api_reference)
         self.instructions = _instructions(self.api_reference)
+        self.require_parent_observations = require_parent_observations
+        if require_parent_observations:
+            self.instructions += (
+                "\nBefore submitting, read the complete observation documents for your "
+                "selected parent, including its recorded solver outcomes and feedback. "
+                "Follow next_offset until each document is complete."
+            )
         self.session.preflight()
         self.node = Path(self.session._node_path()).resolve()
         self.identity = {
@@ -171,6 +181,8 @@ class PiCodeProposer:
             "prompt_check": "utf8-single-text-64k-v1",
             "page_characters": 16000,
         }
+        if require_parent_observations:
+            self.identity["parent_observations"] = "complete-before-delivery-v1"
 
     def propose(self, request):
         return self._propose(request)
@@ -192,6 +204,7 @@ class PiCodeProposer:
         root.mkdir(parents=True, mode=0o700, exist_ok=False)
         write_json(root / "request.json", asdict(request))
         documents = {"frontier": json.dumps(request.frontier, ensure_ascii=False)}
+        parent_observations = {}
         index = {"population": {}, "observations": []}
         for name, files in request.population.items():
             index["population"][name] = {}
@@ -202,6 +215,11 @@ class PiCodeProposer:
         for number, observation in enumerate(request.observations):
             key = f"observation:{number}"
             documents[key] = json.dumps(observation, ensure_ascii=False)
+            if observation.get("candidate") in request.population and observation.get("status") in {
+                "evaluated",
+                "unscored",
+            }:
+                parent_observations.setdefault(observation["candidate"], []).append(key)
             index["observations"].append(
                 {
                     "document": key,
@@ -267,6 +285,16 @@ class PiCodeProposer:
             except ValueError as exc:
                 return {"accepted": False, "error": str(exc)}
             parent = value["parent"]
+            if self.require_parent_observations:
+                required = parent_observations.get(parent, [])
+                missing = [key for key in required if key not in read_sources]
+                if not required or missing:
+                    return {
+                        "accepted": False,
+                        "status": "parent_observations_required",
+                        "error": "Read complete selected-parent observations before submitting",
+                        "documents": missing,
+                    }
             if error := api_reference_gate(self.api_reference, value["files"], read_sources):
                 reference_waiting = True
                 reference_reminders += 1

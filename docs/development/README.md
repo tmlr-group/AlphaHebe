@@ -12,7 +12,7 @@ fixtures; installing a wheel or unpacking an sdist is not that source setup.
 ## Prepare the selected environment
 
 Provision a verified provider set and ordinary dependencies for the profile
-first. [Public dependency qualification is pending](../reference/compatibility.md);
+first. Use the exact [selected source or published wheel combination](../guides/installation.md);
 a maintainer-supplied development environment is not a public release. Install
 only the active Hebe candidate editable for source checks:
 
@@ -20,8 +20,8 @@ only the active Hebe candidate editable for source checks:
 python -m pip install --no-deps -e .
 python -m pip check
 python -m pytest tests -q -ra
-ruff check alphahebe tests examples scripts
-ruff format --check alphahebe tests examples scripts
+ruff check alphahebe tests examples scripts experiments
+ruff format --check alphahebe tests examples scripts experiments
 ```
 
 Children launched with `-I` must resolve the same candidate and admitted providers;

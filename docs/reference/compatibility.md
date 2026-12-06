@@ -9,7 +9,7 @@ artifacts and profiles. See [installation](../guides/installation.md).
 | Hebe | Python >=3.10, package 0.1.0, API v1 | Native backend/platform qualification |
 | Core foundation | Release commit `e4b9ce67597fd406916d511461cc19659455d855` (0.1.5) | Exact compatible identity/storage/generation semantics |
 | Core CLI | The same Core commit, `alphacore/interfaces/cli` (0.2.3); loader targets `alphahebe.api` | Loader/API compatibility and exact wheel identity |
-| Diana | Public commit `1ae085fc2bbf0303608b7130ca55af0d48493d34` and the [selected approval](../../alphahebe/integrations/diana/approval-20261206-public-v2-1ae085fc.json) | A matching 0.2.x version or same filename is insufficient |
+| Diana | Public commit `1ae085fc2bbf0303608b7130ca55af0d48493d34` and the [selected approval](../../alphahebe/integrations/diana/approval-public-1ae085fc2bbf.json) | A matching 0.2.x version or same filename is insufficient |
 | Apollo | Optional release commit `d5e4bb99817afab1b0de147576865818925734c6`; native-runtime API v1 | Producer/service presence does not validate tokens, policy, authorization or native sandbox execution |
 | verl | External clean Git checkout at `1876b06d0a3e4e71e06230be10af14492ca8a75b` | A copied directory or wheel does not satisfy the selected provenance check |
 | Pi/OpenCode | Selected provider's pinned executable/SDK/image contract | Packaged API documentation does not install or qualify a harness |
@@ -47,11 +47,11 @@ validation. Registry publication and full history/privacy review are separate ga
 
 The current Diana approval is selected explicitly by `ACTIVE_APPROVAL` in
 `integrations.diana.runtime.provenance`. It binds the selected public Diana v2
-content (`approval-20261206-public-v2-1ae085fc.json`, selected commit
+content (`approval-public-1ae085fc2bbf.json`, selected commit
 `1ae085fc2bbf0303608b7130ca55af0d48493d34`) to independently checked source and
 wheel file maps. A missing, malformed or mismatched approval fails closed.
-The private development repository preserves the original `pin.json`, provenance anchor and
-earlier approvals. This candidate contains only its selected active approval. A public cut requires independently checked source and wheel maps for the new
+Development history preserves the original `pin.json`, provenance anchor and
+earlier approvals. A public cut requires independently checked source and wheel maps for the new
 public commit and a separately reviewed approval. Repository URL substitution
 alone does not publish or approve a source identity. Earlier
 records never provide an automatic runtime fallback.

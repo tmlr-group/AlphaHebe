@@ -20,9 +20,11 @@ implementations are grouped by their responsibility.
 | Task | Entry points |
 | --- | --- |
 | Execute an evaluation or replay saved evidence | [runtime/execution.py](runtime/execution.py), [runtime/worker.py](runtime/worker.py), [runtime/replay.py](runtime/replay.py) |
-| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-20261205-004fe4e9.json) |
+| Verify the evaluator and installed plugins | [runtime/provenance.py](runtime/provenance.py), [selected approval](approval-public-1ae085fc2bbf.json) |
+| Generate exact source for native scoring | [harnesses/native_code.py](harnesses/native_code.py) (Diana model transport, verbatim content) |
 | Submit a retained program | [harnesses/source_submission.py](harnesses/source_submission.py) |
 | Bind ALE submissions and read public revision feedback | [benchmarks/ale_bench.py](benchmarks/ale_bench.py) |
+| Track and release owned ALE pool containers | [benchmarks/README.md](benchmarks/README.md), [benchmarks/ale_pool_cleanup.py](benchmarks/ale_pool_cleanup.py) |
 | Resolve EvoX catalog assets and project optimizer feedback | [benchmarks/evox.py](benchmarks/evox.py) |
 | Optimize a prompt, Pi extension or harness source | [optimization/optimize.py](optimization/optimize.py), [optimization/prompt_workflow.py](optimization/prompt_workflow.py), [harnesses/pi_workflow.py](harnesses/pi_workflow.py), [harnesses/harness_source.py](harnesses/harness_source.py) |
 | Execute source-based harnesses | [harnesses/source.py](harnesses/source.py), [harnesses/process_harness.py](harnesses/process_harness.py), [harnesses/container_source.py](harnesses/container_source.py) |
@@ -44,7 +46,7 @@ old executions.
 The [text optimization examples](../../../examples/) contain method shell launchers.
 Shell recipes embed budgets and scoring; environment variables select deployment.
 The baseline CLI resolves upstream task assets with its
-[SkyDiscover catalog](../../../scripts/skydiscover_catalog.py).
+[SkyDiscover catalog](benchmarks/skydiscover_catalog.py).
 Diana owns benchmark definitions and scoring. Hebe consumes the resulting
 evidence to select candidates and prepare training input. The
 [verl collector](../../backends/verl/rollouts/diana_collector.py) assembles training batches.
@@ -69,7 +71,7 @@ its recorded implementation and environment.
 Command parsing belongs to Core CLI. Call its improvement and replay commands;
 Hebe exposes the backend operations through `alphahebe.api`.
 
-The current approval selects Diana commit `004fe4e9e18f404e3aec682ae2906980069191db`.
+The current approval selects Diana commit `1ae085fc2bbf0303608b7130ca55af0d48493d34`.
 Benchmark plugins use its canonical ALE, HLE, SkyDiscover and Harbor modules;
 benchmark/scorer names and registry identity checks are unchanged. Earlier
 approvals remain immutable historical records, not alternative providers for

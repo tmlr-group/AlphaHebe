@@ -37,11 +37,30 @@ inventory, provider identities, exact commands, counts and every skip reason.
 Constructed fixtures do not establish real optimization, native isolation or
 changed model weights.
 
+## Optional prompt and tokenizer tests
+
+The `cli,diana,gepa` installation supports a minimal text environment. Tests that
+exercise TextGrad or real tokenizer objects skip at their individual dependency
+boundary when those optional packages are absent. Other tests in the same module
+still run. A skip does not qualify that optional integration.
+
+To execute both optional profiles from the matching full source checkout:
+
+```bash
+python -m pip install -e ".[dev,cli,diana,gepa,textgrad,bounded-chat]"
+python -m pytest -q -ra \
+  tests/integration/diana/optimization/test_prompt_workflow.py \
+  tests/integration/verl/test_diana_sampling.py
+```
+
+The declared extras select TextGrad 0.1.8, transformers 5.10.2 and tokenizers
+0.22.2. In this profile, the execution-failure and exact-token-ID tests must
+execute and pass; dependency skips are incomplete optional-profile acceptance.
+
 Historical provider provenance tests use the private distribution's immutable
 approval/pin/anchor originals and run in the internal installed profile. That
 source-only historical module is excluded from public source cuts. Current
 approval, drift/tamper and missing historical-selector refusal tests remain in
-the public runtime profile. Public distributions retain independently mapped public approvals; ACTIVE_APPROVAL
-selects the current provider, and recovery requires an explicit record selection.
-Private historical originals stay excluded. Executing historical runs requires
-their recorded original environment.
+the public runtime profile. Public distributions contain only the independently
+mapped active approval; executing historical runs requires their recorded
+original environment.

@@ -141,6 +141,7 @@ def test_unread_reference_retries_with_injected_document_not_hard_rejection(tmp_
     proposer.workspace = tmp_path
     proposer.session = Session()
     proposer.delivery_retries = 1
+    proposer.require_parent_observations = False
     proposer.api_reference = reference
     proposer.instructions = _instructions(reference)
     proposer.node = "node"

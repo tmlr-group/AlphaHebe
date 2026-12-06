@@ -4,7 +4,7 @@ import hashlib
 import json
 from importlib.metadata import distribution
 
-PIN = "0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"
+PIN = "ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309"
 
 
 def backend_identity():

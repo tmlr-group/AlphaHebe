@@ -15,7 +15,6 @@ import shlex
 import subprocess
 import sys
 import threading
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -36,17 +35,22 @@ def _fixture_main():
     from alphahebe.integrations.diana.optimization import solution
     from alphahebe.integrations.diana.runtime import native
     from alphahebe.optimization.evidence import ExecutionCost, ExecutionEvidence
-    from alphahebe.workflows.baselines import runner
+    from alphahebe.workflows.baselines import cli, runner
 
     assert sys.argv[1] == "-I"
-    spec = spec_from_file_location("launcher_cli", sys.argv[2])
-    cli = module_from_spec(spec)
-    spec.loader.exec_module(cli)
+    assert Path(sys.argv[2]) == ROOT / "scripts/run_baseline.py"
     catalog = cli._task_catalog()
     catalog.REVISION = subprocess.check_output(
         ["git", "-C", os.environ["SKYDISCOVER_ROOT"], "rev-parse", "HEAD"], text=True
     ).strip()
     cli._task_catalog = lambda: catalog
+    if os.environ.get("HEBE_TEST_PODMAN_AVAILABLE") == "0":
+        # Model the missing-tool case explicitly, even on Linux hosts which
+        # actually have /usr/bin/podman installed. Other executable lookups stay real.
+        real_which = catalog.shutil.which
+        catalog.shutil.which = lambda name, *a, **kw: (
+            None if name == "podman" else real_which(name, *a, **kw)
+        )
 
     def completion(url):
         receipt = Path(os.environ["OUTPUT"]) / "scorer-preflight.json"
@@ -169,6 +173,7 @@ def launcher(tmp_path):
     def invoke(
         *, podman, command="run", method="naive", resume=False, legacy=False, task="circle_packing"
     ):
+        env["HEBE_TEST_PODMAN_AVAILABLE"] = "1" if podman else "0"
         if podman:
             binary = tmp_path / "bin/podman"
             binary.parent.mkdir(exist_ok=True)

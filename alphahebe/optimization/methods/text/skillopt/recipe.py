@@ -14,7 +14,7 @@ def component_identity():
     """Bind step implementation and installed guidance before model/task effects."""
     return {
         "recipe": "skillopt-component-steps-v1",
-        "upstream": "e4ea6a6771e797ef820cdd8bfea64c57e0481065",
+        "upstream": "1729976294d07511131d391063da5fce22353d60",
         "sources": {
             name: digest(Path(__file__).with_name(name).read_text())
             for name in ("steps.py", "recipe.py")

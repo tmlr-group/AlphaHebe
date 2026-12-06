@@ -141,14 +141,7 @@ class AFlowSteps:
     def retry_proposal(self, original, *, attempt, reason):
         if self.phase != "select":
             self._reject(reason)
-        experience = replace(
-            original,
-            prompt=(
-                f"{original.prompt}\n\nProposal attempt {attempt}. "
-                f"The previous edit was rejected: {reason[:384]}. "
-                "Return a different complete edit in the required format."
-            ),
-        )
+        experience = replace(original)
         return self._bind(experience, "experience")
 
     async def propose(self, experience):

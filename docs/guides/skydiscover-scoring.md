@@ -4,7 +4,7 @@ The shell launchers under `examples/skydiscover_math_optimization` retain the
 original `evox_problems` experiment. Pi's `runtime=process` describes the agent;
 it does not select the scoring backend. Diana resolves the actual evaluator
 from the clean SkyDiscover revision
-`700711ec4c37d0be677456f66d38461310c0bcf8`. If the task ships
+`0d932b690670a7e544388ad362e9876c8bd256a0`. If the task ships
 `evaluator/Dockerfile` and `evaluator/evaluate.sh`, that route uses **Podman**, even
 when a Python verifier is also present.
 
@@ -62,7 +62,7 @@ verifier. Prepare its catalog through the installed Core CLI:
 ```bash
 python -I -m alphacore_cli.evaluation.evox_catalog \
   --repository /absolute/clean/skydiscover \
-  --revision 700711ec4c37d0be677456f66d38461310c0bcf8 \
+  --revision 0d932b690670a7e544388ad362e9876c8bd256a0 \
   --task circle_packing_square --output /absolute/new/native-catalog.json
 ```
 
@@ -81,3 +81,44 @@ three shell recipes, third autocorrelation, finite sets, arbitrary SkyDiscover
 tasks, or a completed Pi/GEPA optimization. Search and promotion receipts for
 the same mathematical verifier demonstrate reproducible candidate validity;
 they are not independent evidence of optimizer improvement.
+
+## Native Circle Packing GEPA launcher
+
+The [native launcher](../../examples/skydiscover_math_optimization/circle_packing/run_native_gepa.sh)
+is an explicit `native_code` + `evox_native` recipe using the shared GEPA runner,
+Diana runtime approval, original verifier, selection and durable recovery.
+It does not select Pi or Podman. Install `cli,diana,gepa,evox-native`, prepare
+the pinned catalog above, and select an authorized local model endpoint:
+
+```bash
+export PYTHON=/absolute/venv/bin/python
+export NATIVE_CATALOG=/absolute/new/native-catalog.json
+export MODEL=your-local-model
+export OPENAI_BASE_URL=http://127.0.0.1:8000/v1
+export OPENAI_API_KEY=local
+OUTPUT=/absolute/new/native-validation \
+  bash examples/skydiscover_math_optimization/circle_packing/run_native_gepa.sh validate
+export OUTPUT=/absolute/new/native-gepa
+bash examples/skydiscover_math_optimization/circle_packing/run_native_gepa.sh run
+```
+
+The default native interpreter is `PYTHON`; set `NATIVE_PYTHON` explicitly to
+select another approved runtime. Preflight checks both authorities and the
+native sandbox before creating run output or calling the model. The default
+budget is two iterations, 12 trials, 24 search solver calls and 24 search
+measure calls, 8 reflection calls, 8192 solver tokens and 2048 reflection
+tokens. Model-specific options use the shared `--set` interface. The launcher
+never extracts code fences or repairs generated source before scoring.
+
+Resume with the same environment, output and configuration:
+
+```bash
+bash examples/skydiscover_math_optimization/circle_packing/run_native_gepa.sh run --resume
+```
+
+The shared journal reuses completed work; changed identities and unresolved
+external effects remain errors. Inspect `experiment.json`, the durable history
+and retained source/score receipts. This recipe qualifies an executable native
+Circle Packing optimization path. Search and promotion use separate execution
+authorities over the same mathematical task, not held-out quality evidence or
+a guarantee that GEPA improves the baseline.

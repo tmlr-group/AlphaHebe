@@ -22,6 +22,6 @@ assembles validated token batches; training execution belongs to
 [diana/training/self_hpo.py](diana/training/self_hpo.py).
 
 The ALE-Bench and SkyDiscover math examples are shell clients of the unified baseline CLI.
-Its optional SkyDiscover asset catalog is owned by `scripts/skydiscover_catalog.py`.
+Its optional SkyDiscover asset catalog is owned by `alphahebe/integrations/diana/benchmarks/skydiscover_catalog.py`.
 See [examples](../../examples) and the
 [ownership map](../../docs/architecture/ownership.md) for their execution scope.

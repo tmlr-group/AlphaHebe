@@ -69,6 +69,8 @@ def test_single_turn_requires_eos_or_explicit_terminal_budget(tokens, mapping_de
 
 
 def test_real_tokenizer_batch_encoding_reaches_native_client_as_exact_ids(monkeypatch):
+    pytest.importorskip("tokenizers", reason="requires the bounded-chat test profile")
+    pytest.importorskip("transformers", reason="requires the bounded-chat test profile")
     from tokenizers import Tokenizer
     from tokenizers.models import WordLevel
     from transformers import PreTrainedTokenizerFast
