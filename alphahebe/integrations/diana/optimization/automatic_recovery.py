@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from copy import deepcopy
 from importlib.resources import files
 from pathlib import Path
 
@@ -233,7 +234,7 @@ def registered_recoveries(
                 or original.status != "failed"
                 or len(matches) != 1
                 or matches[0].status != "complete"
-                or digest(dict(matches[0].envelope))
+                or digest(deepcopy(dict(matches[0].envelope)))
                 != digest(
                     {
                         **record["new_identity"]["search"],

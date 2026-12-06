@@ -173,7 +173,7 @@ qualify; successful configuration validation does not establish native execution
   responses with public search seeds and a separate final audit.
 - **SkyDiscover:** set `SKYDISCOVER_ROOT` to a clean
   [upstream](https://github.com/skydiscover-ai/skydiscover) checkout at
-  `700711ec4c37d0be677456f66d38461310c0bcf8`. The catalog resolves each starting
+  `0d932b690670a7e544388ad362e9876c8bd256a0`. The catalog resolves each starting
   program and evaluator. AFlow also needs an admitted `AFLOW_ROOT` checkout.
 
 ```bash

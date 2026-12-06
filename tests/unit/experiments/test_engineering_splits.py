@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "freeze_engineering_splits.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "scripts/data" / "freeze_engineering_splits.py"
 SPEC = importlib.util.spec_from_file_location("freeze_engineering_splits", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)

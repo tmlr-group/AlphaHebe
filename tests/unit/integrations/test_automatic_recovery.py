@@ -94,9 +94,11 @@ def test_recovery_approval_cannot_select_external_or_implicit_trust(monkeypatch,
         _approved_runtime()
 
 
-def test_existing_v1_continuation_is_reused_without_dispatch(tmp_path):
+@pytest.mark.parametrize("immutable_envelope", [False, True])
+def test_existing_v1_continuation_is_reused_without_dispatch(tmp_path, immutable_envelope):
     from types import SimpleNamespace
 
+    from alphahebe._internal.immutable import freeze_mapping
     from alphahebe.integrations.diana.optimization.automatic_recovery import registered_recoveries
 
     old = {"search": {"implementation": {"code_digest": "a" * 64}}}
@@ -129,6 +131,9 @@ def test_existing_v1_continuation_is_reused_without_dispatch(tmp_path):
         status="complete",
         envelope={**new["search"], "authority": "search", "candidate_id": "baseline"},
     )
+    if immutable_envelope:
+        linked.envelope = freeze_mapping(linked.envelope)
+    original_record = (tmp_path / "math-recovery-v1.json").read_bytes()
     repository = SimpleNamespace(
         get_execution=lambda _: original, list_executions=lambda _: [linked]
     )
@@ -139,6 +144,14 @@ def test_existing_v1_continuation_is_reused_without_dispatch(tmp_path):
             "linked_execution_id": "linked",
         }
     ]
+    assert (tmp_path / "math-recovery-v1.json").read_bytes() == original_record
+    expected_envelope = linked.envelope
+    linked.envelope = freeze_mapping(
+        {**new["search"], "authority": "search", "candidate_id": "baseline", "seed": 1}
+    )
+    with pytest.raises(ValueError, match="completed linked execution"):
+        registered_recoveries(tmp_path, old, repository=repository, run_id="run")
+    linked.envelope = expected_envelope
     linked.status = "pending"
     with pytest.raises(ValueError, match="completed linked execution"):
         registered_recoveries(tmp_path, old, repository=repository, run_id="run")

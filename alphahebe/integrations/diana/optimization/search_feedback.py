@@ -5,11 +5,9 @@ import math
 import re
 from collections import defaultdict
 
-FEEDBACK_PROJECTION_VERSION = 3
+FEEDBACK_PROJECTION_VERSION = 4
 
 _MAX_REFLECTION_TRACES = 4
-_MAX_PROBLEM_CHARS = 768
-_MAX_PREDICTION_CHARS = 1536
 _MAX_TRAJECTORY_ITEMS = 2
 _MAX_TRAJECTORY_VALUE_CHARS = 384
 _TRAJECTORY_FIELDS = ("role", "content", "type", "name", "tool_call_id", "tool_calls")
@@ -102,8 +100,8 @@ class TrainingFeedback:
                     {
                         "task_id": row.get("task_id"),
                         "sample_index": row.get("sample_index"),
-                        "problem": _clip_text(row.get("problem"), _MAX_PROBLEM_CHARS),
-                        "predicted": _clip_text(row.get("predicted"), _MAX_PREDICTION_CHARS),
+                        "problem": row.get("problem"),
+                        "predicted": row.get("predicted"),
                         "score": row.get("score"),
                         "trajectory": _project_trajectory(row.get("trajectory")),
                     }
@@ -115,14 +113,6 @@ class TrainingFeedback:
                 "total_traces": len(records),
                 "included_traces": len(traces),
                 "truncated": len(records) > len(traces)
-                or any(
-                    isinstance(row.get(field), str) and len(row[field]) > limit
-                    for row in records[:_MAX_REFLECTION_TRACES]
-                    for field, limit in (
-                        ("problem", _MAX_PROBLEM_CHARS),
-                        ("predicted", _MAX_PREDICTION_CHARS),
-                    )
-                )
                 or any(
                     not isinstance(row.get("trajectory"), list)
                     or len(row["trajectory"]) > _MAX_TRAJECTORY_ITEMS

@@ -25,6 +25,7 @@ from alphahebe.optimization.methods.model.sft.selection import SFTSelection
 SCHEMA = "alphahebe.baseline-experiment.v1"
 
 HARNESSES = (
+    "native_code",
     "pi",
     "deepseek_harness",
     "opencode",
@@ -412,10 +413,10 @@ def load_target(config: dict) -> tuple[HarnessSpec, ModelSpec]:
         raise SpecificationError("harness.image_env must name an environment variable")
     if "image" in harness_raw and "image_env" in harness_raw:
         raise SpecificationError("harness declares both image and image_env; keep exactly one")
-    if harness.image_env in IMAGE_ENV.values() and harness.image_env != IMAGE_ENV[harness.name]:
+    if harness.image_env in IMAGE_ENV.values() and harness.image_env != IMAGE_ENV.get(harness.name):
         raise SpecificationError(
             f"harness.image_env {harness.image_env!r} belongs to the other harness; "
-            f"use {IMAGE_ENV[harness.name]!r} or a custom variable name"
+            f"use {IMAGE_ENV.get(harness.name)!r} or a custom variable name"
         )
     reserved = _HARNESS_RESERVED_CONFIG_KEYS & set(harness.config)
     if reserved:

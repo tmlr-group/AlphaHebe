@@ -56,6 +56,7 @@ OPTIMIZATION_METHODS = frozenset(
 TRAINING_METHODS = frozenset({"sft", "grpo", "codapo", "dpo"})
 TARGETS = frozenset(
     {
+        "native_code",
         "pi",
         "deepseek_harness",
         "opencode",

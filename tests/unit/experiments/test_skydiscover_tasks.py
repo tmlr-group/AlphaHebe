@@ -1,20 +1,12 @@
 from __future__ import annotations
 
 import subprocess
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from alphahebe.integrations.diana.benchmarks import skydiscover_catalog as skydiscover_tasks
 from alphahebe.integrations.diana.benchmarks.evox import resolve_catalog_task
-
-spec = spec_from_file_location(
-    "hebe_test_skydiscover_catalog",
-    Path(__file__).resolve().parents[3] / "scripts/skydiscover_catalog.py",
-)
-skydiscover_tasks = module_from_spec(spec)
-spec.loader.exec_module(skydiscover_tasks)
 
 
 def test_static_catalog_preserves_variants_and_plain_prompt_assets(tmp_path, monkeypatch):
@@ -117,11 +109,8 @@ def test_missing_selected_scorer_stops_before_execution(
         },
     }
     monkeypatch.setattr(skydiscover_tasks.shutil, "which", lambda _: None)
-    cli_spec = spec_from_file_location(
-        "hebe_test_scorer_cli", Path(__file__).resolve().parents[3] / "scripts/run_baseline.py"
-    )
-    cli = module_from_spec(cli_spec)
-    cli_spec.loader.exec_module(cli)
+    from alphahebe.workflows.baselines import cli
+
     monkeypatch.setattr(
         cli,
         "_compile",

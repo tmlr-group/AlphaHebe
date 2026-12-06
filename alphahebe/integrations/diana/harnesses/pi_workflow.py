@@ -124,8 +124,7 @@ class PiWorkflowArtifactAdapter(ConfigurationArtifactAdapter):
             'A step example is {"operator":"review","when":"code_present","guidance":""}. '
             "Use operator review or revise. Set when to always, code_present or code_missing "
             "to branch on the preceding completed response in this Pi session. "
-            "Use the existing task, tools and model, and keep all code and task answers "
-            "out of guidance. Put the workflow in config.pi_workflow."
+            "Use the existing task, tools and model. Put the workflow in config.pi_workflow."
         )
 
     def validate_candidate(self, incumbent: dict, candidate: dict, mutation_policy: object) -> None:

@@ -1,6 +1,6 @@
 """Training-population search adapted from Stanford's basic Meta-Harness loop.
 
-    upstream: stanford-iris-lab/meta-harness@44b9942127847f7421db70d8c7e48407f09a3c70
+    upstream: stanford-iris-lab/meta-harness@430235011563837090d9c608f8ab4a72dc053de4
 
 No proposer-memory treatment, forced subagents, or baseline-only parent policy.
 The controller retains evaluation, mutation and promotion authority.

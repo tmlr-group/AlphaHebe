@@ -109,3 +109,56 @@ def test_updated_prompt_cannot_change_before_admission():
     steps.harness.set_value("not validated")
     with pytest.raises(ValueError, match="changed after update"):
         steps.admit(candidate_score=1.0, incumbent=PromptAdmission("baseline", 1.0, True))
+
+
+@pytest.mark.parametrize("full_inputs", [False, True])
+def test_full_input_option_preserves_native_graph_and_seven_call_update(full_inputs):
+    import textgrad as tg
+    from textgrad.optimizer import TextualGradientDescent
+
+    from alphahebe.optimization.methods.text.textgrad.optimizer import _ReflectionEngine
+
+    calls = []
+
+    class Reflection:
+        def propose(self, messages):
+            calls.append("\n".join(item["content"] for item in messages))
+            return "<IMPROVED_VARIABLE>Updated solver prompt</IMPROVED_VARIABLE>"
+
+    questions = [
+        f"Task {i} " + "context " * 80 + f"QUESTION_MIDDLE_{i} " + "tail " * 80 for i in range(3)
+    ]
+    programs = [
+        f"Program {i} " + "source " * 80 + f"PROGRAM_MIDDLE_{i} " + "tail " * 80 for i in range(3)
+    ]
+
+    class Cached:
+        def __call__(self, question, **kwargs):
+            return programs[questions.index(question)]
+
+    engine = _ReflectionEngine(Reflection())
+    harness = tg.Variable("Initial prompt", requires_grad=True, role_description="solver guidance")
+    steps = TextGradSteps(
+        harness=harness,
+        model=tg.BlackboxLLM(engine=Cached(), system_prompt=harness),
+        optimizer=TextualGradientDescent(parameters=[harness], engine=engine),
+        full_backward_inputs=full_inputs,
+    )
+    singleton = tg.SingletonBackwardEngine()
+    previous = singleton.get_engine()
+    try:
+        singleton.set_engine(engine, override=True)
+        batch = steps.forward(
+            [{"problem": question} for question in questions],
+            score_completion=lambda *_: (1.49, "ORIGINAL_VERDICT"),
+        )
+        assert steps.update(batch) == "Updated solver prompt"
+    finally:
+        singleton.set_engine(previous, override=True)
+    assert len(calls) == 7
+    loss_calls = [call for call in calls if "ORIGINAL_VERDICT" in call]
+    assert len(loss_calls) == 3
+    for question, program in zip(questions, programs, strict=True):
+        assert any(question in call and program in call for call in loss_calls) is full_inputs
+        assert any(question in call and program in call for call in calls)
+    assert len(harness.gradients) == 3

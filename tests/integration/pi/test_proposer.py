@@ -843,3 +843,47 @@ def test_invalid_tokenizer_metadata_fails_without_retry_or_compaction(
         PiCodeProposer(workspace=tmp_path, runtime=settings).propose(request())
     assert calls == []
     assert len(control["tokenize_calls"]) == 1
+
+
+def test_selected_parent_observation_requires_all_pages(tmp_path, real_pi, provider, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setenv("HEBE_TEST_KEY", "synthetic-secret")
+    url, calls, control = provider
+    original = request()
+    observation = dict(original.observations[0])
+    observation["feedback"] = {
+        "rounds": [
+            {
+                "problem": "p " * 1500,
+                "source": "s " * 1500,
+                "verdict": {"score": i},
+                "marker": f"SOLVE_{i}_END",
+            }
+            for i in range(1, 4)
+        ]
+    }
+    original = replace(original, observations=(observation,))
+    submission = {
+        "parent": "baseline",
+        "files": {"candidate.ts": "export default 2;"},
+        "rationale": "One public mechanism",
+    }
+    control["steps"] = [
+        ("read_history", {"document": "source:baseline:candidate.ts", "offset": 0}),
+        ("read_history", {"document": "source:baseline:candidate.ts", "offset": 16000}),
+        ("submit_proposal", submission),
+        ("read_history", {"document": "observation:0", "offset": 0}),
+        ("submit_proposal", submission),
+        ("read_history", {"document": "observation:0", "offset": 16000}),
+        ("submit_proposal", submission),
+    ]
+    model = PiCodeProposer(
+        workspace=tmp_path, runtime=runtime(real_pi, url), require_parent_observations=True
+    )
+    result = model.propose(original)
+    assert result.files == submission["files"]
+    messages = json.dumps(calls[-1]["messages"])
+    assert messages.count("parent_observations_required") == 2
+    assert all(f"SOLVE_{i}_END" in messages for i in range(1, 4))
+    assert model.identity["parent_observations"] == "complete-before-delivery-v1"

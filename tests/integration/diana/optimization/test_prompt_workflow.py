@@ -75,6 +75,8 @@ def test_native_answer_and_score_are_bound_to_graph(monkeypatch):
 
 
 def test_invalid_execution_cannot_become_measured_zero():
+    pytest.importorskip("textgrad", reason="requires the textgrad test profile")
+
     class Failed(Trials):
         def run(self, *args, **kwargs):
             raise RuntimeError("execution unavailable")

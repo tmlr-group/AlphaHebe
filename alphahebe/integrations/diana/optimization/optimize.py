@@ -90,6 +90,10 @@ def _envelopes(config):
         _ale_bench_split(search, promotion)
     elif name == "evox_problems":
         _evox_problems_split(search, promotion)
+    elif name == "evox_native":
+        from alphahebe.integrations.diana.benchmarks.native_circle import validate_envelopes
+
+        validate_envelopes(search.configuration, promotion.configuration)
     elif name == "frontier_cs":
         _frontier_cs_split(search, promotion)
     elif name == "sky_harbor":
@@ -244,6 +248,8 @@ OPTIMIZER_OPTION_FIELDS = {
 
 
 def _task_inventory(configuration):
+    if configuration["benchmark_name"] == "evox_native":
+        return [configuration["benchmark_config"]["task_id"]]
     key = {
         "ale_bench": "problem_ids",
         "frontier_cs": "problem_ids",

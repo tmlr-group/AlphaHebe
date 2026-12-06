@@ -40,13 +40,43 @@ class PromptAdmission:
     accepted: bool
 
 
+class _FullBackwardInput:
+    """Change only the display of a loss input, not its autograd identity."""
+
+    def __init__(self, variable):
+        self.variable = variable
+
+    def get_short_value(self, n_words_offset=10):
+        return self.variable.get_value()
+
+    def __getattr__(self, name):
+        return getattr(self.variable, name)
+
+
+class _FullInputLoss(StringBasedFunction):
+    """Opt-in full question/program context in the original backward operation."""
+
+    def backward(self, response, function_purpose, inputs, backward_engine):
+        return super().backward(
+            response,
+            function_purpose,
+            {key: _FullBackwardInput(value) for key, value in inputs.items()},
+            backward_engine,
+        )
+
+
 class TextGradSteps:
     """One live graph owner; shared metered seams retain accounting authority."""
 
-    def __init__(self, *, harness: Any, model: Any, optimizer: Any) -> None:
+    def __init__(
+        self, *, harness: Any, model: Any, optimizer: Any, full_backward_inputs: bool = False
+    ) -> None:
+        if not isinstance(full_backward_inputs, bool):
+            raise TypeError("full_backward_inputs must be a boolean")
         self.harness = harness
         self.model = model
         self.optimizer = optimizer
+        self.full_backward_inputs = full_backward_inputs
         self._pending: ForwardBatch | None = None
         self._stage = "ready"
         self._updated_prompt: str | None = None
@@ -89,7 +119,8 @@ class TextGradSteps:
                 score, feedback = score_completion(_inst, completion)
                 return f"score={score}: {feedback}"
 
-            loss_fn = StringBasedFunction(
+            loss_type = _FullInputLoss if self.full_backward_inputs else StringBasedFunction
+            loss_fn = loss_type(
                 fn=run_and_score,
                 function_purpose=(
                     "evaluate one QA response and report a higher-is-better "

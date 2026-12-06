@@ -82,15 +82,18 @@ def test_optimizer_extras_are_separate_from_model_learning() -> None:
     metadata = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     extras = metadata["project"]["optional-dependencies"]
 
-    assert "textgrad==0.1.8" in extras["textgrad"]
+    assert (
+        "textgrad @ git+https://github.com/zou-group/textgrad.git@75e912e210864b61999781778cdf756d4468120f"
+        in extras["textgrad"]
+    )
     gepa_requirement = (
-        "gepa @ git+https://github.com/gepa-ai/gepa.git@0632cdb5dcc052e690eab439e1b4a7e3e9cfe407"
+        "gepa @ git+https://github.com/gepa-ai/gepa.git@ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309"
     )
     assert gepa_requirement in extras["gepa"]
     assert gepa_requirement in extras["optimize-anything"]
     skillopt_requirement = (
         "skillopt @ git+https://github.com/microsoft/SkillOpt.git"
-        "@e4ea6a6771e797ef820cdd8bfea64c57e0481065"
+        "@1729976294d07511131d391063da5fce22353d60"
     )
     assert skillopt_requirement in extras["skillopt"]
     assert "learning" not in extras

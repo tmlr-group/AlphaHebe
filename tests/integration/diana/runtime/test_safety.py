@@ -14,7 +14,11 @@ from alphacore.execution.owned_process import ProcessGroupCleanupError
 from alphahebe.artifacts import ArtifactPayload
 from alphahebe.integrations.diana.runtime.artifacts import DianaAgentConfigCodec
 from alphahebe.integrations.diana.runtime.execution import DianaExecutor, EvaluationEnvelope
-from alphahebe.integrations.diana.runtime.provenance import plugin_identity, verify_runtime
+from alphahebe.integrations.diana.runtime.provenance import (
+    ACTIVE_APPROVAL,
+    plugin_identity,
+    verify_runtime,
+)
 from alphahebe.integrations.diana.runtime.replay import replay_execution
 from alphahebe.optimization.evidence import ExecutionEvidence
 from alphahebe.runs import RunRepository
@@ -60,9 +64,8 @@ def test_worker_refuses_changed_implementation_before_native_execution(monkeypat
 
 def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
     resources = files("alphahebe.integrations.diana")
-    from alphahebe.integrations.diana.runtime.provenance import ACTIVE_APPROVAL
-
     approval = json.loads(resources.joinpath(ACTIVE_APPROVAL).read_text())
+    assert approval["schema"] == "alphahebe.diana-approval.v1"
     pin, anchor = approval["pin"], approval["anchor"]
     assert pin["repository"] == "https://github.com/tmlr-group/AlphaDiana.git"
     assert len(pin["commit"]) == 40 and int(pin["commit"], 16) > 0
@@ -73,24 +76,20 @@ def test_packaged_diana_pin_matches_the_independent_trusted_anchor():
 def test_missing_or_unpinned_diana_installation_fails_closed(monkeypatch, tmp_path):
     import alphahebe.integrations.diana.runtime.provenance as provenance
 
-    real_find_spec = provenance.importlib.util.find_spec
-    monkeypatch.setattr(
-        provenance.importlib.util,
-        "find_spec",
-        lambda name: None if name == "alphadiana" else real_find_spec(name),
-    )
+    monkeypatch.setattr(provenance.importlib.util, "find_spec", lambda _: None)
     with pytest.raises(RuntimeError, match="Install the pinned"):
         verify_runtime()
     root = tmp_path / "wrong-runtime"
     root.mkdir()
     (root / ".git").mkdir()
-
-    def selected_spec(name, *args, **kwargs):
-        if name == "alphadiana":
-            return SimpleNamespace(origin=str(root / "alphadiana/__init__.py"))
-        return real_find_spec(name, *args, **kwargs)
-
-    monkeypatch.setattr(provenance.importlib.util, "find_spec", selected_spec)
+    monkeypatch.setattr(
+        provenance.importlib.util,
+        "find_spec",
+        lambda _: SimpleNamespace(
+            origin=str(root / "alphadiana/__init__.py"),
+            submodule_search_locations=(),
+        ),
+    )
     monkeypatch.setattr(
         provenance,
         "measure_package",

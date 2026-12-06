@@ -29,6 +29,10 @@
   confine target-specific imports to integration boundaries.
 - Use Diana's public ports and exact reviewed pin/trusted file anchor. An upgrade
   requires explicit authority, published upstream source and reviewed matching artifacts.
+- For changes involving upstream repositories, re-check their current default-branch
+  heads, update applicable exact dependency pins and deployment bindings together,
+  and verify installed commit identities. Preserve frozen active environments;
+  deploy upgrades through an explicitly recorded safe transition.
 - Isolate source workspaces and protected evaluation inputs. Separate search feedback
   from independent promotion evidence; preserve immutable artifacts, their digests,
   lineage, replay identities and historical records.
@@ -43,6 +47,12 @@
   read historical pickles in their original approved environment; retain implementation identity.
 
 ## Development workflow
+
+Prepare and review release candidates only in the private development repository.
+The public repository receives finalized, privacy-audited source, immutable tags
+and release assets. Do not create public preparation branches or draft preparation
+PRs. Verify the permanent release tag and assets before deleting corresponding
+public preparation branches. See the [release publication workflow](docs/development/publishing-docs.md#release-preparation-and-publication).
 
 Create and merge development PRs against `main`, including fixes first prepared
 on a release branch.

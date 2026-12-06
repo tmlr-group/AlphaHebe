@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import sys
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,14 +25,15 @@ FORMAL_SCRIPTS = [
 EMBEDDED_SCRIPTS = [
     p
     for p in SCRIPTS
-    if (p.parent.name == "ale_bench" or p.is_relative_to(MATH)) and p not in FORMAL_SCRIPTS
+    if (p.parent.name == "ale_bench" or p.is_relative_to(MATH))
+    and p not in FORMAL_SCRIPTS
+    and p.name != "run_native_gepa.sh"
 ]
 
 
 def load_cli():
-    spec = spec_from_file_location("hebe_test_baseline_cli", ROOT / "scripts/run_baseline.py")
-    cli = module_from_spec(spec)
-    spec.loader.exec_module(cli)
+    from alphahebe.workflows.baselines import cli
+
     return cli
 
 
@@ -93,7 +93,7 @@ def capture(script, tmp_path, upstream, *arguments, **settings):
 
 def test_examples_contain_only_method_launchers():
     files = [p for p in (ROOT / "examples").rglob("*") if p.is_file()]
-    assert len(files) == 45
+    assert len(files) == 46
     assert all(p.suffix == ".sh" and p.name.startswith("run_") for p in files)
     for path in files:
         text = path.read_text()
